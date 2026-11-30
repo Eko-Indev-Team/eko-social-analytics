@@ -107,6 +107,7 @@ rollback() {
 
 trap rollback ERR
 install -d -o rainbow -g rainbow -m 0750 "$release_dir"
+ln -sfn "${APP_ROOT}/.env" "${release_dir}/.env"
 curl --fail --silent --show-error --location "${RAW_ROOT}/${commit}/docker-compose.yml" -o "${release_dir}/docker-compose.yml"
 curl --fail --silent --show-error --location "${RAW_ROOT}/${commit}/deploy/app.yml" -o "${release_dir}/app.yml"
 chown -R rainbow:rainbow "$release_dir"
