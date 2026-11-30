@@ -108,8 +108,8 @@ rollback() {
 trap rollback ERR
 install -d -o rainbow -g rainbow -m 0750 "$release_dir"
 ln -sfn "${APP_ROOT}/.env" "${release_dir}/.env"
-curl --fail --silent --show-error --location "${RAW_ROOT}/${commit}/docker-compose.yml" -o "${release_dir}/docker-compose.yml"
-curl --fail --silent --show-error --location "${RAW_ROOT}/${commit}/deploy/app.yml" -o "${release_dir}/app.yml"
+curl --fail --silent --show-error --location --connect-timeout 15 --max-time 90 --retry 2 --retry-delay 2 \
+  "${RAW_ROOT}/${commit}/docker-compose.yml" -o "${release_dir}/docker-compose.yml"
 chown -R rainbow:rainbow "$release_dir"
 
 export API_IMAGE="ghcr.io/eko-indev-team/eko-social-analytics-api:sha-${release}"
