@@ -76,7 +76,6 @@ jobs:
     environment: production
     permissions:
       contents: read
-      packages: read
     steps:
       - name: Configure SSH trust
         env:
@@ -103,9 +102,12 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_RUN_ID: ${{ github.run_id }}
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ secrets.GHCR_USERNAME }}
+          GHCR_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
         run: |
           set -euo pipefail
+          test -n "$GHCR_USER"
+          test -n "$GHCR_TOKEN"
           short_sha="${GITHUB_SHA:0:7}"
           printf '%s\n' "$GHCR_TOKEN" | ssh -i "$HOME/.ssh/rainbow_deploy" \
             -p "$DEPLOY_PORT" \
@@ -113,7 +115,7 @@ jobs:
             -o BatchMode=yes \
             rainbow@"$DEPLOY_HOST" \
             sudo -n /usr/local/sbin/eko-social-analytics-deploy \
-              --ghcr-user "$GITHUB_ACTOR" \
+              --ghcr-user "$GHCR_USER" \
               --ghcr-token-stdin \
               --release "$short_sha" \
               --commit "$GITHUB_SHA" \
