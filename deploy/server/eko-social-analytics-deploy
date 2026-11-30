@@ -21,6 +21,8 @@ commit=""
 repo=""
 actor=""
 run_id=""
+ghcr_user=""
+ghcr_token_stdin="no"
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --release) release="${2:-}"; shift 2 ;;
@@ -28,6 +30,8 @@ while [ "$#" -gt 0 ]; do
     --repo) repo="${2:-}"; shift 2 ;;
     --actor) actor="${2:-}"; shift 2 ;;
     --run-id) run_id="${2:-}"; shift 2 ;;
+    --ghcr-user) ghcr_user="${2:-}"; shift 2 ;;
+    --ghcr-token-stdin) ghcr_token_stdin="yes"; shift ;;
     *) usage ;;
   esac
 done
@@ -38,10 +42,26 @@ done
 [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "invalid commit SHA" >&2; exit 1; }
 [[ "$actor" =~ ^[A-Za-z0-9._-]{1,80}$ ]] || { echo "invalid actor" >&2; exit 1; }
 [[ "$run_id" =~ ^[0-9]+$ ]] || { echo "invalid workflow run id" >&2; exit 1; }
+[[ "$ghcr_user" =~ ^[A-Za-z0-9-]{1,39}$ ]] || { echo "invalid GHCR username" >&2; exit 1; }
+[ "$ghcr_token_stdin" = "yes" ] || { echo "GHCR token must be provided through stdin" >&2; exit 1; }
+
+IFS= read -r ghcr_token || { echo "missing GHCR token on stdin" >&2; exit 1; }
+[ -n "$ghcr_token" ] || { echo "empty GHCR token" >&2; exit 1; }
+auth_dir="$(mktemp -d /run/eko-social-analytics-docker-auth.XXXXXX)"
+chmod 0700 "$auth_dir"
+export DOCKER_CONFIG="$auth_dir"
+cleanup_auth() {
+  case "${auth_dir:-}" in
+    /run/eko-social-analytics-docker-auth.*) rm -rf -- "$auth_dir" ;;
+  esac
+}
+trap cleanup_auth EXIT
 
 command -v docker >/dev/null || { echo "docker is not installed" >&2; exit 1; }
 command -v curl >/dev/null || { echo "curl is not installed" >&2; exit 1; }
 [ -f "${APP_ROOT}/.env" ] || { echo "missing ${APP_ROOT}/.env; provision secrets before deploying" >&2; exit 1; }
+printf '%s' "$ghcr_token" | docker login ghcr.io -u "$ghcr_user" --password-stdin >/dev/null
+ghcr_token=""
 
 install -d -o rainbow -g rainbow -m 0750 "${APP_ROOT}" "${RELEASE_ROOT}"
 install -d -o root -g root -m 0750 "$(dirname "$AUDIT_LOG")"
