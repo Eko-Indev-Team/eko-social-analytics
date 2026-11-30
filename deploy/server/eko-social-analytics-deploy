@@ -98,8 +98,8 @@ fi
 rollback() {
   if [ -n "$previous_dir" ] && [ -f "${previous_dir}/docker-compose.yml" ]; then
     echo "deployment failed; restoring previous release ${previous_dir##*/}" >&2
-    export API_IMAGE="ghcr.io/eko-indev-team/eko-social-analytics-api:${previous_dir##*/}"
-    export WEB_IMAGE="ghcr.io/eko-indev-team/eko-social-analytics-web:${previous_dir##*/}"
+    export API_IMAGE="ghcr.io/eko-indev-team/eko-social-analytics-api:sha-${previous_dir##*/}"
+    export WEB_IMAGE="ghcr.io/eko-indev-team/eko-social-analytics-web:sha-${previous_dir##*/}"
     export WEB_PORT="$web_port"
     docker compose --project-name "$APP_NAME" --env-file "${APP_ROOT}/.env" -f "${previous_dir}/docker-compose.yml" up -d >/dev/null 2>&1 || true
   fi
@@ -112,8 +112,8 @@ curl --fail --silent --show-error --location "${RAW_ROOT}/${commit}/docker-compo
 curl --fail --silent --show-error --location "${RAW_ROOT}/${commit}/deploy/app.yml" -o "${release_dir}/app.yml"
 chown -R rainbow:rainbow "$release_dir"
 
-export API_IMAGE="ghcr.io/eko-indev-team/eko-social-analytics-api:${release}"
-export WEB_IMAGE="ghcr.io/eko-indev-team/eko-social-analytics-web:${release}"
+export API_IMAGE="ghcr.io/eko-indev-team/eko-social-analytics-api:sha-${release}"
+export WEB_IMAGE="ghcr.io/eko-indev-team/eko-social-analytics-web:sha-${release}"
 export WEB_BIND="127.0.0.1"
 export WEB_PORT="$web_port"
 export VITE_BASE_PATH="/eko-social-analytics/"
