@@ -138,6 +138,7 @@ The normal production trigger is a merge to `main`. Manual Compose commands are 
 
 | Document | Contents |
 | --- | --- |
+| [docs/DEPLOYMENT_USER_MANUAL.md](docs/DEPLOYMENT_USER_MANUAL.md) | New developer onboarding, minimum repository requirements, PR-to-production workflow, new-repository admin checklist, GitHub settings and troubleshooting |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Architecture, deploy and rollback, backups and restore, health checks, logs and metrics, worker and scheduler, secret rotation, Meta and AI operations, troubleshooting |
 | [docs/SECURITY.md](docs/SECURITY.md) | Controls in place and how each was verified, known limitations, residual risks |
 | [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md) | Every environment variable with its default |
