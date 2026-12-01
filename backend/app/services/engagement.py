@@ -23,6 +23,7 @@ from app.models import (
     ContentItem,
     Insight,
     InstagramAccount,
+    ReferenceDocument,
     Lead,
     Notification,
     RecommendedAction,
@@ -39,7 +40,7 @@ from app.schemas.base import ev, num
 from app.schemas.core import TeamMemberOut
 from app.schemas.inputs import TeamAccessIn, TeamInviteIn, WorkspaceSettingsIn
 
-from .common import IST, current_workspace, day_label, iso_ist, ist_wallclock, reference, session_member, utcnow, workspace_doc
+from .common import IST, current_workspace, day_label, iso_ist, ist_wallclock, session_member, utcnow, workspace_doc
 from .audit import record_activity, record_user_change
 from .auth import ForbiddenError
 from .permissions import can_grant, can_manage_member
@@ -642,12 +643,13 @@ def get_settings_doc(db: Session) -> dict[str, Any]:
 
 def save_settings(db: Session, body: WorkspaceSettingsIn) -> dict[str, Any]:
     row = _settings_row(db)
-    if db.get(InstagramAccount, body.general.default_account_id) is None:
+    # Empty until an Instagram account is connected (a brand-new workspace has none).
+    if body.general.default_account_id and db.get(InstagramAccount, body.general.default_account_id) is None:
         raise NotFoundError("Instagram account", body.general.default_account_id)
     after = body.model_dump(by_alias=True)
     before = {"general": row.general, "sync": row.sync, "ai": row.ai, "notifications": row.notifications}
     a, b = _flatten(before), _flatten(after)
-    triggers = {t["id"]: t["label"] for t in reference(db, "notification_trigger_meta")}
+    triggers = {t["id"]: t["label"] for t in notification_trigger_meta(db)}
     labels = {**SETTING_LABELS}
     for tid, label in triggers.items():
         labels |= {f"notifications.triggers.{tid}.enabled": label, f"notifications.triggers.{tid}.channels": f"{label} channels",
@@ -672,8 +674,31 @@ def save_settings(db: Session, body: WorkspaceSettingsIn) -> dict[str, Any]:
     return settings_out(row)
 
 
+def _reference_or(db: Session, key: str, default: Any) -> Any:
+    """Reference content when the database has it (seeded development data), else a built-in default — a production
+    database is migrated but never seeded."""
+    doc = db.get(ReferenceDocument, key)
+    return doc.document if doc is not None else default
+
+
+# Built-in definitions of the three notification triggers (product UI text, not demo data).
+DEFAULT_TRIGGER_META = [
+    {"id": "tokenExpiry", "label": "Instagram Token Expiry Alert",
+     "description": "Dispatched when Meta Page Access Tokens approach expiry within < {n} calendar days.", "icon": "crisis_alert",
+     "iconClass": "text-amber-600", "thresholdLabel": "Warn when expiry is within", "thresholdUnit": "days", "min": 1, "max": 30},
+    {"id": "highIntentLead", "label": "High-Intent Financial Lead Ingestion",
+     "description": "Instant ping when user comment scores {n}+ on agent partnership intent model.", "icon": "contact_mail",
+     "iconClass": "text-sky-600", "thresholdLabel": "Minimum AI intent score", "thresholdUnit": "score (0–100)", "min": 50, "max": 100},
+    {"id": "sentimentAnomaly", "label": "Sentiment Anomaly Detection",
+     "description": "Triggered when negative comments exceed {n}% spike baseline within 2 consecutive hours.", "icon": "trending_down",
+     "iconClass": "text-indigo-600", "thresholdLabel": "Negative-comment spike above baseline", "thresholdUnit": "%", "min": 5, "max": 50},
+]
+
+
 def settings_environment(db: Session) -> dict:
-    return reference(db, "settings_environment")
+    return _reference_or(db, "settings_environment", {
+        "environment": "LIVE", "apiHost": "SocialBoard API (PostgreSQL)", "schemaVersion": "Meta Graph API", "plan": current_workspace(db).plan,
+    })
 
 
 def settings_session(db: Session) -> dict:
@@ -694,7 +719,7 @@ def settings_session(db: Session) -> dict:
 
 
 def notification_trigger_meta(db: Session) -> list:
-    return reference(db, "notification_trigger_meta")
+    return _reference_or(db, "notification_trigger_meta", DEFAULT_TRIGGER_META)
 
 
 # ========================================================================================== team

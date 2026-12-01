@@ -8,7 +8,7 @@ from __future__ import annotations
 import logging
 import secrets
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
@@ -29,7 +29,7 @@ from app.core.security import (
 from app.core.tenancy import bind_workspace
 from app.models import AuthSession, Invitation, TeamMember, User, Workspace
 
-from .common import utcnow
+from .common import IST, utcnow
 from .permissions import has_permission
 
 logger = logging.getLogger("socialboard.auth")
@@ -302,14 +302,88 @@ def accept_invitation(db: Session, settings: Settings, limiter: RateLimiter, *, 
     return session_token, session, user, member
 
 
-def provision_owner(db: Session, *, workspace_id: str, email: str, name: str, password: str, min_length: int, member_id: str | None = None) -> tuple[User, TeamMember]:
-    """CLI onboarding (scripts/create_owner.py): create or link the workspace Owner account."""
-    workspace = db.get(Workspace, workspace_id)
-    if workspace is None:
-        raise NotFoundError("Workspace", workspace_id)
+_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+
+def _month_bounds(day: date) -> tuple[date, date]:
+    first = day.replace(day=1)
+    next_first = (first + timedelta(days=32)).replace(day=1)
+    return first, next_first - timedelta(days=1)
+
+
+def _range_label(start: date, end: date) -> str:
+    return f"{_MONTHS[start.month - 1]} {start.day} - {_MONTHS[end.month - 1]} {end.day}, {end.year}"
+
+
+def default_workspace_settings(name: str) -> dict:
+    """Neutral, valid Settings sections for a brand-new (non-demo) workspace — they pass ``WorkspaceSettingsIn``
+    validation except ``defaultAccountId``, which stays empty until an Instagram account is connected."""
+    return {
+        "general": {"displayName": name, "workspaceCode": "", "logoUrl": "", "logoFileName": "", "timezone": "Asia/Kolkata",
+                    "dateFormat": "MMM DD, YYYY", "currency": "INR", "numberFormat": "en-IN", "defaultAccountId": "",
+                    "denseGrid": False, "deltaBadges": True},
+        "sync": {"enabled": True, "intervalHours": 6, "offsetMinute": 0,
+                 "streams": {"media": True, "audience": True, "comments": True, "stories": True}, "retentionDays": 365, "autoRetry": True},
+        "ai": {"enabled": False, "categories": {"campaignDiagnostics": True, "fatigueAlerts": True, "sentiment": True, "leadAttribution": True},
+               "confidenceThreshold": 90, "minSampleSize": 500},
+        "notifications": {"triggers": {"tokenExpiry": {"enabled": True, "channels": ["app"], "threshold": 5},
+                                       "highIntentLead": {"enabled": False, "channels": ["app"], "threshold": 85},
+                                       "sentimentAnomaly": {"enabled": False, "channels": ["app"], "threshold": 15}},
+                          "digestEnabled": False, "digestTime": "09:00"},
+        "notification_preferences": {"channels": {"inApp": True, "emailDigest": False},
+                                     "thresholds": {"tokenExpiryDays": 5, "leadScore": "high", "sentimentSpikePct": 15},
+                                     "categories": {"account": True, "leads": True, "content": True, "ai": True, "reports": True, "campaigns": True}},
+    }
+
+
+def create_workspace(db: Session, *, workspace_id: str, name: str, today: date | None = None, created_by: str = "SocialBoard setup") -> Workspace:
+    """A real, empty (``is_demo = false``) workspace plus its Settings row. Reporting period = the current month,
+    baseline = the previous month (both in IST). No demo content is written."""
+    from app.models import WorkspaceSettings
+
+    name = " ".join(name.split())
+    if len(name) < 3:
+        raise UnprocessableError("The workspace name must be at least 3 characters.")
+    if db.get(Workspace, workspace_id) is not None:
+        raise ConflictError(f"Workspace '{workspace_id}' already exists.")
+    today = today or datetime.now(IST).date()
+    start, end = _month_bounds(today)
+    base_start, base_end = _month_bounds(start - timedelta(days=1))
+    workspace = Workspace(
+        id=workspace_id, name=name, plan="Standard", timezone="Asia/Kolkata", currency="INR", is_demo=False,
+        reporting_start=start, reporting_end=end, reporting_label=f"This month: {_range_label(start, end)}",
+        baseline_start=base_start, baseline_end=base_end, baseline_label=_range_label(base_start, base_end),
+        last_synced_label="Never synced",
+    )
+    db.add(workspace)
+    db.flush()
+    defaults = default_workspace_settings(name)
+    db.add(WorkspaceSettings(
+        workspace_id=workspace_id, is_demo=False, general=defaults["general"], sync=defaults["sync"], ai=defaults["ai"],
+        notifications=defaults["notifications"], notification_preferences=defaults["notification_preferences"],
+        updated_at_label="Never", updated_by=created_by,
+    ))
+    db.flush()
+    return workspace
+
+
+def provision_owner(db: Session, *, workspace_id: str, email: str, name: str, password: str, min_length: int, member_id: str | None = None,
+                    create_workspace_name: str | None = None) -> tuple[User, TeamMember]:
+    """CLI onboarding (scripts/create_owner.py): create or link the workspace Owner account.
+
+    When the workspace does not exist and ``create_workspace_name`` is given, a real, empty workspace is created first
+    (see ``create_workspace``); otherwise a ``NotFoundError`` explains how to create it."""
     problems = password_problems(password, min_length=min_length, email=email, name=name)
     if problems:
         raise UnprocessableError(problems[0], details={"problems": problems})
+    workspace = db.get(Workspace, workspace_id)
+    if workspace is None:
+        if not create_workspace_name:
+            error = NotFoundError("Workspace", workspace_id)
+            error.message = (f"Workspace '{workspace_id}' does not exist on this database. To create it, run: "
+                             f"python -m scripts.create_owner --email {email} --workspace {workspace_id} --create-workspace \"Eko India\"")
+            raise error
+        workspace = create_workspace(db, workspace_id=workspace_id, name=create_workspace_name)
     email = email.strip().lower()
     user = find_user_by_email(db, email)
     if user is None:

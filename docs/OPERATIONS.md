@@ -39,11 +39,37 @@ cp .env.example .env       # fill in: passwords, SECRET_KEY, FRONTEND_URL, CORS_
 docker compose build
 docker compose up -d
 docker compose ps
-# optional demo dataset (staging only):
-docker compose exec api python -m scripts.seed_demo_data
-# first owner account (prompts for a password):
-docker compose exec api python -m scripts.create_owner --email you@example.com
+# first owner account + first workspace (prompts for a password):
+docker compose exec api python -m scripts.create_owner --email you@eko.co.in --create-workspace "Eko India"
 ```
+
+### First-time setup on a server (empty production database)
+
+Deploys only run migrations; they never load data. Demo data must never reach production, so a fresh production
+database has **no workspace at all**. Create the first, real, empty workspace together with its Owner account:
+
+```bash
+docker compose exec api python -m scripts.create_owner --email you@eko.co.in --create-workspace "Eko India"
+```
+
+- The command prompts twice for the Owner's password (hidden). For automation, set `SOCIALBOARD_OWNER_PASSWORD` in the
+  container environment instead; the password is never a command-line argument.
+- It creates workspace `ws-eko-india` (change the id with `--workspace <id>`) with `is_demo = false`, plan
+  "Standard", time zone Asia/Kolkata and currency INR. The reporting period is the current month, the baseline is the
+  previous month, and the sync label is "Never synced". It also creates a Settings row with neutral defaults (AI off,
+  digest off, no default Instagram account yet) and the Owner membership.
+- The output names the workspace the account was attached to, e.g.
+  `Owner ready: you@eko.co.in -> workspace 'Eko India' [ws-eko-india] (created now, empty) …`.
+- Everything happens in one transaction: if any step fails (for example a weak password), nothing is written.
+- Running it again with the same id does not touch the workspace. It only resets that Owner's password.
+- Without `--create-workspace`, a missing workspace is an error that prints the command to run.
+- Then sign in at `FRONTEND_URL`, connect Instagram and Facebook in Settings, and invite the team from
+  Settings → Workspace & Team. Lists and the dashboard stay empty until the first sync.
+
+**Staging only:** to look around with sample data instead, load the demo dataset with
+`docker compose exec api python -m scripts.seed_demo_data` (it creates `ws-eko-india` with `is_demo = true`). Then
+link an owner with `docker compose exec api python -m scripts.create_owner --email you@eko.co.in` (no
+`--create-workspace`). Never run the seed against production.
 
 **Startup refusals.** The API refuses to start in production if any of these hold:
 

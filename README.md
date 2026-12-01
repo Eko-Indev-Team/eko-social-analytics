@@ -19,6 +19,14 @@ After the one-time Rainbow server bootstrap, set the repository variable `PRODUC
 
 The server keeps production configuration in `/srv/apps/eko-social-analytics/.env`; it is never committed. The wrapper allocates a free loopback web port, runs the Compose migration and services, checks `/healthz` and internal `/ready`, updates the `/eko-social-analytics/` Nginx route and restores the previous release if verification fails.
 
+First deployment on an empty database: create the workspace and its Owner once, from the release directory on the server:
+
+```bash
+docker compose exec api python -m scripts.create_owner --email you@eko.co.in --create-workspace "Eko India"
+```
+
+It asks for the password at a hidden prompt. Later runs with the same email only reset that Owner's password.
+
 For the one-time root/admin installation, see [`deploy/server/bootstrap-rainbow.sh`](deploy/server/bootstrap-rainbow.sh). Only `web` is reachable through the reverse proxy; API, PostgreSQL and Redis remain on the private Compose network. Details: [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
 ## Repository layout
