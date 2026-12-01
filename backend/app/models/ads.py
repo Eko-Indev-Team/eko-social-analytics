@@ -31,6 +31,8 @@ SYNC_KINDS = ("meta", "signups")
 SYNC_STATUSES = ("queued", "running", "succeeded", "failed")
 ACTIVE_SYNC_STATUSES = ("queued", "running")
 QUALIFICATION_STATUSES = ("sbi_strong", "esaf_strong", "esaf_pitch", "needs_info", "not_qualified")
+PLATFORMS = ("facebook", "instagram", "both")
+LEAD_PLATFORMS = ("facebook", "instagram")
 QUALIFICATION_CHECK = "qualification_status IN ('sbi_strong', 'esaf_strong', 'esaf_pitch', 'needs_info', 'not_qualified')"
 
 
@@ -99,6 +101,7 @@ class AdsLead(WorkspaceOwned, TimestampMixin, Base):
         CheckConstraint("esaf_response IS NULL OR esaf_response IN ('yes', 'no')", name="esaf_values"),
         CheckConstraint("esaf_response_source IS NULL OR esaf_response_source IN ('form', 'staff')", name="esaf_source_values"),
         CheckConstraint(QUALIFICATION_CHECK, name="qualification_values"),
+        CheckConstraint("platform IS NULL OR platform IN ('facebook', 'instagram')", name="platform_values"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
@@ -125,6 +128,8 @@ class AdsLead(WorkspaceOwned, TimestampMixin, Base):
     # "form" (lead-form answer) or "staff" (set after a call; wins over the form and survives syncs).
     esaf_response_source: Mapped[str | None] = mapped_column(String(8))
     qualification_status: Mapped[str] = mapped_column(String(16), server_default="needs_info", index=True)
+    # Where the lead form was filled in, from Meta's lead ``platform`` field (fb → facebook, ig → instagram); NULL = not said.
+    platform: Mapped[str | None] = mapped_column(String(16))
 
 
 class AdsCreative(WorkspaceOwned, TimestampMixin, Base):
@@ -266,10 +271,15 @@ class AdsStudioDraft(WorkspaceOwned, TimestampMixin, Base):
     __table_args__ = (
         CheckConstraint("mode IN ('dry_run', 'live')", name="mode_values"),
         CheckConstraint("status IN ('draft', 'built', 'active', 'failed')", name="status_values"),
+        CheckConstraint("platform IN ('facebook', 'instagram', 'both')", name="platform_values"),
         Index("ix_ads_studio_drafts_workspace_created", "workspace_id", "created_at"),
     )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    # Where the ad runs: 'facebook' | 'instagram' | 'both' (Meta publisher_platforms).
+    platform: Mapped[str] = mapped_column(String(16), server_default="both")
+    # The SocialBoard campaign this ad belongs to (unified campaign flow), if any.
+    campaign_id: Mapped[str | None] = mapped_column(ForeignKey("campaigns.id", ondelete="SET NULL"), index=True)
     brief: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
     copy: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
     targeting: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))

@@ -10,6 +10,7 @@ import { Icon } from '@/components/ui/Icon';
 import { InfoTip } from '@/components/ui/InfoTip';
 import { Avatar } from '@/components/ui/Misc';
 import { Drawer } from '@/components/ui/Overlay';
+import { LeadPlatformChip } from '@/components/ui/Platform';
 import { EmptyState, Skeleton } from '@/components/ui/States';
 import { useToast } from '@/components/ui/Toast';
 import { useMutation } from '@/hooks/useMutation';
@@ -38,6 +39,7 @@ export function LeadDrawer({ open, leadId, lead, loading, onClose }: { open: boo
         <span className="flex items-center gap-2">
           <Icon name="contact_page" className="text-primary-container" />
           {t('Lead')}
+          <LeadPlatformChip platform="instagram" />
         </span>
       }
     >

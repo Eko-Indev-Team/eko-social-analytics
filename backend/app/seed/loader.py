@@ -137,7 +137,8 @@ def seed_demo_data(session: Session, data: dict[str, Any] | None = None, *, rese
     spend = data["campaignBoostSpendInr"]
     w.upsert(m.Campaign, [{
         **demo, "id": c["id"], "code": c["code"], "name": c["name"], "objective": c["objective"], "focus": c["focus"], "status": c["status"],
-        "start_date": _date(c["startDate"]), "end_date": _date(c["endDate"]), "account_id": c["accountId"],
+        "start_date": _date(c["startDate"]), "end_date": _date(c["endDate"]), "platform": c.get("platform", "instagram"),
+        "account_id": c.get("accountId"),
         "creatives_count": c["creativesCount"], "creatives_note": c.get("creativesNote"), "thumbnail_url": c.get("thumbnailUrl"),
         "thumbnail_type": c.get("thumbnailType"), "owner": c["owner"], "budget_inr": c.get("budgetInr"), "lead_goal": c.get("leadGoal"),
         "primary_age_group": c.get("primaryAgeGroup"), "target_regions": c["targetRegions"], "hashtags": c["hashtags"],

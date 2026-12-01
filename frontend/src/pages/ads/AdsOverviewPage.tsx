@@ -105,8 +105,8 @@ export default function AdsOverviewPage() {
             </Card>
             <div className="flex flex-wrap gap-3 text-body-sm">
               <span className="text-text-secondary">{t('See the detail:')}</span>
-              <Link className="text-primary hover:underline" to="/ads/leads">
-                {t('Ad leads')}
+              <Link className="text-primary hover:underline" to="/leads?origin=ad_form">
+                {t('Ad form leads')}
               </Link>
               <Link className="text-primary hover:underline" to="/ads/signups">
                 {t('Website signups')}

@@ -16,19 +16,32 @@ export interface NavSection {
 
 export const mainNav: NavSection[] = [
   {
+    // Facebook + Instagram together: campaigns (organic plans and Meta ads in one flow), all leads, all comments.
     label: msg('Main'),
     items: [
       { label: msg('Dashboard'), to: '/dashboard', icon: 'dashboard' },
       { label: msg('Campaigns'), to: '/campaigns', icon: 'campaign' },
-      { label: msg('Content'), to: '/content', icon: 'movie' },
-      { label: msg('Publish'), to: '/instagram/publish', icon: 'send' },
-      { label: msg('Audience'), to: '/audience', icon: 'group' },
-      { label: msg('Comments'), to: '/comments', icon: 'chat_bubble', badge: { kind: 'count', key: 'comments' } },
       { label: msg('Leads'), to: '/leads', icon: 'contact_page', badge: { kind: 'count', key: 'leads' } },
+      { label: msg('Comments'), to: '/comments', icon: 'chat_bubble', badge: { kind: 'count', key: 'comments' } },
     ],
   },
   {
-    // One tile for the whole Ads module; the Ads pages switch between themselves with tabs (features/ads/AdsTabs).
+    label: msg('Facebook'),
+    items: [
+      { label: msg('Facebook Page'), to: '/facebook', icon: 'thumb_up' },
+      { label: msg('Facebook posts'), to: '/facebook/posts', icon: 'post_add' },
+    ],
+  },
+  {
+    label: msg('Instagram'),
+    items: [
+      { label: msg('Content'), to: '/content', icon: 'movie' },
+      { label: msg('Publish'), to: '/instagram/publish', icon: 'send' },
+      { label: msg('Audience'), to: '/audience', icon: 'group' },
+    ],
+  },
+  {
+    // One tile for the Meta ads reports (spend, performance, experiments, sign-ups); creating ads lives in Campaigns.
     label: msg('Ads'),
     items: [{ label: msg('Ads'), to: '/ads', icon: 'ads_click' }],
   },

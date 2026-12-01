@@ -37,6 +37,8 @@ YES_VALUES = ("yes", "y", "हाँ", "हां", "ha")
 LEAD_FORM_OBJECTIVES = ("LEAD_GENERATION", "OUTCOME_LEADS")
 WEBSITE_OBJECTIVES = ("LINK_CLICKS", "OUTCOME_TRAFFIC")
 _PINCODE_RE = re.compile(r"\b(\d{6})\b")
+# ``platform`` = where the form was filled in ("fb" / "ig"), mapped by ``lead_platform``.
+LEAD_FIELDS = "id,created_time,field_data,platform"
 
 CATEGORY_LABELS = {
     "interests": "Interests",
@@ -380,23 +382,41 @@ def find_education_answer(answers: dict, markers: Markers) -> str | None:
     return value
 
 
-def qualify_lead(lead: dict, targeted: set[str], markers: Markers, *, staff_esaf: str | None = None) -> None:
+LEAD_PLATFORMS = {"fb": "facebook", "facebook": "facebook", "ig": "instagram", "instagram": "instagram"}
+
+
+def lead_platform(value: object) -> str | None:
+    """Meta lead ``platform`` field (``fb`` / ``ig``) → 'facebook' / 'instagram'; anything else → None (Meta did not say)."""
+    return LEAD_PLATFORMS.get(str(value or "").strip().lower())
+
+
+def _labelled_answer(answers: dict, field_labels: dict[str, str] | None, field: str) -> str | None:
+    """Answer of the question a Studio lead form asked for ``field`` (exact label), if that form is known."""
+    label = (field_labels or {}).get(field)
+    return answers.get(label) if label and label in answers else None
+
+
+def qualify_lead(lead: dict, targeted: set[str], markers: Markers, *, staff_esaf: str | None = None,
+                 field_labels: dict[str, str] | None = None) -> None:
     """Final qualification (product-owner rules, ``app.services.qualification``). Keeps AdMarketer's
     ``pincode_qualified`` (stage 1, a bool) for the reports and adds the new status fields. ``qualified`` is now
     ``qualification_status in {sbi_strong, esaf_strong}`` and ``passes_screening_questions`` = can_invest AND education_ok.
-    A staff-set ESAF answer (``staff_esaf``) wins over the lead-form answer."""
+    A staff-set ESAF answer (``staff_esaf``) wins over the lead-form answer. ``field_labels`` (Ad Studio lead forms: qualification
+    field → the label SocialBoard gave that question) is read first, then the configured label markers."""
     answers = lead.get("answers", {}) or {}
     pin = lead.get("submitted_pincode")
     lead["pincode_qualified"] = bool(pin and targeted and pin in targeted)
     # Unknown pincode (none typed, or no targeted list to check against) → None, not a mismatch.
     pincode_match = None if not pin or not targeted else pin in targeted
-    education_answer = find_education_answer(answers, markers)
+    education_answer = _labelled_answer(answers, field_labels, "education") or find_education_answer(answers, markers)
     education_level, education_ok = q.parse_education(education_answer)
-    can_invest = q.yes_no(find_answer(answers, markers.investment))
+    invest_answer = _labelled_answer(answers, field_labels, "can_invest")
+    can_invest = q.yes_no(invest_answer if invest_answer is not None else find_answer(answers, markers.investment))
     if staff_esaf in ("yes", "no"):
         esaf, source = staff_esaf, "staff"
     else:
-        esaf = q.esaf_value(find_answer(answers, markers.esaf))
+        esaf_answer = _labelled_answer(answers, field_labels, "esaf")
+        esaf = q.esaf_value(esaf_answer if esaf_answer is not None else find_answer(answers, markers.esaf))
         source = "form" if esaf else None
     status, reasons = q.qualify_lead(pincode_match, education_ok, can_invest, esaf)
     lead.update({
@@ -479,7 +499,7 @@ class AdsFetcher:
     def leads(self, form_id: str) -> list[dict]:
         """Every lead ever submitted to the form (all pages)."""
         leads: list[dict] = []
-        params: dict[str, Any] = {"fields": "id,created_time,field_data", "limit": 100}
+        params: dict[str, Any] = {"fields": LEAD_FIELDS, "limit": 100}
         while True:
             data = self.client.get(f"{form_id}/leads", params)
             leads.extend(data.get("data", []))
@@ -487,7 +507,7 @@ class AdsFetcher:
             after = paging.get("cursors", {}).get("after")
             if not paging.get("next") or not after:
                 break
-            params = {"fields": "id,created_time,field_data", "limit": 100, "after": after}
+            params = {"fields": LEAD_FIELDS, "limit": 100, "after": after}
         return leads
 
     def readable_leads(self, form_id: str) -> list[dict] | None:
@@ -506,7 +526,8 @@ class AdsFetcher:
             for fld in lead.get("field_data", []):
                 label = questions.get(fld["name"], fld["name"])
                 answers[label] = ", ".join(fld.get("values", []))
-            out.append({"id": lead["id"], "created_time": lead.get("created_time"), "answers": answers, "_form_id": form_id})
+            out.append({"id": lead["id"], "created_time": lead.get("created_time"), "answers": answers, "_form_id": form_id,
+                        "platform": lead_platform(lead.get("platform"))})
         out.sort(key=lambda lead: lead.get("created_time") or "", reverse=True)
         return out
 

@@ -74,7 +74,8 @@ describe('auth in api mode', () => {
     expect(await screen.findByRole('heading', { name: /sign in to socialboard/i })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/login');
     expect(router.state.location.search).toContain('next=%2Fleads');
-    expect(paths(fetchMock)).toEqual(['/auth/me']);
+    // The sign-in page only asks which sign-in methods exist (public); nothing protected is fetched.
+    expect(paths(fetchMock).filter((p) => p !== '/auth/providers')).toEqual(['/auth/me']);
   });
 
   it('signs in, returns to the requested page and sends the CSRF token on mutations', async () => {

@@ -188,20 +188,57 @@ def _metrics_out(m: CampaignMetrics | None) -> s.CampaignMetricsOut | None:
                                 shares=m.shares, saves=m.saves, leads=m.leads, conversion_rate=num(m.conversion_rate))
 
 
-def campaign_out(c: Campaign) -> s.CampaignOut:
+def campaign_ad_splits(db: Session, campaign_ids: list[str] | None = None) -> dict[str, dict]:
+    """SocialBoard campaign id → Facebook / Instagram split of the Meta ads its live Ad Studio drafts created (only campaigns
+    with at least one synced ad)."""
+    from app.models import AdsMetaAd, AdsStudioDraft
+    from app.services.ads import platform_split
+
+    query = select(AdsStudioDraft.campaign_id, AdsStudioDraft.meta_ids).where(AdsStudioDraft.mode == "live", AdsStudioDraft.campaign_id.is_not(None))
+    if campaign_ids is not None:
+        query = query.where(AdsStudioDraft.campaign_id.in_(campaign_ids))
+    meta_campaigns: dict[str, set[str]] = {}
+    for campaign_id, meta_ids in db.execute(query):
+        if (meta_ids or {}).get("campaign_id"):
+            meta_campaigns.setdefault(campaign_id, set()).add(str(meta_ids["campaign_id"]))
+    if not meta_campaigns:
+        return {}
+    wanted = set().union(*meta_campaigns.values())
+    ads = list(db.execute(select(AdsMetaAd.ad_id, AdsMetaAd.campaign_id, AdsMetaAd.breakdowns).where(AdsMetaAd.campaign_id.in_(wanted))))
+    if not ads:
+        return {}
+    leads = platform_split.lead_counts(db, [a.ad_id for a in ads])
+    out = {}
+    for campaign_id, metas in meta_campaigns.items():
+        mine = [(a.ad_id, a.breakdowns) for a in ads if a.campaign_id in metas]
+        if mine:
+            out[campaign_id] = platform_split.split(mine, leads)
+    return out
+
+
+def campaign_out(c: Campaign, ads_by_platform: dict | None = None) -> s.CampaignOut:
     by_period = {m.period: m for m in c.metrics}
     return s.CampaignOut(
         id=c.id, code=c.code, name=c.name, objective=ev(c.objective), focus=c.focus, status=ev(c.status),
-        start_date=iso_date(c.start_date), end_date=iso_date(c.end_date), account_id=c.account_id, creatives_count=c.creatives_count,
+        start_date=iso_date(c.start_date), end_date=iso_date(c.end_date), platform=c.platform or "instagram", account_id=c.account_id,
+        studio_draft_id=c.studio_draft_id, creatives_count=c.creatives_count,
         creatives_note=c.creatives_note, thumbnail_url=c.thumbnail_url, thumbnail_type=ev(c.thumbnail_type) if c.thumbnail_type else None,
         owner=c.owner, budget_inr=c.budget_inr, lead_goal=c.lead_goal, primary_age_group=c.primary_age_group,
         target_regions=c.target_regions, hashtags=c.hashtags, metrics=_metrics_out(by_period.get(MetricPeriod.current)),
         baseline=_metrics_out(by_period.get(MetricPeriod.baseline)), health=ev(c.health) if c.health else None,
+        ads_by_platform=ads_by_platform,
     )
 
 
-def list_campaigns(db: Session, *, status: str | None = None, objective: str | None = None, account_id: str | None = None, q: str | None = None) -> list[s.CampaignOut]:
+PLATFORM_FILTERS = {"facebook": ("facebook", "both"), "instagram": ("instagram", "both"), "both": ("both",)}
+
+
+def list_campaigns(db: Session, *, status: str | None = None, objective: str | None = None, account_id: str | None = None, q: str | None = None,
+                   platform: str | None = None) -> list[s.CampaignOut]:
+    """``platform``: facebook / instagram also match 'both' campaigns; 'both' matches only 'both'; None / 'all' = no filter."""
     query = select(Campaign).options(selectinload(Campaign.metrics)).order_by(Campaign.position, Campaign.created_at)
+    if platform in PLATFORM_FILTERS:
+        query = query.where(Campaign.platform.in_(PLATFORM_FILTERS[platform]))
     if status:
         query = query.where(Campaign.status == status)
     if objective:
@@ -211,7 +248,9 @@ def list_campaigns(db: Session, *, status: str | None = None, objective: str | N
     if q:
         like = f"%{q.strip()}%"
         query = query.where(or_(Campaign.name.ilike(like), Campaign.code.ilike(like)))
-    return [campaign_out(c) for c in db.scalars(query)]
+    rows = list(db.scalars(query))
+    splits = campaign_ad_splits(db) if rows else {}
+    return [campaign_out(c, splits.get(c.id)) for c in rows]
 
 
 def _get_campaign(db: Session, campaign_id: str) -> Campaign:
@@ -222,7 +261,7 @@ def _get_campaign(db: Session, campaign_id: str) -> Campaign:
 
 
 def get_campaign(db: Session, campaign_id: str) -> s.CampaignOut:
-    return campaign_out(_get_campaign(db, campaign_id))
+    return campaign_out(_get_campaign(db, campaign_id), campaign_ad_splits(db, [campaign_id]).get(campaign_id))
 
 
 def campaign_detail(db: Session, campaign_id: str) -> s.CampaignDetailExtrasOut | None:
@@ -262,34 +301,69 @@ CAMPAIGN_TRANSITIONS: dict[str, frozenset[str]] = {
     "completed": frozenset(),
 }
 CAMPAIGN_FIELD_LABELS = {
-    "name": "Name", "objective": "Objective", "start_date": "Start date", "end_date": "End date", "account_id": "Instagram account",
+    "name": "Name", "objective": "Objective", "start_date": "Start date", "end_date": "End date", "platform": "Platform",
+    "account_id": "Instagram account", "studio_draft_id": "Ad Studio draft",
     "target_regions": "Target regions", "hashtags": "Hashtags", "budget_inr": "Budget (INR)", "lead_goal": "Lead goal",
     "primary_age_group": "Primary age group", "status": "Status",
 }
 EDITABLE_CAMPAIGN_FIELDS = tuple(k for k in CAMPAIGN_FIELD_LABELS if k != "status")
 
 
-def create_campaign(db: Session, body: CampaignCreateIn) -> s.CampaignOut:
-    account = get_account(db, body.account_id)
+PLATFORM_LABELS = {"facebook": "Facebook", "instagram": "Instagram", "both": "Facebook + Instagram"}
+
+
+def _campaign_account(db: Session, platform: str, account_id: str | None) -> str | None:
+    """Instagram / Both campaigns need a connected Instagram account; a Facebook-only campaign has none (any id is ignored)."""
+    if platform == "facebook":
+        return None
+    if not account_id:
+        raise UnprocessableError("Choose the Instagram account for an Instagram or Facebook + Instagram campaign.", details={"field": "accountId"})
+    account = get_account(db, account_id)
     if ev(account.status) != "connected":
         raise UnprocessableError("Campaigns can only be planned for an account whose status is 'connected'", details={"accountId": account.id})
+    return account.id
+
+
+def _link_draft(db: Session, campaign: Campaign, draft_id: str | None) -> None:
+    """Point the campaign at an Ad Studio draft (and the draft back at the campaign). None unlinks."""
+    from app.models import AdsStudioDraft
+
+    if campaign.studio_draft_id and campaign.studio_draft_id != draft_id:
+        old = db.get(AdsStudioDraft, campaign.studio_draft_id)
+        if old is not None and old.campaign_id == campaign.id:
+            old.campaign_id = None
+    if draft_id is None:
+        campaign.studio_draft_id = None
+        return
+    draft = db.get(AdsStudioDraft, draft_id)
+    if draft is None:
+        raise UnprocessableError("That Ad Studio draft does not exist in this workspace.", details={"field": "studioDraftId"})
+    campaign.studio_draft_id = draft.id
+    draft.campaign_id = campaign.id
+
+
+def create_campaign(db: Session, body: CampaignCreateIn) -> s.CampaignOut:
+    account_id = _campaign_account(db, body.platform, body.account_id)
     campaign = Campaign(
         id=f"cmp-{secrets.token_hex(4)}", code=_next_campaign_code(db), name=body.name.strip(), objective=body.objective,
         focus=body.objective, status=body.status, start_date=date.fromisoformat(body.start_date) if body.start_date else None,
-        end_date=date.fromisoformat(body.end_date) if body.end_date else None, account_id=account.id, creatives_count=0,
+        end_date=date.fromisoformat(body.end_date) if body.end_date else None, platform=body.platform, account_id=account_id, creatives_count=0,
         creatives_note="Draft — no creatives yet" if body.status == "draft" else "Awaiting creatives", owner=session_member(db).name,
         budget_inr=body.budget_inr, lead_goal=body.lead_goal, primary_age_group=body.primary_age_group,
         target_regions=body.target_regions, hashtags=body.hashtags, health=None, position=next_position_first(db, Campaign.position),
     )
     db.add(campaign)
     db.flush()
+    if body.studio_draft_id:
+        _link_draft(db, campaign, body.studio_draft_id)
+        db.flush()
     db.refresh(campaign)
     record_user_change(
         db, category="campaigns", kind="Campaign Created", icon="campaign", title="Campaign Created",
-        summary=f"Created {campaign.code} \"{campaign.name}\" as {body.status}.", target_label=campaign.code,
+        summary=f"Created {campaign.code} \"{campaign.name}\" ({PLATFORM_LABELS[body.platform]}) as {body.status}.", target_label=campaign.code,
         target_to=f"/campaigns/{campaign.id}", module="Campaigns", account_id=campaign.account_id,
-        payload={"type": "CAMPAIGN_CREATED", "campaign_id": campaign.id, "status": body.status},
-        narrative_suffix="Saved in SocialBoard only — nothing was published to Instagram.",
+        payload={"type": "CAMPAIGN_CREATED", "campaign_id": campaign.id, "status": body.status, "platform": body.platform},
+        narrative_suffix="Saved in SocialBoard only — nothing was published to Facebook or Instagram.",
     )
     return campaign_out(campaign)
 
@@ -311,16 +385,36 @@ def _check_transition(campaign: Campaign, target: str) -> None:
 def update_campaign(db: Session, campaign_id: str, body: CampaignPatchIn) -> s.CampaignOut:
     campaign = _get_campaign(db, campaign_id)
     patch = body.model_dump(exclude_unset=True)
-    for key in ("name", "objective", "account_id", "target_regions", "hashtags", "status"):
+    for key in ("name", "objective", "platform", "target_regions", "hashtags", "status"):
         if key in patch and patch[key] is None:
             raise UnprocessableError(f"{key} cannot be null", details={"field": key})
     for key in ("start_date", "end_date"):
         if key in patch:
             patch[key] = date.fromisoformat(patch[key]) if patch[key] else None
-    if "account_id" in patch and patch["account_id"] != campaign.account_id:
-        get_account(db, patch["account_id"])
-        if ev(campaign.status) not in ("draft", "scheduled"):
-            raise ConflictError("The Instagram account can only be changed before a campaign starts.", details={"status": ev(campaign.status)})
+    for key in ("platform", "account_id", "studio_draft_id"):
+        if key in patch and patch[key] == getattr(campaign, key):
+            patch.pop(key)  # unchanged: no audit noise
+    platform = patch.get("platform", campaign.platform or "instagram")
+    if ("platform" in patch or "account_id" in patch) and ev(campaign.status) not in ("draft", "scheduled"):
+        raise ConflictError("The platform and Instagram account can only be changed before a campaign starts.", details={"status": ev(campaign.status)})
+    if platform == "facebook":
+        # A Facebook-only campaign has no Instagram account (any id sent is ignored).
+        if campaign.account_id is not None:
+            patch["account_id"] = None
+        else:
+            patch.pop("account_id", None)
+    elif "account_id" in patch or "platform" in patch:
+        wanted = patch.get("account_id", campaign.account_id)
+        if not wanted:
+            raise UnprocessableError("Choose the Instagram account for an Instagram or Facebook + Instagram campaign.", details={"field": "accountId"})
+        if "account_id" in patch:
+            get_account(db, wanted)
+    if "studio_draft_id" in patch:
+        before_draft = campaign.studio_draft_id
+        _link_draft(db, campaign, patch["studio_draft_id"])
+        campaign.studio_draft_id = before_draft  # assigned (and diffed) with the other fields below
+    if not patch:
+        return campaign_out(campaign)
 
     before = {k: getattr(campaign, k) for k in patch}
     # Only explicitly editable fields are assigned (no mass assignment).

@@ -3,6 +3,7 @@ import { KpiCard } from '@/components/ui/KpiCard';
 import { Skeleton } from '@/components/ui/States';
 import type { AdsSummary } from '@/types/ads';
 import { formatCount, formatInr, formatInrPrecise } from './adsFormat';
+import { SpentSplitLine } from './PlatformCostComparison';
 
 /** Ads dashboard number tiles. */
 export function AdsKpis({ summary }: { summary: AdsSummary }) {
@@ -11,11 +12,16 @@ export function AdsKpis({ summary }: { summary: AdsSummary }) {
   return (
     <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
       <KpiCard
-        label="Money spent"
+        label="Total spent"
         icon="payments"
         tone="gold"
         value={formatInr(summary.spend)}
-        footnote={t('{active} of {total} ads running', { active: summary.activeAdCount, total: summary.adCount })}
+        footnote={
+          <span className="flex flex-col gap-0.5">
+            {summary.byPlatform && <SpentSplitLine facebook={summary.byPlatform.facebook.spend} instagram={summary.byPlatform.instagram.spend} />}
+            <span>{t('{active} of {total} ads running', { active: summary.activeAdCount, total: summary.adCount })}</span>
+          </span>
+        }
       />
       <KpiCard label="Leads" icon="contact_page" tone="teal" value={formatCount(summary.leads)} hint="People who filled the form in an ad." footnote={t('{count} website signups', { count: formatCount(summary.websiteSignups) })} />
       <KpiCard
@@ -27,9 +33,10 @@ export function AdsKpis({ summary }: { summary: AdsSummary }) {
         footnote={t('SBI {sbi} · ESAF {esaf}', { sbi: summary.qualificationCounts.sbi_strong, esaf: summary.qualificationCounts.esaf_strong })}
       />
       <KpiCard
-        label="Cost per lead"
+        label="Cost per ad lead"
         icon="price_check"
         tone="ai"
+        hint="Only ad leads count, because that is where the money is spent: total spent on ads divided by ad leads. Comment and DM leads are free."
         value={formatInrPrecise(summary.costPerLead)}
         footnote={t('{cost} per strong lead', { cost: formatInrPrecise(summary.costPerQualifiedLead) })}
       />

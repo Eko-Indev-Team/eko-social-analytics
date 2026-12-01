@@ -2,13 +2,17 @@ import { campaignDetailExtras } from '@/data/campaignDetail';
 import { campaigns } from '@/data/campaigns';
 import { fromSource, mutateSource, NotFoundError } from '@/lib/api/source';
 import type { Campaign, CampaignObjective, CampaignStatus } from '@/types/domain';
+import { matchesPlatform, type Platform, type PlatformFilter } from '@/types/platform';
 
 export interface NewCampaignInput {
   name: string;
   objective: CampaignObjective;
   startDate: string;
   endDate: string;
-  accountId: string;
+  /** Facebook / Instagram / Both. */
+  platform: Platform;
+  /** Instagram account; null for a Facebook-only campaign. */
+  accountId: string | null;
   targetRegions: string[];
   hashtags: string[];
   budgetInr?: number;
@@ -20,7 +24,7 @@ export interface NewCampaignInput {
 
 /** Editable campaign fields (Edit Campaign modal). Status changes go through `setStatus`. */
 export type CampaignUpdateInput = Partial<
-  Pick<Campaign, 'name' | 'objective' | 'startDate' | 'endDate' | 'accountId' | 'targetRegions' | 'hashtags' | 'budgetInr' | 'leadGoal' | 'primaryAgeGroup'>
+  Pick<Campaign, 'name' | 'objective' | 'startDate' | 'endDate' | 'platform' | 'accountId' | 'targetRegions' | 'hashtags' | 'budgetInr' | 'leadGoal' | 'primaryAgeGroup'>
 >;
 
 /**
@@ -44,8 +48,16 @@ function assertTransition(campaign: Campaign, to: CampaignStatus) {
 /** In-memory store so prototype edits (create, pause, resume) persist for the session. */
 const store: Campaign[] = structuredClone(campaigns);
 
+/** Demo mode: remembers the Ad Studio draft made for a campaign in the New campaign flow (the API links it on draft create). */
+export function linkDemoCampaignDraft(campaignId: string, draftId: string) {
+  const found = store.find((c) => c.id === campaignId);
+  if (found) found.studioDraftId = draftId;
+}
+
 export const campaignService = {
-  list: () => fromSource(() => store, '/campaigns'),
+  /** All campaigns, or only those on one platform (`both` campaigns match Facebook and Instagram, as in the API). */
+  list: (platform: PlatformFilter = 'all') =>
+    fromSource(() => store.filter((c) => matchesPlatform(c.platform, platform)), platform === 'all' ? '/campaigns' : `/campaigns?platform=${platform}`),
 
   get: (id: string) =>
     fromSource(() => {
@@ -67,7 +79,9 @@ export const campaignService = {
           status: input.status,
           startDate: input.startDate || null,
           endDate: input.endDate || null,
-          accountId: input.accountId,
+          platform: input.platform,
+          accountId: input.platform === 'facebook' ? null : input.accountId,
+          studioDraftId: null,
           creativesCount: 0,
           creativesNote: input.status === 'draft' ? 'Draft — no creatives yet' : 'Awaiting creatives',
           owner: 'Mansi Kanchan',

@@ -1,0 +1,216 @@
+import { useState } from 'react';
+import { Pagination, TableShell, Td, Th, Tr } from '@/components/tables/DataTable';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { CardHeader } from '@/components/ui/Card';
+import { SegmentedControl } from '@/components/ui/Controls';
+import { Icon } from '@/components/ui/Icon';
+import { Modal } from '@/components/ui/Overlay';
+import { EmptyState, ErrorState, QueryState, Skeleton } from '@/components/ui/States';
+import { useToast } from '@/components/ui/Toast';
+import { useMutation } from '@/hooks/useMutation';
+import { useQuery } from '@/hooks/useQuery';
+import { msg, useT } from '@/i18n/I18nContext';
+import { isDemoMode } from '@/lib/config';
+import { formatCompact } from '@/lib/format';
+import { facebookService } from '@/services/facebook';
+import type { FacebookPage, FacebookPost, FacebookPostFilter } from '@/types/facebook';
+import { formatFbDateTime, postStatusMeta, refreshOnPageStateError } from './facebookMeta';
+
+const FILTERS: Array<{ value: FacebookPostFilter; label: string }> = [
+  { value: 'all', label: msg('All') },
+  { value: 'published', label: msg('Published') },
+  { value: 'scheduled', label: msg('Scheduled') },
+];
+
+const TYPE_ICON: Record<string, string> = {
+  photo: 'image',
+  link: 'link',
+  video: 'movie',
+  status: 'notes',
+};
+
+/** Posts on the Page with their numbers, a status filter and delete (with a confirmation). */
+export function FacebookPostsTable({ page, canDelete }: { page: FacebookPage; canDelete: boolean }) {
+  const t = useT();
+  const toast = useToast();
+  const [filter, setFilter] = useState<FacebookPostFilter>('all');
+  const [pageNo, setPageNo] = useState(1);
+  const [toDelete, setToDelete] = useState<FacebookPost | null>(null);
+  const q = useQuery(`facebook:posts:${page.id}:${filter}:${pageNo}`, () => facebookService.posts(page.id, filter, pageNo), {
+    isEmpty: (d) => d.items.length === 0,
+  });
+
+  const del = useMutation((id: string) => facebookService.deletePost(id), {
+    invalidate: ['facebook:posts', 'facebook:summary'],
+    onSuccess: () => {
+      setToDelete(null);
+      toast({
+        tone: isDemoMode ? 'demo' : 'success',
+        title: t('Post deleted'),
+        description: isDemoMode ? t('Removed from the sample data only.') : t('It was removed from the Facebook Page.'),
+      });
+    },
+    onError: (e) => {
+      refreshOnPageStateError(e);
+      setToDelete(null);
+      toast({
+        tone: 'error',
+        title: t('Could not delete the post'),
+        description: e.message,
+      });
+    },
+  });
+
+  return (
+    <section className="bg-surface-card border border-border-strong rounded-xl shadow-card" aria-labelledby="fb-posts-title">
+      <div className="p-5 pb-4">
+        <CardHeader
+          title={<span id="fb-posts-title">{t('Posts')}</span>}
+          subtitle={t('Numbers are updated by the background sync.')}
+          actions={
+            <SegmentedControl
+              ariaLabel={t('Show posts')}
+              value={filter}
+              onChange={(v) => (setFilter(v), setPageNo(1))}
+              options={FILTERS.map((f) => ({
+                value: f.value,
+                label: t(f.label),
+              }))}
+            />
+          }
+        />
+      </div>
+      <QueryState
+        query={q}
+        loading={<Skeleton className="h-64 mx-5 mb-5" />}
+        empty={
+          <div className="px-5 pb-5">
+            <EmptyState
+              icon="article"
+              title={filter === 'scheduled' ? t('No scheduled posts') : t('No posts yet')}
+              description={t('Write one with the form on this page.')}
+              className="py-8"
+            />
+          </div>
+        }
+        error={(err, retry) => (
+          <div className="px-5 pb-5">
+            <ErrorState title={t('Could not load posts')} error={err} onRetry={retry} />
+          </div>
+        )}
+      >
+        {(d) => {
+          const pageCount = Math.max(1, Math.ceil(d.total / d.pageSize));
+          return (
+            <>
+              <TableShell>
+                <thead>
+                  <tr>
+                    <Th className="px-5">{t('Post')}</Th>
+                    <Th>{t('Status')}</Th>
+                    <Th>{t('Date')}</Th>
+                    <Th align="right">{t('Reach')}</Th>
+                    <Th align="right">{t('Engaged')}</Th>
+                    <Th align="right">{t('Reactions')}</Th>
+                    <Th align="right">{t('Comments')}</Th>
+                    <Th align="right">{t('Shares')}</Th>
+                    <Th className="px-5" align="right">
+                      <span className="sr-only">{t('Actions')}</span>
+                    </Th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {d.items.map((p) => {
+                    const meta = postStatusMeta[p.status];
+                    return (
+                      <Tr key={p.id}>
+                        <Td className="px-5 max-w-[26rem] whitespace-normal">
+                          <div className="flex items-start gap-2">
+                            <Icon name={TYPE_ICON[p.type ?? ''] ?? 'notes'} className="text-[1rem] text-text-tertiary mt-0.5 shrink-0" />
+                            <span className="line-clamp-2">{p.message ?? t('(no text)')}</span>
+                          </div>
+                        </Td>
+                        <Td>
+                          <Badge tone={meta.tone} icon={meta.icon}>
+                            {t(meta.label)}
+                          </Badge>
+                        </Td>
+                        <Td className="whitespace-nowrap text-text-secondary">
+                          {formatFbDateTime(p.status === 'scheduled' ? p.scheduledPublishTime : p.createdTime)}
+                        </Td>
+                        <Td align="right">{formatCompact(p.reach)}</Td>
+                        <Td align="right">{formatCompact(p.engagedUsers)}</Td>
+                        <Td align="right">{formatCompact(p.likes)}</Td>
+                        <Td align="right">{formatCompact(p.comments)}</Td>
+                        <Td align="right">{formatCompact(p.shares)}</Td>
+                        <Td className="px-5" align="right">
+                          <div className="flex items-center justify-end gap-1">
+                            {p.permalink && (
+                              <a
+                                href={p.permalink}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="h-8 w-8 inline-flex items-center justify-center rounded text-text-secondary hover:text-text-primary"
+                                aria-label={t('View on Facebook')}
+                              >
+                                <Icon name="arrow_outward" className="text-[1rem]" />
+                              </a>
+                            )}
+                            {canDelete && (
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                icon="delete"
+                                aria-label={t('Delete post')}
+                                title={t('Delete post')}
+                                onClick={() => setToDelete(p)}
+                              />
+                            )}
+                          </div>
+                        </Td>
+                      </Tr>
+                    );
+                  })}
+                </tbody>
+              </TableShell>
+              {d.total > d.pageSize && (
+                <Pagination
+                  page={d.page}
+                  pageCount={pageCount}
+                  onPage={setPageNo}
+                  rangeStart={(d.page - 1) * d.pageSize + 1}
+                  rangeEnd={Math.min(d.page * d.pageSize, d.total)}
+                  total={d.total}
+                />
+              )}
+            </>
+          );
+        }}
+      </QueryState>
+
+      <Modal
+        open={!!toDelete}
+        onClose={() => setToDelete(null)}
+        icon="delete"
+        size="sm"
+        title={t('Delete this post?')}
+        footer={
+          <>
+            <Button onClick={() => setToDelete(null)}>{t('Cancel')}</Button>
+            <Button variant="danger" icon="delete" loading={del.isPending} onClick={() => toDelete && void del.mutate(toDelete.id)}>
+              {t('Yes, delete')}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-body-sm text-text-secondary">
+          {toDelete?.status === 'scheduled'
+            ? t('The scheduled post will not be published.')
+            : t('The post is removed from the Facebook Page. This cannot be undone.')}
+        </p>
+        {toDelete?.message && <p className="mt-3 text-body-sm text-text-primary border-l-2 border-border-strong pl-3 line-clamp-3">{toDelete.message}</p>}
+      </Modal>
+    </section>
+  );
+}

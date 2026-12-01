@@ -17,7 +17,7 @@ from app.services.audit import record_user_change
 from app.services.auth import AuthContext
 from app.services.qualification import STATUS_LABELS, sbi_reasons
 
-from . import records, sync
+from . import platform_split, records, sync
 
 MASK = "••••••"
 
@@ -76,6 +76,7 @@ def summary(db: Session) -> dict[str, Any]:
         "cost_per_lead": round(spend / leads, 2) if leads else None,
         "cost_per_qualified_lead": round(spend / qualified, 2) if qualified else None,
         "currency": "INR",
+        "by_platform": platform_split.split([(a["ad_id"], a.get("breakdowns")) for a in ads], platform_split.lead_counts(db)),
     }
 
 
@@ -139,7 +140,8 @@ def _context(db: Session) -> tuple[dict, dict, set[str]]:
     return creatives, labels, images
 
 
-def ad_row(rec: dict, creatives: dict, labels: dict, images: set[str], *, detail: bool = False) -> dict[str, Any]:
+def ad_row(rec: dict, creatives: dict, labels: dict, images: set[str], *, detail: bool = False,
+           platform_leads: dict[str, dict[str, int]] | None = None) -> dict[str, Any]:
     from .meta.all_ads import channel_for
 
     return {
@@ -151,12 +153,14 @@ def ad_row(rec: dict, creatives: dict, labels: dict, images: set[str], *, detail
         "metrics": _metrics_out(rec.get("metrics") or {}),
         "lead_counts": _lead_counts(rec.get("leads_data") or []),
         "targeting": _targeting_out(rec.get("targeting_summary") or {}, include_pincodes=detail),
+        "by_platform": platform_split.split([(rec["ad_id"], rec.get("breakdowns"))], platform_leads or {}),
     }
 
 
 def list_ads(db: Session) -> list[dict]:
     creatives, labels, images = _context(db)
-    return [ad_row(rec, creatives, labels, images) for rec in records.load_ad_records(db)]
+    leads = platform_split.lead_counts(db)
+    return [ad_row(rec, creatives, labels, images, platform_leads=leads) for rec in records.load_ad_records(db)]
 
 
 def _breakdown_rows(rows: list[dict]) -> list[dict]:
@@ -179,7 +183,7 @@ def ad_detail(db: Session, ad_id: str) -> dict[str, Any]:
     if rec is None:
         raise NotFoundError("Ad", ad_id)
     creatives, labels, images = _context(db)
-    row = ad_row(rec, creatives, labels, images, detail=True)
+    row = ad_row(rec, creatives, labels, images, detail=True, platform_leads=platform_split.lead_counts(db, [ad_id]))
     b = rec.get("breakdowns") or {}
     row["breakdowns"] = {"age_gender": _breakdown_rows(b.get("age_gender")), "platform": _breakdown_rows(b.get("platform")),
                          "region": _breakdown_rows(b.get("region"))}
@@ -191,7 +195,7 @@ def ad_detail(db: Session, ad_id: str) -> dict[str, Any]:
 def lead_out(lead: AdsLead, ad: AdsMetaAd | None, *, reveal: bool) -> dict[str, Any]:
     return {
         "id": lead.meta_lead_id, "ad_id": lead.ad_id, "ad_name": (ad.ad_name or ad.campaign_name) if ad else None,
-        "campaign_name": ad.campaign_name if ad else None, "created_time": lead.created_time,
+        "campaign_name": ad.campaign_name if ad else None, "created_time": lead.created_time, "platform": lead.platform,
         "name": lead.name if reveal else None,
         "phone": lead.phone if reveal else mask_phone(lead.phone),
         "submitted_pincode": lead.submitted_pincode, "pincode_qualified": lead.pincode_qualified,
@@ -307,7 +311,7 @@ def set_lead_esaf(db: Session, settings: Settings, ctx: AuthContext, lead_id: st
         targeted = effective_targeted_pincodes(rec, records.load_targeting_db(db))
     else:  # pragma: no cover — leads are only listed for stored ads
         targeted = set()
-    requalify(lead, targeted, markers_for(settings))
+    requalify(lead, targeted, markers_for(settings), sync.studio_form_labels(db).get(lead.form_id or ""))
     db.flush()
     if (before_esaf, before_status) != (lead.esaf_response, lead.qualification_status):
         diff = [{"field": "ESAF response", "before": before_esaf or "—", "after": lead.esaf_response or "—"},

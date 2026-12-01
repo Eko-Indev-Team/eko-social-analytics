@@ -1,8 +1,10 @@
 """Identity: user accounts, server-side sessions and workspace invitations.
 
 * Passwords are stored only as Argon2id hashes.
-* Session and invitation tokens are stored only as SHA-256 hashes; the raw token exists in the
-  user's cookie / invitation link and is never persisted or logged.
+* Session, invitation and password-reset tokens are stored only as SHA-256 hashes; the raw token exists in the
+  user's cookie / invitation link / reset email and is never persisted or logged.
+* Accounts created through Google sign-in may have no password (``password_hash`` NULL) until the user sets one
+  with "Forgot password".
 """
 
 from __future__ import annotations
@@ -26,7 +28,9 @@ class User(TimestampMixin, Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     email: Mapped[str] = mapped_column(String(254))  # stored lower-case
     name: Mapped[str] = mapped_column(String(160))
-    password_hash: Mapped[str] = mapped_column(Text)
+    password_hash: Mapped[str | None] = mapped_column(Text)  # NULL = no password (Google-only account)
+    # Google account subject ("sub" claim), linked on first Google sign-in. Never reused for another user.
+    google_sub: Mapped[str | None] = mapped_column(String(255), unique=True)
     is_active: Mapped[bool] = mapped_column(Boolean, server_default="true")
     # Platform operators (SocialBoard staff). Grants NO access to workspace data by itself.
     is_platform_admin: Mapped[bool] = mapped_column(Boolean, server_default="false")
@@ -70,3 +74,17 @@ class Invitation(TimestampMixin, Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PasswordResetToken(Base):
+    """A single-use "forgot password" link. Only the SHA-256 of the token is stored; it expires after 30 minutes."""
+
+    __tablename__ = "password_reset_tokens"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    requested_ip: Mapped[str | None] = mapped_column(String(64))

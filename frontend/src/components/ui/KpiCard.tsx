@@ -4,7 +4,7 @@ import { cn } from '@/lib/format';
 import { Icon } from './Icon';
 import { InfoTip } from './InfoTip';
 
-export type KpiTone = 'teal' | 'gold' | 'success' | 'ai' | 'warning' | 'igOrange' | 'igPink' | 'igPurple';
+export type KpiTone = 'teal' | 'gold' | 'success' | 'ai' | 'warning' | 'igOrange' | 'igPink' | 'igPurple' | 'facebook';
 
 /** One accent colour per tone; the card's tint, glow, icon and top line are all mixed from it. */
 const TONE_HEX: Record<KpiTone, string> = {
@@ -16,6 +16,7 @@ const TONE_HEX: Record<KpiTone, string> = {
   igOrange: '#fb923c',
   igPink: '#ec4899',
   igPurple: '#a855f7',
+  facebook: '#1877F2',
 };
 
 const mix = (pct: number, base = 'var(--app-surface)') => `color-mix(in srgb, var(--kpi-tone) ${pct}%, ${base})`;

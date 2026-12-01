@@ -9,7 +9,7 @@ from functools import cached_property, lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import Field, PostgresDsn, SecretStr, field_validator, model_validator
+from pydantic import AliasChoices, Field, PostgresDsn, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -27,6 +27,12 @@ INSTAGRAM_READ_SCOPES = frozenset({"instagram_business_basic", "instagram_busine
 # Unified login: permissions are chosen in the dashboard configuration (not requested in the URL). These are the
 # read permissions SocialBoard uses; Meta's configuration may add more (e.g. instagram_manage_messages), unused here.
 INSTAGRAM_UNIFIED_READ_SCOPES = ("instagram_basic", "instagram_manage_insights", "instagram_manage_comments")
+
+# Facebook Page permissions requested at login (Facebook Login for Business). pages_show_list + pages_read_engagement are
+# the minimum to connect; the others enable posting, comment moderation and insights.
+FACEBOOK_DEFAULT_SCOPES = ("pages_show_list", "pages_read_engagement", "pages_manage_posts", "pages_manage_engagement", "read_insights",
+                           "pages_read_user_content")
+FACEBOOK_REQUIRED_SCOPES = ("pages_show_list", "pages_read_engagement")
 
 # Values that must never be used as a real signing secret.
 _PLACEHOLDER_MARKERS = ("change-me", "changeme", "placeholder", "example", "secret", "password")
@@ -81,6 +87,33 @@ class Settings(BaseSettings):
     signup_enabled: bool = True
     # Workspace that sign-ups request access to. Unset = the only workspace, if exactly one exists.
     signup_workspace_id: str | None = None
+
+    # --- Google sign-in (OAuth 2.0 / OpenID Connect, authorization code + PKCE) --------------
+    # Enabled when the client ID and secret are set (Google Cloud Console > APIs & Services > Credentials > OAuth client
+    # ID, type "Web application"). GOOGLE_REDIRECT_URI is optional: unset = <API_PUBLIC_URL><API_PREFIX>/auth/google/callback,
+    # which must be registered as an authorized redirect URI on that client.
+    google_client_id: str | None = None
+    google_client_secret: SecretStr | None = None
+    google_redirect_uri: str | None = None
+    # Public origin of the API (for OAuth redirect URIs). Unset = http://localhost:8100 outside production and
+    # FRONTEND_URL in production (the API is served on the web app's origin under /api).
+    api_public_url: str | None = None
+    google_http_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
+
+    # --- Password reset + outgoing email -------------------------------------------------------
+    password_reset_ttl_minutes: int = Field(default=30, ge=5, le=24 * 60)
+    password_reset_per_email_per_hour: int = Field(default=3, ge=1, le=100)
+    password_reset_per_ip_per_hour: int = Field(default=20, ge=1, le=1000)
+    # SMTP for transactional email (password reset). Unset SMTP_HOST = email is not sent: in development the reset
+    # link is logged (DEV ONLY); elsewhere only the fact that sending is not configured is logged.
+    smtp_host: str | None = None
+    smtp_port: int = Field(default=587, ge=1, le=65535)  # 587 = STARTTLS, 465 = implicit TLS
+    # Read from SMTP_USER (SMTP_USERNAME is accepted as an alias).
+    smtp_username: str | None = Field(default=None, validation_alias=AliasChoices("smtp_user", "smtp_username"))
+    smtp_password: SecretStr | None = None
+    smtp_from: str | None = None  # e.g. "SocialBoard <no-reply@eko.co.in>"; defaults to SMTP_USER
+    smtp_starttls: bool | None = None  # unset = STARTTLS on every port except 465 (implicit TLS)
+    smtp_timeout_seconds: float = Field(default=15.0, gt=0, le=120)
 
     # --- Instagram integration (Phase 5) -----------------------------------------------------
     # The integration is enabled only when every required value below is set; with none of them set it
@@ -147,6 +180,26 @@ class Settings(BaseSettings):
     instagram_insights_max_age_days: int = Field(default=730, ge=1, le=730)
     instagram_comment_pages_per_media: int = Field(default=2, ge=1, le=20)
 
+    # --- Facebook Page (Facebook Login for Business; Part B of the unified plan) -------------
+    # Configured when app id, app secret, redirect URI and the shared token key (INSTAGRAM_TOKEN_ENCRYPTION_KEY) are set.
+    facebook_app_id: str | None = None
+    facebook_app_secret: SecretStr | None = None
+    # https://<api-host>/api/v1/integrations/facebook/callback (also registered as a Valid OAuth Redirect URI in Meta)
+    facebook_redirect_uri: str | None = None
+    facebook_graph_api_version: str = "v26.0"
+    # Optional Facebook Login for Business configuration ID. When set, the dialog uses config_id (permissions come from the
+    # configuration) instead of the scope list below.
+    facebook_config_id: str | None = None
+    facebook_oauth_scopes: Annotated[list[str], NoDecode] = Field(default_factory=lambda: list(FACEBOOK_DEFAULT_SCOPES))
+    facebook_http_timeout_seconds: float = Field(default=15.0, gt=0, le=60)
+    facebook_http_max_retries: int = Field(default=2, ge=0, le=5)
+    facebook_retry_backoff_seconds: float = Field(default=0.5, ge=0, le=10)
+    facebook_sync_interval_minutes: int = Field(default=60, ge=5, le=7 * 24 * 60)  # posts + comments; insights once a day
+    facebook_sync_max_posts: int = Field(default=50, ge=1, le=100)
+    facebook_sync_max_post_insights: int = Field(default=25, ge=0, le=100)
+    facebook_sync_comment_posts: int = Field(default=15, ge=0, le=100)
+    facebook_insights_days: int = Field(default=30, ge=1, le=90)
+
     # --- AI intelligence (Phase 7) ----------------------------------------------------------
     # Provider-independent: "none" (default — AI features off, deterministic analytics still work),
     # "anthropic" (Messages API) or "openai_compatible" (any /chat/completions endpoint with JSON-schema output).
@@ -184,6 +237,8 @@ class Settings(BaseSettings):
     meta_ads_publish_account_id: str | None = None   # act_… used by Ad Studio for new ads
     meta_ads_page_id: str | None = None              # Page that publishes Ad Studio ads
     meta_ads_pixel_id: str | None = None
+    # Privacy-policy link shown on Ad Studio lead forms (Instant Forms) when the draft does not give one. Meta requires one.
+    meta_ads_lead_form_privacy_url: str | None = None
     # Workspace that owns the ads data. Unset = the only workspace, if exactly one exists (else sync refuses).
     meta_ads_workspace_id: str | None = None
     meta_ads_sync_interval_minutes: int = Field(default=60, ge=5, le=7 * 24 * 60)
@@ -378,6 +433,100 @@ class Settings(BaseSettings):
             "INSTAGRAM_TOKEN_ENCRYPTION_KEY": self.instagram_token_encryption_key,
         }
         return [name for name in INSTAGRAM_REQUIRED_ENV if values[name] is None]
+
+    @field_validator("facebook_app_id", "facebook_app_secret", "facebook_redirect_uri", "facebook_config_id", mode="before")
+    @classmethod
+    def _facebook_blank_is_unset(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("facebook_oauth_scopes", mode="before")
+    @classmethod
+    def _facebook_split_scopes(cls, value: object) -> object:
+        if isinstance(value, str):
+            value = [scope.strip() for scope in value.replace(" ", ",").split(",") if scope.strip()]
+            return value or list(FACEBOOK_DEFAULT_SCOPES)
+        return value
+
+    @field_validator("facebook_graph_api_version", mode="before")
+    @classmethod
+    def _facebook_api_version_default(cls, value: object) -> object:
+        return "v26.0" if value is None or (isinstance(value, str) and not value.strip()) else value
+
+    @field_validator("facebook_graph_api_version")
+    @classmethod
+    def _facebook_api_version(cls, value: str) -> str:
+        if not re.fullmatch(r"v\d{1,3}\.\d", value):
+            raise ValueError("FACEBOOK_GRAPH_API_VERSION must look like v26.0")
+        return value
+
+    @model_validator(mode="after")
+    def _facebook_redirect(self) -> Settings:
+        uri = self.facebook_redirect_uri
+        if uri is not None:
+            local = uri.startswith(("http://localhost", "http://127.0.0.1"))
+            if not (uri.startswith("https://") or (local and self.app_env != "production")):
+                raise ValueError("FACEBOOK_REDIRECT_URI must use https:// (http://localhost is allowed outside production)")
+            if not uri.rstrip("/").endswith("/integrations/facebook/callback"):
+                raise ValueError("FACEBOOK_REDIRECT_URI must point at <API>/integrations/facebook/callback")
+        return self
+
+    @property
+    def facebook_missing_config(self) -> list[str]:
+        """Names (never values) of settings the Facebook Page integration still needs."""
+        values = {
+            "FACEBOOK_APP_ID": self.facebook_app_id,
+            "FACEBOOK_APP_SECRET": self.facebook_app_secret,
+            "FACEBOOK_REDIRECT_URI": self.facebook_redirect_uri,
+            "INSTAGRAM_TOKEN_ENCRYPTION_KEY": self.instagram_token_encryption_key,  # shared Fernet keyring
+        }
+        return [name for name, value in values.items() if value is None]
+
+    @field_validator("google_client_id", "google_client_secret", "google_redirect_uri", "smtp_host", "smtp_username", "smtp_password",
+                     "smtp_from", "api_public_url", "smtp_starttls", mode="before")
+    @classmethod
+    def _google_smtp_blank_is_unset(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value.strip() if isinstance(value, str) else value
+
+    @model_validator(mode="after")
+    def _google_redirect(self) -> Settings:
+        uri = self.google_redirect_uri
+        if uri is not None:
+            local = uri.startswith(("http://localhost", "http://127.0.0.1"))
+            if not (uri.startswith("https://") or (local and self.app_env != "production")):
+                raise ValueError("GOOGLE_REDIRECT_URI must use https:// (http://localhost is allowed outside production)")
+            if not uri.rstrip("/").endswith("/auth/google/callback"):
+                raise ValueError("GOOGLE_REDIRECT_URI must point at <API>/auth/google/callback")
+        if bool(self.google_client_id) != bool(self.google_client_secret):
+            logger.warning("Google sign-in is disabled: set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.")
+        return self
+
+    @property
+    def google_callback_url(self) -> str:
+        """The redirect URI sent to Google (explicit GOOGLE_REDIRECT_URI, else derived from the API's public origin)."""
+        if self.google_redirect_uri:
+            return self.google_redirect_uri
+        origin = self.api_public_url or (self.frontend_url if self.app_env == "production" else "http://localhost:8100")
+        return f"{origin.rstrip('/')}/{self.api_prefix.strip('/')}/auth/google/callback"
+
+    @property
+    def google_configured(self) -> bool:
+        return bool(self.google_client_id and self.google_client_secret)
+
+    @property
+    def smtp_use_starttls(self) -> bool:
+        return self.smtp_port != 465 if self.smtp_starttls is None else (self.smtp_starttls and self.smtp_port != 465)
+
+    @property
+    def smtp_configured(self) -> bool:
+        return bool(self.smtp_host and (self.smtp_from or self.smtp_username))
+
+    @property
+    def facebook_configured(self) -> bool:
+        return not self.facebook_missing_config
 
     @property
     def instagram_enabled(self) -> bool:

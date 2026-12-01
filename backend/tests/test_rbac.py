@@ -13,9 +13,13 @@ from .conftest import UNREACHABLE_DB, api, make_settings
 
 PUBLIC_ROUTES = {
     ("POST", "/api/v1/auth/login"), ("POST", "/api/v1/auth/signup"), ("POST", "/api/v1/auth/invitations/preview"), ("POST", "/api/v1/auth/invitations/accept"),
+    # Google sign-in and forgot password (tests/test_google_auth.py, tests/test_password_reset.py).
+    ("GET", "/api/v1/auth/providers"), ("GET", "/api/v1/auth/google/start"), ("GET", "/api/v1/auth/google/callback"),
+    ("POST", "/api/v1/auth/password/forgot"), ("POST", "/api/v1/auth/password/reset/check"), ("POST", "/api/v1/auth/password/reset"),
     # Called by Instagram/Meta, not the web app. The callback requires the initiating session + single-use state and the
     # Meta callbacks require a valid signed_request — both covered in tests/test_instagram.py.
     ("GET", "/api/v1/integrations/instagram/callback"), ("POST", "/api/v1/integrations/instagram/deauthorize"),
+    ("GET", "/api/v1/integrations/facebook/callback"),
     ("POST", "/api/v1/integrations/instagram/data-deletion"), ("GET", "/api/v1/integrations/instagram/data-deletion/{code}"),
 }
 

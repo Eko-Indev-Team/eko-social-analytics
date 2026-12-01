@@ -1,6 +1,8 @@
 """Authentication routes.
 
-Public (no session): POST /auth/login, POST /auth/signup, POST /auth/invitations/preview, POST /auth/invitations/accept.
+Public (no session): POST /auth/login, POST /auth/signup, POST /auth/invitations/preview, POST /auth/invitations/accept,
+GET /auth/providers, GET /auth/google/start, GET /auth/google/callback, POST /auth/password/forgot,
+POST /auth/password/reset/check, POST /auth/password/reset.
 Only emails on ALLOWED_EMAIL_DOMAINS (default eko.co.in) can sign up, sign in or accept invitations.
 Invitation tokens travel only in request bodies (never in URLs), so they do not end up in access logs.
 Everything else requires a valid session; state-changing calls also require the CSRF header.
@@ -8,13 +10,20 @@ Everything else requires a valid session; state-changing calls also require the 
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Path, Request, Response, status
+import hmac
+from urllib.parse import urlencode
+
+from fastapi import APIRouter, BackgroundTasks, Depends, Path, Query, Request, Response, status
+from fastapi.responses import RedirectResponse
 from sqlalchemy import text
 
 from app.api.deps import DB, Ctx, commit, require_auth
 from app.models import AuthSession, TeamMember, User
 from app.schemas import auth as s
 from app.services import auth as svc
+from app.services import google_auth as google
+from app.services import password_reset as reset
+from app.services.mailer import deliver_password_reset
 from app.services.audit import record_activity
 from app.services.common import AUTH_KEY
 from app.services.core import member_out, workspace_out
@@ -135,6 +144,157 @@ def accept_invitation(body: s.AcceptInvitationIn, request: Request, response: Re
     commit(db, None)
     _set_session_cookie(request, response, token)
     return result
+
+
+@router.get("/providers", response_model=s.AuthProvidersOut, summary="Sign-in methods offered by this deployment (public)")
+def providers(request: Request):
+    settings = request.app.state.settings
+    return s.AuthProvidersOut(google=settings.google_configured, signup=settings.signup_enabled)
+
+
+# ------------------------------------------------------------------------------ Google sign-in
+def _google_client(request: Request) -> google.GoogleClient:
+    client = getattr(request.app.state, "google_client", None)
+    if client is None:
+        client = request.app.state.google_client = google.GoogleClient(request.app.state.settings)
+    return client
+
+
+def _flow_cookie_path(request: Request) -> str:
+    return f"{request.app.state.settings.api_prefix.rstrip('/')}/auth/google"
+
+
+def _google_redirect(request: Request, location: str) -> RedirectResponse:
+    settings = request.app.state.settings
+    response = RedirectResponse(location, status_code=303)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.delete_cookie(google.FLOW_COOKIE, path=_flow_cookie_path(request), domain=settings.cookie_domain,
+                           secure=settings.cookie_secure, httponly=True, samesite="lax")
+    return response
+
+
+def _google_outcome(request: Request, mode: str, outcome: str) -> RedirectResponse:
+    page = "/signup" if mode == "signup" else "/login"
+    base = request.app.state.settings.frontend_url.rstrip("/")
+    return _google_redirect(request, f"{base}{page}?{urlencode({'google': outcome})}")
+
+
+@router.get("/google/start", summary="Start Google sign-in / sign-up (redirects to Google)", response_class=RedirectResponse,
+            responses={303: {"description": "Redirect to Google (or back to the app when Google sign-in is unavailable)"}})
+def google_start(request: Request, mode: str = Query("login", pattern="^(login|signup)$"), next: str | None = Query(None, max_length=500)):
+    settings = request.app.state.settings
+    if not settings.google_configured:
+        return _google_outcome(request, mode, "error")
+    try:
+        svc.ensure_rate_limit_ok(request.app.state.rate_limiter, settings, _client_ip(request))
+    except svc.RateLimitedError:
+        return _google_outcome(request, mode, "error")
+    flow = google.new_flow(mode, next)
+    response = RedirectResponse(google.authorize_url(settings, flow), status_code=303)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    # SameSite=Lax: the browser sends it on Google's top-level redirect back to the callback.
+    response.set_cookie(google.FLOW_COOKIE, google.encode_flow(settings, flow), max_age=google.FLOW_TTL_SECONDS, path=_flow_cookie_path(request),
+                        domain=settings.cookie_domain, secure=settings.cookie_secure, httponly=True, samesite="lax")
+    return response
+
+
+@router.get("/google/callback", summary="OAuth redirect target registered in Google Cloud Console", response_class=RedirectResponse,
+            responses={303: {"description": "Back to the app: signed in, or /login?google=<status>"}})
+def google_callback(request: Request, db: DB, state: str | None = Query(None, max_length=200), code: str | None = Query(None, max_length=2048),
+                    error: str | None = Query(None, max_length=100)):
+    settings = request.app.state.settings
+    flow = google.decode_flow(settings, request.cookies.get(google.FLOW_COOKIE))
+    mode = flow.mode if flow else "login"
+    if flow is None or not state or not hmac.compare_digest(flow.state, state):
+        google.logger.info("Google sign-in rejected: missing/expired flow cookie or state mismatch (ip=%s)", _client_ip(request))
+        return _google_outcome(request, mode, "error")
+    if error:
+        return _google_outcome(request, mode, "cancelled" if error == "access_denied" else "error")
+    if not settings.google_configured or not code:
+        return _google_outcome(request, mode, "error")
+    try:
+        svc.ensure_rate_limit_ok(request.app.state.rate_limiter, settings, _client_ip(request))
+        client = _google_client(request)
+        tokens = client.exchange_code(code, flow.code_verifier)
+        id_token = tokens.get("id_token") if isinstance(tokens, dict) else None
+        if not isinstance(id_token, str):
+            raise google.GoogleAuthError("error", "token response has no id_token")
+        claims = google.verify_id_token(settings, client, id_token, nonce=flow.nonce)
+        result = google.complete_sign_in(db, settings, claims, ip=_client_ip(request), user_agent=request.headers.get("user-agent"))
+    except svc.RateLimitedError:
+        db.rollback()
+        return _google_outcome(request, mode, "error")
+    except google.GoogleAuthError as exc:
+        db.rollback()
+        google.logger.info("Google sign-in ended with %s: %s (ip=%s)", exc.outcome, exc, _client_ip(request))
+        return _google_outcome(request, mode, exc.outcome)
+
+    if result.outcome == "pending":
+        member = result.new_request
+        if member is not None:
+            _security_event(db, workspace_id=member.workspace_id, actor_id=member.id, title="Sign-up Requested",
+                            summary=f"{member.name} ({member.email}) requested access with Google. "
+                                    "An owner or admin must approve it in Settings → Workspace & Team.",
+                            payload={"type": "AUTH_SIGNUP_REQUESTED", "member_id": member.id, "method": "google"})
+        commit(db, None)
+        return _google_outcome(request, mode, "pending")
+
+    user, member, session = result.user, result.member, result.session
+    if result.linked:
+        _security_event(db, workspace_id=member.workspace_id, actor_id=member.id, title="Google Account Linked",
+                        summary=f"{user.name} linked a Google account for sign-in.", payload={"type": "AUTH_GOOGLE_LINKED"})
+    _security_event(db, workspace_id=member.workspace_id, actor_id=member.id, title="Signed In",
+                    summary=f"{user.name} signed in with Google.", payload={"type": "AUTH_LOGIN", "session_id": session.id, "method": "google"})
+    commit(db, None)
+    response = _google_redirect(request, f"{settings.frontend_url.rstrip('/')}{flow.next}")
+    _set_session_cookie(request, response, result.token)
+    return response
+
+
+# ---------------------------------------------------------------------------- forgot password
+@router.post("/password/forgot", response_model=s.MessageOut, status_code=status.HTTP_202_ACCEPTED,
+             summary="Email a password reset link (same answer whether or not the account exists)",
+             responses={429: {"description": "Rate limited (per email and per IP)"}})
+def forgot_password(body: s.ForgotPasswordIn, request: Request, background: BackgroundTasks, db: DB):
+    settings = request.app.state.settings
+    svc.check_origin(settings, "POST", request.headers.get("origin"))
+    result = reset.request_reset(db, settings, request.app.state.rate_limiter, email=body.email, ip=_client_ip(request))
+    if result.user is not None:
+        for member in reset.audit_workspaces(db, result.user.id):
+            _security_event(db, workspace_id=member.workspace_id, actor_id=member.id, title="Password Reset Requested",
+                            summary=f"A password reset link was requested for {result.user.name}.",
+                            payload={"type": "AUTH_PASSWORD_RESET_REQUESTED"})
+    commit(db, None)
+    if result.link and result.email:
+        # Sent after the response (FastAPI background task): the raw link never goes through the Celery broker.
+        background.add_task(deliver_password_reset, settings, to=result.email, link=result.link)
+    return s.MessageOut(status="accepted", message=reset.FORGOT_MESSAGE)
+
+
+@router.post("/password/reset/check", response_model=s.ResetTokenCheckOut, summary="Is this reset link still valid? (public)")
+def check_reset_token(body: s.ResetTokenIn, request: Request, db: DB):
+    settings = request.app.state.settings
+    svc.check_origin(settings, "POST", request.headers.get("origin"))
+    return s.ResetTokenCheckOut(valid=reset.check_token(db, settings, request.app.state.rate_limiter, token=body.token, ip=_client_ip(request)))
+
+
+@router.post("/password/reset", response_model=s.MessageOut, summary="Set a new password with a reset link (signs out every session)",
+             responses={400: {"description": "Invalid, used or expired link"}, 422: {"description": "Password policy"},
+                        429: {"description": "Rate limited"}})
+def reset_password(body: s.ResetPasswordIn, request: Request, db: DB):
+    settings = request.app.state.settings
+    svc.check_origin(settings, "POST", request.headers.get("origin"))
+    user, revoked = reset.reset_password(db, settings, request.app.state.rate_limiter, token=body.token,
+                                         new_password=body.new_password.get_secret_value(), ip=_client_ip(request))
+    plural = "" if revoked == 1 else "s"
+    for member in reset.audit_workspaces(db, user.id):
+        _security_event(db, workspace_id=member.workspace_id, actor_id=member.id, title="Password Reset",
+                        summary=f"{user.name} reset their password with an emailed link; {revoked} session{plural} signed out.",
+                        payload={"type": "AUTH_PASSWORD_RESET", "revoked_sessions": revoked})
+    commit(db, None)
+    return s.MessageOut(status="ok", message=reset.RESET_MESSAGE)
 
 
 # ---------------------------------------------------------------------------------- signed in

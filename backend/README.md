@@ -317,7 +317,7 @@ No one can change their own role, grant Owner, or remove the Owner. The "Member"
 - **Phase 4 migration:** `20261011_b126a04be743_phase4_auth_and_workspace_isolation`. It creates `users`, `auth_sessions`, `invitations` and `workspace_documents`, then adds `workspace_id` to every tenant table.
 - **Backfill:** existing rows get their workspace from their parent account, campaign or insight, or from the single existing workspace. The migration aborts rather than guess if several workspaces exist.
 - **Other changes:** workspace-level documents move out of the global `reference_documents`, `team_members` gains `user_id`, and the downgrade path is complete.
-- **Apply it:** `alembic upgrade head`, then `scripts.create_owner`.
+- **Apply it:** `alembic upgrade head`, then `scripts.create_owner` (on an empty production database add `--create-workspace "Eko India"`; see docs/OPERATIONS.md).
 
 ### Tests
 

@@ -15,7 +15,7 @@ from .meta import MetaPublishError, MetaStudioClient
 
 @dataclass
 class PublishOutcome:
-    meta_ids: dict = field(default_factory=dict)  # campaign_id, ad_set_id, image_hash, creative_id, ad_id
+    meta_ids: dict = field(default_factory=dict)  # lead_form_id, campaign_id, ad_set_id, image_hash, creative_id, ad_id
     sent: dict = field(default_factory=dict)  # the exact bodies sent (placeholders replaced)
     error: str | None = None
     token_expired: bool = False
@@ -54,17 +54,42 @@ def instagram_only(body: dict, instagram_user_id: str, page_id: str | None) -> N
         targeting.pop(key, None)
 
 
+def platform_of(body: dict) -> str:
+    platforms = body["ad_set"]["targeting"].get("publisher_platforms") or ["facebook", "instagram"]
+    if platforms == ["facebook"]:
+        return "facebook"
+    if platforms == ["instagram"]:
+        return "instagram"
+    return "both"
+
+
 def publish(client: MetaStudioClient, payload: dict, *, image: bytes | None, image_content_type: str | None, unresolved: list[str],
             instagram_user_id: str | None = None) -> PublishOutcome:
+    """Create everything PAUSED. The payload's ``publisher_platforms`` decide the platform: Instagram-only with a connected
+    Instagram account takes the existing Instagram-only path; Both with an account names it on the creative too."""
     out = PublishOutcome()
     body = _copy.deepcopy(payload)
     if instagram_user_id:
-        instagram_only(body, instagram_user_id, client.cfg.page_id)
+        if platform_of(body) == "instagram":
+            instagram_only(body, instagram_user_id, client.cfg.page_id)
+        else:
+            body["ad_creative"]["object_story_spec"]["instagram_user_id"] = instagram_user_id
+    lead_form = body.pop("lead_form", None)
     try:
         # Resolve districts first: a typo must not leave a stray paused campaign behind.
         _resolve_unresolved(client, body["ad_set"], unresolved)
         if not body["ad_set"]["targeting"].get("geo_locations"):
             raise MetaPublishError("No targetable locations: choose at least one district or village.")
+
+        if lead_form is not None:
+            # The Instant Form lives on the Page; created first so a missing Page permission leaves no paused campaign.
+            page_id = client.cfg.page_id
+            form_body = {k: v for k, v in lead_form.items() if k != "page_id"}
+            out.meta_ids["lead_form_id"] = client.create_lead_form(page_id, form_body)
+            lead_form = {**form_body, "page_id": page_id}
+            body["ad_set"]["promoted_object"] = {"page_id": page_id}
+            link_cta = body["ad_creative"]["object_story_spec"]["link_data"]["call_to_action"]
+            link_cta["value"] = {"lead_gen_form_id": out.meta_ids["lead_form_id"]}
 
         out.meta_ids["campaign_id"] = client.create("campaigns", body["campaign"])
         body["ad_set"]["campaign_id"] = out.meta_ids["campaign_id"]
@@ -87,6 +112,8 @@ def publish(client: MetaStudioClient, payload: dict, *, image: bytes | None, ima
         out.error = exc.safe_message
         out.token_expired = exc.token_expired
     body.pop("ad_image", None)
+    if lead_form is not None:
+        body["lead_form"] = lead_form
     out.sent = body
     return out
 

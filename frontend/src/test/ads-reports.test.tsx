@@ -8,8 +8,9 @@ import { withProviders } from '@/App';
 import { clearQueryCache } from '@/hooks/useQuery';
 import AdsExperimentsPage from '@/pages/ads/AdsExperimentsPage';
 import AdsPerformancePage from '@/pages/ads/AdsPerformancePage';
-import AdStudioPage from '@/pages/ads/AdStudioPage';
+import NewCampaignPage from '@/pages/campaigns/NewCampaignPage';
 import { checkCopy } from '@/services/adStudio';
+import { campaignService } from '@/services/campaigns';
 
 configure({ asyncUtilTimeout: 8000 });
 
@@ -58,31 +59,83 @@ describe('Ad Studio', () => {
     expect(checkCopy({ ...base, ctaText: 'Click here' })[0]).toMatch(/approved phrases/);
   });
 
-  it('blocks a build with banned wording, then builds a dry run and shows what would be sent', async () => {
-    renderAt('/ads/studio', <AdStudioPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Use this caption' }));
+  const next = () => fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+
+  /** New campaign → platform, basics, account and brief, ending on "The words". */
+  async function walkToWords(platform: RegExp, name: string) {
+    renderAt('/campaigns/new', <NewCampaignPage />);
+    fireEvent.click(await screen.findByRole('radio', { name: platform }));
+    next();
+    fireEvent.change(await screen.findByLabelText(/^Name/), { target: { value: name } });
+    next();
+    await screen.findByRole('heading', { name: 'Account' });
+    next();
+    next();
+    await screen.findByRole('button', { name: 'Use this caption' });
+  }
+
+  it('blocks banned wording, then saves a dry-run draft linked to a new campaign and shows what would be sent', async () => {
+    await walkToWords(/^Instagram/, 'IG wizard test');
+    fireEvent.click(screen.getByRole('button', { name: 'Use this caption' }));
     const line2 = await screen.findByLabelText('Headline line 2');
     expect(screen.getByText('Approved caption', { selector: 'span' })).toBeInTheDocument();
 
     fireEvent.change(line2, { target: { value: 'Check Eligibility' } });
-    const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('wording is not allowed');
-    expect(screen.getByRole('button', { name: 'Build dry run' })).toBeDisabled();
+    const alert = await screen.findByText(/wording is not allowed/);
+    expect(alert).toBeInTheDocument();
     expect(screen.getByText('Custom')).toBeInTheDocument();
+    next();
+    expect(await screen.findByText('Fix the wording problems first.')).toBeInTheDocument();
 
     fireEvent.change(line2, { target: { value: '' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Demo District A' }));
-    const build = screen.getByRole('button', { name: 'Build dry run' });
-    expect(build).toBeEnabled();
-    fireEvent.click(build);
+    next();
+    fireEvent.click(await screen.findByRole('button', { name: 'Demo District A' }));
+    next(); // destination (website)
+    next(); // picture
+    next(); // check and save
+    expect(await screen.findByText('IG wizard test')).toBeInTheDocument();
+    // Live publishing is not available in demo mode: the publish button is disabled and the reason is shown.
+    expect(screen.getByRole('button', { name: 'Save and publish to Meta (paused)' })).toBeDisabled();
+    expect(screen.getByText(/Live publishing is not set up/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save as draft' }));
 
     expect(await screen.findByText('What would be sent to Meta')).toBeInTheDocument();
     expect(screen.getAllByText('Dry run').length).toBeGreaterThan(0);
-    expect(screen.getByText(/nothing was sent to Meta/)).toBeInTheDocument();
-    // Live publishing is not available in demo mode: the button is disabled and the reason is shown.
+    expect(screen.getAllByText(/nothing was sent to Meta/).length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'Publish (paused)' })).toBeDisabled();
-    expect(screen.getByText(/Live publishing is not set up/)).toBeInTheDocument();
     // Dry runs never get example numbers.
     expect(await screen.findByText(/SocialBoard does not show example numbers/)).toBeInTheDocument();
-  });
+
+    const created = (await campaignService.list('instagram')).find((c) => c.name === 'IG wizard test');
+    expect(created).toMatchObject({ platform: 'instagram', status: 'draft' });
+    expect(created?.studioDraftId).toBeTruthy();
+  }, 30000);
+
+  it('builds a Facebook lead-form draft with the SBI / ESAF questions and needs a privacy link', async () => {
+    await walkToWords(/^Facebook/, 'FB lead form test');
+    fireEvent.click(screen.getByRole('button', { name: 'Use this caption' }));
+    await screen.findByLabelText('Headline line 2');
+    next();
+    next(); // targeting → destination
+    fireEvent.click(await screen.findByRole('radio', { name: /^Meta lead form/ }));
+    expect(screen.getAllByTestId('lead-form-question')).toHaveLength(6);
+    expect(screen.getByDisplayValue('Can you invest ₹3–5 lakh?')).toBeInTheDocument();
+    // Remove the last question, add one, and try to go on without a privacy link.
+    fireEvent.click(screen.getByRole('button', { name: 'Remove question 6' }));
+    expect(screen.getByText(/Some qualification questions were removed/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add a question' }));
+    fireEvent.change(screen.getByLabelText('Question 6'), { target: { value: 'Do you run a shop?' } });
+    next();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/privacy policy link/);
+    fireEvent.change(screen.getByLabelText(/^Privacy policy link/), { target: { value: 'https://eko.in/privacy' } });
+    next(); // picture
+    next(); // check and save
+    expect(await screen.findByText('Meta lead form (6 questions)')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save as draft' }));
+    expect(await screen.findByText('What would be sent to Meta')).toBeInTheDocument();
+    expect(screen.getByText(/Do you run a shop\?/)).toBeInTheDocument();
+    expect(screen.getByText(/Privacy policy: https:\/\/eko\.in\/privacy/)).toBeInTheDocument();
+    const created = (await campaignService.list('facebook')).find((c) => c.name === 'FB lead form test');
+    expect(created).toMatchObject({ platform: 'facebook', accountId: null });
+  }, 30000);
 });

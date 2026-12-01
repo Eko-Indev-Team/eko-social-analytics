@@ -61,8 +61,8 @@ export function DashboardHeader({ activeCount, healthScore }: { activeCount?: nu
           </h1>
           <p className="text-body-lg text-white/90 mt-1">
             {activeCount === undefined
-              ? t('Here is how your Instagram is doing.')
-              : t('Here is how your Instagram is doing. {count} campaigns are running.', { count: activeCount })}
+              ? t('Here is how your Facebook and Instagram are doing.')
+              : t('Here is how your Facebook and Instagram are doing. {count} campaigns are running.', { count: activeCount })}
           </p>
           <div className="mt-3 flex items-center gap-2 flex-wrap text-label-md">
             <span className="inline-flex items-center gap-1.5 rounded-[9999px] bg-white/15 border border-white/25 backdrop-blur-sm px-3 py-1 font-semibold">

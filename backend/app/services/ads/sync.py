@@ -299,6 +299,7 @@ def persist_leads(db: Session, result: PullResult, markers: Markers) -> dict[str
             incoming[str(lead["id"])] = (lead, rec["ad_id"], lead.get("_form_id") or form_id)
 
     fetched_ids = set(result_form_lead_ids(result))
+    form_labels = studio_form_labels(db)
     stored = {lead.meta_lead_id: lead for lead in db.scalars(select(AdsLead).where(
         AdsLead.meta_lead_id.in_(list(set(incoming) | fetched_ids)) | AdsLead.ad_id.in_(pulled_ad_ids)))}
     new = 0
@@ -314,6 +315,8 @@ def persist_leads(db: Session, result: PullResult, markers: Markers) -> dict[str
         row.ad_id, row.form_id, row.created_time = ad_id, form_id, lead.get("created_time")
         row.answers, row.name, row.phone = answers, name, phone
         row.submitted_pincode = lead.get("submitted_pincode")
+        if lead.get("platform"):  # keep what we knew when Meta does not say this time
+            row.platform = lead["platform"]
 
     # A lead of a re-fetched form that this run attributed to no ad (or to another ad) loses its old assignment;
     # leads Meta no longer returns (not in this run's form lists) keep theirs.
@@ -330,16 +333,31 @@ def persist_leads(db: Session, result: PullResult, markers: Markers) -> dict[str
         rec = by_ad.get(row.ad_id or "")
         if rec is None:
             continue
-        requalify(row, effective_targeted_pincodes(rec, result.targeting_db), markers)
+        requalify(row, effective_targeted_pincodes(rec, result.targeting_db), markers, form_labels.get(row.form_id or ""))
         assigned += 1
     return {"leads": assigned, "newLeads": new}
 
 
-def requalify(row: AdsLead, targeted: set[str], markers: Markers) -> None:
+def studio_form_labels(db: Session) -> dict[str, dict[str, str]]:
+    """Lead forms created by Ad Studio: Meta form id → {qualification field: question label}, so answers to SocialBoard's
+    own questions feed the right field whatever the label says."""
+    from app.models import AdsStudioDraft
+    from app.services.ads.studio.leadform import field_labels
+
+    out: dict[str, dict[str, str]] = {}
+    for draft in db.scalars(select(AdsStudioDraft).where(AdsStudioDraft.mode == "live")):
+        form_id = (draft.meta_ids or {}).get("lead_form_id")
+        dest = (draft.brief or {}).get("destination") or {}
+        if form_id and dest.get("lead_form"):
+            out[str(form_id)] = field_labels(dest["lead_form"])
+    return out
+
+
+def requalify(row: AdsLead, targeted: set[str], markers: Markers, field_labels: dict[str, str] | None = None) -> None:
     """Recompute a stored lead's qualification (staff-set ESAF answers win and survive syncs)."""
     staff_esaf = row.esaf_response if row.esaf_response_source == "staff" else None
     lead = {"submitted_pincode": row.submitted_pincode, "answers": row.answers or {}}
-    qualify_lead(lead, targeted, markers, staff_esaf=staff_esaf)
+    qualify_lead(lead, targeted, markers, staff_esaf=staff_esaf, field_labels=field_labels)
     row.pincode_qualified, row.passes_screening, row.qualified = lead["pincode_qualified"], lead["passes_screening_questions"], lead["qualified"]
     row.pincode_match, row.education_answer, row.education_level = lead["pincode_match"], lead["education_answer"], lead["education_level"]
     row.education_ok, row.can_invest = lead["education_ok"], lead["can_invest"]

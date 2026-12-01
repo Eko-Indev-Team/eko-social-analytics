@@ -1,3 +1,4 @@
+import type { PlatformCostSplit } from './platform';
 /** Ads module (Meta / Facebook + Instagram paid ads). Mirrors backend `app/schemas/ads.py` (camelCase). */
 import type { EsafResponse, QualificationStatus, SbiReason } from '@/lib/qualification';
 
@@ -52,6 +53,8 @@ export interface AdsSummary {
   costPerLead: number | null;
   costPerQualifiedLead: number | null;
   currency: string;
+  /** Facebook vs Instagram split of spend, leads and cost per lead (absent on older servers). */
+  byPlatform?: PlatformCostSplit;
 }
 
 export type AdChannel = 'lead_form' | 'website' | 'other';
@@ -135,6 +138,8 @@ export interface AdDetail extends Omit<AdRow, 'targeting'> {
 /** GET /ads/leads, GET /ads/{adId}/leads. `name`/`answers` are null and `phone` masked without `ads:leads`. */
 export interface AdLead {
   id: string;
+  /** Where the form was filled: Meta's lead `platform` field (fb / ig), or null when Meta did not say. */
+  platform?: 'facebook' | 'instagram' | null;
   adId: string | null;
   adName: string | null;
   campaignName: string | null;

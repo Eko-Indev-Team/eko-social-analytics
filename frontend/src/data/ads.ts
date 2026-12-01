@@ -138,6 +138,8 @@ function buildLead(n: number): AdLead {
   const createdTime = `2026-11-${String(Math.max(day, 1)).padStart(2, '0')}T${String(9 + (n % 9)).padStart(2, '0')}:15:00+0530`;
   return {
     id: String(900000000000000 + n * 37),
+    // Sample mix: most forms filled on Facebook, every third on Instagram.
+    platform: n % 3 === 2 ? 'instagram' : 'facebook',
     adId: ad.id,
     adName: ad.adName,
     campaignName: ad.campaignName,

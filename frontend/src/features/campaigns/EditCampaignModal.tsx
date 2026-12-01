@@ -10,6 +10,7 @@ import { accountService } from '@/services/accounts';
 import { campaignService, type CampaignUpdateInput } from '@/services/campaigns';
 import type { Campaign } from '@/types/domain';
 import { AccountFields, AudienceFields, BasicsFields } from './CampaignFormFields';
+import { PlatformPicker } from './PlatformPicker';
 import { formFromCampaign, optionalNumber, parseHashtags, validateCampaignForm, type CampaignFormErrors, type CampaignFormValues } from './campaignUtils';
 
 /** Edit Campaign modal (detail header, quick-view drawer, table row menu). Saves to the in-memory store only. */
@@ -47,7 +48,8 @@ function EditForm({ campaign, onClose }: { campaign: Campaign; onClose: () => vo
       objective: values.objective,
       startDate: values.startDate || null,
       endDate: values.endDate || null,
-      accountId: values.accountId,
+      platform: values.platform,
+      accountId: values.platform === 'facebook' ? null : values.accountId,
       targetRegions: values.targetRegions,
       hashtags: parseHashtags(values.hashtags),
       budgetInr: optionalNumber(values.budget),
@@ -89,6 +91,10 @@ function EditForm({ campaign, onClose }: { campaign: Campaign; onClose: () => vo
         }}
         noValidate
       >
+        <div className="space-y-1.5">
+          <span className="text-label-sm text-text-primary font-semibold block">{t('Platform')}</span>
+          <PlatformPicker variant="compact" value={values.platform} onChange={(platform) => onChange({ platform })} />
+        </div>
         <BasicsFields values={values} errors={errors} onChange={onChange} autoFocus />
         <div className="border-t border-border-strong pt-5">
           <AccountFields values={values} errors={errors} onChange={onChange} accounts={accounts} />

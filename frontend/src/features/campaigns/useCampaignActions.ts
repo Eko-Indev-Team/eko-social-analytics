@@ -23,6 +23,7 @@ export function useCampaignActions() {
         objective: c.objective,
         startDate: c.startDate ?? '',
         endDate: c.endDate ?? '',
+        platform: c.platform,
         accountId: c.accountId,
         targetRegions: c.targetRegions,
         hashtags: c.hashtags,

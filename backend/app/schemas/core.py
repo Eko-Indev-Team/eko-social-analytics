@@ -9,6 +9,7 @@ from typing import Any, Literal
 
 from pydantic import Field
 
+from .unified import PlatformSplitOut
 from .base import ApiModel, JsonDoc, optional
 
 Number = int | float
@@ -132,7 +133,8 @@ class CampaignMetricsOut(ApiModel):
 
 class CampaignOut(ApiModel):
     __omit_if_none__ = optional(
-        "creatives_note", "thumbnail_url", "thumbnail_type", "budget_inr", "lead_goal", "primary_age_group", "baseline"
+        "creatives_note", "thumbnail_url", "thumbnail_type", "budget_inr", "lead_goal", "primary_age_group", "baseline", "studio_draft_id",
+        "ads_by_platform"
     )
     id: str
     code: str
@@ -142,7 +144,11 @@ class CampaignOut(ApiModel):
     status: Literal["active", "paused", "completed", "scheduled", "draft"]
     start_date: str | None
     end_date: str | None
-    account_id: str
+    platform: Literal["facebook", "instagram", "both"]
+    # null for a Facebook-only campaign (no Instagram account).
+    account_id: str | None
+    # The linked Ad Studio draft (Meta ad); absent when none.
+    studio_draft_id: str | None = None
     creatives_count: int
     creatives_note: str | None = None
     thumbnail_url: str | None = None
@@ -156,6 +162,8 @@ class CampaignOut(ApiModel):
     metrics: CampaignMetricsOut | None
     baseline: CampaignMetricsOut | None = None
     health: Literal["excellent", "good", "needs_attention"] | None
+    # Facebook vs Instagram split of the Meta ads built for this campaign (its live Ad Studio drafts); absent when none.
+    ads_by_platform: PlatformSplitOut | None = None
 
 
 class CampaignDetailExtrasOut(ApiModel):

@@ -17,6 +17,8 @@ TASK_AI_SCHEDULE = "socialboard.ai.schedule_insights"
 TASK_ADS_JOB = "socialboard.ads.run_sync"
 TASK_ADS_SCHEDULE = "socialboard.ads.schedule_sync"
 TASK_PUBLISH = "socialboard.instagram.publish"
+TASK_FB_SYNC_PAGE = "socialboard.facebook.sync_page"
+TASK_FB_SCHEDULE = "socialboard.facebook.schedule_sync"
 
 
 def task_for_job(job_id: str) -> str:
@@ -27,10 +29,13 @@ def task_for_job(job_id: str) -> str:
         return TASK_ADS_JOB
     if job_id.startswith("igp_"):
         return TASK_PUBLISH
+    if job_id.startswith("fbpg_"):  # a Facebook Page id: sync that Page
+        return TASK_FB_SYNC_PAGE
     return TASK_RUN_JOB
 
 
-def build_celery(redis_url: str | None, *, tick_seconds: int = 300, concurrency: int = 2, ads_interval_minutes: int = 60) -> Celery:
+def build_celery(redis_url: str | None, *, tick_seconds: int = 300, concurrency: int = 2, ads_interval_minutes: int = 60,
+                 facebook_interval_minutes: int = 60) -> Celery:
     app = Celery("socialboard", broker=redis_url or "memory://", include=["app.worker.tasks"])
     app.conf.update(
         task_ignore_result=True,          # results live in PostgreSQL job rows
@@ -53,6 +58,8 @@ def build_celery(redis_url: str | None, *, tick_seconds: int = 300, concurrency:
             "ai-schedule-insights": {"task": TASK_AI_SCHEDULE, "schedule": 24 * 3600.0},
             # Meta Ads pull every META_ADS_SYNC_INTERVAL_MINUTES (a no-op while META_ADS_ACCESS_TOKEN is unset).
             "ads-schedule-sync": {"task": TASK_ADS_SCHEDULE, "schedule": float(ads_interval_minutes * 60)},
+            # Facebook Pages: posts + comments every FACEBOOK_SYNC_INTERVAL_MINUTES, Page insights once a day (no-op until configured).
+            "facebook-schedule-sync": {"task": TASK_FB_SCHEDULE, "schedule": float(facebook_interval_minutes * 60)},
         },
     )
     return app

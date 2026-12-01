@@ -1,71 +1,96 @@
-import { LeadPrioritiesPanel } from '@/features/ai/LeadAiPanels';
-import { isDemoMode } from '@/lib/config';
-import { useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { useAuth } from '@/app/AuthContext';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { DemoBadge, leadStatusLabel } from '@/components/ui/Badge';
-import { InfoTip } from '@/components/ui/InfoTip';
 import { Button } from '@/components/ui/Button';
+import { SearchInput, Select, Tabs } from '@/components/ui/Controls';
+import { Notice } from '@/components/ui/Misc';
+import { FacebookIcon, InstagramIcon } from '@/components/ui/Platform';
 import { EmptyState, ErrorState, QueryState, Skeleton } from '@/components/ui/States';
 import { useToast } from '@/components/ui/Toast';
+import { QUALIFICATION_ORDER, qualificationLabel } from '@/features/ads/QualificationBadge';
+import { LeadPrioritiesPanel } from '@/features/ai/LeadAiPanels';
+import { AdLeadDrawer } from '@/features/leads/AdLeadDrawer';
 import { LeadDrawer } from '@/features/leads/LeadDrawer';
 import { LeadKpis, LeadKpisSkeleton } from '@/features/leads/LeadKpis';
-import { emptyLeadFilters, LeadsFilters, type LeadFilters } from '@/features/leads/LeadsFilters';
-import { LeadsTable, type LeadSortKey } from '@/features/leads/LeadsTable';
-import { contentSourceLabel, downloadTextFile, leadsToCsv, minutesAgo, type LeadRow } from '@/features/leads/leadUtils';
+import { contentSourceLabel, downloadTextFile, leadStatuses, type LeadRow } from '@/features/leads/leadUtils';
+import { LEAD_ORIGIN_LABEL, UnifiedLeadsTable } from '@/features/leads/UnifiedLeadsTable';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
-import { useT } from '@/i18n/I18nContext';
 import { useQuery } from '@/hooks/useQuery';
-import { useTable } from '@/hooks/useTable';
+import { useT } from '@/i18n/I18nContext';
+import { isDemoMode } from '@/lib/config';
+import { QUALIFICATION_STATUSES, type QualificationStatus } from '@/lib/qualification';
 import { campaignService } from '@/services/campaigns';
 import { contentService } from '@/services/content';
 import { leadService } from '@/services/leads';
+import { unifiedLeadsService } from '@/services/unifiedLeads';
+import { isPlatformFilter, type PlatformFilter } from '@/types/platform';
+import { LEAD_ORIGINS, splitUnifiedId, type LeadOrigin, type UnifiedLead, type UnifiedLeadsQuery } from '@/types/unifiedLeads';
 
-const accessors: Record<LeadSortKey, (r: LeadRow) => string | number> = {
-  name: (r) => r.name.toLowerCase(),
-  score: (r) => r.score,
-  /** Negated so "descending" means most recent first. */
-  lastContact: (r) => -minutesAgo(r.lastContact),
+type Fit = QualificationStatus | 'unchecked' | 'all';
+type Origin = Exclude<LeadOrigin, 'other'> | 'all';
+const isOrigin = (v: string | null): v is Origin => v === 'all' || (LEAD_ORIGINS as string[]).includes(v ?? '');
+const isFit = (v: string | null): v is Fit => v === 'all' || v === 'unchecked' || (QUALIFICATION_STATUSES as readonly string[]).includes(v ?? '');
+
+const csvCell = (v: string | null | undefined) => {
+  const s = v ?? '';
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
-/** Leads: four numbers, follow-up list (api mode), the leads table and the lead drawer. */
+/**
+ * Leads (one page for both platforms): All / Facebook / Instagram tabs with counts from GET /leads/unified, search and
+ * filters, and one table. A row opens the Instagram lead drawer or the lead-form lead drawer, depending on its kind.
+ * `?platform=`, `?qualification=` and `?lead=` are kept in the URL (old `?lead=<id>` links open Instagram leads).
+ */
 export default function LeadsPage() {
   const t = useT();
   useDocumentTitle(t('Leads'));
   const toast = useToast();
+  const { can } = useAuth();
   const [params, setParams] = useSearchParams();
-  const selectedLeadId = params.get('lead');
-  const contentFilter = params.get('content');
+  const platformParam = params.get('platform');
+  const platform: PlatformFilter = isPlatformFilter(platformParam) ? platformParam : 'all';
+  const fitParam = params.get('qualification');
+  const fit: Fit = isFit(fitParam) ? fitParam : 'all';
+  const originParam = params.get('origin');
+  const origin: Origin = isOrigin(originParam) ? originParam : 'all';
+  const selected = params.get('lead');
+  const selectedRef = selected ? splitUnifiedId(selected) : null;
 
-  const summary = useQuery('leads:summary', leadService.summary);
-  const leads = useQuery('leads:list', leadService.list);
-  const campaigns = useQuery('campaigns:list', campaignService.list);
-  const content = useQuery('content:list', contentService.list);
+  const [search, setSearch] = useState('');
+  const [q, setQ] = useState('');
+  const [status, setStatus] = useState<string>('all');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
 
-  const [filters, setFilters] = useState<LeadFilters>(() => ({ ...emptyLeadFilters, campaignId: params.get('campaign') ?? 'all' }));
+  // Search on the server (debounced), so masked users still find leads by ad name or pincode.
+  useEffect(() => {
+    const timer = window.setTimeout(() => setQ(search.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+  useEffect(() => setPage(1), [platform, q, status, fit, origin, pageSize]);
 
-  const rows = useMemo<LeadRow[]>(() => {
-    const campaignNames = new Map((campaigns.data ?? []).map((c) => [c.id, c.name]));
-    const contentById = new Map((content.data ?? []).map((c) => [c.id, c]));
-    return (leads.data ?? []).map((l) => {
-      const item = l.contentId ? contentById.get(l.contentId) : undefined;
-      return { ...l, campaignName: campaignNames.get(l.campaignId) ?? l.campaignId, contentLabel: item ? contentSourceLabel(item) : null };
-    });
-  }, [leads.data, campaigns.data, content.data]);
+  const query: UnifiedLeadsQuery = { platform, q, status: status === 'all' ? undefined : status, qualification: fit === 'all' ? undefined : fit, origin: origin === 'all' ? undefined : origin, page, pageSize };
+  const leads = useQuery(`leads:unified:${JSON.stringify(query)}`, () => unifiedLeadsService.list(query), { isEmpty: () => false });
+  const summary = useQuery('leads:summary', leadService.summary, { enabled: platform === 'instagram' });
 
-  const filtered = useMemo(() => {
-    const q = filters.search.trim().toLowerCase();
-    return rows.filter(
-      (r) =>
-        (!q || r.name.toLowerCase().includes(q) || r.handle.toLowerCase().includes(q) || r.location.toLowerCase().includes(q)) &&
-        (filters.status === 'all' || r.status === filters.status) &&
-        (filters.campaignId === 'all' || r.campaignId === filters.campaignId) &&
-        (filters.fit === 'all' || (filters.fit === 'unchecked' ? !r.qualificationStatus : r.qualificationStatus === filters.fit)) &&
-        (!contentFilter || r.contentId === contentFilter),
-    );
-  }, [rows, filters, contentFilter]);
-
-  const table = useTable<LeadRow, LeadSortKey>(filtered, { accessors, initialSort: { key: 'lastContact', direction: 'desc' }, pageSize: 10 });
+  // The Instagram drawer works on the Instagram lead record (with campaign and post names), as before.
+  const igOpen = selectedRef?.kind === 'instagram';
+  const igLeads = useQuery('leads:list', leadService.list, { enabled: igOpen });
+  const campaigns = useQuery('campaigns:list', campaignService.list, { enabled: igOpen });
+  const content = useQuery('content:list', contentService.list, { enabled: igOpen });
+  const igLead = igOpen ? igLeads.data?.find((l) => l.id === selectedRef?.rawId) : undefined;
+  const igRow: LeadRow | undefined = igLead
+    ? (() => {
+        const item = igLead.contentId ? content.data?.find((c) => c.id === igLead.contentId) : undefined;
+        return {
+          ...igLead,
+          campaignName: campaigns.data?.find((c) => c.id === igLead.campaignId)?.name ?? igLead.campaignId,
+          contentLabel: item ? contentSourceLabel(item) : null,
+        };
+      })()
+    : undefined;
 
   const updateParams = (mutate: (p: URLSearchParams) => void) =>
     setParams(
@@ -76,68 +101,129 @@ export default function LeadsPage() {
       },
       { replace: true },
     );
-
-  const openLead = (id: string) => updateParams((p) => p.set('lead', id));
-  const closeLead = () => updateParams((p) => p.delete('lead'));
-  const clearContent = () => updateParams((p) => p.delete('content'));
+  const setPlatform = (p: PlatformFilter) => updateParams((n) => (p === 'all' ? n.delete('platform') : n.set('platform', p)));
+  const setFit = (f: Fit) => updateParams((n) => (f === 'all' ? n.delete('qualification') : n.set('qualification', f)));
+  const setOrigin = (o: Origin) => updateParams((n) => (o === 'all' ? n.delete('origin') : n.set('origin', o)));
+  const openLead = (l: UnifiedLead) => updateParams((n) => n.set('lead', l.id));
+  const closeLead = () => updateParams((n) => n.delete('lead'));
   const resetFilters = () => {
-    setFilters(emptyLeadFilters);
-    updateParams((p) => {
-      p.delete('content');
-      p.delete('campaign');
-    });
+    setSearch('');
+    setStatus('all');
+    setFit('all');
+    setOrigin('all');
   };
+  const hasFilters = search !== '' || status !== 'all' || fit !== 'all' || origin !== 'all';
 
-  const hasActiveFilters = filters.search !== '' || filters.status !== 'all' || filters.campaignId !== 'all' || filters.fit !== 'all' || !!contentFilter;
-  const contentChip = contentFilter ? (content.data?.find((c) => c.id === contentFilter)?.title ?? contentFilter) : null;
+  const data = leads.data;
+  const counts = data?.counts;
+  const pageCount = data ? Math.max(1, Math.ceil(data.total / pageSize)) : 1;
 
   const exportCsv = () => {
-    const visible = table.allRows;
-    downloadTextFile('socialboard-leads-demo.csv', leadsToCsv(visible, leadStatusLabel));
+    const rows = data?.items ?? [];
+    const header = ['Platform', 'Source', 'Name', 'Phone', 'Location', 'PIN', 'Campaign', 'Ad', 'Date', 'Status', 'Fit'];
+    const lines = rows.map((l) =>
+      [l.platform ?? '', l.sourceLabel, l.name, l.phoneMasked, l.location, l.pincode, l.campaignName, l.adName, l.createdAt, l.status ?? '', l.qualificationStatus ?? '']
+        .map(csvCell)
+        .join(','),
+    );
+    downloadTextFile(isDemoMode ? 'socialboard-leads-demo.csv' : 'socialboard-leads.csv', [header.join(','), ...lines].join('\r\n'));
     toast({
-      tone: 'demo',
-      title: t('Exported leads: {count}', { count: visible.length }),
+      tone: isDemoMode ? 'demo' : 'success',
+      title: t('Exported leads: {count}', { count: rows.length }),
       description: t('Made in your browser from the leads shown. Not a CRM export.'),
     });
   };
 
-  const selectedRow = selectedLeadId ? rows.find((r) => r.id === selectedLeadId) : undefined;
+  const tabLabel = (p: PlatformFilter) =>
+    p === 'facebook' ? (
+      <span className="inline-flex items-center gap-1.5">
+        <FacebookIcon className="h-4 w-4" />
+        {t('Facebook leads')}
+      </span>
+    ) : p === 'instagram' ? (
+      <span className="inline-flex items-center gap-1.5">
+        <InstagramIcon className="h-4 w-4" />
+        {t('Instagram leads')}
+      </span>
+    ) : (
+      t('All leads')
+    );
 
   return (
     <div className="space-y-6">
       <PageHeader
         title={t('Leads')}
-        description={t('People who want to become agents.')}
+        titleAddon={isDemoMode ? <DemoBadge /> : undefined}
+        description={t('People who want to become agents, from Facebook and Instagram.')}
         className="md:items-center"
         actions={
-          <Button icon="download" onClick={exportCsv} disabled={leads.status !== 'success' || table.total === 0}>
+          <Button icon="download" onClick={exportCsv} disabled={!data || data.items.length === 0}>
             {t('Export')}
           </Button>
         }
       />
 
-      <QueryState query={summary} loading={<LeadKpisSkeleton />} error={(err, retry) => <ErrorState title={t('Could not load lead numbers')} error={err} onRetry={retry} />}>
-        {(s) => <LeadKpis summary={s} />}
-      </QueryState>
-      {!isDemoMode && <LeadPrioritiesPanel />}
+      <Tabs<PlatformFilter>
+        ariaLabel={t('Leads by platform')}
+        value={platform}
+        onChange={setPlatform}
+        tabs={(['all', 'facebook', 'instagram'] as const).map((p) => ({ value: p, label: tabLabel(p), count: counts?.[p] }))}
+      />
+
+      {platform === 'instagram' && (
+        <QueryState query={summary} loading={<LeadKpisSkeleton />} error={(err, retry) => <ErrorState title={t('Could not load lead numbers')} error={err} onRetry={retry} />}>
+          {(s) => <LeadKpis summary={s} />}
+        </QueryState>
+      )}
+      {!isDemoMode && platform !== 'facebook' && <LeadPrioritiesPanel />}
+      {!can('ads:leads') && platform !== 'instagram' && (
+        <Notice icon="lock" title={t('Some names and phone numbers are hidden')}>
+          {t('Lead-form names and phone numbers are visible to editors and admins only.')}
+        </Notice>
+      )}
 
       <section className="bg-surface-card border border-border-strong rounded-xl shadow-card overflow-hidden" aria-label={t('Leads')}>
-        <div className="flex flex-wrap items-center justify-between gap-2 px-5 pt-5 pb-3">
-          <div className="flex items-center gap-1.5">
-            <h2 className="font-heading text-[1.0625rem] font-semibold text-text-primary">{t('All leads')}</h2>
-            <InfoTip text={t('A sample of recent leads. The numbers above are totals for the whole period.')} />
+        <div className="flex flex-col lg:flex-row lg:items-center gap-2 px-5 pt-5 pb-4">
+          <SearchInput
+            containerClassName="w-full lg:w-80"
+            placeholder={t('Search by name, phone, place, ad or PIN…')}
+            aria-label={t('Search leads')}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            <Select aria-label={t('Filter by origin')} value={origin} onChange={(e) => setOrigin(e.target.value as Origin)}>
+              <option value="all">{t('Any origin')}</option>
+              {LEAD_ORIGINS.map((o) => (
+                <option key={o} value={o}>
+                  {t(LEAD_ORIGIN_LABEL[o])}
+                </option>
+              ))}
+            </Select>
+            <Select aria-label={t('Filter by status')} value={status} onChange={(e) => setStatus(e.target.value)}>
+              <option value="all">{t('All statuses')}</option>
+              {leadStatuses.map((s) => (
+                <option key={s} value={s}>
+                  {t(leadStatusLabel(s))}
+                </option>
+              ))}
+            </Select>
+            <Select aria-label={t('Filter by fit')} value={fit} onChange={(e) => setFit(e.target.value as Fit)}>
+              <option value="all">{t('Any fit')}</option>
+              {QUALIFICATION_ORDER.map((s) => (
+                <option key={s} value={s}>
+                  {t(qualificationLabel(s))}
+                </option>
+              ))}
+              <option value="unchecked">{t('Not checked')}</option>
+            </Select>
+            {hasFilters && (
+              <button type="button" onClick={resetFilters} className="text-label-md font-semibold text-text-secondary hover:text-text-primary px-2">
+                {t('Clear filters')}
+              </button>
+            )}
           </div>
-          <DemoBadge />
         </div>
-        <LeadsFilters
-          filters={filters}
-          onChange={setFilters}
-          campaigns={campaigns.data ?? []}
-          contentChip={contentChip}
-          onClearContent={clearContent}
-          onReset={resetFilters}
-          hasActive={hasActiveFilters}
-        />
         <QueryState
           query={leads}
           loading={
@@ -148,36 +234,42 @@ export default function LeadsPage() {
             </div>
           }
           error={(err, retry) => <ErrorState className="m-4" title={t('Could not load leads')} error={err} onRetry={retry} />}
-          empty={
-            <EmptyState
-              className="m-4"
-              icon="group_off"
-              title={t('No leads yet')}
-              description={t('Leads show up here when people ask about becoming an agent.')}
-            />
-          }
         >
-          {() =>
-            table.total === 0 ? (
-              <EmptyState
-                className="m-4"
-                icon="search_off"
-                title={t('No matching leads')}
-                description={t('Try a different search or filter.')}
-                action={
-                  <Button variant="primary" onClick={resetFilters}>
-                    {t('Clear filters')}
-                  </Button>
-                }
-              />
+          {(result) =>
+            result.items.length === 0 ? (
+              hasFilters ? (
+                <EmptyState
+                  className="m-4"
+                  icon="search_off"
+                  title={t('No matching leads')}
+                  description={t('Try a different search or filter.')}
+                  action={
+                    <Button variant="primary" onClick={resetFilters}>
+                      {t('Clear filters')}
+                    </Button>
+                  }
+                />
+              ) : (
+                <EmptyState
+                  className="m-4"
+                  icon="group_off"
+                  title={platform === 'facebook' ? t('No Facebook leads yet') : platform === 'instagram' ? t('No Instagram leads yet') : t('No leads yet')}
+                  description={
+                    platform === 'facebook'
+                      ? t('Lead-form leads show up here after a sync with Meta.')
+                      : t('Leads show up here when people ask about becoming an agent, or fill a lead form in an ad.')
+                  }
+                />
+              )
             ) : (
-              <LeadsTable table={table} onManage={openLead} selectedId={selectedLeadId} />
+              <UnifiedLeadsTable table={{ rows: result.items, page, pageCount, setPage, pageSize, setPageSize, total: result.total }} onOpen={openLead} selectedId={selected} />
             )
           }
         </QueryState>
       </section>
 
-      <LeadDrawer open={!!selectedLeadId} leadId={selectedLeadId} lead={selectedRow} loading={leads.status === 'loading'} onClose={closeLead} />
+      <LeadDrawer open={igOpen} leadId={selectedRef?.rawId ?? null} lead={igRow} loading={igLeads.status === 'loading'} onClose={closeLead} />
+      <AdLeadDrawer open={selectedRef?.kind === 'ad'} leadId={selectedRef?.kind === 'ad' ? selectedRef.rawId : null} onClose={closeLead} />
     </div>
   );
 }

@@ -15,7 +15,7 @@ import { withProviders } from '@/App';
 import { demoStudioOptions } from '@/data/adStudio';
 import { clearQueryCache } from '@/hooks/useQuery';
 import { setCsrfToken } from '@/lib/api/client';
-import AdStudioPage from '@/pages/ads/AdStudioPage';
+import NewCampaignPage from '@/pages/campaigns/NewCampaignPage';
 import PublishPage from '@/pages/instagram/PublishPage';
 import { localToIsoWithOffset } from '@/features/instagram/PublishComposer';
 import type { Draft, StudioOptions } from '@/types/adStudio';
@@ -193,14 +193,14 @@ describe('Instagram publishing page (api mode)', () => {
   });
 });
 
-describe('Ad Studio: publish with an Instagram account (api mode)', () => {
+describe('Campaign draft (ex Ad Studio): publish with an Instagram account (api mode)', () => {
   const options: StudioOptions = {
     ...demoStudioOptions,
     notes: [],
     capabilities: { ...demoStudioOptions.capabilities, livePublish: true, livePublishMissing: [], instagramPublishAccounts: [{ id: 'igc_ads1', username: 'eko_ads' }] },
   };
   const draft = (over: Partial<Draft> = {}): Draft => ({
-    id: 'ads_abc', status: 'built', mode: 'dry_run', createdAt: '2026-11-20T10:00:00Z', updatedAt: '2026-11-20T10:00:00Z', createdByName: 'Test Owner',
+    id: 'ads_abc', platform: 'both', campaignId: null, status: 'built', mode: 'dry_run', createdAt: '2026-11-20T10:00:00Z', updatedAt: '2026-11-20T10:00:00Z', createdByName: 'Test Owner',
     headline: 'Open a CSP', angle: 'general_opportunity', objective: 'leads', copySource: 'locked_caption', districts: [], pincodeCount: 0, dailyBudget: 500,
     hasImage: true, imageUrl: 'https://cdn.example.com/ad.jpg', metaIds: { campaignId: null, adSetId: null, imageHash: null, creativeId: null, adId: null }, error: null,
     brief: { product: 'CSP', description: '', objective: 'leads', tone: '', visual_style: '', language: 'hindi', angle: 'general_opportunity' },
@@ -248,7 +248,7 @@ describe('Ad Studio: publish with an Instagram account (api mode)', () => {
         },
       ),
     );
-    renderAt('/ads/studio?draft=ads_abc', <AdStudioPage />);
+    renderAt('/campaigns/new?draft=ads_abc', <NewCampaignPage />);
     const select = (await screen.findByLabelText('Publish with')) as HTMLSelectElement;
     expect(select.value).toBe('server');
     expect(within(select).getByRole('option', { name: '@eko_ads (Instagram only)' })).toBeInTheDocument();
@@ -274,7 +274,7 @@ describe('Ad Studio: publish with an Instagram account (api mode)', () => {
         },
       ),
     );
-    renderAt('/ads/studio?draft=ads_abc', <AdStudioPage />);
+    renderAt('/campaigns/new?draft=ads_abc', <NewCampaignPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Publish (paused)' }));
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Create paused' }));
     await waitFor(() => expect(sent).toBeUndefined());

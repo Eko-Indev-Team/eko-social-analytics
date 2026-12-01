@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { isDemoMode } from '@/lib/config';
 import { Drawer } from '@/components/ui/Overlay';
 import { useToast } from '@/components/ui/Toast';
@@ -25,6 +25,9 @@ import { IntentMatrix } from '@/features/comments/IntentMatrix';
 import { SentimentPanel } from '@/features/comments/SentimentPanel';
 import { defaultFilters, filterComments, sortComments, type CommentFilters, type CommentSort } from '@/features/comments/commentMeta';
 import { useCommentActions } from '@/features/comments/useCommentActions';
+import { FacebookCommentsTab } from '@/features/facebook/FacebookCommentsTab';
+import { FacebookMark } from '@/features/facebook/facebookMeta';
+import { Tabs } from '@/components/ui/Controls';
 
 async function copyText(text: string): Promise<boolean> {
   try {
@@ -62,7 +65,8 @@ function downloadCsv(rows: InstagramComment[], contentTitle: (id: string) => str
   URL.revokeObjectURL(url);
 }
 
-export default function CommentsPage() {
+/** Instagram tab: the existing comment triage screen, unchanged. */
+function InstagramComments() {
   const t = useT();
   useDocumentTitle(t('Comments'));
   const toast = useToast();
@@ -288,6 +292,36 @@ export default function CommentsPage() {
           <CommentDetailBody ref={drawerReplyRef} {...detailProps(selected)} />
         </Drawer>
       )}
+    </div>
+  );
+}
+
+type CommentsPlatform = 'instagram' | 'facebook';
+
+/** Comments: Instagram / Facebook tabs (remembered in the URL as `?platform=facebook`). */
+export default function CommentsPage() {
+  const t = useT();
+  const [params, setParams] = useSearchParams();
+  const platform: CommentsPlatform = params.get('platform') === 'facebook' ? 'facebook' : 'instagram';
+  const choose = (next: CommentsPlatform) => {
+    const p = new URLSearchParams(params);
+    if (next === 'facebook') p.set('platform', 'facebook');
+    else p.delete('platform');
+    setParams(p, { replace: true });
+  };
+  return (
+    <div>
+      <Tabs<CommentsPlatform>
+        ariaLabel={t('Comments by platform')}
+        value={platform}
+        onChange={choose}
+        className="mb-5"
+        tabs={[
+          { value: 'instagram', label: <span className="inline-flex items-center gap-1.5"><span aria-hidden className="ig-gradient inline-block w-3.5 h-3.5 rounded-[4px]" />{t('Instagram')}</span> },
+          { value: 'facebook', label: <span className="inline-flex items-center gap-1.5"><FacebookMark size={14} />{t('Facebook')}</span> },
+        ]}
+      />
+      {platform === 'facebook' ? <FacebookCommentsTab /> : <InstagramComments />}
     </div>
   );
 }

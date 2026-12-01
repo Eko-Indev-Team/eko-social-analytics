@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Td, Th, Tr } from '@/components/tables/DataTable';
 import { CampaignStatusBadge } from '@/components/ui/Badge';
 import { Icon } from '@/components/ui/Icon';
+import { PlatformBadge } from '@/components/ui/Platform';
 import { useTable } from '@/hooks/useTable';
 import { useT } from '@/i18n/I18nContext';
 import { formatCompact, formatDateRange, formatNumber } from '@/lib/format';
@@ -18,7 +19,7 @@ const accessors: Record<SortKey, (c: RunCampaign) => string | number> = {
 };
 
 /** Campaigns that have run: name, status, views and leads; a row opens the campaign. */
-export function CampaignPerformanceTable({ campaigns }: { campaigns: Campaign[] }) {
+export function CampaignPerformanceTable({ campaigns, seeAllTo = '/campaigns' }: { campaigns: Campaign[]; seeAllTo?: string }) {
   const t = useT();
   const navigate = useNavigate();
   const withMetrics = useMemo(() => campaigns.filter((c): c is RunCampaign => c.metrics !== null), [campaigns]);
@@ -33,7 +34,7 @@ export function CampaignPerformanceTable({ campaigns }: { campaigns: Campaign[] 
           </h3>
           <p className="text-body-sm text-text-secondary">{t('Tap a campaign to see more')}</p>
         </div>
-        <Link to="/campaigns" className="text-label-md text-text-primary hover:text-primary-container font-semibold flex items-center gap-1 shrink-0">
+        <Link to={seeAllTo} className="text-label-md text-text-primary hover:text-primary-container font-semibold flex items-center gap-1 shrink-0">
           <span>{t('See all')} ({campaigns.length})</span>
           <Icon name="arrow_forward" className="text-[1rem]" />
         </Link>
@@ -65,7 +66,10 @@ export function CampaignPerformanceTable({ campaigns }: { campaigns: Campaign[] 
                 <Tr key={c.id} onClick={() => navigate(`/campaigns/${c.id}`)} className="group" label={`${t('Open')} ${c.name}`}>
                   <Td className="!px-2.5">
                     <div className="font-semibold text-text-primary group-hover:text-primary-container transition-colors">{c.name}</div>
-                    <span className="text-[0.75rem] text-text-tertiary">{formatDateRange(c.startDate, c.endDate)}</span>
+                    <span className="text-[0.75rem] text-text-tertiary flex items-center gap-1.5">
+                      <PlatformBadge platform={c.platform} iconOnly />
+                      {formatDateRange(c.startDate, c.endDate)}
+                    </span>
                   </Td>
                   <Td className="!px-2.5">
                     <CampaignStatusBadge status={c.status} />

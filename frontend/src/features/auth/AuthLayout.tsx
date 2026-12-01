@@ -34,6 +34,6 @@ export function AuthLayout({ title, subtitle, children, footer }: { title: strin
 export function safeNext(raw: string | null): string {
   // Only same-app paths: reject absolute/protocol-relative URLs, backslashes (browsers treat "/\x" as "//x") and control characters.
   if (!raw || !raw.startsWith('/') || raw.startsWith('//') || /[\\\x00-\x1f]/.test(raw)) return '/dashboard';
-  if (raw.startsWith('/login') || raw.startsWith('/accept-invite')) return '/dashboard';
+  if (['/login', '/accept-invite', '/forgot-password', '/reset-password'].some((p) => raw.startsWith(p))) return '/dashboard';
   return raw;
 }

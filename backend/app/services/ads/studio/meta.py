@@ -99,6 +99,16 @@ class MetaStudioClient:
             raise MetaPublishError(f"Meta did not return an id for the new {edge.rstrip('s')}.")
         return str(data["id"])
 
+    def create_lead_form(self, page_id: str, body: dict) -> str:
+        """Instant Form on the Page (``POST /{page_id}/leadgen_forms``). Needs a token that may manage the Page's ads
+        (pages_manage_ads / leads_retrieval). Not verified against real Meta."""
+        if not page_id:
+            raise MetaPublishError("A lead form needs the Facebook Page (META_ADS_PAGE_ID).")
+        data = self._request("POST", f"/{page_id}/leadgen_forms", json=body)
+        if not data.get("id"):
+            raise MetaPublishError("Meta did not return an id for the new lead form.")
+        return str(data["id"])
+
     def upload_image(self, content: bytes, content_type: str) -> str:
         ext = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}.get(content_type, "jpg")
         data = self._request("POST", f"/{self.account}/adimages", files={"filename": (f"ad_image.{ext}", content, content_type)})

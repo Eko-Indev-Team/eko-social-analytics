@@ -38,6 +38,9 @@ DEMO_QUALIFICATION.forEach((q, i) => {
   requalifyDemo(store[i]);
 });
 
+/** Demo mode only: the in-memory Instagram leads (the unified Leads page reads them). */
+export const demoInstagramLeadStore = (): Lead[] => store;
+
 export const leadService = {
   list: () => fromSource(() => store, '/leads'),
 
