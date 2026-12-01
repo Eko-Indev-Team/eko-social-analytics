@@ -242,6 +242,10 @@ def google_callback(request: Request, db: DB, state: str | None = Query(None, ma
         return _google_outcome(request, mode, "pending")
 
     user, member, session = result.user, result.member, result.session
+    if result.bootstrapped:
+        _security_event(db, workspace_id=member.workspace_id, actor_id=member.id, title="Workspace Created",
+                        summary=f"{user.name} created this workspace and became its Owner (first Google sign-in, BOOTSTRAP_OWNER_EMAILS).",
+                        payload={"type": "AUTH_BOOTSTRAP_OWNER", "method": "google"})
     if result.linked:
         _security_event(db, workspace_id=member.workspace_id, actor_id=member.id, title="Google Account Linked",
                         summary=f"{user.name} linked a Google account for sign-in.", payload={"type": "AUTH_GOOGLE_LINKED"})

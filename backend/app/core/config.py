@@ -87,6 +87,12 @@ class Settings(BaseSettings):
     signup_enabled: bool = True
     # Workspace that sign-ups request access to. Unset = the only workspace, if exactly one exists.
     signup_workspace_id: str | None = None
+    # First-run bootstrap without a server shell: while the database has NO workspace at all, a Google sign-in by one
+    # of these (verified, allowed-domain) emails creates the first workspace and makes that person its Owner. Once any
+    # workspace exists this does nothing. Comma-separated; empty = off (use scripts/create_owner instead).
+    bootstrap_owner_emails: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    bootstrap_workspace_id: str = "ws-eko-india"
+    bootstrap_workspace_name: str = "Eko India"
 
     # --- Google sign-in (OAuth 2.0 / OpenID Connect, authorization code + PKCE) --------------
     # Enabled when the client ID and secret are set (Google Cloud Console > APIs & Services > Credentials > OAuth client
@@ -317,6 +323,15 @@ class Settings(BaseSettings):
     def _split_origins(cls, value: object) -> object:
         if isinstance(value, str):
             return [origin.strip() for origin in value.split(",") if origin.strip()]
+        return value
+
+    @field_validator("bootstrap_owner_emails", mode="before")
+    @classmethod
+    def _split_bootstrap_emails(cls, value: object) -> object:
+        if isinstance(value, str):
+            value = value.split(",")
+        if isinstance(value, list):
+            return [str(e).strip().lower() for e in value if str(e).strip()]
         return value
 
     @field_validator("allowed_email_domains", mode="before")

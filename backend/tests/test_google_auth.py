@@ -13,7 +13,7 @@ import pytest
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import sessionmaker
 
 from app.main import create_app
@@ -260,3 +260,60 @@ def test_jwks_is_cached(gclient, fake):
         query = start(gclient, fake)
         callback(gclient, state=query["state"], code="abc")
     assert fake.jwks_requests == 1
+
+
+# ------------------------------------------------------------------- first-run bootstrap (BOOTSTRAP_OWNER_EMAILS)
+def _empty_database(connection) -> None:
+    from sqlalchemy import text
+
+    from app.models import Base
+
+    tables = ", ".join(f'"{t.name}"' for t in Base.metadata.sorted_tables)
+    connection.execute(text(f"TRUNCATE {tables} CASCADE"))
+
+
+def test_bootstrap_owner_creates_the_first_workspace_on_an_empty_database(connection, db_url, fake, db_session):
+    from app.models import Workspace
+
+    _empty_database(connection)
+    with TestClient(google_app(connection, db_url, fake, bootstrap_owner_emails="first.owner@eko.co.in",
+                               signup_workspace_id=None)) as c:
+        query = start(c, fake)
+        fake.overrides = {"email": "First.Owner@eko.co.in", "sub": "boot-sub", "name": "First Owner"}
+        response = callback(c, state=query["state"], code="abc")
+        assert response.headers["location"] == "http://localhost:5173/dashboard"
+        me = c.get(api("/auth/me")).json()
+        assert me["user"]["email"] == "first.owner@eko.co.in" and me["role"] == "Owner"
+        db_session.expire_all()
+        workspace = db_session.get(Workspace, "ws-eko-india")
+        assert workspace is not None and workspace.name == "Eko India" and workspace.is_demo is False
+        user = db_session.scalar(select(User).where(User.email == "first.owner@eko.co.in"))
+        assert user.password_hash is None and user.google_sub == "boot-sub"
+        kinds = [e.payload.get("type") for e in db_session.scalars(select(ActivityEvent).where(ActivityEvent.category == "security"))]
+        assert "AUTH_BOOTSTRAP_OWNER" in kinds
+
+        # Once a workspace exists, the next listed email is NOT made an owner: it only files a request.
+        query = start(c, fake)
+        fake.overrides = {"email": "second@eko.co.in", "sub": "second-sub"}
+        assert outcome(callback(c, state=query["state"], code="abc"))[1] == {"google": "pending"}
+        assert db_session.scalar(select(func.count()).select_from(Workspace)) == 1
+
+
+def test_bootstrap_is_off_for_unlisted_emails_and_when_a_workspace_exists(connection, db_url, fake, db_session):
+    from app.models import Workspace
+
+    # A workspace exists (the seed): a listed email gets the normal pending request, no new workspace.
+    with TestClient(google_app(connection, db_url, fake, bootstrap_owner_emails="new.joiner@eko.co.in")) as c:
+        query = start(c, fake)
+        assert outcome(callback(c, state=query["state"], code="abc"))[1] == {"google": "pending"}
+    count = db_session.scalar(select(func.count()).select_from(Workspace))
+
+    # Empty database but the email is not listed: nothing is created.
+    _empty_database(connection)
+    with TestClient(google_app(connection, db_url, fake, bootstrap_owner_emails="someone.else@eko.co.in",
+                               signup_workspace_id=None)) as c:
+        query = start(c, fake)
+        assert outcome(callback(c, state=query["state"], code="abc"))[1]["google"] in {"signup_disabled", "no_access"}
+        db_session.expire_all()
+        assert db_session.scalar(select(func.count()).select_from(Workspace)) == 0
+    assert count >= 1

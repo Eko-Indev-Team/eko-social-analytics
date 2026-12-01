@@ -1,4 +1,5 @@
 import { NavLink } from 'react-router-dom';
+import { asset } from '@/lib/asset';
 import { useAppUi } from '@/app/AppUiContext';
 import { useQuery } from '@/hooks/useQuery';
 import { cn } from '@/lib/format';
@@ -64,7 +65,7 @@ export function Sidebar() {
     <>
       <div className="flex flex-col gap-4 min-h-0">
         <div className="flex items-center gap-3 px-2 py-1">
-          <img alt="Eko" className="h-8 w-auto shrink-0" src="/eko-wordmark.svg" />
+          <img alt="Eko" className="h-8 w-auto shrink-0" src={asset('eko-wordmark.svg')} />
           <div className="flex flex-col min-w-0">
             <div className="flex items-center gap-1.5">
               <span className="font-heading text-headline-sm text-slate-100 font-bold tracking-tight">SocialBoard</span>

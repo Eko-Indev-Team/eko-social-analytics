@@ -35,7 +35,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.models import AuthSession, TeamMember, User
+from app.models import AuthSession, TeamMember, User, Workspace
 
 from . import auth as svc
 from .common import utcnow
@@ -241,6 +241,7 @@ class GoogleResult:
     session: AuthSession | None = None
     linked: bool = False
     new_request: TeamMember | None = None
+    bootstrapped: bool = False
 
 
 def complete_sign_in(db: Session, settings: Settings, claims: dict[str, Any], *, ip: str | None, user_agent: str | None) -> GoogleResult:
@@ -258,8 +259,12 @@ def complete_sign_in(db: Session, settings: Settings, claims: dict[str, Any], *,
                 raise GoogleAuthError("error", "account already linked to a different Google account")
             user.google_sub, linked = sub, True
 
+    bootstrapped = False
     if user is None:
-        return _request_access(db, settings, claims, email=email, sub=sub)
+        if not _can_bootstrap(db, settings, email):
+            return _request_access(db, settings, claims, email=email, sub=sub)
+        user = _bootstrap_owner(db, settings, claims, email=email, sub=sub)
+        bootstrapped = True
 
     if not user.is_active:
         raise GoogleAuthError("no_access", "account disabled")
@@ -270,7 +275,29 @@ def complete_sign_in(db: Session, settings: Settings, claims: dict[str, Any], *,
     user.last_login_at = utcnow()
     membership.last_active_label = "Active now"
     token, session = svc._new_session(db, settings, user, membership.workspace_id, user_agent=user_agent, ip=ip)
-    return GoogleResult(outcome="signed_in", user=user, member=membership, token=token, session=session, linked=linked)
+    return GoogleResult(outcome="signed_in", user=user, member=membership, token=token, session=session, linked=linked,
+                        bootstrapped=bootstrapped)
+
+
+def _can_bootstrap(db: Session, settings: Settings, email: str) -> bool:
+    """True only while the database has no workspace at all and the email is listed in BOOTSTRAP_OWNER_EMAILS."""
+    if email not in settings.bootstrap_owner_emails:
+        return False
+    return db.scalar(select(Workspace.id).limit(1)) is None
+
+
+def _bootstrap_owner(db: Session, settings: Settings, claims: dict[str, Any], *, email: str, sub: str) -> User:
+    """First run: create the (real, empty) workspace and its Owner, signed in with Google only (no password yet)."""
+    name = " ".join(str(claims.get("name") or "").split())[:160] or email.split("@")[0]
+    workspace = svc.create_workspace(db, workspace_id=settings.bootstrap_workspace_id, name=settings.bootstrap_workspace_name,
+                                     created_by="Google first-run setup")
+    user = User(id=f"usr_{secrets.token_hex(8)}", email=email, name=name, password_hash=None, google_sub=sub)
+    db.add(user)
+    db.flush()
+    db.add(TeamMember(id=f"mem_{secrets.token_hex(6)}", workspace_id=workspace.id, user_id=user.id, name=name, email=email,
+                      role="Workspace owner", access="Owner", status="active", last_active_label="Active now", position=0))
+    db.flush()
+    return user
 
 
 def _request_access(db: Session, settings: Settings, claims: dict[str, Any], *, email: str, sub: str) -> GoogleResult:
