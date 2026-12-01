@@ -367,12 +367,20 @@ def signup(db: Session, settings: Settings, limiter: RateLimiter, *, name: str, 
     workspace = signup_workspace(db, settings)
     if workspace is None:
         raise ForbiddenError("Self sign-up is not configured for this deployment. Ask a workspace owner or admin for an invitation.")
-    bind_workspace(db, workspace.id)
     password_hash = hash_password(password)  # before the existence check, so timing does not reveal registered emails
+    return request_access(db, workspace, email=email_key, name=display_name, password_hash=password_hash)
+
+
+def request_access(db: Session, workspace: Workspace, *, email: str, name: str, password_hash: str | None,
+                   google_sub: str | None = None) -> TeamMember | None:
+    """Creates the account plus a *pending* Viewer membership (used by password and Google sign-up). Returns None and
+    changes nothing when the email already has an account or a membership."""
+    bind_workspace(db, workspace.id)
+    email_key, display_name = email.strip().lower(), name
     if find_user_by_email(db, email_key) or db.scalar(select(TeamMember.id).where(TeamMember.email == email_key).limit(1)):
         return None
     user = User(id=f"usr_{secrets.token_hex(8)}", email=email_key, name=display_name, password_hash=password_hash,
-                password_changed_at=utcnow())
+                password_changed_at=utcnow() if password_hash else None, google_sub=google_sub)
     db.add(user)
     db.flush()
     position = (db.scalar(select(func.max(TeamMember.position))) or 0) + 1

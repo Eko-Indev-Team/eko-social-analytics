@@ -4,6 +4,7 @@ import { media } from './media';
 /**
  * DEMO DATA — canonical campaign list from the Campaigns Management + Campaign Detail screens.
  * Every other screen (dashboard tables, content, leads, reports) references these ids so totals agree.
+ * Platforms are a sample mix: Instagram only, Facebook only (no Instagram account) and Both.
  */
 export const campaigns: Campaign[] = [
   {
@@ -15,6 +16,7 @@ export const campaigns: Campaign[] = [
     status: 'active',
     startDate: '2024-10-01',
     endDate: '2024-10-31',
+    platform: 'instagram',
     accountId: 'acc-ekoindia',
     creativesCount: 12,
     thumbnailUrl: media.brightlyLitIndianCustomerService.url,
@@ -56,7 +58,13 @@ export const campaigns: Campaign[] = [
     status: 'active',
     startDate: '2024-10-05',
     endDate: '2024-11-05',
+    platform: 'both',
     accountId: 'acc-ekoindia',
+    // Sample ad cost split (Facebook vs Instagram); the two parts add up to the campaign's ad spend of ₹70,000.
+    adsByPlatform: {
+      facebook: { spend: 41_200, leads: 64, cpl: 643.75 },
+      instagram: { spend: 28_800, leads: 51, cpl: 564.71 },
+    },
     creativesCount: 8,
     thumbnailUrl: media.empoweredEntrepreneurStandingConfidentlyFront.url,
     thumbnailType: 'video',
@@ -86,6 +94,7 @@ export const campaigns: Campaign[] = [
     status: 'completed',
     startDate: '2024-09-15',
     endDate: '2024-10-15',
+    platform: 'both',
     accountId: 'acc-ekoindia',
     creativesCount: 14,
     thumbnailUrl: media.closeUpShotSleekSmartphone.url,
@@ -116,6 +125,7 @@ export const campaigns: Campaign[] = [
     status: 'completed',
     startDate: '2024-10-10',
     endDate: '2024-10-17',
+    platform: 'instagram',
     accountId: 'acc-ekoindia',
     creativesCount: 6,
     thumbnailUrl: media.engagingSeminarMicroLoansDigital.url,
@@ -146,6 +156,7 @@ export const campaigns: Campaign[] = [
     status: 'paused',
     startDate: '2024-10-01',
     endDate: '2024-10-20',
+    platform: 'both',
     accountId: 'acc-ekoindia',
     creativesCount: 4,
     thumbnailUrl: media.modernBankingVanEquippedPortable.url,
@@ -176,7 +187,8 @@ export const campaigns: Campaign[] = [
     status: 'scheduled',
     startDate: '2024-11-01',
     endDate: '2024-11-30',
-    accountId: 'acc-ekoindia',
+    platform: 'facebook',
+    accountId: null,
     creativesCount: 5,
     creativesNote: '5 Creatives ready',
     owner: 'Rahul Verma',
@@ -195,7 +207,8 @@ export const campaigns: Campaign[] = [
     status: 'draft',
     startDate: null,
     endDate: null,
-    accountId: 'acc-ekoindia',
+    platform: 'facebook',
+    accountId: null,
     creativesCount: 0,
     creativesNote: 'Drafting copy',
     owner: 'Arjun Mehta',

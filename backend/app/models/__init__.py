@@ -5,7 +5,7 @@ from .ads import (
     AdsSyncRun, AdsTargetingRecord, AdsWebsiteSignup,
 )
 from .ai import AIAnalysisCache, AIJob, AIUsageRecord, CommentClassification, LeadAISummary
-from .auth import AuthSession, Invitation, User
+from .auth import AuthSession, Invitation, PasswordResetToken, User
 from .account import AccountDailyMetric, AccountKpi, AccountReportingPeriod, AccountTelemetry, AudienceBreakdown, AudienceSnapshot, InstagramAccount, SyncLog
 from .base import Base
 from .campaign import Campaign, CampaignDetailExtras, CampaignLeadChannel, CampaignLeadFunnelStage, CampaignMetrics
@@ -16,17 +16,19 @@ from .instagram import (
     InstagramMediaInsight, InstagramOAuthState, InstagramSyncRun, InstagramToken, WorkerHeartbeat,
 )
 from .publishing import InstagramPublication, InstagramPublishAsset
+from .facebook import FacebookComment, FacebookPage, FacebookPageDaily, FacebookPost
 from .intelligence import ActivityActor, ActivityEvent, Insight, Notification, RecommendedAction, Report, ReportCampaign, ReportContentItem
 from .workspace import ReferenceDocument, TeamMember, Workspace, WorkspaceDocument, WorkspaceSettings
 
 __all__ = [
     "AdsCreative", "AdsCreativeImage", "AdsCreativeLabel", "AdsLead", "AdsMetaAd", "AdsOptimization", "AdsReferenceDataset",
     "AdsStudioDraft", "AdsSyncRun", "AdsTargetingRecord", "AdsWebsiteSignup",
-    "AuthSession", "Invitation", "User", "WorkspaceDocument",
+    "AuthSession", "Invitation", "PasswordResetToken", "User", "WorkspaceDocument",
     "AIAnalysisCache", "AIJob", "AIUsageRecord", "CommentClassification", "LeadAISummary",
     "InstagramAccountInsight", "InstagramComment", "InstagramConnection", "InstagramDataDeletionRequest", "InstagramMedia",
     "InstagramMediaInsight", "InstagramOAuthState", "InstagramSyncRun", "InstagramToken", "WorkerHeartbeat",
     "InstagramPublication", "InstagramPublishAsset",
+    "FacebookComment", "FacebookPage", "FacebookPageDaily", "FacebookPost",
     "AccountDailyMetric", "AccountKpi", "AccountReportingPeriod", "AccountTelemetry", "ActivityActor", "ActivityEvent",
     "AudienceBreakdown", "AudienceSnapshot", "Base", "Campaign", "CampaignDetailExtras", "CampaignLeadChannel",
     "CampaignLeadFunnelStage", "CampaignMetrics", "Comment", "CommentPeriodSummary", "CommentSentimentDaily",

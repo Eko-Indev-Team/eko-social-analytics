@@ -1,6 +1,7 @@
 import { msg, type Translate } from '@/i18n/I18nContext';
 import { formatDate } from '@/lib/format';
 import type { Campaign, CampaignMetrics, CampaignObjective, CampaignStatus } from '@/types/domain';
+import { usesInstagram, type Platform } from '@/types/platform';
 
 export const OBJECTIVES: CampaignObjective[] = ['Lead Generation', 'Awareness', 'Engagement'];
 
@@ -79,7 +80,7 @@ export function parseHashtags(raw: string): string[] {
 
 /** Client-side CSV of the given campaigns (demo data only). */
 export function downloadCampaignsCsv(rows: Campaign[], filename = 'socialboard-campaigns-demo.csv') {
-  const header = ['Code', 'Name', 'Objective', 'Status', 'Start', 'End', 'Views', 'Reach', 'Engagement %', 'Leads', 'Conversion %', 'Budget INR', 'Regions', 'Hashtags'];
+  const header = ['Code', 'Name', 'Platform', 'Objective', 'Status', 'Start', 'End', 'Views', 'Reach', 'Engagement %', 'Leads', 'Conversion %', 'Budget INR', 'Regions', 'Hashtags'];
   const esc = (v: string | number | null | undefined) => {
     const s = v === null || v === undefined ? '' : String(v);
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
@@ -88,6 +89,7 @@ export function downloadCampaignsCsv(rows: Campaign[], filename = 'socialboard-c
     [
       c.code,
       c.name,
+      c.platform,
       c.objective,
       c.status,
       c.startDate,
@@ -119,6 +121,7 @@ export function downloadCampaignsCsv(rows: Campaign[], filename = 'socialboard-c
 /* ------------------------------- Form validation ------------------------------ */
 
 export interface CampaignFormValues {
+  platform: Platform;
   name: string;
   objective: CampaignObjective;
   startDate: string;
@@ -134,17 +137,18 @@ export interface CampaignFormValues {
 /** Error values are English source text (msg-marked); translate with t() when shown. */
 export type CampaignFormErrors = Partial<Record<keyof CampaignFormValues, string>>;
 
-export function emptyCampaignForm(accountId = ''): CampaignFormValues {
-  return { name: '', objective: 'Lead Generation', startDate: '', endDate: '', accountId, targetRegions: [], hashtags: '', budget: '', leadGoal: '', primaryAgeGroup: AGE_GROUP_OPTIONS[0] };
+export function emptyCampaignForm(accountId = '', platform: Platform = 'both'): CampaignFormValues {
+  return { platform, name: '', objective: 'Lead Generation', startDate: '', endDate: '', accountId, targetRegions: [], hashtags: '', budget: '', leadGoal: '', primaryAgeGroup: AGE_GROUP_OPTIONS[0] };
 }
 
 export function formFromCampaign(c: Campaign): CampaignFormValues {
   return {
+    platform: c.platform,
     name: c.name,
     objective: c.objective,
     startDate: c.startDate ?? '',
     endDate: c.endDate ?? '',
-    accountId: c.accountId,
+    accountId: c.accountId ?? '',
     targetRegions: [...c.targetRegions],
     hashtags: c.hashtags.join(' '),
     budget: c.budgetInr !== undefined ? String(c.budgetInr) : '',
@@ -155,7 +159,10 @@ export function formFromCampaign(c: Campaign): CampaignFormValues {
 
 const isNonNegativeNumber = (v: string) => v.trim() === '' || (/^\d+(\.\d+)?$/.test(v.trim()) && Number(v) >= 0);
 
-/** Validates the basics; `requireDates` is set when scheduling (drafts may leave dates empty). */
+/**
+ * Validates the basics; `requireDates` is set when scheduling (drafts may leave dates empty).
+ * `requireAccount` only applies to Instagram and Both campaigns: a Facebook-only campaign has no Instagram account.
+ */
 export function validateCampaignForm(v: CampaignFormValues, opts: { requireDates?: boolean; requireAccount?: boolean } = {}): CampaignFormErrors {
   const e: CampaignFormErrors = {};
   if (!v.name.trim()) e.name = msg('Add a campaign name.');
@@ -165,7 +172,7 @@ export function validateCampaignForm(v: CampaignFormValues, opts: { requireDates
     if (!v.endDate) e.endDate = msg('Add an end date to schedule.');
   }
   if (v.startDate && v.endDate && v.endDate < v.startDate) e.endDate = msg('End date must be after the start date.');
-  if (opts.requireAccount && !v.accountId) e.accountId = msg('Pick a connected Instagram account.');
+  if (opts.requireAccount && usesInstagram(v.platform) && !v.accountId) e.accountId = msg('Pick a connected Instagram account.');
   if (!isNonNegativeNumber(v.budget)) e.budget = msg('Enter an amount in ₹ (numbers only).');
   if (!isNonNegativeNumber(v.leadGoal)) e.leadGoal = msg('Enter a whole number.');
   return e;

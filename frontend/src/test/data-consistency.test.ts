@@ -52,7 +52,16 @@ describe('demo data consistency', () => {
       expect(campaignIds.has(l.campaignId), l.id).toBe(true);
       if (l.contentId) expect(contentIds.has(l.contentId), l.id).toBe(true);
     });
-    campaigns.forEach((c) => expect(accountIds.has(c.accountId), c.id).toBe(true));
+    // Facebook-only campaigns have no Instagram account; every other campaign points at a real one.
+    campaigns.forEach((c) => {
+      if (c.platform === 'facebook') expect(c.accountId, c.id).toBeNull();
+      else expect(accountIds.has(c.accountId ?? ''), c.id).toBe(true);
+    });
+  });
+
+  it('campaigns carry a platform label, with a mix of Facebook, Instagram and Both', () => {
+    const platforms = new Set(campaigns.map((c) => c.platform));
+    expect([...platforms].sort()).toEqual(['both', 'facebook', 'instagram']);
   });
 
   it('daily trend series add up to the KPI totals and are deterministic', () => {

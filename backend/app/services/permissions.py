@@ -16,18 +16,19 @@ from typing import Literal
 
 Role = Literal["Owner", "Admin", "Editor", "Viewer"]
 Permission = Literal["read", "notifications:read_state", "write", "settings:manage", "team:manage", "accounts:manage", "admins:manage",
-                     "ads:leads", "ads:manage", "instagram:publish"]
+                     "ads:leads", "ads:manage", "instagram:publish", "facebook:publish"]
 
 # Ads module: ``ads:leads`` = see lead/signup names, phones and answers and export Excel (others get masked values);
 # ``ads:manage`` = trigger Meta / signup syncs and publish or activate ads live from Ad Studio.
 # ``instagram:publish`` = publish or schedule posts on a connected Instagram account (public, so Owner/Admin only).
+# ``facebook:publish`` = create/delete Facebook Page posts and reply to, hide or delete Page comments (Editor and above).
 ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
     "Viewer": frozenset({"read", "notifications:read_state"}),
-    "Editor": frozenset({"read", "notifications:read_state", "write", "ads:leads"}),
+    "Editor": frozenset({"read", "notifications:read_state", "write", "ads:leads", "facebook:publish"}),
     "Admin": frozenset({"read", "notifications:read_state", "write", "settings:manage", "team:manage", "accounts:manage", "ads:leads", "ads:manage",
-                        "instagram:publish"}),
+                        "instagram:publish", "facebook:publish"}),
     "Owner": frozenset({"read", "notifications:read_state", "write", "settings:manage", "team:manage", "accounts:manage", "admins:manage",
-                        "ads:leads", "ads:manage", "instagram:publish"}),
+                        "ads:leads", "ads:manage", "instagram:publish", "facebook:publish"}),
 }
 
 ROLE_RANK: dict[Role, int] = {"Viewer": 0, "Editor": 1, "Admin": 2, "Owner": 3}

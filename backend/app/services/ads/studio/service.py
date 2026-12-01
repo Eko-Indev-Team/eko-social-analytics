@@ -11,6 +11,11 @@ Flow:
 4. ``activate``       — ``ads:manage``, explicit confirmation of the daily budget: flips the three objects to ACTIVE.
 5. ``insights``       — real Meta insights for a live draft (+ rule-based advice); a dry run has no metrics (AdMarketer
                         showed random mock numbers there; SocialBoard does not).
+
+Unified Facebook + Instagram (2026-11-30): every draft has a ``platform`` (facebook / instagram / both → Meta
+``publisher_platforms``), may belong to a SocialBoard campaign (``campaign_id``; the campaign's ``studio_draft_id`` points
+back), and sends people to a website or to a Meta lead form (Instant Form, ``leadform``). The form spec is stored in
+``brief["destination"]["lead_form"]``.
 """
 
 from __future__ import annotations
@@ -23,11 +28,11 @@ from sqlalchemy.orm import Session, undefer
 
 from app.core.config import Settings
 from app.core.errors import ApiError, ConflictError, NotFoundError, UnprocessableError
-from app.models import AdsReferenceDataset, AdsStudioDraft, InstagramConnection, InstagramToken, TeamMember
+from app.models import AdsReferenceDataset, AdsStudioDraft, Campaign, InstagramConnection, InstagramToken, TeamMember
 from app.models.enums import IgConnectionStatus
 from app.services.audit import record_user_change
 
-from . import adcopy, images, optimizer, payload as payload_builder, publish as publisher, rules, targeting as tg
+from . import adcopy, images, leadform, optimizer, payload as payload_builder, publish as publisher, rules, targeting as tg
 from .meta import MetaConfig, MetaPublishError, MetaStudioClient, parse_insights
 
 UNTESTED_LIVE_NOTE = ("Live publishing, activation and insights follow AdMarketer's Meta calls but have not been tested against real Meta "
@@ -141,8 +146,17 @@ def get_draft(db: Session, draft_id: str) -> AdsStudioDraft:
     return draft
 
 
-def list_drafts(db: Session, limit: int = 50) -> list[AdsStudioDraft]:
-    return list(db.scalars(select(AdsStudioDraft).order_by(AdsStudioDraft.created_at.desc(), AdsStudioDraft.id).limit(limit)))
+PLATFORM_FILTERS = {"facebook": ("facebook", "both"), "instagram": ("instagram", "both"), "both": ("both",)}
+
+
+def list_drafts(db: Session, limit: int = 50, *, platform: str | None = None, campaign_id: str | None = None) -> list[AdsStudioDraft]:
+    """``platform`` facebook / instagram also match 'both' drafts (same rule as campaigns)."""
+    query = select(AdsStudioDraft).order_by(AdsStudioDraft.created_at.desc(), AdsStudioDraft.id).limit(limit)
+    if platform in PLATFORM_FILTERS:
+        query = query.where(AdsStudioDraft.platform.in_(PLATFORM_FILTERS[platform]))
+    if campaign_id:
+        query = query.where(AdsStudioDraft.campaign_id == campaign_id)
+    return list(db.scalars(query))
 
 
 def member_names(db: Session, ids: set[str]) -> dict[str, str]:
@@ -184,30 +198,63 @@ def normalize_copy(raw: dict) -> dict:
     return copy
 
 
+def destination_of(draft: AdsStudioDraft) -> dict:
+    return (draft.brief or {}).get("destination") or {"type": "website", "url": rules.DEFAULT_DESTINATION_URL, "number": None}
+
+
+def lead_form_of(draft: AdsStudioDraft) -> dict | None:
+    dest = destination_of(draft)
+    return dest.get("lead_form") if dest.get("type") == "lead_form" else None
+
+
 def _rebuild_payload(draft: AdsStudioDraft, settings: Settings) -> None:
-    draft.payload = payload_builder.build(brief=draft.brief, copy=draft.copy, targeting=draft.targeting, destination=draft.brief["destination"],
+    dest = destination_of(draft)
+    spec = lead_form_of(draft)
+    if spec is not None and not spec.get("privacy_policy_url") and settings.meta_ads_lead_form_privacy_url:
+        spec = {**spec, "privacy_policy_url": settings.meta_ads_lead_form_privacy_url}
+    draft.payload = payload_builder.build(brief=draft.brief, copy=draft.copy, targeting=draft.targeting, destination=dest,
                                           page_id=settings.meta_ads_page_id, pixel_id=settings.meta_ads_pixel_id,
-                                          has_image=draft.image_content_type is not None)
+                                          has_image=draft.image_content_type is not None, platform=draft.platform or "both", lead_form=spec)
 
 
 def create_draft(db: Session, settings: Settings, *, member_id: str, brief: dict, copy: dict, targeting_in: dict, destination: dict,
-                 target_cpa: float | None) -> AdsStudioDraft:
+                 target_cpa: float | None, platform: str | None = None, campaign_id: str | None = None,
+                 lead_form: dict | None = None) -> AdsStudioDraft:
+    campaign: Campaign | None = None
+    if campaign_id:
+        campaign = db.get(Campaign, campaign_id)
+        if campaign is None:
+            raise UnprocessableError("That campaign does not exist in this workspace.", details={"field": "campaignId"})
+    platform = platform or (campaign.platform if campaign is not None else None) or "both"
+    brief = dict(brief)
+    destination_type = destination.get("type") or brief.pop("destination", None) or "website"
+    brief.pop("destination", None)
     brief = adcopy.normalize_brief(brief)
     copy = normalize_copy({**copy, "angle": brief["angle"]})
     try:
         url = payload_builder.normalize_url(destination.get("url"))
     except ValueError as exc:
         raise UnprocessableError(str(exc)) from None
-    brief["destination"] = {"type": "website", "url": url, "number": (destination.get("number") or None)}
+    dest: dict = {"type": destination_type, "url": url, "number": (destination.get("number") or None)}
+    if destination_type == "lead_form":
+        try:
+            dest["lead_form"] = leadform.normalize(lead_form, fallback_privacy_url=None)
+        except ValueError as exc:
+            raise UnprocessableError(str(exc), details={"field": "leadForm"}) from None
+    brief["destination"] = dest
     if targeting_in["age_min"] > targeting_in["age_max"]:
         raise UnprocessableError("Minimum age must not be above maximum age.")
     targeting = tg.resolve(load_datasets(db), **targeting_in)
     draft = AdsStudioDraft(id=f"ads_{secrets.token_hex(8)}", brief=brief, copy=copy, targeting=targeting, mode="dry_run", status="built",
-                           guardrails={"max_daily_spend": targeting["daily_budget"], "target_cpa": target_cpa},
+                           guardrails={"max_daily_spend": targeting["daily_budget"], "target_cpa": target_cpa}, platform=platform,
+                           campaign_id=campaign.id if campaign is not None else None,
                            result={}, meta_ids={}, created_by_member_id=member_id, error=None)
     _rebuild_payload(draft, settings)
     db.add(draft)
     db.flush()
+    if campaign is not None:
+        campaign.studio_draft_id = draft.id  # the campaign's newest draft
+        db.flush()
     return draft
 
 
@@ -283,6 +330,28 @@ def _client_for(db: Session, settings: Settings, draft: AdsStudioDraft, transpor
     return _client(settings, transport)
 
 
+def _publish_preconditions(draft: AdsStudioDraft, settings: Settings, *, page_id: str, via_instagram: bool) -> None:
+    """Refuse clearly (409 not_configured / 422) instead of silently publishing something else."""
+    platform = draft.platform or "both"
+    if via_instagram and platform == "facebook":
+        raise UnprocessableError("This is a Facebook-only ad: publish it with the server's Meta settings, not an Instagram account.",
+                                 details={"platform": platform})
+    if platform in ("facebook", "both") and not page_id:
+        raise StudioNotConfiguredError("Facebook placements need the Facebook Page. Add META_ADS_PAGE_ID to backend/.env.",
+                                       details={"missing": ["META_ADS_PAGE_ID"]})
+    if destination_of(draft).get("type") == "lead_form":
+        spec = lead_form_of(draft) or {}
+        missing = []
+        if not page_id:
+            missing.append("META_ADS_PAGE_ID")
+        if not (spec.get("privacy_policy_url") or settings.meta_ads_lead_form_privacy_url):
+            missing.append("META_ADS_LEAD_FORM_PRIVACY_URL")
+        if missing:
+            what = {"META_ADS_PAGE_ID": "the Facebook Page (META_ADS_PAGE_ID in backend/.env)",
+                    "META_ADS_LEAD_FORM_PRIVACY_URL": "a privacy policy link (on the lead form, or META_ADS_LEAD_FORM_PRIVACY_URL in backend/.env)"}
+            raise StudioNotConfiguredError("A lead-form ad needs " + " and ".join(what[m] for m in missing) + ".", details={"missing": missing})
+
+
 def publish_live(db: Session, settings: Settings, draft_id: str, *, instagram_account_id: str | None = None, transport=None) -> AdsStudioDraft:
     connection: InstagramConnection | None = None
     if instagram_account_id:
@@ -300,6 +369,11 @@ def publish_live(db: Session, settings: Settings, draft_id: str, *, instagram_ac
     if draft.image is None:
         cfg_client.close()
         raise UnprocessableError("Add a picture (upload or generate) before publishing to Meta.")
+    try:
+        _publish_preconditions(draft, settings, page_id=cfg_client.cfg.page_id, via_instagram=connection is not None)
+    except ApiError:
+        cfg_client.close()
+        raise
     _rebuild_payload(draft, settings)
     with cfg_client as client:
         outcome = publisher.publish(client, draft.payload, image=draft.image, image_content_type=draft.image_content_type,
@@ -323,8 +397,8 @@ def publish_live(db: Session, settings: Settings, draft_id: str, *, instagram_ac
         db, category="campaigns", kind="Ad Published", icon="campaign", title="Ad Studio: published to Meta (paused)" if not outcome.error else "Ad Studio: publish failed",
         summary=f"Ad Studio draft {draft.id} {'created paused on Meta' if not outcome.error else 'failed to publish'}.",
         target_label=draft.copy.get("headline") or draft.id, target_to="/ads/studio", module="Ads",
-        payload={"draftId": draft.id, "metaIds": draft.meta_ids, "status": draft.status,
-                 "via": f"@{connection.username}" if connection else "server token"},
+        payload={"draftId": draft.id, "metaIds": draft.meta_ids, "status": draft.status, "platform": draft.platform,
+                 "destination": destination_of(draft).get("type"), "via": f"@{connection.username}" if connection else "server token"},
         narrative_suffix="Created PAUSED on Meta: nothing spends until someone activates it.")
     db.flush()
     return draft

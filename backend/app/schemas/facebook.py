@@ -1,0 +1,149 @@
+"""Facebook Page API shapes (camelCase JSON). No schema here has a token, secret or ciphertext field."""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+
+from pydantic import Field
+
+from .base import ApiModel
+
+
+class FacebookPageOut(ApiModel):
+    id: str
+    page_id: str
+    name: str
+    picture_url: str | None
+    category: str | None
+    followers_count: int | None
+    fan_count: int | None
+    status: str  # connected | action_required | expired | disconnected
+    granted_scopes: list[str]
+    missing_scopes: list[str]
+    connected_at: datetime
+    last_synced_at: datetime | None
+    last_error_code: str | None
+    last_error: str | None
+
+
+class FacebookStatusOut(ApiModel):
+    configured: bool
+    missing_config: list[str]  # setting names only (never values)
+    api_version: str
+    requested_scopes: list[str]
+    can_manage: bool   # connect / disconnect (Admin+)
+    can_publish: bool  # post / reply / hide / delete (facebook:publish, Editor+)
+    pages: list[FacebookPageOut]
+
+
+class ConnectUrlOut(ApiModel):
+    url: str
+    authorization_url: str  # same value (Instagram's field name)
+    expires_in_seconds: int
+
+
+class DailyPointOut(ApiModel):
+    date: date
+    followers: int | None
+    reach: int | None
+    engagements: int | None
+
+
+class SummaryOut(ApiModel):
+    page_id: str
+    days: int
+    followers: int | None
+    followers_delta: int | None
+    reach: int | None
+    impressions: int | None
+    engagements: int | None
+    engagement_rate: float | None  # engagements / reach × 100
+    page_views: int | None
+    last_synced_at: datetime | None
+    daily: list[DailyPointOut]
+
+
+class FacebookPostOut(ApiModel):
+    id: str
+    page_id: str
+    fb_post_id: str
+    message: str | None
+    link: str | None
+    permalink: str | None
+    created_time: datetime | None
+    type: str | None
+    media_url: str | None
+    likes: int | None
+    comments: int | None
+    shares: int | None
+    reach: int | None
+    impressions: int | None
+    engaged_users: int | None
+    status: str  # published | scheduled | deleted
+    scheduled_publish_time: datetime | None
+    last_synced_at: datetime | None
+
+
+class PostsPageOut(ApiModel):
+    items: list[FacebookPostOut]
+    total: int
+    page: int
+    page_size: int
+
+
+class CreatePostIn(ApiModel):
+    message: str | None = Field(default=None, max_length=63_206)
+    link: str | None = Field(default=None, max_length=2048)
+    image_asset_id: str | None = Field(default=None, max_length=64, pattern=r"^iga_[a-f0-9]+$")
+    scheduled_at: datetime | None = None
+
+
+class FacebookCommentOut(ApiModel):
+    id: str
+    page_id: str
+    post_id: str
+    fb_comment_id: str
+    parent_id: str | None
+    author_name: str | None
+    from_page: bool
+    message: str | None
+    created_time: datetime | None
+    like_count: int | None
+    is_hidden: bool
+    replied_by_page: bool
+    our_reply_id: str | None
+    post_message: str | None
+    post_permalink: str | None
+
+
+class CommentsPageOut(ApiModel):
+    items: list[FacebookCommentOut]
+    total: int
+    page: int
+    page_size: int
+
+
+class ReplyIn(ApiModel):
+    message: str = Field(min_length=1, max_length=8000)
+
+
+class HideIn(ApiModel):
+    hidden: bool
+
+
+class OkOut(ApiModel):
+    ok: bool = True
+    id: str
+
+
+class SyncQueuedOut(ApiModel):
+    queued: bool
+    page_id: str
+
+
+class AssetOut(ApiModel):
+    id: str
+    byte_size: int
+    width: int | None
+    height: int | None
+    preview_url: str

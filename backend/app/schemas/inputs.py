@@ -23,6 +23,8 @@ from .engagement import Email
 
 ObjectiveLiteral = Literal["Lead Generation", "Awareness", "Engagement"]
 CampaignStatusLiteral = Literal["active", "paused", "completed", "scheduled", "draft"]
+PlatformLiteral = Literal["facebook", "instagram", "both"]
+DRAFT_ID_PATTERN = r"^ads_[a-f0-9]+$"
 DateStr = str
 DATE_PATTERN = r"^\d{4}-\d{2}-\d{2}$"
 
@@ -34,7 +36,12 @@ class CampaignCreateIn(StrictInput):
     objective: ObjectiveLiteral
     start_date: DateStr = Field(default="", pattern=r"^(\d{4}-\d{2}-\d{2})?$")
     end_date: DateStr = Field(default="", pattern=r"^(\d{4}-\d{2}-\d{2})?$")
-    account_id: str
+    # Where the campaign runs. Omitted = 'instagram' (the campaign flow before the unified Facebook + Instagram change).
+    platform: PlatformLiteral = "instagram"
+    # Required for 'instagram' / 'both'; ignored (stored as null) for 'facebook'.
+    account_id: str | None = Field(default=None, max_length=80)
+    # Link an existing Ad Studio draft (its campaignId is set to this campaign).
+    studio_draft_id: str | None = Field(default=None, max_length=64, pattern=DRAFT_ID_PATTERN)
     target_regions: list[str] = Field(default_factory=list, max_length=40)
     hashtags: list[str] = Field(default_factory=list, max_length=40)
     budget_inr: int | None = Field(default=None, ge=0)
@@ -58,7 +65,9 @@ class CampaignPatchIn(StrictInput):
     objective: ObjectiveLiteral | None = None
     start_date: DateStr | None = Field(default=None, pattern=DATE_PATTERN)
     end_date: DateStr | None = Field(default=None, pattern=DATE_PATTERN)
+    platform: PlatformLiteral | None = None
     account_id: str | None = None
+    studio_draft_id: str | None = Field(default=None, max_length=64, pattern=DRAFT_ID_PATTERN)
     target_regions: list[str] | None = Field(default=None, max_length=40)
     hashtags: list[str] | None = Field(default=None, max_length=40)
     budget_inr: int | None = Field(default=None, ge=0)

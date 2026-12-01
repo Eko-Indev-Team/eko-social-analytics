@@ -3,6 +3,7 @@ import { ApiError } from '@/lib/api/client';
 import { fromSource, mutateSource, NotFoundError } from '@/lib/api/source';
 import { config } from '@/lib/config';
 import { qualifyLead, QUALIFICATION_STATUSES, type EsafResponse } from '@/lib/qualification';
+import type { PlatformCostSplit } from '@/types/platform';
 import type { AdLead, AdLeadQuery, AdsStatus, AdsSummary, AdsSyncResult, CreativeLabel, QualificationCounts } from '@/types/ads';
 
 /** In-memory demo stores (demo mode only). */
@@ -36,10 +37,45 @@ function demoLeads({ adId, status, q }: AdLeadQuery): AdLead[] {
   );
 }
 
+/** Demo mode only: the in-memory ad leads (the unified Leads page reads them). */
+export const demoAdLeadStore = (): AdLead[] => leadStore;
+
+/** Demo mode only: the Ads dashboard summary (the dashboard platform summary reads it). */
+export const demoAdsSummary = (): AdsSummary => demoSummary();
+
 export function countByStatus(leads: AdLead[]): QualificationCounts {
   const counts = Object.fromEntries(QUALIFICATION_STATUSES.map((s) => [s, 0])) as QualificationCounts;
   for (const l of leads) counts[l.qualificationStatus] += 1;
   return counts;
+}
+
+/**
+ * Demo Facebook vs Instagram split: spend, impressions, reach and clicks follow each platform's share of the lead-form
+ * leads (most on Facebook), and the two parts add up exactly to the totals.
+ */
+function demoPlatformSplit(spend: number): PlatformCostSplit {
+  const sum = (pick: (a: (typeof adStore)[number]) => number) => adStore.reduce((acc, a) => acc + pick(a), 0);
+  const ig = leadStore.filter((l) => l.platform === 'instagram').length;
+  const fb = leadStore.length - ig;
+  const fbShare = leadStore.length ? fb / leadStore.length : 0.5;
+  const part = (total: number) => {
+    const f = Math.round(total * fbShare);
+    return [f, Math.round(total) - f] as const;
+  };
+  const [fSpend, iSpend] = part(spend);
+  const [fImp, iImp] = part(sum((a) => a.metrics.impressions));
+  const [fReach, iReach] = part(sum((a) => a.metrics.reach));
+  const [fClicks, iClicks] = part(sum((a) => a.metrics.clicks));
+  const one = (s: number, imp: number, reach: number, clicks: number, leads: number) => ({
+    spend: s,
+    impressions: imp,
+    reach,
+    clicks,
+    ctr: imp ? Math.round((clicks / imp) * 10000) / 100 : null,
+    leads,
+    cpl: leads ? Math.round((s / leads) * 100) / 100 : null,
+  });
+  return { facebook: one(fSpend, fImp, fReach, fClicks, fb), instagram: one(iSpend, iImp, iReach, iClicks, ig) };
 }
 
 function demoSummary(): AdsSummary {
@@ -64,6 +100,7 @@ function demoSummary(): AdsSummary {
     completedAdCount: adStore.filter((a) => a.status === 'COMPLETED').length,
     qualificationCounts: countByStatus(leadStore),
     costPerLead: leads ? spend / leads : null,
+    byPlatform: demoPlatformSplit(spend),
     costPerQualifiedLead: qualified ? spend / qualified : null,
     currency: 'INR',
   };

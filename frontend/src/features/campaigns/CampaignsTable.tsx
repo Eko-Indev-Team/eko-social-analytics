@@ -4,6 +4,7 @@ import { CampaignStatusBadge, HealthBadge } from '@/components/ui/Badge';
 import { Checkbox, MenuItem } from '@/components/ui/Controls';
 import { Icon } from '@/components/ui/Icon';
 import { ImageWithFallback } from '@/components/ui/Misc';
+import { PlatformBadge } from '@/components/ui/Platform';
 import { Skeleton } from '@/components/ui/States';
 import { Pagination, TableShell, Td, Th, Tr } from '@/components/tables/DataTable';
 import type { useTable } from '@/hooks/useTable';
@@ -166,6 +167,7 @@ export function CampaignsTable({
                         {c.name}
                       </Link>
                       <div className="text-[0.75rem] text-text-tertiary flex items-center gap-1.5">
+                        <PlatformBadge platform={c.platform} />
                         <span>{c.code}</span>
                         {wide && (
                           <>

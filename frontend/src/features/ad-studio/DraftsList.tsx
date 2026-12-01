@@ -1,5 +1,6 @@
 import { Card, CardHeader } from '@/components/ui/Card';
 import { ImageWithFallback } from '@/components/ui/Misc';
+import { PlatformBadge } from '@/components/ui/Platform';
 import { QueryState, Skeleton } from '@/components/ui/States';
 import { apiAssetUrl } from '@/features/ads-reports/reportFormat';
 import { useQuery } from '@/hooks/useQuery';
@@ -14,11 +15,11 @@ export function DraftsList({ selectedId, onOpen }: { selectedId?: string | null;
   const q = useQuery('ads:studio:drafts', adStudioService.drafts);
   return (
     <Card className="p-5 space-y-3">
-      <CardHeader title={t('Your drafts')} subtitle={t('Every build is saved here.')} />
+      <CardHeader title={t('Your drafts')} subtitle={t('Every saved ad is kept here.')} />
       <QueryState
         query={q}
         loading={<Skeleton className="h-32" />}
-        empty={<p className="text-body-sm text-text-tertiary py-4 text-center">{t('No drafts yet. Build one with the steps.')}</p>}
+        empty={<p className="text-body-sm text-text-tertiary py-4 text-center">{t('No drafts yet. Save one from New campaign.')}</p>}
       >
         {(drafts) => (
           <ul className="divide-y divide-border-subtle">
@@ -38,7 +39,8 @@ export function DraftsList({ selectedId, onOpen }: { selectedId?: string | null;
                         {formatDate(d.createdAt)} · {d.districts.length ? d.districts.join(', ') : t('All of India')} · {inr(d.dailyBudget)}
                         {t('/day')}
                       </span>
-                      <span className="block mt-1">
+                      <span className="flex flex-wrap items-center gap-1.5 mt-1">
+                        <PlatformBadge platform={d.platform} />
                         <DraftStatusBadges status={d.status} mode={d.mode} />
                       </span>
                       {d.error && <span className="block text-[0.6875rem] text-error truncate">{d.error}</span>}

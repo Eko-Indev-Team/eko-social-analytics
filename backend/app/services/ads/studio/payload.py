@@ -1,8 +1,13 @@
 """The exact Meta Marketing API request bodies Ad Studio sends (port of AdMarketer ``campaign_builder._dry_run_payload``
 merged with its live branch, so a dry run shows what *would* be sent rather than an approximation).
 
-Values only known after Meta answers (campaign id, ad set id, uploaded image hash, creative id) are placeholders in
-angle brackets. Everything is created ``PAUSED``; activation is a separate, explicit step.
+Values only known after Meta answers (campaign id, ad set id, uploaded image hash, creative id, lead form id) are
+placeholders in angle brackets. Everything is created ``PAUSED``; activation is a separate, explicit step.
+
+Platform (unified plan): ``facebook`` → ``publisher_platforms=["facebook"]``; ``instagram`` → ``["instagram"]`` (and, when
+published with a connected Instagram account, that account on the creative — ``publish.instagram_only``); ``both`` →
+``["facebook", "instagram"]``. Destination ``lead_form`` → an Instant Form on the Page (``lead_form`` body), the
+leads objective and an on-ad destination.
 """
 
 from __future__ import annotations
@@ -16,6 +21,7 @@ PLACEHOLDER_CAMPAIGN_ID = "<campaign id from Meta>"
 PLACEHOLDER_ADSET_ID = "<ad set id from Meta>"
 PLACEHOLDER_IMAGE_HASH = "<image hash from Meta upload>"
 PLACEHOLDER_CREATIVE_ID = "<creative id from Meta>"
+PUBLISHER_PLATFORMS = {"facebook": ["facebook"], "instagram": ["instagram"], "both": ["facebook", "instagram"]}
 
 
 def normalize_url(url: str | None) -> str:
@@ -36,10 +42,14 @@ def normalize_url(url: str | None) -> str:
 
 
 def build(*, brief: dict, copy: dict, targeting: dict, destination: dict, page_id: str | None, pixel_id: str | None,
-          has_image: bool) -> dict:
+          has_image: bool, platform: str = "both", lead_form: dict | None = None) -> dict:
+    from . import leadform
+
     product = brief["product"]
-    objective = rules.OBJECTIVE_MAP.get(brief["objective"], "OUTCOME_TRAFFIC")
-    optimization_goal = "OFFSITE_CONVERSIONS" if objective == "OUTCOME_SALES" else "LINK_CLICKS"
+    is_lead_form = destination.get("type") == "lead_form"
+    objective = "OUTCOME_LEADS" if is_lead_form else rules.OBJECTIVE_MAP.get(brief["objective"], "OUTCOME_TRAFFIC")
+    optimization_goal = "LEAD_GENERATION" if is_lead_form else ("OFFSITE_CONVERSIONS" if objective == "OUTCOME_SALES" else "LINK_CLICKS")
+    meta_targeting = {**targeting["meta_targeting"], "publisher_platforms": list(PUBLISHER_PLATFORMS.get(platform, PUBLISHER_PLATFORMS["both"]))}
     ad_set: dict = {
         "name": f"{product} - AdSet 1",
         "campaign_id": PLACEHOLDER_CAMPAIGN_ID,
@@ -47,17 +57,24 @@ def build(*, brief: dict, copy: dict, targeting: dict, destination: dict, page_i
         "billing_event": "IMPRESSIONS",
         "optimization_goal": optimization_goal,
         "bid_strategy": "LOWEST_COST_WITHOUT_CAP",
-        "targeting": targeting["meta_targeting"],
+        "targeting": meta_targeting,
         "status": "PAUSED",
     }
-    if objective == "OUTCOME_TRAFFIC" and pixel_id:
+    if is_lead_form:
+        # Instant Form inside Facebook / Instagram: the Page is the promoted object.
+        ad_set["destination_type"] = "ON_AD"
+        ad_set["promoted_object"] = {"page_id": page_id or "<META_ADS_PAGE_ID not set>"}
+    elif objective == "OUTCOME_TRAFFIC" and pixel_id:
         # AdMarketer: website ads optimised for link clicks found clickers, not signups; with a pixel, optimise for the
         # "Lead" event the signup site actually fires (it never sends CompleteRegistration).
         ad_set["optimization_goal"] = "OFFSITE_CONVERSIONS"
         ad_set["promoted_object"] = {"pixel_id": pixel_id, "custom_event_type": "LEAD"}
 
     link = destination["url"]
-    return {
+    call_to_action: dict = {"type": copy["cta"]}
+    if is_lead_form:
+        call_to_action["value"] = {"lead_gen_form_id": leadform.PLACEHOLDER_FORM_ID}
+    body = {
         "campaign": {
             "name": f"{product} - {brief['objective']}",
             "objective": objective,
@@ -68,17 +85,19 @@ def build(*, brief: dict, copy: dict, targeting: dict, destination: dict, page_i
         },
         "ad_set": ad_set,
         "ad_image": {"upload": "the draft's picture" if has_image else None},
+        **({"lead_form": leadform.meta_body(lead_form or leadform.default_spec(), product=product, page_id=page_id, website_url=link)}
+           if is_lead_form else {}),
         "ad_creative": {
             "name": f"{product} creative",
             "object_story_spec": {
                 "page_id": page_id or "<META_ADS_PAGE_ID not set>",
                 "link_data": {
                     "message": copy["primary_text"],
-                    "link": link,
+                    "link": leadform.LEAD_AD_LINK if is_lead_form else link,
                     "name": copy["headline"],
                     "description": copy["description"],
                     "image_hash": PLACEHOLDER_IMAGE_HASH if has_image else None,
-                    "call_to_action": {"type": copy["cta"]},
+                    "call_to_action": call_to_action,
                 },
             },
         },
@@ -97,5 +116,10 @@ def build(*, brief: dict, copy: dict, targeting: dict, destination: dict, page_i
             "schedule_days": targeting.get("schedule_days"),
             "schedule_note": "Run length is for your planning only: like AdMarketer, no end date is sent to Meta. Pause the ad when you are done.",
             "call_whatsapp_number": destination.get("number"),
+            "platform": platform,
+            "destination": "lead_form" if is_lead_form else "website",
         },
     }
+    if is_lead_form:
+        body["ad"].pop("url_tags", None)  # no website click to tag
+    return body

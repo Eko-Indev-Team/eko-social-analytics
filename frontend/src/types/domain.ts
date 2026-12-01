@@ -1,3 +1,4 @@
+import type { Platform, PlatformCostSplit } from './platform';
 /**
  * Core domain entities shared across screens. Shapes are intentionally close to what a
  * FastAPI backend would return so demo data can later be swapped for API responses.
@@ -100,7 +101,14 @@ export interface Campaign {
   status: CampaignStatus;
   startDate: ISODate | null;
   endDate: ISODate | null;
-  accountId: ID;
+  /** Where the campaign runs (Facebook / Instagram / Both). */
+  platform: Platform;
+  /** Instagram account; null for a Facebook-only campaign. */
+  accountId: ID | null;
+  /** Facebook vs Instagram ad cost for this campaign, when the server has Meta ad numbers for it. */
+  adsByPlatform?: PlatformCostSplit | null;
+  /** The Ad Studio draft made in the New campaign flow, when there is one. */
+  studioDraftId?: ID | null;
   creativesCount: number;
   /** Optional sub-label replacing the creatives count (e.g. "Drafting copy"). */
   creativesNote?: string;

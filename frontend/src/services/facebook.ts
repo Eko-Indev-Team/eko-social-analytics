@@ -1,0 +1,252 @@
+import { ApiError, apiClient } from '@/lib/api/client';
+import { config } from '@/lib/config';
+import { fromSource, mutateSource, NotFoundError } from '@/lib/api/source';
+import {
+  DEMO_FACEBOOK_PAGE_ID,
+  demoFacebookComments,
+  demoFacebookDaily,
+  demoFacebookPage,
+  demoFacebookPageViews,
+  demoFacebookPosts,
+  demoFacebookStatus,
+} from '@/data/facebook';
+import type {
+  FacebookAsset,
+  FacebookComment,
+  FacebookCommentFilter,
+  FacebookConnectUrl,
+  FacebookPaged,
+  FacebookPage,
+  FacebookPost,
+  FacebookPostFilter,
+  FacebookPostInput,
+  FacebookStatus,
+  FacebookSummary,
+} from '@/types/facebook';
+
+/**
+ * Facebook Page (organic). Demo mode uses the clearly-labelled sample Page in `data/facebook.ts` (an in-memory store,
+ * so posting, replying and hiding persist for the session and nothing reaches Facebook). Api mode calls `/facebook/*`;
+ * until Meta grants the Page permissions the server reports "not connected" and the screens say so; never sample
+ * numbers.
+ */
+
+export const FACEBOOK_POSTS_PAGE_SIZE = 20;
+export const FACEBOOK_COMMENTS_PAGE_SIZE = 25;
+/** Facebook Pages API rules for scheduled posts: 10 minutes to 30 days ahead. */
+export const FACEBOOK_SCHEDULE_MIN_MINUTES = 10;
+export const FACEBOOK_SCHEDULE_MAX_DAYS = 30;
+export const FACEBOOK_MESSAGE_MAX = 63_206;
+export const FACEBOOK_IMAGE_MAX_BYTES = 8 * 1024 * 1024;
+/** Upload endpoint for a post picture (raw bytes; the returned id goes into `imageAssetId`). */
+export const FACEBOOK_ASSET_UPLOAD_PATH = '/facebook/assets';
+
+const posts: FacebookPost[] = structuredClone(demoFacebookPosts);
+const comments: FacebookComment[] = structuredClone(demoFacebookComments);
+let demoPage: FacebookPage | null = structuredClone(demoFacebookPage);
+let nextId = 100;
+
+const page = (id: string) => `/facebook/pages/${encodeURIComponent(id)}`;
+
+/** The server may answer a list with a bare array or a paged object; the screens always get the paged shape. */
+function asPaged<T>(raw: FacebookPaged<T> | T[] | undefined, pageNo: number, pageSize: number): FacebookPaged<T> {
+  if (Array.isArray(raw)) return { items: raw, total: raw.length, page: pageNo, pageSize };
+  return {
+    items: raw?.items ?? [],
+    total: raw?.total ?? raw?.items?.length ?? 0,
+    page: raw?.page ?? pageNo,
+    pageSize: raw?.pageSize ?? pageSize,
+  };
+}
+
+function slice<T>(rows: T[], pageNo: number, pageSize: number): FacebookPaged<T> {
+  const start = (pageNo - 1) * pageSize;
+  return {
+    items: rows.slice(start, start + pageSize),
+    total: rows.length,
+    page: pageNo,
+    pageSize,
+  };
+}
+
+function demoPageOrThrow(id: string) {
+  if (!demoPage || id !== DEMO_FACEBOOK_PAGE_ID) throw new NotFoundError('Facebook Page', id);
+  return demoPage;
+}
+
+function demoSummary(days: number): FacebookSummary {
+  const daily = demoFacebookDaily.slice(-days);
+  const reach = daily.reduce((s, d) => s + (d.reach ?? 0), 0);
+  const engagements = daily.reduce((s, d) => s + (d.engagements ?? 0), 0);
+  const first = daily[0]?.followers ?? 0;
+  const last = daily[daily.length - 1]?.followers ?? 0;
+  return {
+    followers: last,
+    followersDelta: last - first,
+    reach,
+    impressions: Math.round(reach * 1.32),
+    engagements,
+    engagementRate: reach ? Math.round((engagements / reach) * 10_000) / 100 : null,
+    pageViews: demoFacebookPageViews,
+    daily,
+  };
+}
+
+const sortPosts = (a: FacebookPost, b: FacebookPost) =>
+  (b.scheduledPublishTime ?? b.createdTime ?? '').localeCompare(a.scheduledPublishTime ?? a.createdTime ?? '');
+
+function findComment(id: string) {
+  const found = comments.find((c) => c.id === id);
+  if (!found) throw new NotFoundError('Comment', id);
+  return found;
+}
+
+/** The connect URL (`authorizationUrl` or `url`, whichever the server sends). */
+export const connectUrlOf = (r: FacebookConnectUrl) => r.authorizationUrl ?? r.url ?? '';
+
+export const facebookService = {
+  status: () => fromSource<FacebookStatus>(() => ({ ...demoFacebookStatus, pages: demoPage ? [demoPage] : [] }), '/facebook/status'),
+
+  /** Api mode only: the Facebook Login for Business URL to send the browser to. */
+  connectUrl: () =>
+    fromSource<FacebookConnectUrl>(() => {
+      throw new ApiError('Connecting a real Facebook Page needs API mode. This is sample data.', 409, 'demo_mode');
+    }, '/facebook/connect-url'),
+
+  disconnect: (id: string) =>
+    mutateSource<void>(
+      () => {
+        demoPageOrThrow(id);
+        demoPage = null;
+      },
+      { method: 'delete', path: page(id) },
+    ),
+
+  summary: (id: string, days = 30) =>
+    fromSource<FacebookSummary>(
+      () => {
+        demoPageOrThrow(id);
+        return demoSummary(days);
+      },
+      `${page(id)}/summary?days=${days}`,
+    ),
+
+  posts: async (id: string, status: FacebookPostFilter = 'all', pageNo = 1): Promise<FacebookPaged<FacebookPost>> => {
+    const qs = `${status === 'all' ? '' : `status=${status}&`}page=${pageNo}`;
+    const raw = await fromSource<FacebookPaged<FacebookPost> | FacebookPost[]>(
+      () => {
+        demoPageOrThrow(id);
+        const rows = posts.filter((p) => p.status !== 'deleted' && (status === 'all' || p.status === status)).sort(sortPosts);
+        return slice(rows, pageNo, FACEBOOK_POSTS_PAGE_SIZE);
+      },
+      `${page(id)}/posts?${qs}`,
+    );
+    return asPaged(raw, pageNo, FACEBOOK_POSTS_PAGE_SIZE);
+  },
+
+  createPost: (id: string, body: FacebookPostInput) =>
+    mutateSource<FacebookPost>(
+      () => {
+        demoPageOrThrow(id);
+        const scheduled = !!body.scheduledAt;
+        const post: FacebookPost = {
+          id: `fbpost_new_${++nextId}`,
+          fbPostId: scheduled ? null : `${demoFacebookPage.pageId}_${nextId}`,
+          message: body.message ?? null,
+          permalink: null,
+          createdTime: scheduled ? null : new Date().toISOString(),
+          type: body.imageAssetId ? 'photo' : body.link ? 'link' : 'status',
+          mediaUrl: null,
+          likes: scheduled ? null : 0,
+          comments: scheduled ? null : 0,
+          shares: scheduled ? null : 0,
+          reach: scheduled ? null : 0,
+          impressions: scheduled ? null : 0,
+          engagedUsers: scheduled ? null : 0,
+          status: scheduled ? 'scheduled' : 'published',
+          scheduledPublishTime: body.scheduledAt ? new Date(body.scheduledAt).toISOString() : null,
+        };
+        posts.unshift(post);
+        return post;
+      },
+      { method: 'post', path: `${page(id)}/posts`, body },
+    ),
+
+  deletePost: (postId: string) =>
+    mutateSource<void>(
+      () => {
+        const found = posts.find((p) => p.id === postId);
+        if (!found) throw new NotFoundError('Post', postId);
+        found.status = 'deleted';
+      },
+      {
+        method: 'delete',
+        path: `/facebook/posts/${encodeURIComponent(postId)}`,
+      },
+    ),
+
+  /** Raw picture upload for a post (JPEG or PNG). Demo mode keeps the picture in this browser only. */
+  uploadImage: async (file: File): Promise<FacebookAsset> => {
+    if (config.dataSource === 'api') return apiClient.putBinary<FacebookAsset>(FACEBOOK_ASSET_UPLOAD_PATH, file, file.type || 'image/jpeg');
+    const previewUrl = typeof URL.createObjectURL === 'function' ? URL.createObjectURL(file) : null;
+    return { id: `fbasset_demo_${++nextId}`, previewUrl };
+  },
+
+  comments: async (id: string, status: FacebookCommentFilter = 'unreplied', pageNo = 1): Promise<FacebookPaged<FacebookComment>> => {
+    const raw = await fromSource<FacebookPaged<FacebookComment> | FacebookComment[]>(
+      () => {
+        demoPageOrThrow(id);
+        const rows = comments.filter((c) => status === 'all' || (!c.repliedByPage && !c.fromPage)).sort((a, b) => (b.createdTime ?? '').localeCompare(a.createdTime ?? ''));
+        return slice(rows, pageNo, FACEBOOK_COMMENTS_PAGE_SIZE);
+      },
+      `${page(id)}/comments?status=${status}&page=${pageNo}`,
+    );
+    return asPaged(raw, pageNo, FACEBOOK_COMMENTS_PAGE_SIZE);
+  },
+
+  reply: (commentId: string, message: string) =>
+    mutateSource<FacebookComment>(
+      () => {
+        const c = findComment(commentId);
+        c.repliedByPage = true;
+        c.ourReplyId = `r_${++nextId}`;
+        c.ourReply = message;
+        return c;
+      },
+      {
+        method: 'post',
+        path: `/facebook/comments/${encodeURIComponent(commentId)}/reply`,
+        body: { message },
+      },
+    ),
+
+  hide: (commentId: string, hidden: boolean) =>
+    mutateSource<FacebookComment>(
+      () => {
+        const c = findComment(commentId);
+        c.isHidden = hidden;
+        return c;
+      },
+      {
+        method: 'post',
+        path: `/facebook/comments/${encodeURIComponent(commentId)}/hide`,
+        body: { hidden },
+      },
+    ),
+
+  deleteComment: (commentId: string) =>
+    mutateSource<void>(
+      () => {
+        const i = comments.findIndex((c) => c.id === commentId);
+        if (i < 0) throw new NotFoundError('Comment', commentId);
+        comments.splice(i, 1);
+      },
+      {
+        method: 'delete',
+        path: `/facebook/comments/${encodeURIComponent(commentId)}`,
+      },
+    ),
+};
+
+/** Query-key prefix for everything Facebook (invalidate it after a connect / disconnect). */
+export const FACEBOOK_QUERY_PREFIX = 'facebook:';

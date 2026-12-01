@@ -24,3 +24,33 @@ export interface ExecutiveBrief {
   confidence: 'high' | 'medium' | 'low';
   items: ExecutiveBriefItem[];
 }
+
+/* ---------------------------- Platform summary ----------------------------- */
+
+/**
+ * GET /dashboard/summary?platform=all|facebook|instagram (docs/UNIFIED_PLATFORM_PLAN.md, Part A).
+ * A number is null when its source is not connected (never a 0-filled guess); `sources` says which are.
+ */
+export interface DashboardKpiSet {
+  reach: number | null;
+  impressions: number | null;
+  /** Percent. */
+  engagementRate: number | null;
+  leads: number | null;
+  /** Strongly qualified (SBI or ESAF). */
+  qualifiedLeads: number | null;
+  adSpendInr: number | null;
+  costPerLeadInr: number | null;
+  followers: number | null;
+  /** Leads from ads (lead forms). Not in the first contract; the UI falls back when it is missing. */
+  adLeads?: number | null;
+}
+
+export interface DashboardSummary {
+  platform: 'all' | 'facebook' | 'instagram';
+  kpis: DashboardKpiSet;
+  byPlatform: { facebook: DashboardKpiSet; instagram: DashboardKpiSet };
+  sources: { instagram: boolean; facebookAds: boolean; facebookPage: boolean };
+  /** Plain-language notes from the server (e.g. which period each source covers). */
+  notes?: string[];
+}

@@ -4,6 +4,7 @@ import { withProviders } from '@/App';
 import { routes } from '@/app/routes';
 import { clearQueryCache } from '@/hooks/useQuery';
 import { adsService } from '@/services/ads';
+import { unifiedLeadsService } from '@/services/unifiedLeads';
 import type { Permission } from '@/types/auth';
 
 /** Permissions the test takes away (demo mode otherwise grants everything). */
@@ -36,7 +37,9 @@ describe('Ads dashboard (demo mode)', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Ads' }, { timeout: 15000 })).toBeInTheDocument();
     const banner = (await screen.findByText(/Last synced/)).closest('[role="status"]') as HTMLElement;
     expect(within(banner).getByRole('button', { name: /Sync now/ })).toBeInTheDocument();
-    expect(await screen.findByText('Money spent')).toBeInTheDocument();
+    expect((await screen.findAllByText('Total spent')).length).toBeGreaterThan(0);
+    expect(screen.getByText('Facebook vs Instagram cost')).toBeInTheDocument();
+    expect(screen.getAllByTestId('spent-split')[0]).toHaveTextContent(/^Facebook ₹.* · Instagram ₹/);
     expect(screen.getByText('How good are the leads?')).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Ads pages' })).toBeInTheDocument();
 
@@ -90,53 +93,51 @@ describe('Ads dashboard (demo mode)', () => {
   }, 30000);
 });
 
-describe('Ad leads page (demo mode)', () => {
+describe('Ad form leads on the one Leads page (demo mode)', () => {
   beforeEach(() => {
     clearQueryCache();
     denied.clear();
   });
 
-  it('filters by status chip and records a Pitch ESAF answer', async () => {
-    renderAt('/ads/leads?status=esaf_pitch');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Ad leads' }, { timeout: 15000 })).toBeInTheDocument();
-    const group = (await screen.findAllByRole('group', { name: /ESAF answer for Demo Lead/ }))[0];
-    const chips = screen.getByRole('group', { name: 'Filter by status' });
-    const pitchChip = within(chips).getByRole('button', { name: /Pitch ESAF/ });
-    expect(pitchChip).toHaveAttribute('aria-pressed', 'true');
-    const before = Number(pitchChip.textContent?.match(/(\d+)$/)?.[1]);
-    expect(before).toBeGreaterThan(0);
+  it('redirects the old Ad leads link, filters by fit and records a Pitch ESAF answer', async () => {
+    const router = renderAt('/ads/leads?status=esaf_pitch');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Leads' }, { timeout: 15000 })).toBeInTheDocument();
+    expect(router.state.location.search).toContain('qualification=esaf_pitch');
+    const groups = await screen.findAllByRole('group', { name: /ESAF answer for Demo Lead/ });
+    const group = groups[0];
     const name = group.getAttribute('aria-label')!.replace('ESAF answer for ', '');
-    expect(screen.getAllByText('Pitch ESAF').length).toBeGreaterThan(1);
     fireEvent.click(within(group).getByRole('button', { name: /Yes/ }));
     expect(await screen.findByText('ESAF answer saved')).toBeInTheDocument();
-    // The lead moves out of "Pitch ESAF" (to ESAF strong or Check details) and the count drops by one.
+    // The lead leaves the "Pitch ESAF" filter (to ESAF strong or Check details).
     await waitFor(() => expect(screen.queryByRole('group', { name: `ESAF answer for ${name}` })).toBeNull());
-    await waitFor(() => expect(within(chips).getByRole('button', { name: /Pitch ESAF/ }).textContent).toMatch(new RegExp(`${before - 1}$`)));
   }, 30000);
 
-  it('shows reasons in plain words and the answers when a row is expanded', async () => {
-    renderAt('/ads/leads?status=not_qualified');
-    const first = (await screen.findAllByRole('button', { name: /Demo Lead/, expanded: false }, { timeout: 15000 }))[0];
-    fireEvent.click(first);
-    expect(await screen.findByText('Highest education')).toBeInTheDocument();
-    expect(screen.getAllByText(/Studied below 12th|Cannot invest|Pincode is outside the SBI area/).length).toBeGreaterThan(0);
+  it('opens an ad-form lead with its reasons in plain words and the form answers', async () => {
+    renderAt('/leads?origin=ad_form&qualification=not_qualified');
+    const rows = await screen.findAllByRole('row', { name: /Open lead Demo Lead/ }, { timeout: 15000 });
+    fireEvent.click(rows[0]);
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText('Highest education')).toBeInTheDocument();
+    expect(within(dialog).getAllByText(/Studied below 12th|Cannot invest|Pincode is outside the SBI area/).length).toBeGreaterThan(0);
   }, 30000);
 
-  it('masks contact details and hides the download without ads:leads', async () => {
+  it('masks contact details and hides the ESAF buttons without ads:leads / write', async () => {
     denied.add('ads:leads');
     denied.add('write');
-    const spy = vi.spyOn(adsService, 'leads').mockResolvedValue([
-      {
-        id: '1', adId: '2', adName: 'Demo ad', campaignName: 'Demo', createdTime: '2026-11-18T10:00:00+0530', name: null, phone: '•••••• 0001',
-        submittedPincode: '273001', pincodeQualified: true, passesScreening: true, qualified: true, qualificationStatus: 'sbi_strong', sbiReasons: [],
-        pincodeMatch: true, educationLevel: 'Graduate', educationOk: true, canInvest: true, esafResponse: null, esafResponseSource: null, answers: null,
-      },
-    ]);
-    renderAt('/ads/leads');
-    expect(await screen.findByText('Names and phone numbers are hidden', undefined, { timeout: 15000 })).toBeInTheDocument();
+    const spy = vi.spyOn(unifiedLeadsService, 'list').mockResolvedValue({
+      items: [
+        {
+          id: 'ad:1', kind: 'ad', platform: 'facebook', name: null, phoneMasked: '•••••• 0001', location: null, pincode: '273001', sourceLabel: 'Facebook lead form',
+          campaignId: null, campaignName: 'Demo', adName: 'Demo ad', createdAt: '2026-11-18T04:30:00Z', status: null, qualificationStatus: 'esaf_pitch', esafResponse: null,
+        },
+      ],
+      total: 1,
+      counts: { all: 1, facebook: 1, instagram: 0 },
+    });
+    renderAt('/leads?platform=facebook');
+    expect(await screen.findByText('Some names and phone numbers are hidden', undefined, { timeout: 15000 })).toBeInTheDocument();
     expect(await screen.findByText('•••••• 0001')).toBeInTheDocument();
     expect(screen.getByText('Hidden')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Download Excel/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Yes$/ })).toBeNull();
     spy.mockRestore();
   }, 30000);

@@ -22,7 +22,7 @@ from app.services.ads import sync as ads_sync
 from app.services.intelligence import jobs as ai_jobs
 
 from .celery_app import TASK_MAINTENANCE, TASK_RUN_JOB, TASK_SCHEDULE, celery_app
-from .queue import TASK_ADS_JOB, TASK_ADS_SCHEDULE, TASK_AI_JOB, TASK_AI_SCHEDULE, TASK_PUBLISH, task_for_job
+from .queue import TASK_ADS_JOB, TASK_ADS_SCHEDULE, TASK_AI_JOB, TASK_AI_SCHEDULE, TASK_FB_SCHEDULE, TASK_FB_SYNC_PAGE, TASK_PUBLISH, task_for_job
 
 logger = logging.getLogger("socialboard.worker")
 
@@ -100,6 +100,38 @@ def run_publication(publication_id: str) -> str:
             cipher_factory=lambda: TokenCipher.from_settings(settings), dispatcher=celery_dispatcher, publication_id=publication_id)
     finally:
         job_id_var.reset(token)
+
+
+@celery_app.task(name=TASK_FB_SYNC_PAGE, bind=True, ignore_result=True, max_retries=4)
+def run_facebook_page_sync(self, page_id: str) -> str:
+    """Sync one Facebook Page. Rate limits / outages are retried with backoff; token errors mark the Page expired."""
+    from app.services.facebook import sync as fb_sync
+    from app.services.facebook.provider import FacebookClient
+
+    token = job_id_var.set(page_id)
+    try:
+        settings = get_settings()
+        if not settings.facebook_configured:
+            return "disabled"
+        try:
+            return fb_sync.run_page_sync(_session_factory(), settings, client_factory=lambda: FacebookClient(settings),
+                                         cipher_factory=lambda: TokenCipher.from_settings(settings), page_id=page_id,
+                                         attempt=self.request.retries)
+        except fb_sync.RetryLater as exc:
+            if self.request.retries >= self.max_retries:
+                logger.warning("Facebook Page sync gave up after %d retries (%s)", self.request.retries, exc.code)
+                return "gave_up"
+            raise self.retry(countdown=exc.seconds) from None
+    finally:
+        job_id_var.reset(token)
+
+
+@celery_app.task(name=TASK_FB_SCHEDULE, ignore_result=True)
+def schedule_facebook_sync() -> int:
+    from app.services.facebook import sync as fb_sync
+
+    with _session_factory()() as db:
+        return fb_sync.schedule_due(db, get_settings(), celery_dispatcher)
 
 
 @celery_app.task(name=TASK_SCHEDULE, ignore_result=True)

@@ -23,6 +23,7 @@ import { AudienceSnapshot } from '@/features/campaigns/detail/AudienceSnapshot';
 import { CampaignContentList } from '@/features/campaigns/detail/CampaignContentList';
 import { CampaignDetailHeader } from '@/features/campaigns/detail/CampaignDetailHeader';
 import { CampaignKpiGrid } from '@/features/campaigns/detail/CampaignKpiGrid';
+import { PlatformCostComparison } from '@/features/ads/PlatformCostComparison';
 import { CampaignLeadsList } from '@/features/campaigns/detail/CampaignLeadsList';
 import { CampaignPlanCard } from '@/features/campaigns/detail/CampaignPlanCard';
 import { CommentsSnapshot } from '@/features/campaigns/detail/CommentsSnapshot';
@@ -174,6 +175,9 @@ function CampaignDetail({ campaign }: { campaign: Campaign }) {
       />
 
       <div className="mt-5" role="tabpanel" aria-label={tabLabel}>
+        {tab === 'overview' && campaign.adsByPlatform && (
+          <PlatformCostComparison className="mb-6" split={campaign.adsByPlatform} subtitle={t('Ad cost for this campaign on each platform.')} />
+        )}
         {tab === 'overview' &&
           (hasMetrics ? (
             <div className="space-y-6">

@@ -1,5 +1,6 @@
 import { PageHeader } from '@/components/layout/PageHeader';
 import { CampaignStatusBadge } from '@/components/ui/Badge';
+import { PlatformBadge } from '@/components/ui/Platform';
 import { Button } from '@/components/ui/Button';
 import { Dropdown, MenuItem } from '@/components/ui/Controls';
 import { useT } from '@/i18n/I18nContext';
@@ -32,7 +33,12 @@ export function CampaignDetailHeader({
       className="pb-2"
       breadcrumbs={[{ label: t('Campaigns'), to: '/campaigns' }, { label: campaign.name }]}
       title={campaign.name}
-      titleAddon={<CampaignStatusBadge status={campaign.status} />}
+      titleAddon={
+        <span className="inline-flex items-center gap-2">
+          <CampaignStatusBadge status={campaign.status} />
+          <PlatformBadge platform={campaign.platform} />
+        </span>
+      }
       description={`${t(OBJECTIVE_LABEL[campaign.objective])} · ${dates}`}
       actions={
         <>

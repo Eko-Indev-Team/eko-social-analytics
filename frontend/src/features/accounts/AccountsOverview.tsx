@@ -4,6 +4,7 @@ import { Button, LinkButton } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { InfoTip } from '@/components/ui/InfoTip';
 import { EmptyState, QueryState, Skeleton } from '@/components/ui/States';
+import { FacebookConnectSection } from '@/features/facebook/FacebookConnectSection';
 import { LiveConnectionsSection } from '@/features/instagram/LiveConnectionsSection';
 import { useQuery } from '@/hooks/useQuery';
 import { useT } from '@/i18n/I18nContext';
@@ -71,6 +72,7 @@ export function AccountsOverview({ background = false }: { background?: boolean 
   return (
     <div className="space-y-6">
       {!isDemoMode && !background && <LiveConnectionsSection />}
+      {!isDemoMode && !background && <FacebookConnectSection />}
 
       <PageHeader
         title={isDemoMode ? t('Instagram accounts') : t('Sample accounts')}
@@ -88,6 +90,8 @@ export function AccountsOverview({ background = false }: { background?: boolean 
           </>
         }
       />
+
+      {isDemoMode && !background && <FacebookConnectSection />}
 
       <QueryState
         query={accounts}

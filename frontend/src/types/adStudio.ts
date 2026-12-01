@@ -1,7 +1,9 @@
 /**
  * Ad Studio (/ads/studio/...). Mirrors backend/app/schemas/ads_studio.py.
  * Meta request bodies (`payload`, `metaTargeting`) keep Meta's own snake_case keys.
+ * The New campaign flow (/campaigns/new) builds these drafts; see docs/UNIFIED_PLATFORM_PLAN.md.
  */
+import type { Platform } from './platform';
 
 export type StudioAngle = 'general_opportunity' | 'women_first' | 'shop_owner';
 export type StudioObjective = 'leads' | 'sales' | 'traffic' | 'awareness' | 'engagement';
@@ -11,6 +13,30 @@ export type DraftMode = 'dry_run' | 'live';
 export type StudioGender = 'all' | 'male' | 'female';
 export type StudioPlacements = 'advantage' | 'manual';
 export type StudioLanguage = 'hindi' | 'english';
+/** Where people land after tapping the ad: a website, or a Meta lead form (Instant Form) inside Facebook / Instagram. */
+export type StudioDestination = 'website' | 'lead_form';
+
+/**
+ * One lead-form question. Standard fields are prefilled by Meta from the person's profile; custom questions are
+ * multiple choice (`options`) or short answer (no options). `key` lets the server map answers onto the
+ * qualification fields (pincode, education, can invest, ESAF answer).
+ */
+export type LeadFormQuestionType = 'full_name' | 'phone' | 'zip' | 'custom';
+
+export interface LeadFormQuestion {
+  key: string;
+  type: LeadFormQuestionType;
+  label: string;
+  options?: string[];
+}
+
+/** The Instant Form sent with a lead-form draft. */
+export interface LeadFormSpec {
+  intro: string;
+  questions: LeadFormQuestion[];
+  privacyPolicyUrl: string;
+  thankYouText: string;
+}
 
 export interface CopyGuardrails {
   ok: boolean;
@@ -86,6 +112,10 @@ export interface MetaIds {
 
 export interface DraftSummary {
   id: string;
+  /** Facebook / Instagram / Both (older drafts default to Both). */
+  platform: Platform;
+  /** The SocialBoard campaign this draft belongs to, when it was made in New campaign. */
+  campaignId: string | null;
   status: DraftStatus;
   mode: DraftMode;
   createdAt: string;
@@ -112,6 +142,7 @@ export interface DraftBrief {
   visual_style: string;
   language: StudioLanguage | string;
   angle: StudioAngle | string;
+  destination?: StudioDestination;
 }
 
 export interface DraftPayload {
@@ -133,7 +164,9 @@ export interface Draft extends DraftSummary {
   brief: DraftBrief;
   copy: AdCopy;
   targeting: StudioTargeting;
-  destination: { type: string; url: string; number: string | null };
+  destination: { type: StudioDestination | string; url: string; number: string | null };
+  /** Present on lead-form drafts. */
+  leadForm?: LeadFormSpec | null;
   guardrails: { maxDailySpend: number | null; targetCpa: number | null };
   imageSource: 'upload' | 'pollinations' | null;
   payload: DraftPayload;
@@ -228,6 +261,12 @@ export interface StudioOptions {
     acceptedImageTypes: string[];
     livePublish: boolean;
     livePublishMissing: string[];
+    /** The Facebook Page ads are sent from (META_ADS_PAGE_ID), when the server reports it. */
+    facebookPage?: { id: string; name: string | null } | null;
+    /** META_ADS_LEAD_FORM_PRIVACY_URL is set: a lead form may leave its own privacy link empty. */
+    leadFormPrivacyUrlConfigured?: boolean;
+    /** Lead forms can be published (needs the Page). */
+    leadFormPublish?: boolean;
     /** Instagram accounts connected with Meta login that have ads_management: ads can be published with their token (Instagram placements only). */
     instagramPublishAccounts: { id: string; username: string }[];
     canEdit: boolean;
@@ -245,6 +284,7 @@ export interface BriefInput {
   visualStyle?: string;
   language?: StudioLanguage;
   angle?: StudioAngle;
+  destination?: StudioDestination;
 }
 
 export interface CopyRequest {
@@ -270,4 +310,10 @@ export interface DraftCreateInput {
   targeting: TargetingInput;
   destination: { url: string; number: string | null };
   targetCpa: number | null;
+  /** Facebook / Instagram / Both (publish honours it). */
+  platform?: Platform;
+  /** The campaign made in the same New campaign flow. */
+  campaignId?: string | null;
+  /** Required when `brief.destination` is `lead_form`. */
+  leadForm?: LeadFormSpec | null;
 }

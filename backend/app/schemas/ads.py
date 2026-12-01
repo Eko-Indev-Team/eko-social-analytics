@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 from pydantic import Field, model_validator
 
+from .unified import PlatformSplitOut
 from .base import ApiModel
 
 
@@ -67,6 +68,8 @@ class AdsSummaryOut(ApiModel):
     cost_per_lead: float | None
     cost_per_qualified_lead: float | None
     currency: str = "INR"
+    # Facebook vs Instagram split of spend / reach / clicks / leads / CPL (unified plan, "Cost is split per platform").
+    by_platform: PlatformSplitOut
 
 
 class AdCreativeOut(ApiModel):
@@ -133,6 +136,7 @@ class AdRowOut(ApiModel):
     metrics: AdMetricsOut
     lead_counts: AdLeadCountsOut
     targeting: AdTargetingOut
+    by_platform: PlatformSplitOut
 
 
 class BreakdownRowOut(ApiModel):
@@ -171,6 +175,8 @@ class AdLeadOut(ApiModel):
     ad_name: str | None
     campaign_name: str | None
     created_time: str | None
+    # Where the lead form was filled in (Meta's lead platform); null = Meta did not say.
+    platform: Literal["facebook", "instagram"] | None = None
     name: str | None
     phone: str | None
     submitted_pincode: str | None

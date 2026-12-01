@@ -345,7 +345,12 @@ def test_ad_studio_can_publish_with_an_instagram_account(owner, account, ads_met
 
     ads_meta.transport = httpx.MockTransport(handle)
     owner.app.state.ads_studio_meta_transport = ads_meta.transport
-    d = make_draft(owner)
+    # A Facebook-only ad cannot be published with an Instagram account's token.
+    fb = make_draft(owner, platform="facebook")
+    owner.put(api(f"/ads/studio/drafts/{fb['id']}/image"), content=PNG, headers={"content-type": "image/png"})
+    assert owner.post(api(f"/ads/studio/drafts/{fb['id']}/publish"), json={"instagramAccountId": account}).status_code == 422
+    ads_meta.requests.clear()
+    d = make_draft(owner, platform="instagram")  # Instagram-only: the existing Instagram-account path
     assert owner.put(api(f"/ads/studio/drafts/{d['id']}/image"), content=PNG, headers={"content-type": "image/png"}).json()["canPublish"]
     r = owner.post(api(f"/ads/studio/drafts/{d['id']}/publish"), json={"instagramAccountId": account})
     assert r.status_code == 200, r.text

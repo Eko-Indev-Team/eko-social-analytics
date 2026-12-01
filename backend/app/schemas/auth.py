@@ -99,3 +99,34 @@ class PlatformWorkspaceOut(ApiModel):
     name: str
     plan: str
     members: int
+
+
+class AuthProvidersOut(ApiModel):
+    """``GET /auth/providers``: which sign-in methods this deployment offers (public)."""
+
+    password: bool = True
+    google: bool
+    password_reset: bool = True
+    signup: bool
+
+
+class ForgotPasswordIn(StrictIn):
+    email: Email
+
+
+class ResetTokenIn(StrictIn):
+    token: str = Field(min_length=20, max_length=200)
+
+
+class ResetPasswordIn(StrictIn):
+    token: str = Field(min_length=20, max_length=200)
+    new_password: SecretStr = Field(min_length=1, max_length=256)
+
+
+class MessageOut(ApiModel):
+    status: str
+    message: str
+
+
+class ResetTokenCheckOut(ApiModel):
+    valid: bool

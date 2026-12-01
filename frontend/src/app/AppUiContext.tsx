@@ -1,10 +1,10 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import { useNavigate } from 'react-router-dom';
 
 /** App-wide UI actions triggered from shared chrome (sidebar CTA, header) and pages. */
 interface AppUiValue {
-  createCampaignOpen: boolean;
+  /** Opens the New campaign page (/campaigns/new), always starting a fresh flow. */
   openCreateCampaign: () => void;
-  closeCreateCampaign: () => void;
   mobileNavOpen: boolean;
   setMobileNavOpen: (open: boolean) => void;
   lastSyncedLabel: string;
@@ -14,16 +14,13 @@ interface AppUiValue {
 const AppUiContext = createContext<AppUiValue | null>(null);
 
 export function AppUiProvider({ children, initialSyncLabel }: { children: ReactNode; initialSyncLabel: string }) {
-  const [createCampaignOpen, setCreateCampaignOpen] = useState(false);
+  const navigate = useNavigate();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [lastSyncedLabel, setLastSyncedLabel] = useState(initialSyncLabel);
-  const openCreateCampaign = useCallback(() => setCreateCampaignOpen(true), []);
-  const closeCreateCampaign = useCallback(() => setCreateCampaignOpen(false), []);
+  // Every navigation gets a new location key, so the page's wizard restarts even when already on /campaigns/new.
+  const openCreateCampaign = useCallback(() => navigate('/campaigns/new'), [navigate]);
 
-  const value = useMemo(
-    () => ({ createCampaignOpen, openCreateCampaign, closeCreateCampaign, mobileNavOpen, setMobileNavOpen, lastSyncedLabel, setLastSyncedLabel }),
-    [createCampaignOpen, openCreateCampaign, closeCreateCampaign, mobileNavOpen, lastSyncedLabel],
-  );
+  const value = useMemo(() => ({ openCreateCampaign, mobileNavOpen, setMobileNavOpen, lastSyncedLabel, setLastSyncedLabel }), [openCreateCampaign, mobileNavOpen, lastSyncedLabel]);
   return <AppUiContext.Provider value={value}>{children}</AppUiContext.Provider>;
 }
 

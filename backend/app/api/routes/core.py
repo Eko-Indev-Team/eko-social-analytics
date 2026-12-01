@@ -6,12 +6,14 @@ from typing import Literal
 
 from fastapi import APIRouter, Path, Query, Response, status
 
-from app.api.deps import DB, commit, require
+from app.api.deps import DB, Ctx, commit, require
 from app.schemas import core as s
 from app.schemas.base import JsonDoc
 from app.schemas.inputs import CampaignCreateIn, CampaignPatchIn, LeadCreateIn, LeadPatchIn
 from app.services import core as svc
 from app.services import engagement as eng
+from app.services import unified as uni
+from app.schemas import unified as us
 
 def IdPath():  # noqa: N802 - a fresh Path() per parameter (FastAPI binds a FieldInfo to one parameter)
     return Path(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_.\-]+$")
@@ -21,6 +23,7 @@ Objective = Literal["Lead Generation", "Awareness", "Engagement"]
 LeadStatus = Literal["new", "contacted", "qualified", "converted", "lost"]
 ContentType = Literal["reel", "post", "carousel", "story"]
 AccountStatus = Literal["connected", "action_required", "expired", "syncing"]
+PlatformFilter = Literal["all", "facebook", "instagram", "both"]
 def Search():  # noqa: N802
     return Query(default=None, min_length=1, max_length=100, description="Case-insensitive text search")
 
@@ -116,8 +119,9 @@ def scope_catalog(db: DB):
 # --- campaigns -------------------------------------------------------------------------------
 @campaigns.get("", response_model=list[s.CampaignOut])
 def list_campaigns(db: DB, status_: CampaignStatus | None = Query(default=None, alias="status"), objective: Objective | None = None,
-                   account_id: str | None = Query(default=None, alias="accountId", max_length=80), q: str | None = Search()):
-    return svc.list_campaigns(db, status=status_, objective=objective, account_id=account_id, q=q)
+                   account_id: str | None = Query(default=None, alias="accountId", max_length=80), q: str | None = Search(),
+                   platform: PlatformFilter | None = Query(default=None, description="facebook / instagram also match 'both' campaigns")):
+    return svc.list_campaigns(db, status=status_, objective=objective, account_id=account_id, q=q, platform=platform)
 
 
 @campaigns.post("", response_model=s.CampaignOut, status_code=status.HTTP_201_CREATED,
@@ -189,6 +193,15 @@ def create_lead(db: DB, body: LeadCreateIn, response: Response, _perm=require("w
     return commit(db, result)
 
 
+@leads.get("/unified", response_model=us.UnifiedLeadsOut,
+           summary="Instagram and Meta lead-form leads in one list, with per-platform counts (ad-lead names need ads:leads)")
+def unified_leads(db: DB, ctx: Ctx, platform: Literal["all", "facebook", "instagram"] = "all", q: str | None = Search(),
+                  status_: LeadStatus | None = Query(default=None, alias="status"),
+                  qualification: Literal["qualified", "sbi_strong", "esaf_strong", "esaf_pitch", "needs_info", "not_qualified"] | None = None,
+                  page: int = Query(default=1, ge=1, le=10_000), page_size: int = Query(default=50, alias="pageSize", ge=1, le=200)):
+    return uni.unified_leads(db, ctx, platform=platform, q=q, status=status_, qualification=qualification, page=page, page_size=page_size)
+
+
 @leads.get("/summary", response_model=s.LeadPipelineSummaryOut)
 def lead_summary(db: DB):
     return svc.lead_summary(db)
@@ -208,6 +221,12 @@ def audience_summary(db: DB):
 @audience.get("/intelligence", response_model=JsonDoc)
 def audience_intelligence(db: DB):
     return svc.audience_intelligence(db)
+
+
+@dashboard.get("/summary", response_model=us.DashboardSummaryOut,
+               summary="KPIs for all / Facebook / Instagram from stored data; a missing source is reported and its numbers are null")
+def dashboard_summary(db: DB, platform: Literal["all", "facebook", "instagram"] = "all"):
+    return uni.dashboard_summary(db, platform=platform)
 
 
 @dashboard.get("/executive-brief", response_model=JsonDoc, summary="Stored AI executive brief (demo output; no model is called)")

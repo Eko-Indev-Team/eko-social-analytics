@@ -9,13 +9,16 @@ from typing import Any, Literal
 
 from pydantic import Field
 
-from .base import ApiModel
+from .base import ApiModel, optional
 
 Angle = Literal["general_opportunity", "women_first", "shop_owner"]
 Objective = Literal["leads", "sales", "traffic", "awareness", "engagement"]
 Gender = Literal["all", "male", "female"]
 Placements = Literal["advantage", "manual"]
 CopySource = Literal["locked_caption", "ai", "locked_caption_fallback", "custom"]
+Platform = Literal["facebook", "instagram", "both"]
+DestinationType = Literal["website", "lead_form"]
+LeadFormQuestionType = Literal["full_name", "phone", "zip", "custom"]
 
 
 # ------------------------------------------------------------------------------------------------- inputs
@@ -27,6 +30,8 @@ class BriefIn(ApiModel):
     visual_style: str | None = Field(default=None, max_length=160)
     language: Literal["hindi", "english"] = "hindi"
     angle: Angle = "general_opportunity"
+    # Where people land: a website (destination.url) or a Meta lead form (leadForm). Also accepted as destination.type.
+    destination: DestinationType | None = None
 
 
 class CopyRequestIn(ApiModel):
@@ -63,6 +68,22 @@ class TargetingIn(ApiModel):
 class DestinationIn(ApiModel):
     url: str | None = Field(default=None, max_length=500)
     number: str | None = Field(default=None, max_length=30, pattern=r"^[0-9+()\- ]*$")
+    type: DestinationType | None = None
+
+
+class LeadFormQuestionIn(ApiModel):
+    key: str = Field(default="", max_length=60)
+    type: LeadFormQuestionType
+    label: str = Field(max_length=300)
+    # Multiple-choice answers (custom questions); none = short answer.
+    options: list[str] | None = Field(default=None, max_length=20)
+
+
+class LeadFormIn(ApiModel):
+    intro: str = Field(default="", max_length=1000)
+    questions: list[LeadFormQuestionIn] = Field(min_length=1, max_length=15)
+    privacy_policy_url: str = Field(default="", max_length=500)
+    thank_you_text: str = Field(default="", max_length=500)
 
 
 class DraftCreateIn(ApiModel):
@@ -71,6 +92,11 @@ class DraftCreateIn(ApiModel):
     targeting: TargetingIn = Field(default_factory=TargetingIn)
     destination: DestinationIn = Field(default_factory=DestinationIn)
     target_cpa: float | None = Field(default=150, gt=0, le=1_000_000)
+    # Facebook / Instagram / Both. Omitted = the campaign's platform, else 'both'.
+    platform: Platform | None = None
+    campaign_id: str | None = Field(default=None, max_length=80, pattern=r"^[A-Za-z0-9_.\-]+$")
+    # The Instant Form for a lead-form draft; omitted = the default SBI / ESAF questions.
+    lead_form: LeadFormIn | None = None
 
 
 class ActivateIn(ApiModel):
@@ -142,6 +168,33 @@ class CapabilitiesOut(ApiModel):
     instagram_publish_accounts: list[InstagramPublishAccountOut] = []
     can_edit: bool
     can_publish: bool
+    # The Facebook Page ads (and lead forms) are published from (META_ADS_PAGE_ID); null when not set.
+    facebook_page: FacebookPageRefOut | None = None
+    # A lead form can be published (Page set; the privacy link may still come from the form itself).
+    lead_form_publish: bool = False
+    lead_form_privacy_url_configured: bool = False
+
+
+class LeadFormQuestionOut(ApiModel):
+    __omit_if_none__ = optional("options")
+    key: str
+    type: LeadFormQuestionType
+    label: str
+    options: list[str] | None = None
+
+
+class LeadFormOut(ApiModel):
+    intro: str
+    questions: list[LeadFormQuestionOut]
+    privacy_policy_url: str
+    thank_you_text: str
+    # Qualification field (pincode / education / canInvest / esaf) → the question key that feeds it (null = not asked).
+    qualification_mapping: dict[str, str | None] = {}
+
+
+class FacebookPageRefOut(ApiModel):
+    id: str
+    name: str | None = None
 
 
 class StudioDefaultsOut(ApiModel):
@@ -149,6 +202,9 @@ class StudioDefaultsOut(ApiModel):
     targeting: dict[str, Any]
     destination_url: str
     target_cpa: float
+    platform: Platform = "both"
+    destination: DestinationType = "website"
+    lead_form: LeadFormOut | None = None
 
 
 class StudioOptionsOut(ApiModel):
@@ -160,6 +216,8 @@ class StudioOptionsOut(ApiModel):
     genders: list[str]
     placements: list[str]
     languages: list[str]
+    platforms: list[str] = ["facebook", "instagram", "both"]
+    destinations: list[str] = ["website", "lead_form"]
     districts: list[DistrictOut]
     reference_data_loaded: bool
     defaults: StudioDefaultsOut
@@ -222,7 +280,7 @@ class TargetingOut(ApiModel):
 
 
 class DestinationOut(ApiModel):
-    type: str
+    type: DestinationType
     url: str
     number: str | None
 
@@ -233,6 +291,8 @@ class DraftGuardrailsOut(ApiModel):
 
 
 class MetaIdsOut(ApiModel):
+    __omit_if_none__ = optional("lead_form_id")  # only lead-form ads have one
+    lead_form_id: str | None = None
     campaign_id: str | None = None
     ad_set_id: str | None = None
     image_hash: str | None = None
@@ -242,6 +302,9 @@ class MetaIdsOut(ApiModel):
 
 class DraftSummaryOut(ApiModel):
     id: str
+    platform: Platform
+    campaign_id: str | None
+    destination_type: DestinationType
     status: Literal["draft", "built", "active", "failed"]
     mode: Literal["dry_run", "live"]
     created_at: str
@@ -265,6 +328,8 @@ class DraftOut(DraftSummaryOut):
     copy_: AdCopyOut = Field(alias="copy")
     targeting: TargetingOut
     destination: DestinationOut
+    # The Instant Form of a lead-form draft (null for a website draft).
+    lead_form: LeadFormOut | None = None
     guardrails: DraftGuardrailsOut
     image_source: str | None
     payload: dict[str, Any]

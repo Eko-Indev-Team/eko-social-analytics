@@ -1,0 +1,155 @@
+/**
+ * Facebook Page (organic): connect, growth, posts and comments. Mirrors the `/facebook/*` API in
+ * docs/UNIFIED_PLATFORM_PLAN.md (Part B), camelCase like every other SocialBoard response.
+ */
+
+/** `action_required` = connected, but Meta has not granted every Page permission yet. */
+export type FacebookPageStatus = 'connected' | 'action_required' | 'expired' | 'disconnected';
+
+export interface FacebookPage {
+  /** SocialBoard id (used in `/facebook/pages/{id}/…`). */
+  id: string;
+  /** The Page id on Facebook. */
+  pageId: string;
+  name: string;
+  pictureUrl: string | null;
+  category: string | null;
+  followersCount: number | null;
+  fanCount: number | null;
+  status: FacebookPageStatus;
+  grantedScopes: string[];
+  /** Permissions SocialBoard asked for that Meta has not granted (optional in the response). */
+  missingScopes?: string[];
+  connectedByName?: string | null;
+  connectedAt?: string | null;
+  lastSyncedAt: string | null;
+  lastErrorCode?: string | null;
+  lastError: string | null;
+  /** Public Page link, when the server sends it. */
+  link?: string | null;
+}
+
+/** GET /facebook/status */
+export interface FacebookStatus {
+  /** False when the server has no FACEBOOK_APP_ID / secret. */
+  configured: boolean;
+  pages: FacebookPage[];
+  /** Optional extras; the screens fall back to the member's own permissions when they are missing. */
+  canManage?: boolean;
+  canPublish?: boolean;
+  missingConfig?: string[];
+  apiVersion?: string;
+  requestedScopes?: string[];
+}
+
+/** GET /facebook/connect-url */
+export interface FacebookConnectUrl {
+  /** The official Facebook Login for Business URL. Some servers call it `url`. */
+  authorizationUrl?: string;
+  url?: string;
+  expiresInSeconds?: number;
+}
+
+/** A value is null on days Meta returned nothing for it. */
+export interface FacebookDailyPoint {
+  date: string;
+  followers: number | null;
+  reach: number | null;
+  engagements: number | null;
+}
+
+/** GET /facebook/pages/{id}/summary?days=30 */
+export interface FacebookSummary {
+  followers: number | null;
+  followersDelta: number | null;
+  reach: number | null;
+  impressions: number | null;
+  engagements: number | null;
+  /** Percent (4.2 means 4.2%). */
+  engagementRate: number | null;
+  pageViews: number | null;
+  daily: FacebookDailyPoint[];
+  pageId?: string;
+  days?: number;
+  lastSyncedAt?: string | null;
+}
+
+export type FacebookPostStatus = 'published' | 'scheduled' | 'deleted';
+
+export interface FacebookPost {
+  /** SocialBoard id (`fbpo_…`). */
+  id: string;
+  pageId?: string;
+  /** The post id on Facebook. */
+  fbPostId: string | null;
+  message: string | null;
+  link?: string | null;
+  permalink: string | null;
+  createdTime: string | null;
+  /** e.g. "status", "photo", "link", "video". */
+  type: string | null;
+  mediaUrl: string | null;
+  likes: number | null;
+  comments: number | null;
+  shares: number | null;
+  reach: number | null;
+  impressions: number | null;
+  engagedUsers: number | null;
+  status: FacebookPostStatus;
+  scheduledPublishTime: string | null;
+  lastSyncedAt?: string | null;
+}
+
+export interface FacebookPaged<T> {
+  items: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export type FacebookPostFilter = 'all' | 'published' | 'scheduled';
+
+/** POST /facebook/pages/{id}/posts */
+export interface FacebookPostInput {
+  /** Text, a link or a picture is required (any combination except link + picture). */
+  message?: string;
+  link?: string;
+  imageAssetId?: string;
+  scheduledAt?: string;
+}
+
+/** Picture uploaded for a post (its id goes into `imageAssetId`). */
+export interface FacebookAsset {
+  id: string;
+  byteSize?: number;
+  width?: number | null;
+  height?: number | null;
+  previewUrl: string | null;
+}
+
+export interface FacebookComment {
+  /** SocialBoard id (`fbcm_…`). */
+  id: string;
+  pageId?: string;
+  /** SocialBoard id of the post. */
+  postId: string | null;
+  /** The comment id on Facebook. */
+  fbCommentId: string | null;
+  /** Text of the post the comment is on, and its link. */
+  postMessage?: string | null;
+  postPermalink?: string | null;
+  parentId: string | null;
+  authorName: string | null;
+  /** Written by the Page itself. */
+  fromPage?: boolean;
+  message: string | null;
+  createdTime: string | null;
+  likeCount: number | null;
+  isHidden: boolean;
+  repliedByPage: boolean;
+  ourReplyId?: string | null;
+  /** The Page's reply text, when the server returns it. */
+  ourReply?: string | null;
+}
+
+export type FacebookCommentFilter = 'unreplied' | 'all';

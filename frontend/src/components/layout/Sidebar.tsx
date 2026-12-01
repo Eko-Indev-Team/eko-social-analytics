@@ -69,7 +69,7 @@ export function Sidebar() {
             <div className="flex items-center gap-1.5">
               <span className="font-heading text-headline-sm text-slate-100 font-bold tracking-tight">SocialBoard</span>
             </div>
-            <span className="text-label-sm font-semibold ig-gradient-text truncate">{t('Instagram analytics')}</span>
+            <span className="text-label-sm font-semibold ig-gradient-text truncate">{t('Facebook + Instagram')}</span>
           </div>
           <button type="button" className="ml-auto lg:hidden p-1 text-slate-400" onClick={close} aria-label={t('Close menu')}>
             <Icon name="close" className="text-[1.25rem]" />

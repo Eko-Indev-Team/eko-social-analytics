@@ -1,7 +1,5 @@
 import { Suspense, useEffect, useRef } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
-import { useAppUi } from '@/app/AppUiContext';
-import { CreateCampaignModal } from '@/features/campaigns/CreateCampaignModal';
 import { PageSkeleton } from '@/components/ui/States';
 import { useT } from '@/i18n/I18nContext';
 import { PreviewStateBar } from './PreviewStateBar';
@@ -13,7 +11,6 @@ export function AppShell() {
   const t = useT();
   const { pathname } = useLocation();
   const mainRef = useRef<HTMLElement>(null);
-  const { createCampaignOpen, closeCreateCampaign } = useAppUi();
 
   useEffect(() => {
     mainRef.current?.scrollTo?.({ top: 0 });
@@ -35,7 +32,6 @@ export function AppShell() {
           </Suspense>
         </div>
       </main>
-      <CreateCampaignModal open={createCampaignOpen} onClose={closeCreateCampaign} />
     </div>
   );
 }

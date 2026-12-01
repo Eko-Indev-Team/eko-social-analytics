@@ -4,8 +4,9 @@
     GET    /ads/studio/villages?district=               read   · villages (with PIN codes) of one district
     POST   /ads/studio/copy                             write  · locked caption or AI copy (labelled fallback without AI)
     POST   /ads/studio/targeting                        read   · preview targeting for districts/villages
-    POST   /ads/studio/drafts                           write  · build a DRY RUN draft (exact payload stored, nothing sent)
-    GET    /ads/studio/drafts · GET /ads/studio/drafts/{id}
+    POST   /ads/studio/drafts                           write  · build a DRY RUN draft (exact payload stored, nothing sent);
+                                                                 platform, campaignId, website or lead_form destination
+    GET    /ads/studio/drafts?platform=&campaignId= · GET /ads/studio/drafts/{id}
     DELETE /ads/studio/drafts/{id}                      write  · dry-run drafts only
     PUT    /ads/studio/drafts/{id}/image                write  · raw JPEG/PNG/WebP body (Content-Type header), ≤ 8 MB
     DELETE /ads/studio/drafts/{id}/image                write
@@ -20,7 +21,7 @@ State-changing routes need the CSRF header (enforced by ``require_auth``).
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Body, Path, Query, Request, Response, status
 from starlette.concurrency import run_in_threadpool
@@ -30,7 +31,7 @@ from app.api.deps import DB, Ctx, commit, require
 from app.core.errors import ApiError, UnprocessableError
 from app.models import AdsStudioDraft
 from app.schemas import ads_studio as s
-from app.services.ads.studio import adcopy, images, rules, service, targeting as tg
+from app.services.ads.studio import adcopy, images, leadform, rules, service, targeting as tg
 
 router = APIRouter(prefix="/ads/studio", tags=["ads studio"])
 
@@ -80,6 +81,17 @@ def _targeting_out(t: dict) -> s.TargetingOut:
         meta_targeting=t.get("meta_targeting", {}), notes=t.get("notes", []))
 
 
+def _lead_form_out(spec: dict | None) -> s.LeadFormOut | None:
+    if spec is None:
+        return None
+    mapping = leadform.field_map(spec)
+    return s.LeadFormOut(
+        intro=spec.get("intro") or "", privacy_policy_url=spec.get("privacy_policy_url") or "", thank_you_text=spec.get("thank_you_text") or "",
+        questions=[s.LeadFormQuestionOut(key=q["key"], type=q["type"], label=q["label"], options=q.get("options")) for q in spec.get("questions", [])],
+        qualification_mapping={"pincode": mapping["pincode"], "education": mapping["education"], "canInvest": mapping["can_invest"],
+                               "esaf": mapping["esaf"]})
+
+
 def _iso(value) -> str:
     return value.isoformat(timespec="seconds") if value else ""
 
@@ -87,7 +99,9 @@ def _iso(value) -> str:
 def _summary_fields(d: AdsStudioDraft, names: dict[str, str]) -> dict:
     has_image = d.image_content_type is not None
     return dict(
-        id=d.id, status=d.status, mode=d.mode, created_at=_iso(d.created_at), updated_at=_iso(d.updated_at),
+        id=d.id, platform=d.platform or "both", campaign_id=d.campaign_id,
+        destination_type="lead_form" if service.destination_of(d).get("type") == "lead_form" else "website",
+        status=d.status, mode=d.mode, created_at=_iso(d.created_at), updated_at=_iso(d.updated_at),
         created_by_name=names.get(d.created_by_member_id or ""), headline=(d.copy or {}).get("headline") or "",
         angle=(d.brief or {}).get("angle") or "general_opportunity", objective=(d.brief or {}).get("objective") or "leads",
         copy_source=(d.copy or {}).get("source") or "custom", districts=(d.targeting or {}).get("districts", []),
@@ -115,12 +129,19 @@ def _draft_out(request: Request, db, ctx, d: AdsStudioDraft) -> s.DraftOut:
         notes.append("No picture yet: upload one" + (" or generate one" if settings.ad_studio_image_provider == "pollinations" else "") +
                      " (required for a live publish).")
     notes.append(service.COMPOSE_NOTE)
-    brief = {k: v for k, v in (d.brief or {}).items() if k != "destination"}
-    dest = (d.brief or {}).get("destination") or {"type": "website", "url": rules.DEFAULT_DESTINATION_URL, "number": None}
+    dest = service.destination_of(d)
+    spec = service.lead_form_of(d)
+    if spec is not None:
+        if d.mode == "dry_run" and not (spec.get("privacy_policy_url") or settings.meta_ads_lead_form_privacy_url):
+            notes.append("The lead form has no privacy policy link yet: Meta requires one before it can be published.")
+        if (gap := leadform.missing_fields_note(spec)):
+            notes.append(gap)
+    brief = {**{k: v for k, v in (d.brief or {}).items() if k != "destination"}, "destination": dest.get("type", "website")}
     meta_complete = all((d.meta_ids or {}).get(k) for k in ("campaign_id", "ad_set_id", "ad_id"))
     return s.DraftOut(
         **_summary_fields(d, names), brief=brief, copy_=_copy_out(d.copy), targeting=_targeting_out(d.targeting),
         destination=s.DestinationOut(type=dest.get("type", "website"), url=dest["url"], number=dest.get("number")),
+        lead_form=_lead_form_out(spec),
         guardrails=s.DraftGuardrailsOut(max_daily_spend=(d.guardrails or {}).get("max_daily_spend"), target_cpa=(d.guardrails or {}).get("target_cpa")),
         image_source=result.get("image_source"), payload=d.payload or {},
         can_publish=d.mode == "dry_run" and live_ok and ctx.can("ads:manage") and d.image_content_type is not None,
@@ -158,14 +179,18 @@ def studio_options(request: Request, db: DB, ctx: Ctx):
         reference_data_loaded=bool(datasets),
         defaults=s.StudioDefaultsOut(brief=dict(rules.DEFAULT_BRIEF),
                                      targeting={"ageMin": 21, "ageMax": 45, "gender": "all", "dailyBudget": 500, "scheduleDays": 7, "placements": "advantage"},
-                                     destination_url=rules.DEFAULT_DESTINATION_URL, target_cpa=150),
+                                     destination_url=rules.DEFAULT_DESTINATION_URL, target_cpa=150, platform="both", destination="website",
+                                     lead_form=_lead_form_out(leadform.default_spec(settings.meta_ads_lead_form_privacy_url))),
         capabilities=s.CapabilitiesOut(
             ai_copy=settings.ai_enabled, ai_provider=settings.ai_provider if settings.ai_enabled else None,
             image_generation=settings.ad_studio_image_provider == "pollinations", image_provider=settings.ad_studio_image_provider,
             image_upload=True, max_image_bytes=images.MAX_IMAGE_BYTES, accepted_image_types=list(images.ALLOWED_TYPES),
             live_publish=not missing or bool(ig_accounts), live_publish_missing=missing,
             instagram_publish_accounts=[s.InstagramPublishAccountOut(id=c.id, username=c.username) for c in ig_accounts],
-            can_edit=ctx.can("write"), can_publish=ctx.can("ads:manage")),
+            can_edit=ctx.can("write"), can_publish=ctx.can("ads:manage"),
+            facebook_page=s.FacebookPageRefOut(id=settings.meta_ads_page_id) if settings.meta_ads_page_id else None,
+            lead_form_publish=bool(settings.meta_ads_page_id) and (not missing or bool(ig_accounts)),
+            lead_form_privacy_url_configured=bool(settings.meta_ads_lead_form_privacy_url)),
         notes=notes)
 
 
@@ -200,13 +225,17 @@ def studio_targeting(db: DB, body: s.TargetingIn):
 @router.post("/drafts", response_model=s.DraftOut, status_code=status.HTTP_201_CREATED, dependencies=[require("write")])
 def create_draft(request: Request, db: DB, ctx: Ctx, body: s.DraftCreateIn):
     draft = service.create_draft(db, _settings(request), member_id=ctx.member_id, brief=body.brief.model_dump(), copy=body.copy_.model_dump(),
-                                 targeting_in=body.targeting.model_dump(), destination=body.destination.model_dump(), target_cpa=body.target_cpa)
+                                 targeting_in=body.targeting.model_dump(), destination=body.destination.model_dump(), target_cpa=body.target_cpa,
+                                 platform=body.platform, campaign_id=body.campaign_id,
+                                 lead_form=body.lead_form.model_dump() if body.lead_form else None)
     return commit(db, _draft_out(request, db, ctx, draft))
 
 
 @router.get("/drafts", response_model=list[s.DraftSummaryOut])
-def list_drafts(db: DB, limit: Annotated[int, Query(ge=1, le=200)] = 50):
-    drafts = service.list_drafts(db, limit)
+def list_drafts(db: DB, limit: Annotated[int, Query(ge=1, le=200)] = 50,
+                platform: Annotated[Literal["all", "facebook", "instagram", "both"] | None, Query()] = None,
+                campaign_id: Annotated[str | None, Query(alias="campaignId", max_length=80)] = None):
+    drafts = service.list_drafts(db, limit, platform=platform, campaign_id=campaign_id)
     names = service.member_names(db, {d.created_by_member_id for d in drafts if d.created_by_member_id})
     return [s.DraftSummaryOut(**_summary_fields(d, names)) for d in drafts]
 

@@ -7,6 +7,7 @@ import { Field, Select } from '@/components/ui/Controls';
 import { Icon } from '@/components/ui/Icon';
 import { ImageWithFallback, Notice } from '@/components/ui/Misc';
 import { Modal } from '@/components/ui/Overlay';
+import { PlatformBadge } from '@/components/ui/Platform';
 import { ErrorState, QueryState, Skeleton } from '@/components/ui/States';
 import { useToast } from '@/components/ui/Toast';
 import { apiAssetUrl } from '@/features/ads-reports/reportFormat';
@@ -61,7 +62,23 @@ function PayloadSummary({ draft }: { draft: Draft }) {
         <Row label={t('Button')}>
           {draft.copy.ctaText} ({String((linkData.call_to_action as { type?: string } | undefined)?.type ?? draft.copy.cta)})
         </Row>
-        <Row label={t('Link')}>{String(linkData.link ?? draft.destination.url)}</Row>
+        <Row label={t('Runs on')}>
+          <PlatformBadge platform={draft.platform} />
+        </Row>
+        {draft.destination.type === 'lead_form' ? (
+          <Row label={t('Where people land')}>
+            {t('Meta lead form')}
+            {draft.leadForm && (
+              <span className="block text-[0.75rem] text-text-tertiary">
+                {t('{count} questions', { count: draft.leadForm.questions.length })} · {draft.leadForm.questions.map((q) => q.label).join(' · ')}
+                <br />
+                {t('Privacy policy: {url}', { url: draft.leadForm.privacyPolicyUrl || '-' })}
+              </span>
+            )}
+          </Row>
+        ) : (
+          <Row label={t('Link')}>{String(linkData.link ?? draft.destination.url)}</Row>
+        )}
         <Row label={t('Picture')}>{p.ad_image?.upload ?? (draft.hasImage ? t('Uploaded') : t('None yet'))}</Row>
         {p.review.call_whatsapp_number && <Row label={t('Call / WhatsApp')}>{p.review.call_whatsapp_number}</Row>}
         {p.review.unresolved_districts.length > 0 && <Row label={t('Looked up on publish')}>{p.review.unresolved_districts.join(', ')}</Row>}
@@ -147,7 +164,8 @@ function PublishCard({ draft, options }: { draft: Draft; options: StudioOptions 
   const caps = options.capabilities;
   const manage = can('ads:manage');
   const serverAvailable = caps.livePublishMissing.length === 0;
-  const igAccounts = caps.instagramPublishAccounts ?? [];
+  // An Instagram account's token only places ads on Instagram, so it is no choice for a Facebook-only draft.
+  const igAccounts = draft.platform === 'facebook' ? [] : (caps.instagramPublishAccounts ?? []);
   const [publishWith, setPublishWith] = useState<string>(serverAvailable ? 'server' : igAccounts[0]?.id ?? '');
   const withAccount = igAccounts.find((a) => a.id === publishWith);
   const hasChoice = serverAvailable || igAccounts.length > 0;
@@ -340,6 +358,7 @@ export function DraftDetail({ draft, options, onDeleted }: { draft: Draft; optio
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <PlatformBadge platform={draft.platform} />
             <DraftStatusBadges status={draft.status} mode={draft.mode} />
             <CopySourceBadge source={draft.copySource} />
             {can('write') && draft.mode === 'dry_run' && (

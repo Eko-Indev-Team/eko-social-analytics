@@ -9,6 +9,7 @@ import { useT } from '@/i18n/I18nContext';
 import { ApiError } from '@/lib/api/client';
 import { allowedDomainsLabel, emailDomainAllowed } from '@/lib/emailDomain';
 import { AuthLayout, safeNext } from '@/features/auth/AuthLayout';
+import { GoogleButton, OrDivider, googleStatusMessage, useGoogleEnabled } from '@/features/auth/GoogleSignIn';
 
 export default function LoginPage() {
   const t = useT();
@@ -25,6 +26,8 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const googleEnabled = useGoogleEnabled();
+  const googleStatus = googleStatusMessage(params.get('google'));
 
   // An existing session goes straight back into the app. Demo mode has no accounts: the page is shown read-only.
   const demo = status === 'demo';
@@ -84,28 +87,45 @@ export default function LoginPage() {
           {expiredReason ? t(expiredReason) : t('You were signed out to keep your account safe. Please sign in again.')}
         </Notice>
       )}
+      {googleStatus && (
+        <Notice tone={googleStatus.tone} title={t(googleStatus.title)} className="mb-4">
+          {t(googleStatus.body)}
+        </Notice>
+      )}
       {status === 'loading' ? (
         <p className="text-body-sm text-text-secondary" role="status">
           {t('Checking your session…')}
         </p>
       ) : (
-        <form onSubmit={submit} className="space-y-4" noValidate>
-          <Field label={t('Work email')} htmlFor="login-email" required>
-            <TextInput id="login-email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} disabled={submitting || demo} autoFocus />
-          </Field>
-          <Field label={t('Password')} htmlFor="login-password" required>
-            <TextInput id="login-password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} disabled={submitting || demo} />
-          </Field>
-          {error && (
-            <p className="text-body-sm text-error font-medium" role="alert">
-              {error}
-            </p>
+        <>
+          {googleEnabled && !demo && (
+            <>
+              <GoogleButton mode="login" next={next} label={t('Continue with Google')} />
+              <OrDivider />
+            </>
           )}
-          <Button type="submit" variant="primary" size="md" className="w-full" loading={submitting} disabled={demo}>
-            {submitting ? t('Signing in…') : t('Sign in')}
-          </Button>
-          <p className="text-[0.6875rem] text-text-tertiary">{t('Forgot your password? Ask a workspace admin.')}</p>
-        </form>
+          <form onSubmit={submit} className="space-y-4" noValidate>
+            <Field label={t('Work email')} htmlFor="login-email" required>
+              <TextInput id="login-email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} disabled={submitting || demo} autoFocus />
+            </Field>
+            <Field label={t('Password')} htmlFor="login-password" required>
+              <TextInput id="login-password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} disabled={submitting || demo} />
+            </Field>
+            {error && (
+              <p className="text-body-sm text-error font-medium" role="alert">
+                {error}
+              </p>
+            )}
+            <Button type="submit" variant="primary" size="md" className="w-full" loading={submitting} disabled={demo}>
+              {submitting ? t('Signing in…') : t('Sign in')}
+            </Button>
+            <p className="text-[0.6875rem] text-text-tertiary">
+              <Link to="/forgot-password" className="text-primary font-semibold hover:underline">
+                {t('Forgot password?')}
+              </Link>
+            </p>
+          </form>
+        </>
       )}
     </AuthLayout>
   );

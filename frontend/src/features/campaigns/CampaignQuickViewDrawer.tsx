@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { CampaignStatusBadge } from '@/components/ui/Badge';
+import { PlatformBadge } from '@/components/ui/Platform';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { InfoTip } from '@/components/ui/InfoTip';
@@ -42,9 +43,15 @@ export function CampaignQuickViewDrawer({
       headerExtra={
         <div className="mt-2 flex items-center gap-3 flex-wrap">
           <CampaignStatusBadge status={campaign.status} />
+          <PlatformBadge platform={campaign.platform} />
           <Link to={`/campaigns/${campaign.id}`} className="inline-flex items-center gap-1 text-label-md font-semibold text-primary hover:underline">
             {t('Open campaign')} <Icon name="arrow_forward" className="text-[0.875rem]" />
           </Link>
+          {campaign.studioDraftId && (
+            <Link to={`/campaigns/new?draft=${encodeURIComponent(campaign.studioDraftId)}`} className="inline-flex items-center gap-1 text-label-md font-semibold text-text-secondary hover:text-text-primary hover:underline">
+              <Icon name="draft" className="text-[0.875rem]" /> {t('Ad draft')}
+            </Link>
+          )}
         </div>
       }
       footer={

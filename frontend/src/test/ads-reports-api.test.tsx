@@ -15,7 +15,7 @@ import { demoStudioOptions } from '@/data/adStudio';
 import { clearQueryCache } from '@/hooks/useQuery';
 import { setCsrfToken } from '@/lib/api/client';
 import AdsSignupsPage from '@/pages/ads/AdsSignupsPage';
-import AdStudioPage from '@/pages/ads/AdStudioPage';
+import NewCampaignPage from '@/pages/campaigns/NewCampaignPage';
 import type { SignupsOut } from '@/types/adsReports';
 import type { StudioOptions } from '@/types/adStudio';
 
@@ -108,8 +108,8 @@ describe('Website signups (api mode)', () => {
   });
 });
 
-describe('Ad Studio (api mode)', () => {
-  it('shows the server guardrail violations when a build is refused', async () => {
+describe('New campaign ad step (api mode)', () => {
+  it('creates the campaign with its platform, then shows the server guardrail violations when the draft is refused', async () => {
     const options: StudioOptions = { ...demoStudioOptions, notes: [] };
     const calls = mockFetch(['read', 'write'], (url, init) => {
       if (url.endsWith('/ads/studio/options')) return { body: options };
@@ -124,18 +124,34 @@ describe('Ad Studio (api mode)', () => {
           },
         };
       }
+      if (url.endsWith('/campaigns') && init?.method === 'POST') return { status: 201, body: { id: 'cmp_1', name: 'FB test', platform: 'facebook', accountId: null } };
+      if (url.endsWith('/accounts')) return { body: [] };
       if (url.endsWith('/ads/studio/drafts') && init?.method === 'POST')
         return { status: 422, body: { error: { code: 'validation_error', message: 'The ad copy breaks the locked rules.', details: { violations: ['Server says: destination is not allowed.'] } } } };
       return undefined;
     });
-    renderAt('/ads/studio', <AdStudioPage />);
+    renderAt('/campaigns/new', <NewCampaignPage />);
+    const next = () => fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(await screen.findByRole('radio', { name: /^Facebook/ }));
+    next();
+    fireEvent.change(await screen.findByLabelText(/^Name/), { target: { value: 'FB test' } });
+    next(); // account: Facebook only, no Instagram account needed
+    expect(await screen.findByText('Facebook only: no Instagram account is needed.')).toBeInTheDocument();
+    next(); // brief
+    next(); // words
     fireEvent.click(await screen.findByRole('button', { name: 'Use this caption' }));
     await screen.findByLabelText('Headline line 2');
     expect(screen.getByRole('button', { name: 'Write with AI' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Build dry run' }));
+    for (let i = 0; i < 4; i += 1) next(); // targeting, destination, picture, check
+    fireEvent.click(await screen.findByRole('button', { name: 'Save as draft' }));
     expect(await screen.findByText('Server says: destination is not allowed.')).toBeInTheDocument();
+    const campaignPost = calls.find((c) => c.url.endsWith('/campaigns') && c.init?.method === 'POST');
+    expect(JSON.parse(String(campaignPost?.init?.body))).toMatchObject({ name: 'FB test', platform: 'facebook', accountId: null, status: 'draft' });
     const post = calls.find((c) => c.url.endsWith('/ads/studio/drafts') && c.init?.method === 'POST');
     expect(new Headers(post?.init?.headers).get('X-CSRF-Token')).toBe('csrf-test-token');
-    expect(JSON.parse(String(post?.init?.body)).copy.source).toBe('locked_caption');
+    const body = JSON.parse(String(post?.init?.body));
+    expect(body.copy.source).toBe('locked_caption');
+    expect(body).toMatchObject({ platform: 'facebook', campaignId: 'cmp_1', leadForm: null });
+    expect(body.brief.destination).toBe('website');
   });
 });

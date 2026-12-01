@@ -2,6 +2,9 @@ import { APPROVED_CTAS, BANNED_PHRASES, DEFAULT_BULLETS, demoAnchors, demoStudio
 import { ApiError, apiClient } from '@/lib/api/client';
 import { config } from '@/lib/config';
 import { fromSource, mutateSource, mutateSourceAsync, NotFoundError } from '@/lib/api/source';
+import { leadFormProblems } from '@/features/ad-studio/leadFormDefaults';
+import { linkDemoCampaignDraft } from '@/services/campaigns';
+import { matchesPlatform, type PlatformFilter } from '@/types/platform';
 import type {
   AdCopy,
   CopyRequest,
@@ -9,6 +12,7 @@ import type {
   DraftCreateInput,
   DraftInsights,
   DraftSummary,
+  StudioDestination,
   StudioOptions,
   StudioTargeting,
   StudioVillage,
@@ -18,7 +22,13 @@ import type {
 /* ------------------------------- Demo helpers ------------------------------- */
 
 const ANGLES = ['general_opportunity', 'women_first', 'shop_owner'];
-const OBJECTIVE_MAP: Record<string, string> = { leads: 'OUTCOME_LEADS', sales: 'OUTCOME_SALES', traffic: 'OUTCOME_TRAFFIC', awareness: 'OUTCOME_AWARENESS', engagement: 'OUTCOME_ENGAGEMENT' };
+const OBJECTIVE_MAP: Record<string, string> = {
+  leads: 'OUTCOME_LEADS',
+  sales: 'OUTCOME_SALES',
+  traffic: 'OUTCOME_TRAFFIC',
+  awareness: 'OUTCOME_AWARENESS',
+  engagement: 'OUTCOME_ENGAGEMENT',
+};
 
 function lockedCopy(index: number, angle: string): AdCopy {
   const c = demoStudioOptions.lockedCaptions[index - 1] ?? demoStudioOptions.lockedCaptions[0];
@@ -42,7 +52,10 @@ function lockedCopy(index: number, angle: string): AdCopy {
 }
 
 /** Same strict check the server runs on copy a person submits (rules.check_copy). */
-export function checkCopy(copy: Pick<AdCopy, 'headlineLine1' | 'headlineLine2' | 'subheading' | 'primaryText' | 'description' | 'bullets' | 'ctaText'> & { headline?: string | null }, angle?: string): string[] {
+export function checkCopy(
+  copy: Pick<AdCopy, 'headlineLine1' | 'headlineLine2' | 'subheading' | 'primaryText' | 'description' | 'bullets' | 'ctaText'> & { headline?: string | null },
+  angle?: string,
+): string[] {
   const violations: string[] = [];
   if (!APPROVED_CTAS.some((c) => c.text === copy.ctaText)) violations.push('The call-to-action must be one of the 4 approved phrases.');
   if (angle !== undefined && !ANGLES.includes(angle)) violations.push(`The creative angle must be one of: ${ANGLES.join(', ')}.`);
@@ -61,7 +74,19 @@ function buildTargeting(input: TargetingInput): StudioTargeting {
   const villages = allVillages.filter((v) => input.villageCodes.includes(v.code));
   const anchors = districts.flatMap((d) => {
     const a = demoAnchors[d];
-    return a ? Array.from({ length: a.count }, (_, i) => ({ district: d, tehsil: null, anchor: `${d} anchor ${i + 1}`, state: 'Demo State', lat: a.lat + i * 0.1, lon: a.lon, radiusKm: 15, matchPrecision: 'district', source: 'existing_csp' })) : [];
+    return a
+      ? Array.from({ length: a.count }, (_, i) => ({
+          district: d,
+          tehsil: null,
+          anchor: `${d} anchor ${i + 1}`,
+          state: 'Demo State',
+          lat: a.lat + i * 0.1,
+          lon: a.lon,
+          radiusKm: 15,
+          matchPrecision: 'district',
+          source: 'existing_csp',
+        }))
+      : [];
   });
   const unresolvedDistricts = districts.filter((d) => !demoAnchors[d]);
   const pincodes = [...new Set(villages.map((v) => v.pincode).filter((p): p is string => !!p))];
@@ -85,16 +110,41 @@ const drafts: Draft[] = [];
 
 function toSummary(d: Draft): DraftSummary {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { brief: _b, copy: _c, targeting: _t, destination: _d, guardrails: _g, imageSource: _i, payload: _p, canPublish: _cp, canActivate: _ca, publishedAt: _pa, activatedAt: _aa, publishedWith: _pw, notes: _n, ...summary } = d;
+  const {
+    brief: _b,
+    copy: _c,
+    targeting: _t,
+    destination: _d,
+    leadForm: _lf,
+    guardrails: _g,
+    imageSource: _i,
+    payload: _p,
+    canPublish: _cp,
+    canActivate: _ca,
+    publishedAt: _pa,
+    activatedAt: _aa,
+    publishedWith: _pw,
+    notes: _n,
+    ...summary
+  } = d;
   return summary;
 }
 
 function demoCreateDraft(input: DraftCreateInput): Draft {
   const violations = checkCopy(input.copy, input.brief.angle);
+  const destinationType: StudioDestination = input.brief.destination === 'lead_form' ? 'lead_form' : 'website';
+  const platform = input.platform ?? 'both';
   let url = (input.destination.url || demoStudioOptions.defaults.destinationUrl).trim();
   if (!/^[a-z]+:\/\//i.test(url)) url = `https://${url}`;
-  if (!/^https?:\/\/[^\s/]+\.[^\s]+/i.test(url)) violations.push('The destination must be an http(s) website address.');
-  if (violations.length) throw new ApiError('The ad copy breaks the locked rules.', 422, 'validation_error', { error: { code: 'validation_error', message: 'The ad copy breaks the locked rules.', details: { violations } } });
+  if (destinationType === 'website' && !/^https?:\/\/[^\s/]+\.[^\s]+/i.test(url)) violations.push('The destination must be an http(s) website address.');
+  if (destinationType === 'lead_form') {
+    if (!input.leadForm) violations.push('A lead-form ad needs the form questions.');
+    else violations.push(...leadFormProblems(input.leadForm));
+  }
+  if (violations.length)
+    throw new ApiError('The ad copy breaks the locked rules.', 422, 'validation_error', {
+      error: { code: 'validation_error', message: 'The ad copy breaks the locked rules.', details: { violations } },
+    });
   const targeting = buildTargeting(input.targeting);
   const defaults = demoStudioOptions.defaults.brief;
   const brief = {
@@ -105,17 +155,38 @@ function demoCreateDraft(input: DraftCreateInput): Draft {
     visual_style: input.brief.visualStyle || defaults.visual_style || '',
     language: input.brief.language || 'hindi',
     angle: input.brief.angle || 'general_opportunity',
+    destination: destinationType,
   };
   const locked = input.copy.captionIndex ? lockedCopy(input.copy.captionIndex, brief.angle) : null;
-  const unchanged = locked && locked.primaryText === input.copy.primaryText && locked.headlineLine1 === input.copy.headlineLine1 && locked.subheading === input.copy.subheading && locked.description === input.copy.description;
+  const unchanged =
+    locked &&
+    locked.primaryText === input.copy.primaryText &&
+    locked.headlineLine1 === input.copy.headlineLine1 &&
+    locked.subheading === input.copy.subheading &&
+    locked.description === input.copy.description;
   const source = input.copy.source === 'ai' ? 'ai' : unchanged ? input.copy.source : 'custom';
   const headline = `${input.copy.headlineLine1} ${input.copy.headlineLine2}`.trim();
   const cta = APPROVED_CTAS.find((c) => c.text === input.copy.ctaText)!.metaType;
   const now = new Date().toISOString();
   const id = `ads_demo${Math.random().toString(16).slice(2, 14).padEnd(12, '0')}`;
   const objective = OBJECTIVE_MAP[brief.objective] ?? 'OUTCOME_TRAFFIC';
+  const publisherPlatforms = platform === 'both' ? ['facebook', 'instagram'] : [platform];
+  const leadForm = destinationType === 'lead_form' && input.leadForm ? structuredClone(input.leadForm) : null;
+  const linkData =
+    destinationType === 'lead_form'
+      ? {
+          message: input.copy.primaryText,
+          link: 'http://fb.me/',
+          name: headline,
+          description: input.copy.description,
+          image_hash: null,
+          call_to_action: { type: cta, value: { lead_gen_form_id: '<lead form id from Meta>' } },
+        }
+      : { message: input.copy.primaryText, link: url, name: headline, description: input.copy.description, image_hash: null, call_to_action: { type: cta } };
   const draft: Draft = {
     id,
+    platform,
+    campaignId: input.campaignId ?? null,
     status: 'built',
     mode: 'dry_run',
     createdAt: now,
@@ -135,27 +206,121 @@ function demoCreateDraft(input: DraftCreateInput): Draft {
     brief,
     copy: { ...input.copy, headline, cta, angle: brief.angle, source, note: null, guardrails: { ok: true, violations: [], removedPhrases: [], ctaReplaced: false } },
     targeting,
-    destination: { type: 'website', url, number: input.destination.number },
+    destination: { type: destinationType, url: destinationType === 'lead_form' ? '' : url, number: input.destination.number },
+    leadForm,
     guardrails: { maxDailySpend: targeting.dailyBudget, targetCpa: input.targetCpa },
     imageSource: null,
     payload: {
       campaign: { name: `${brief.product} - ${brief.objective}`, objective, status: 'PAUSED', special_ad_categories: [] },
-      ad_set: { name: `${brief.product} - AdSet 1`, campaign_id: '<campaign id from Meta>', daily_budget: Math.round(targeting.dailyBudget * 100), billing_event: 'IMPRESSIONS', optimization_goal: 'LINK_CLICKS', targeting: targeting.metaTargeting, status: 'PAUSED' },
+      ad_set: {
+        name: `${brief.product} - AdSet 1`,
+        campaign_id: '<campaign id from Meta>',
+        daily_budget: Math.round(targeting.dailyBudget * 100),
+        billing_event: 'IMPRESSIONS',
+        optimization_goal: destinationType === 'lead_form' ? 'LEAD_GENERATION' : 'LINK_CLICKS',
+        ...(destinationType === 'lead_form' ? { destination_type: 'ON_AD', promoted_object: { page_id: '<META_ADS_PAGE_ID not set>' } } : {}),
+        targeting: { ...targeting.metaTargeting, publisher_platforms: publisherPlatforms },
+        status: 'PAUSED',
+      },
       ad_image: { upload: null },
-      ad_creative: { name: `${brief.product} creative`, object_story_spec: { page_id: '<META_ADS_PAGE_ID not set>', link_data: { message: input.copy.primaryText, link: url, name: headline, description: input.copy.description, image_hash: null, call_to_action: { type: cta } } } },
+      ...(leadForm
+        ? {
+            lead_form: {
+              page_id: '<META_ADS_PAGE_ID not set>',
+              name: `${brief.product} form`,
+              privacy_policy: { url: leadForm.privacyPolicyUrl },
+              questions: leadForm.questions.map((q) =>
+                q.type === 'custom'
+                  ? { type: 'CUSTOM', key: q.key, label: q.label, options: q.options?.map((o) => ({ value: o, key: o.toLowerCase() })) }
+                  : { type: q.type.toUpperCase() },
+              ),
+              context_card: { content: [leadForm.intro] },
+              thank_you_page: { body: leadForm.thankYouText },
+            },
+          }
+        : {}),
+      ad_creative: { name: `${brief.product} creative`, object_story_spec: { page_id: '<META_ADS_PAGE_ID not set>', link_data: linkData } },
       ad: { name: `${brief.product} - Ad 1`, adset_id: '<ad set id from Meta>', creative: { creative_id: '<creative id from Meta>' }, status: 'PAUSED' },
-      review: { unresolved_districts: targeting.unresolvedDistricts, placements: targeting.placements, schedule_days: targeting.scheduleDays, schedule_note: 'Run length is for your planning only: no end date is sent to Meta. Pause the ad when you are done.', call_whatsapp_number: input.destination.number },
+      review: {
+        unresolved_districts: targeting.unresolvedDistricts,
+        placements: targeting.placements,
+        schedule_days: targeting.scheduleDays,
+        schedule_note: 'Run length is for your planning only: no end date is sent to Meta. Pause the ad when you are done.',
+        call_whatsapp_number: input.destination.number,
+      },
     },
     canPublish: false,
     canActivate: false,
     publishedAt: null,
     activatedAt: null,
     publishedWith: null,
-    notes: ['Dry run: nothing was sent to Meta. This is exactly what would be sent.', 'Sample mode: live publishing is not available.', 'No picture yet: add one before publishing.'],
+    notes: [
+      'Dry run: nothing was sent to Meta. This is exactly what would be sent.',
+      'Sample mode: live publishing is not available.',
+      'No picture yet: add one before publishing.',
+    ],
   };
   drafts.unshift(draft);
+  if (draft.campaignId) linkDemoCampaignDraft(draft.campaignId, draft.id);
   return draft;
 }
+
+/** A few sample drafts (one per platform) so the Drafts list is not empty in demo mode. */
+function seedDemoDrafts() {
+  const base = (index: number, angle: 'general_opportunity' | 'women_first' | 'shop_owner'): DraftCreateInput => {
+    const c = lockedCopy(index, angle);
+    return {
+      brief: { product: demoStudioOptions.defaults.brief.product, objective: 'leads', language: 'hindi', angle },
+      copy: {
+        headlineLine1: c.headlineLine1,
+        headlineLine2: '',
+        subheading: c.subheading,
+        primaryText: c.primaryText,
+        description: c.description,
+        bullets: c.bullets,
+        ctaText: c.ctaText,
+        source: 'locked_caption',
+        captionIndex: c.captionIndex,
+        aiModel: null,
+      },
+      targeting: { districts: ['Demo District A'], villageCodes: [], ageMin: 21, ageMax: 45, gender: 'all', dailyBudget: 500, scheduleDays: 7, placements: 'advantage' },
+      destination: { url: demoStudioOptions.defaults.destinationUrl, number: null },
+      targetCpa: 150,
+    };
+  };
+  const fb = base(1, 'general_opportunity');
+  const seeds: Array<{ input: DraftCreateInput; daysAgo: number }> = [
+    {
+      input: {
+        ...fb,
+        platform: 'facebook',
+        brief: { ...fb.brief, destination: 'lead_form' },
+        leadForm: {
+          intro: 'Become an SBI banking point (CSP) in your village. Share a few details and our team will call you.',
+          questions: [
+            { key: 'full_name', type: 'full_name', label: 'Full name' },
+            { key: 'phone', type: 'phone', label: 'Phone number' },
+            { key: 'pincode', type: 'zip', label: 'PIN code' },
+            { key: 'education', type: 'custom', label: 'Highest education', options: ['10th', '12th or Intermediate', 'Graduate', 'Post-graduate'] },
+          ],
+          privacyPolicyUrl: 'https://example.com/demo-privacy',
+          thankYouText: 'Thank you! Our team will call you.',
+        },
+      },
+      daysAgo: 3,
+    },
+    { input: { ...base(2, 'women_first'), platform: 'instagram' }, daysAgo: 6 },
+    { input: { ...base(3, 'shop_owner'), platform: 'both' }, daysAgo: 9 },
+  ];
+  for (const { input, daysAgo } of seeds) {
+    const d = demoCreateDraft(input);
+    const when = new Date(Date.now() - daysAgo * 86_400_000).toISOString();
+    d.createdAt = when;
+    d.updatedAt = when;
+  }
+  drafts.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+seedDemoDrafts();
 
 function findDraft(id: string): Draft {
   const d = drafts.find((x) => x.id === id);
@@ -187,7 +352,12 @@ export const adStudioService = {
 
   createDraft: (body: DraftCreateInput) => mutateSource<Draft>(() => demoCreateDraft(body), { method: 'post', path: '/ads/studio/drafts', body }),
 
-  drafts: () => fromSource<DraftSummary[]>(() => drafts.map(toSummary), '/ads/studio/drafts?limit=50'),
+  /** Recent drafts, optionally one platform only (a Both draft matches Facebook and Instagram). */
+  drafts: (platform: PlatformFilter = 'all') =>
+    fromSource<DraftSummary[]>(
+      () => drafts.filter((d) => matchesPlatform(d.platform, platform)).map(toSummary),
+      platform === 'all' ? '/ads/studio/drafts?limit=50' : `/ads/studio/drafts?limit=50&platform=${platform}`,
+    ),
 
   draft: (id: string) => fromSource<Draft>(() => findDraft(id), `/ads/studio/drafts/${encodeURIComponent(id)}`),
 
@@ -195,7 +365,10 @@ export const adStudioService = {
     mutateSource<void>(
       () => {
         findDraft(id);
-        drafts.splice(drafts.findIndex((d) => d.id === id), 1);
+        drafts.splice(
+          drafts.findIndex((d) => d.id === id),
+          1,
+        );
       },
       { method: 'delete', path: `/ads/studio/drafts/${encodeURIComponent(id)}` },
     ),
@@ -251,20 +424,23 @@ export const adStudioService = {
     ),
 
   insights: (id: string) =>
-    fromSource<DraftInsights>(() => {
-      const d = findDraft(id);
-      return {
-        draftId: d.id,
-        mode: d.mode,
-        available: false,
-        source: 'none',
-        metrics: null,
-        advice: [],
-        guardrails: d.guardrails,
-        fetchedAt: null,
-        note: 'No results: this ad was not published to Meta (dry run), so there are no real numbers. SocialBoard does not show example numbers.',
-      };
-    }, `/ads/studio/drafts/${encodeURIComponent(id)}/insights`),
+    fromSource<DraftInsights>(
+      () => {
+        const d = findDraft(id);
+        return {
+          draftId: d.id,
+          mode: d.mode,
+          available: false,
+          source: 'none',
+          metrics: null,
+          advice: [],
+          guardrails: d.guardrails,
+          fetchedAt: null,
+          note: 'No results: this ad was not published to Meta (dry run), so there are no real numbers. SocialBoard does not show example numbers.',
+        };
+      },
+      `/ads/studio/drafts/${encodeURIComponent(id)}/insights`,
+    ),
 };
 
 /** `details.violations` from a 422 guardrail error (or []). */
