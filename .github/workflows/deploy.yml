@@ -1,82 +1,39 @@
-# Build the two images from the root Dockerfile and push them to GitHub Container Registry (GHCR):
-#
-#   ghcr.io/<owner>/<repo>-api   (target: api — FastAPI API, Celery worker/beat, migration job)
-#   ghcr.io/<owner>/<repo>-web   (target: web — React app on nginx, proxies /api to the api container)
-#
-# Tags: `latest` (default branch), the short commit SHA, and the version for `v*` tags.
-# The deploy job is enabled only after the Rainbow server bootstrap is complete and the repository variable
-# PRODUCTION_DEPLOY_ENABLED is set to `true`.
-name: Build & push images
+# Deploy the exact merged source commit by asking Rainbow to build on the production host.
+# No production Docker image is pushed to or pulled from GHCR.
+name: Deploy to production
 
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
   contents: read
-  packages: write
 
 concurrency:
-  group: images-${{ github.ref }}
+  group: production-deploy
   cancel-in-progress: false
 
 jobs:
-  images:
-    name: Build ${{ matrix.target }} image
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [api, web]
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Image name (GHCR needs lowercase)
-        id: name
-        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}-${{ matrix.target }}" >> "$GITHUB_OUTPUT"
-
-      - uses: docker/setup-buildx-action@v3
-
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ steps.name.outputs.image }}
-          tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
-            type=sha,format=short
-            type=semver,pattern={{version}}
-
-      - uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: Dockerfile
-          target: ${{ matrix.target }}
-          build-args: |
-            VITE_BASE_PATH=/eko-social-analytics/
-            VITE_API_BASE_URL=/eko-social-analytics/api/v1
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=${{ matrix.target }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.target }}
-
   deploy:
-    name: Deploy to production via Rainbow
-    if: vars.PRODUCTION_DEPLOY_ENABLED == 'true'
-    needs: images
+    name: Build on server and deploy via Rainbow
+    if: vars.PRODUCTION_DEPLOY_ENABLED == 'true' && vars.SERVER_SIDE_BUILD_ENABLED == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: production
     permissions:
       contents: read
     steps:
+      - name: Check out exact release commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+
+      - name: Create source archive
+        env:
+          RELEASE_SHA: ${{ github.sha }}
+        run: git archive --format=tar.gz --output="$RUNNER_TEMP/source-release.tar.gz" "$RELEASE_SHA"
+
       - name: Configure SSH trust
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
@@ -95,30 +52,26 @@ jobs:
           chmod 644 "$HOME/.ssh/known_hosts"
           echo "DEPLOY_PORT=${DEPLOY_PORT:-22}" >> "$GITHUB_ENV"
 
-      - name: Deploy immutable release
+      - name: Transfer source and deploy on server
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           GITHUB_SHA: ${{ github.sha }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_RUN_ID: ${{ github.run_id }}
-          GHCR_USER: ${{ secrets.GHCR_USERNAME }}
-          GHCR_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
         run: |
           set -euo pipefail
-          test -n "$GHCR_USER"
-          test -n "$GHCR_TOKEN"
-          short_sha="${GITHUB_SHA:0:7}"
-          printf '%s\n' "$GHCR_TOKEN" | ssh -i "$HOME/.ssh/rainbow_deploy" \
+          printf 'Sending source archive for commit %.7s\n' "$GITHUB_SHA"
+          ssh -i "$HOME/.ssh/rainbow_deploy" \
             -p "$DEPLOY_PORT" \
             -o IdentitiesOnly=yes \
             -o BatchMode=yes \
             rainbow@"$DEPLOY_HOST" \
             sudo -n /usr/local/sbin/eko-social-analytics-deploy \
-              --ghcr-user "$GHCR_USER" \
-              --ghcr-token-stdin \
-              --release "$short_sha" \
+              --source-archive-stdin \
+              --release "$GITHUB_SHA" \
               --commit "$GITHUB_SHA" \
               --repo "$GITHUB_REPOSITORY" \
               --actor "$GITHUB_ACTOR" \
-              --run-id "$GITHUB_RUN_ID"
+              --run-id "$GITHUB_RUN_ID" \
+            < "$RUNNER_TEMP/source-release.tar.gz"

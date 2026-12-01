@@ -4,7 +4,7 @@
 #   docker build --target api -t eko-social-analytics-api .   # FastAPI API + Celery worker + beat + migration job
 #   docker build --target web -t eko-social-analytics-web .   # React app on unprivileged nginx, proxies /api to `api`
 #
-# docker-compose.yml builds both; .github/workflows/deploy.yml builds and pushes both to GHCR.
+# docker-compose.yml builds both; production GitHub Actions transfers source to Rainbow, which builds locally.
 # No secrets are baked in: all configuration comes from the environment at run time (see .env.example).
 
 # ------------------------------------------------------------------------------------------------ backend (api)

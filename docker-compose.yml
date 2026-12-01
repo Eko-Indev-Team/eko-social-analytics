@@ -1,9 +1,7 @@
 # Eko SocialBoard — deployment stack (single host, Docker Compose v2).
 #
 #   cp .env.example .env                 # fill in real values (never commit .env)
-#   docker compose pull                  # images pushed to GHCR by .github/workflows/deploy.yml
-#   docker compose up -d
-#   # or build locally from the root Dockerfile instead of pulling:  docker compose up -d --build
+#   docker compose up -d --build         # production wrapper builds immutable images on the server
 #
 # Exposure: only `web` publishes a port (bound to 127.0.0.1 by default — put a TLS reverse proxy / load balancer in
 # front, or set WEB_BIND=0.0.0.0 behind a firewall). PostgreSQL, Redis, the API, worker and beat stay on the private
