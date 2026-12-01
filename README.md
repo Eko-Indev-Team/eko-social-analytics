@@ -131,6 +131,7 @@ The normal production trigger is a merge to `main`. Manual Compose commands are 
 
 | Document | Contents |
 | --- | --- |
+| [docs/DEPLOYMENT_USER_MANUAL.md](docs/DEPLOYMENT_USER_MANUAL.md) | Developer onboarding, PR workflow, automatic deployments, first-time repository onboarding, secrets and troubleshooting |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Architecture, deploy and rollback, backups and restore, health checks, logs and metrics, worker and scheduler, secret rotation, Meta and AI operations, troubleshooting |
 | [docs/SECURITY.md](docs/SECURITY.md) | Controls in place and how each was verified, known limitations, residual risks |
 | [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md) | Every environment variable with its default |
@@ -142,7 +143,7 @@ The normal production trigger is a merge to `main`. Manual Compose commands are 
 - **Docker:** both images built, Compose validated, and a check that images run as non-root.
 - **Security:** pip-audit, npm audit (high and above) and gitleaks.
 
-Meta and AI are mocked, so no production secrets are needed. CI does not deploy anything.
+Meta and AI are mocked, so no production secrets are needed. CI reports code/build health; the separate Build & push images workflow handles image publishing and production deployment.
 
 ## Stack
 
