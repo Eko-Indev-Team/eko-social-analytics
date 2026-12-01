@@ -1,6 +1,6 @@
 # SocialBoard operations runbook
 
-This covers the production Compose deployment (`docker-compose.yml`). In the standard flow, GitHub Actions invokes the restricted Rainbow wrapper after a merge to `main`; direct Compose commands are for operator troubleshooting only. For local development, see the root README.
+This covers the production Compose deployment (`docker-compose.yml`). In the standard flow, GitHub Actions transfers the exact merged source release and invokes the restricted Rainbow wrapper; the server builds local Docker images and deploys them. GHCR is not used for production app images. Direct Compose commands are for operator troubleshooting only. For local development, see the root README.
 
 ## Architecture
 

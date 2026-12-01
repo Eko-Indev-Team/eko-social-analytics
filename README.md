@@ -12,10 +12,9 @@ Stack: FastAPI · SQLAlchemy/Alembic · PostgreSQL · Celery + Redis · React + 
 
 ## Deploy (GitHub Actions + Rainbow)
 
-`.github/workflows/deploy.yml` builds two images from the root `Dockerfile` on every push to `main` and pushes them to GitHub Container Registry:
-`ghcr.io/eko-indev-team/eko-social-analytics-api` and `ghcr.io/eko-indev-team/eko-social-analytics-web` (tags `latest`, short SHA, and `v*` versions).
+`.github/workflows/deploy.yml` sends the exact merged source commit to the production server after CI and PR protections allow it. Rainbow saves a versioned source release, builds immutable API and web Docker images locally, then deploys them. Production images are not pushed to or pulled from GHCR.
 
-After the one-time Rainbow server bootstrap, set the repository variable `PRODUCTION_DEPLOY_ENABLED=true`. A merge to `main` then deploys the immutable short-SHA release automatically through the restricted Rainbow wrapper. The workflow records the GitHub actor, commit, workflow run and release on the server.
+The workflow is deliberately gated by both repository variables `PRODUCTION_DEPLOY_ENABLED=true` and `SERVER_SIDE_BUILD_ENABLED=true`. Keep the second variable disabled until the updated Rainbow wrapper has been installed and verified on the server. A merge to `main` then triggers deployment through the restricted wrapper. The workflow records the GitHub actor, commit, workflow run and release on the server.
 
 The server keeps production configuration in `/srv/apps/eko-social-analytics/.env`; it is never committed. The wrapper allocates a free loopback web port, runs the Compose migration and services, checks `/healthz` and internal `/ready`, updates the `/eko-social-analytics/` Nginx route and restores the previous release if verification fails.
 
@@ -40,7 +39,7 @@ eko-social-analytics/
 ├─ Dockerfile              # one Dockerfile, two images: --target api / --target web
 ├─ docker-compose.yml      # deployment stack (api, worker, beat, migrate, web, db, redis)
 ├─ .env.example            # deployment settings → copy to .env
-└─ .github/workflows/      # ci.yml (tests) and deploy.yml (build + push images to GHCR)
+└─ .github/workflows/      # ci.yml (quality gates) and deploy.yml (source transfer + server-side build)
 ```
 
 ## Two ways to run the frontend
