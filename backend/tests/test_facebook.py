@@ -89,7 +89,7 @@ class FakeGraph:
         ]
         self.comments = {
             f"{PAGE_ID}_1": [
-                {"id": "c1", "message": "How do I apply?", "created_time": graph_time(1, 11), "from": {"id": "77", "name": "Asha"},
+                {"id": "c1", "message": "How do I apply?", "created_time": graph_time(1, 11), "from": {"id": "fb-user-id-not-stored", "name": "Asha"},
                  "like_count": 1, "is_hidden": False},
                 {"id": "c1r", "message": "DM us!", "created_time": graph_time(1, 12), "from": {"id": PAGE_ID, "name": "Eko Test Page"},
                  "parent": {"id": "c1"}, "like_count": 0},
@@ -443,7 +443,9 @@ def test_sync_stores_posts_comments_and_daily_insights(synced, connection):
     assert c1["repliedByPage"] is True and c1["ourReplyId"] == "c1r" and c1["authorName"] == "Asha"
     unreplied = owner.get(api(f"/facebook/pages/{page_id}/comments?status=unreplied")).json()
     assert [c["fbCommentId"] for c in unreplied["items"]] == ["c2"]
-    assert "77" not in str(comments)  # Facebook user ids are not stored or returned
+    # Facebook user ids are not stored or returned. (A distinctive fake id: a short one like "77" can appear by chance
+    # inside random row ids or timestamps, which made this check flaky.)
+    assert "fb-user-id-not-stored" not in str(comments)
 
     summary = owner.get(api(f"/facebook/pages/{page_id}/summary?days=30")).json()
     assert summary["followers"] == 5100 and summary["followersDelta"] == (20 + 60 + 55) - (5 + 10 + 5)
