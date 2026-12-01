@@ -84,7 +84,7 @@ def ai_status(request: Request, db: DB, ctx: Ctx):
         usage={"".join(w if i == 0 else w.title() for i, w in enumerate(k.split("_"))): v for k, v in usage_this_period(db, ctx.workspace_id).items()},
         limits={"monthlyTokens": st.ai_monthly_token_limit or None, "dailyRequests": st.ai_daily_request_limit or None,
                 "commentBatchSize": st.ai_comment_batch_size, "commentsPerJob": st.ai_comment_job_limit, "maxPeriodDays": st.ai_analysis_max_days},
-        limits_note="Limits are enforced by SocialBoard on provider-reported token usage before each request; they are not a provider-side spending cap.",
+        limits_note="Limits are enforced by NADIA on provider-reported token usage before each request; they are not a provider-side spending cap.",
         scheduled_insights=st.ai_enabled and st.ai_scheduled_insights_enabled,
     )
 

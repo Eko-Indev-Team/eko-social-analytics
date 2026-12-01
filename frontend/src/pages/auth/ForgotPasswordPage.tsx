@@ -52,7 +52,7 @@ export default function ForgotPasswordPage() {
     >
       {demo && (
         <Notice tone="demo" title={t('Demo mode has no accounts')} className="mb-4">
-          {t('Password reset needs the SocialBoard server.')}
+          {t('Password reset needs the NADIA server.')}
         </Notice>
       )}
       {sent ? (

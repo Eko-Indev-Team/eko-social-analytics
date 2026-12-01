@@ -16,7 +16,7 @@ export function SecurityBanner() {
   return (
     <p className="flex items-center gap-2 text-body-sm text-text-secondary">
       <Icon name="verified_user" className="text-primary-container text-[1.125rem] flex-shrink-0" />
-      {t('SocialBoard never asks for your Instagram password.')}
+      {t('NADIA never asks for your Instagram password.')}
     </p>
   );
 }

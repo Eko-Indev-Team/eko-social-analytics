@@ -8,7 +8,7 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useT } from '@/i18n/I18nContext';
 
 /**
- * Connect Instagram Account flow (design-reference: eko_socialboard_connect_instagram_account_flow).
+ * Connect Instagram Account flow (design-reference: eko_nadia_connect_instagram_account_flow).
  * As in the export, the accounts overview renders blurred and inert underneath the modal flow.
  */
 export default function ConnectAccountPage() {

@@ -1,9 +1,9 @@
 {
-  "name": "socialboard-frontend",
+  "name": "nadia-frontend",
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Eko SocialBoard — Instagram Campaign Intelligence Platform (frontend prototype, demo data)",
+  "description": "Eko NADIA — Instagram Campaign Intelligence Platform (frontend prototype, demo data)",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",

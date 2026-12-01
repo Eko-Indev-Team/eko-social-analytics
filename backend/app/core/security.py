@@ -73,12 +73,12 @@ def password_problems(password: str, *, min_length: int, email: str | None = Non
         if len(value) >= 4 and value.lower() in lowered:
             problems.append("Password must not contain your name or email")
             break
-    if lowered in {"password1234", "socialboard123", "qwertyuiop12", "123456789012"}:
+    if lowered in {"password1234", "nadia123", "qwertyuiop12", "123456789012"}:
         problems.append("Password is too common")
     return problems
 
 
-_rl_logger = logging.getLogger("socialboard.ratelimit")
+_rl_logger = logging.getLogger("nadia.ratelimit")
 
 
 class RateLimiter:
@@ -120,7 +120,7 @@ class RedisRateLimiter:
     ``RateLimiter``. If Redis is unreachable it falls back to a per-process limiter (logged) rather than failing
     every login — limits then apply per process until Redis is back."""
 
-    def __init__(self, client, *, prefix: str = "socialboard:rl:") -> None:
+    def __init__(self, client, *, prefix: str = "nadia:rl:") -> None:
         self._redis = client
         self._prefix = prefix
         self._fallback = RateLimiter()

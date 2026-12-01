@@ -11,7 +11,7 @@ PostgreSQL service or its credentials.
 
 Configuration (environment variables or backend/.env):
     LOCAL_PG_PORT      default 5544
-    LOCAL_PG_USER      default socialboard
+    LOCAL_PG_USER      default nadia
     LOCAL_PG_PASSWORD  required for ``init`` (local development password, never commit it)
     PG_BIN             optional directory containing pg_ctl / initdb
 Docker users can use ``docker compose up -d db`` instead (see README).
@@ -61,7 +61,7 @@ def _port() -> str:
 
 
 def _user() -> str:
-    return os.environ.get("LOCAL_PG_USER", "socialboard")
+    return os.environ.get("LOCAL_PG_USER", "nadia")
 
 
 def _run(args: list[str], **kwargs) -> subprocess.CompletedProcess:
@@ -100,7 +100,7 @@ def create_databases() -> None:
     if not password:
         sys.exit("Set LOCAL_PG_PASSWORD (e.g. in backend/.env).")
     env = {**os.environ, "PGPASSWORD": password}
-    for db in ("socialboard", "socialboard_test"):
+    for db in ("nadia", "nadia_test"):
         created = _run([_bin("createdb"), "-h", "localhost", "-p", _port(), "-U", _user(), db], env=env)
         message = "created" if created.returncode == 0 else ("exists" if "already exists" in created.stderr else created.stderr.strip())
         print(f"database {db}: {message}")

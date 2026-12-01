@@ -125,7 +125,7 @@ def list_campaigns(db: DB, status_: CampaignStatus | None = Query(default=None, 
 
 
 @campaigns.post("", response_model=s.CampaignOut, status_code=status.HTTP_201_CREATED,
-                summary="Save a draft / scheduled campaign in SocialBoard (nothing is published to Instagram)")
+                summary="Save a draft / scheduled campaign in NADIA (nothing is published to Instagram)")
 def create_campaign(db: DB, body: CampaignCreateIn, _perm=require("write")):
     return commit(db, svc.create_campaign(db, body))
 
@@ -135,7 +135,7 @@ def get_campaign(db: DB, campaign_id: str = IdPath()):
     return svc.get_campaign(db, campaign_id)
 
 
-@campaigns.patch("/{campaign_id}", response_model=s.CampaignOut, summary="Edit fields and/or status (SocialBoard only)")
+@campaigns.patch("/{campaign_id}", response_model=s.CampaignOut, summary="Edit fields and/or status (NADIA only)")
 def update_campaign(db: DB, body: CampaignPatchIn, campaign_id: str = IdPath(), _perm=require("write")):
     return commit(db, svc.update_campaign(db, campaign_id, body))
 

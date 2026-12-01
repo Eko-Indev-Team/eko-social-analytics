@@ -1,13 +1,13 @@
 # Lead qualification (SBI and ESAF)
 
-Decided by the product owner on 2026-11-18. Applies to both Ads leads (Meta lead forms, `ads_leads`) and SocialBoard's own leads (`leads`).
+Decided by the product owner on 2026-11-18. Applies to both Ads leads (Meta lead forms, `ads_leads`) and NADIA's own leads (`leads`).
 Implemented once in `backend/app/services/qualification.py` (`qualify_lead`, `parse_education`) and mirrored for demo mode in
 `frontend/src/lib/qualification.ts`. The franchise-background question is no longer part of qualification.
 
 ## Inputs (each True / False / unknown)
 
 - **Pincode match**: the lead's pincode is in the SBI service pincodes. Ads leads: the targeted pincodes of the ad the lead came from.
-  SocialBoard leads: every pincode in `ads_targeting_records` plus the CSP village pincodes from the reference data.
+  NADIA leads: every pincode in `ads_targeting_records` plus the CSP village pincodes from the reference data.
 - **Education OK**: highest education is 12th / Intermediate or above (parsed from the answer; "diploma" or blank = unknown).
 - **Can invest**: answered Yes to the investment question.
 - **ESAF answer**: yes / no / not asked yet. From a lead-form question, or recorded by staff after a call ("Pitch ESAF"); staff's answer wins.

@@ -24,7 +24,7 @@ function downloadCsv(handle: string, rows: SyncLogEntry[]) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `socialboard-sync-audit-${handle}-demo.csv`;
+  a.download = `nadia-sync-audit-${handle}-demo.csv`;
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -54,7 +54,7 @@ export function SyncHistoryLog({ entries, handle, totalRuns }: { entries: SyncLo
             {t('Sync history')}
             <InfoTip text={t('Sample log. The full log would have {count} syncs for @{handle}.', { count: formatNumber(totalRuns), handle })} />
           </h2>
-          <p className="text-body-sm text-text-secondary mt-0.5">{t('Each time SocialBoard fetched data. Sample data.')}</p>
+          <p className="text-body-sm text-text-secondary mt-0.5">{t('Each time NADIA fetched data. Sample data.')}</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <Button

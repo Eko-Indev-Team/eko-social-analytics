@@ -190,12 +190,12 @@ export function downloadActivityCsv(entries: ActivityEntry[], actorLookup: (id: 
       .map(csvCell)
       .join(',');
   });
-  const csv = ['# SocialBoard audit log export - DEMO DATA generated in your browser from prototype sample records (not retrieved from Meta or any server)', header.join(','), ...lines].join('\n');
+  const csv = ['# NADIA audit log export - DEMO DATA generated in your browser from prototype sample records (not retrieved from Meta or any server)', header.join(','), ...lines].join('\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'socialboard-audit-log-demo.csv';
+  a.download = 'nadia-audit-log-demo.csv';
   document.body.appendChild(a);
   a.click();
   a.remove();

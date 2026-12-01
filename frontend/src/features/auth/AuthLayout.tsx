@@ -37,7 +37,10 @@ export function AuthLayout({ title, subtitle, children, footer }: { title: strin
         <div className="relative flex items-center gap-3">
           <img src={asset('eko-wordmark.svg')} alt="Eko" className="h-10 w-auto" />
           <span className="h-6 w-px bg-white/25" />
-          <span className="font-heading text-xl font-bold tracking-tight">SocialBoard</span>
+          <span className="leading-tight">
+            <span className="block font-heading text-xl font-bold tracking-[0.08em]">NADIA</span>
+            <span className="block text-[0.6875rem] text-white/65">Network Analytics, Digital Intelligence &amp; Advertising</span>
+          </span>
         </div>
 
         <div className="relative max-w-lg">
@@ -72,7 +75,7 @@ export function AuthLayout({ title, subtitle, children, footer }: { title: strin
         {/* Compact brand header on small screens */}
         <div className="lg:hidden flex items-center gap-3 px-6 py-5 text-white" style={{ background: 'linear-gradient(120deg, #071a2b, #123d52)' }}>
           <img src={asset('eko-wordmark.svg')} alt="Eko" className="h-8 w-auto" />
-          <span className="font-heading text-lg font-bold tracking-tight">SocialBoard</span>
+          <span className="font-heading text-lg font-bold tracking-tight">NADIA</span>
         </div>
 
         <div className="flex-1 flex items-center justify-center px-4 sm:px-8 py-10">

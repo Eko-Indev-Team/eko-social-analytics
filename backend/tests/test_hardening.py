@@ -106,14 +106,14 @@ def test_production_refuses_unsafe_operational_settings(override, message):
 # ------------------------------------------------------------------------ logs & SQL params
 def test_redaction_masks_tokens_cookies_and_keys():
     line = ("GET /cb?code=AQB123&state=s3cr3t access_token=EAAB999 Authorization: Bearer sk-live-xyz "
-            "x-api-key: k-123 Cookie: socialboard_session=abc.def password=hunter2hunter2")
+            "x-api-key: k-123 Cookie: nadia_session=abc.def password=hunter2hunter2")
     out = redact(line)
     for secret in ("AQB123", "s3cr3t", "EAAB999", "sk-live-xyz", "k-123", "abc.def", "hunter2hunter2"):
         assert secret not in out
 
 
 def test_json_logs_carry_correlation_ids():
-    record = logging.LogRecord("socialboard.test", logging.INFO, "", 0, "token=%s done", ("abc123secret",), None)
+    record = logging.LogRecord("nadia.test", logging.INFO, "", 0, "token=%s done", ("abc123secret",), None)
     token = request_id_var.set("req-0001abcd")
     try:
         RedactingFilter().filter(record)

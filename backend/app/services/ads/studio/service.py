@@ -10,10 +10,10 @@ Flow:
                         the Instagram account and the ad runs on Instagram placements only.
 4. ``activate``       — ``ads:manage``, explicit confirmation of the daily budget: flips the three objects to ACTIVE.
 5. ``insights``       — real Meta insights for a live draft (+ rule-based advice); a dry run has no metrics (AdMarketer
-                        showed random mock numbers there; SocialBoard does not).
+                        showed random mock numbers there; NADIA does not).
 
 Unified Facebook + Instagram (2026-11-30): every draft has a ``platform`` (facebook / instagram / both → Meta
-``publisher_platforms``), may belong to a SocialBoard campaign (``campaign_id``; the campaign's ``studio_draft_id`` points
+``publisher_platforms``), may belong to a NADIA campaign (``campaign_id``; the campaign's ``studio_draft_id`` points
 back), and sends people to a website or to a Meta lead form (Instant Form, ``leadform``). The form spec is stored in
 ``brief["destination"]["lead_form"]``.
 """
@@ -444,7 +444,7 @@ def insights(db: Session, settings: Settings, draft_id: str, *, transport=None) 
     if draft.mode != "live" or not draft.meta_ids.get("campaign_id"):
         return {**base, "available": False,
                 "note": "No results: this ad was not published to Meta (dry run), so there are no real numbers. "
-                        "SocialBoard does not show example numbers."}
+                        "NADIA does not show example numbers."}
     try:
         with _client_for(db, settings, draft, transport) as client:
             row = client.campaign_insights(draft.meta_ids["campaign_id"])

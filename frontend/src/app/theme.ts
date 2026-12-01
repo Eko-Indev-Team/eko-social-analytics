@@ -3,7 +3,7 @@ import { useCallback, useState } from 'react';
 /** Light/dark brand theme: light is the default (owner, 2026-12-01); the choice is saved (see src/styles/theme.css). */
 export type Theme = 'dark' | 'light';
 
-const STORAGE_KEY = 'socialboard-theme';
+const STORAGE_KEY = 'nadia-theme';
 
 export function readTheme(): Theme {
   try {

@@ -205,7 +205,7 @@ def save_page(db: Session, settings: Settings, cipher: TokenCipher, *, workspace
         db, workspace_id=workspace_id, category="data_sync", kind="Integration", kind_icon="link", kind_tone="neutral",
         kind_icon_class="text-text-secondary", title="Facebook Page Reconnected" if reconnect else "Facebook Page Connected",
         summary=f"The Facebook Page {page.name} was connected through Facebook Login for Business.",
-        narrative=f"{page.name} authorized SocialBoard with: {', '.join(page.granted_scopes) or 'no permissions'}. The Page token is stored encrypted.",
+        narrative=f"{page.name} authorized NADIA with: {', '.join(page.granted_scopes) or 'no permissions'}. The Page token is stored encrypted.",
         target={"label": page.name, "to": "/facebook", "module": "Facebook"}, actor_id=member_id,
         payload={"type": "FACEBOOK_PAGE_CONNECTED", "page_id": page.id, "scopes": page.granted_scopes},
     )
@@ -223,7 +223,7 @@ def get_page(db: Session, page_id: str, *, include_disconnected: bool = False) -
 def usable_page(db: Session, page_id: str) -> FacebookPage:
     page = get_page(db, page_id)
     if page.status not in ACTIVE_STATUSES:
-        raise PageNotUsableError("This Facebook Page needs to be reconnected before SocialBoard can act on it.",
+        raise PageNotUsableError("This Facebook Page needs to be reconnected before NADIA can act on it.",
                                  details={"status": page.status})
     return page
 
@@ -264,7 +264,7 @@ def disconnect(db: Session, ctx: AuthContext, page_id: str) -> FacebookPage:
         kind_icon_class="text-text-secondary", title="Facebook Page Disconnected",
         summary=f"The Facebook Page {page.name} was disconnected{f' by {member.name}' if member else ''}.",
         narrative="The encrypted Page token and all posts, comments and insights fetched for this Page were deleted. "
-                  "Remove SocialBoard under Facebook Settings > Business integrations to revoke Meta's grant too.",
+                  "Remove NADIA under Facebook Settings > Business integrations to revoke Meta's grant too.",
         target={"label": page.name, "to": "/facebook", "module": "Facebook"}, actor_id=ctx.member_id,
         payload={"type": "FACEBOOK_PAGE_DISCONNECTED", "page_id": page.id},
     )

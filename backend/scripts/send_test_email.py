@@ -30,9 +30,9 @@ def main() -> int:
     print(f"Sending through {settings.smtp_host}:{settings.smtp_port} ({mode}), "
           f"login {'as ' + settings.smtp_username if settings.smtp_username and settings.smtp_password else 'skipped'}.")
     try:
-        send_email(settings, to=args.to, subject="SocialBoard SMTP test",
-                   text="This is a test message from SocialBoard. If you can read it, password reset emails will be delivered.\n",
-                   html_body="<p>This is a test message from <b>SocialBoard</b>. If you can read it, password reset emails will be delivered.</p>",
+        send_email(settings, to=args.to, subject="NADIA SMTP test",
+                   text="This is a test message from NADIA. If you can read it, password reset emails will be delivered.\n",
+                   html_body="<p>This is a test message from <b>NADIA</b>. If you can read it, password reset emails will be delivered.</p>",
                    raise_errors=True)
     except smtplib.SMTPAuthenticationError as exc:
         print(f"Login refused by the server ({exc.smtp_code}). Check SMTP_USER / SMTP_PASSWORD (Gmail needs an app password).", file=sys.stderr)

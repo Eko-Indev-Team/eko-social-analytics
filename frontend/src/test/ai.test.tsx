@@ -38,7 +38,7 @@ const ME = {
 const STATUS_ON: AIStatus = {
   enabled: true, provider: 'anthropic', model: 'test-model-1', capabilities: ['insights'],
   usage: { tokensMonth: 1200, requestsToday: 2, requestsMonth: 4, failuresMonth: 0, avgLatencyMs: 900 },
-  limits: { monthlyTokens: 500000 }, limitsNote: 'Limits are enforced by SocialBoard…', scheduledInsights: false,
+  limits: { monthlyTokens: 500000 }, limitsNote: 'Limits are enforced by NADIA…', scheduledInsights: false,
 };
 const STATUS_OFF: AIStatus = { ...STATUS_ON, enabled: false, model: null, capabilities: [] };
 

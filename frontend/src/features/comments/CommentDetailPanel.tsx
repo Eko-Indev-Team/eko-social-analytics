@@ -116,7 +116,7 @@ export const CommentDetailBody = forwardRef<HTMLDivElement, DetailPanelProps>(fu
       <div ref={replyRef} tabIndex={-1} className="outline-none">
         <div className="flex items-center gap-1.5 mb-1">
           <span className="text-label-md text-text-secondary font-semibold">{t('Suggested reply')}</span>
-          <InfoTip text={t('Written by AI. SocialBoard does not post replies: copy it and reply in the Instagram app.')} />
+          <InfoTip text={t('Written by AI. NADIA does not post replies: copy it and reply in the Instagram app.')} />
         </div>
         {c.suggestedReply ? (
           <>

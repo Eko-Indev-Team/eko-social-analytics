@@ -22,16 +22,16 @@ jobs:
       postgres:
         image: postgres:17-alpine
         env:
-          POSTGRES_USER: socialboard
+          POSTGRES_USER: nadia
           POSTGRES_PASSWORD: ci-only-not-a-secret
-          POSTGRES_DB: socialboard
+          POSTGRES_DB: nadia
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U socialboard -d socialboard" --health-interval 5s --health-timeout 3s --health-retries 20
+          --health-cmd "pg_isready -U nadia -d nadia" --health-interval 5s --health-timeout 3s --health-retries 20
     env:
       APP_ENV: test
-      DATABASE_URL: postgresql+psycopg://socialboard:ci-only-not-a-secret@localhost:5432/socialboard
-      TEST_DATABASE_URL: postgresql+psycopg://socialboard:ci-only-not-a-secret@localhost:5432/socialboard_test
+      DATABASE_URL: postgresql+psycopg://nadia:ci-only-not-a-secret@localhost:5432/nadia
+      TEST_DATABASE_URL: postgresql+psycopg://nadia:ci-only-not-a-secret@localhost:5432/nadia_test
     defaults:
       run:
         working-directory: backend
@@ -46,7 +46,7 @@ jobs:
       - name: Lint (ruff — correctness rules)
         run: ruff check .
       - name: Create test database
-        run: PGPASSWORD=ci-only-not-a-secret psql -h localhost -U socialboard -d socialboard -c "CREATE DATABASE socialboard_test"
+        run: PGPASSWORD=ci-only-not-a-secret psql -h localhost -U nadia -d nadia -c "CREATE DATABASE nadia_test"
       - name: Migrations apply cleanly from an empty database
         run: alembic upgrade head
       - name: Models and migrations have not drifted
@@ -81,9 +81,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build backend image
-        run: docker build --target api -t socialboard-backend:ci .
+        run: docker build --target api -t nadia-backend:ci .
       - name: Build web image
-        run: docker build --target web -t socialboard-web:ci .
+        run: docker build --target web -t nadia-web:ci .
       - name: Validate production Compose file (with dummy values)
         run: |
           cp .env.example .env
@@ -91,8 +91,8 @@ jobs:
           docker compose config --quiet
       - name: Images run as non-root
         run: |
-          test "$(docker run --rm --entrypoint id socialboard-backend:ci -u)" != "0"
-          test "$(docker run --rm --entrypoint id socialboard-web:ci -u)" != "0"
+          test "$(docker run --rm --entrypoint id nadia-backend:ci -u)" != "0"
+          test "$(docker run --rm --entrypoint id nadia-web:ci -u)" != "0"
 
   security:
     name: Dependency and secret scanning

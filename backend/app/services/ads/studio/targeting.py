@@ -7,7 +7,7 @@ Pure functions over the reference datasets (``ads_reference_datasets`` rows, nam
 * ``csp_villages_geocoded``           — villages around CSPs with a looked-up PIN code (village- or tehsil-level match).
 
 District targeting = lat/lon radius anchors (Meta ``custom_locations``), exactly as AdMarketer's live branch did.
-Village targeting (new in SocialBoard) = the villages' PIN codes as Meta ``zips`` (``IN:<pincode>`` keys, the format
+Village targeting (new in NADIA) = the villages' PIN codes as Meta ``zips`` (``IN:<pincode>`` keys, the format
 AdMarketer read back from real ads). Districts without anchors stay ``unresolvedDistricts``; a live publish resolves
 them with Meta's location search (AdMarketer ``geo_resolver``) or refuses.
 """

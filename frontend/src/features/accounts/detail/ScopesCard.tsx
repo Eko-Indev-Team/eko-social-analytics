@@ -17,7 +17,7 @@ const footerTone = {
   error: { icon: 'gpp_bad', iconCls: 'text-error' },
 } as const;
 
-/** Permissions given to SocialBoard, plus the login health line. */
+/** Permissions given to NADIA, plus the login health line. */
 export function ScopesCard({ telemetry, catalog, handle }: { telemetry: AccountTelemetry; catalog: ScopeDefinition[]; handle: string }) {
   const t = useT();
   const toast = useToast();
@@ -30,7 +30,7 @@ export function ScopesCard({ telemetry, catalog, handle }: { telemetry: AccountT
         <h2 id="scopes-title" className="font-heading text-[1.0625rem] font-semibold text-text-primary">
           {t('Permissions')}
         </h2>
-        <p className="text-body-sm text-text-secondary mt-0.5">{t('What SocialBoard is allowed to read. Sample data.')}</p>
+        <p className="text-body-sm text-text-secondary mt-0.5">{t('What NADIA is allowed to read. Sample data.')}</p>
       </div>
       <ul className="divide-y divide-border-subtle">
         {telemetry.scopes.map((g) => {

@@ -94,7 +94,7 @@ export function PreferencesDrawer({ open, onClose }: { open: boolean; onClose: (
             <label className="flex items-center justify-between gap-3 p-3 rounded-lg bg-surface-canvas cursor-pointer">
               <span className="flex flex-col">
                 <span className="text-label-md font-semibold text-text-primary">{t('In the app')}</span>
-                <span className="text-body-sm text-text-secondary">{t('Badges and pop-up messages in SocialBoard')}</span>
+                <span className="text-body-sm text-text-secondary">{t('Badges and pop-up messages in NADIA')}</span>
               </span>
               <input
                 type="checkbox"

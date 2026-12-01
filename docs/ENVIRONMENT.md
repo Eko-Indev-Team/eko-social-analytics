@@ -27,7 +27,7 @@ Frontend build-time variables: `VITE_DATA_SOURCE` (`demo` | `api`) and `VITE_API
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `SECRET_KEY` | — | Secret. |
-| `SESSION_COOKIE_NAME` | `socialboard_session` |  |
+| `SESSION_COOKIE_NAME` | `nadia_session` |  |
 | `SESSION_IDLE_MINUTES` | `120` |  |
 | `SESSION_MAX_AGE_HOURS` | `24` |  |
 | `COOKIE_SECURE` | `False` |  |

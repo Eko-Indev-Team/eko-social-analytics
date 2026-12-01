@@ -2,7 +2,7 @@ import type { NotificationItem, NotificationPreferences } from '@/types/notifica
 import { HINDI_REELS_INSIGHT_TITLE } from './insightTitles';
 
 /**
- * DEMO DATA — Notifications Inbox (eko_socialboard_notifications_inbox export).
+ * DEMO DATA — Notifications Inbox (eko_nadia_notifications_inbox export).
  * Every item links to a real route/entity and quotes canonical figures (campaigns.ts, content.ts,
  * accounts.ts, leads.ts, overview.ts, reports.ts) so numbers agree with the screens they open.
  */

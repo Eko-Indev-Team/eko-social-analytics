@@ -23,7 +23,7 @@ export function CapabilitiesMatrix({ rows, version, onRefresh, refreshing }: { r
             {t('Available data')}
             <InfoTip text={t('Sample status for Instagram API {version}.', { version })} />
           </h2>
-          <p className="text-body-sm text-text-secondary mt-0.5">{t('What this account can share with SocialBoard.')}</p>
+          <p className="text-body-sm text-text-secondary mt-0.5">{t('What this account can share with NADIA.')}</p>
         </div>
         <button
           type="button"

@@ -87,7 +87,7 @@ function LeadDetail({ lead, onClose }: { lead: LeadRow; onClose: () => void }) {
   const copyReply = async () => {
     try {
       await navigator.clipboard.writeText(reply);
-      toast({ title: t('Reply copied'), description: t('Paste it into Instagram to send it. SocialBoard sends nothing.') });
+      toast({ title: t('Reply copied'), description: t('Paste it into Instagram to send it. NADIA sends nothing.') });
     } catch {
       toast({ tone: 'error', title: t('Could not copy'), description: t('Select the reply and copy it by hand.') });
     }
@@ -105,7 +105,7 @@ function LeadDetail({ lead, onClose }: { lead: LeadRow; onClose: () => void }) {
     if (!saved) return;
     toast({
       title: t('Notes saved'),
-      description: modeText(t('Kept for this browser session (sample data).'), t('Saved in SocialBoard.')),
+      description: modeText(t('Kept for this browser session (sample data).'), t('Saved in NADIA.')),
     });
     onClose();
   };
@@ -167,7 +167,7 @@ function LeadDetail({ lead, onClose }: { lead: LeadRow; onClose: () => void }) {
         <div className="flex items-center justify-between mb-1">
           <span className="font-bold text-ai-accent text-[0.6875rem] flex items-center gap-1">
             <Icon name="auto_awesome" className="text-[0.875rem]" /> {t('Suggested reply')}
-            <InfoTip text={t('SocialBoard never sends messages. Copy the reply and send it from Instagram yourself.')} />
+            <InfoTip text={t('NADIA never sends messages. Copy the reply and send it from Instagram yourself.')} />
           </span>
           <button type="button" className="text-xs text-ai-accent hover:underline font-bold" onClick={copyReply}>
             {t('Copy')}

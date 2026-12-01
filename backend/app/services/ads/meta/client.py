@@ -21,7 +21,7 @@ import httpx
 
 from app.core.config import Settings
 
-logger = logging.getLogger("socialboard.ads")
+logger = logging.getLogger("nadia.ads")
 for _noisy in ("httpx", "httpcore"):  # httpx logs full request URLs (with access_token) at INFO
     logging.getLogger(_noisy).setLevel(logging.WARNING)
 

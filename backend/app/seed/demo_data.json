@@ -1,6 +1,6 @@
 {
   "_meta": {
-    "description": "Eko SocialBoard DEMONSTRATION dataset exported from frontend/src/data. Not live Instagram data.",
+    "description": "Eko NADIA DEMONSTRATION dataset exported from frontend/src/data. Not live Instagram data.",
     "source": "frontend/scripts/export-demo-data.ts"
   },
   "workspace": {
@@ -5072,7 +5072,7 @@
             "title": "Shift ₹25,000 promotional budget from low-performing carousel posts to boost the top-performing Reel.",
             "tag": "Budget Optimization: 4x ROAS Delta",
             "tagTone": "primary",
-            "description": "Re-allocate Meta Ads Manager budget to a custom lookalike audience modeled after Hindi video viewers (manual step — not executed by SocialBoard)."
+            "description": "Re-allocate Meta Ads Manager budget to a custom lookalike audience modeled after Hindi video viewers (manual step — not executed by NADIA)."
           }
         ],
         "quickLinks": [
@@ -5412,7 +5412,7 @@
             "title": "Keep the campaign paused until the new creative is approved.",
             "tag": "Human decision",
             "tagTone": "primary",
-            "description": "SocialBoard does not pause or resume Instagram campaigns automatically."
+            "description": "NADIA does not pause or resume Instagram campaigns automatically."
           }
         ],
         "quickLinks": [
@@ -7920,7 +7920,7 @@
       "kindIconClass": "text-tertiary",
       "title": "Festival Campaign Scheduled",
       "summary": "Eko Kiosk Festival Drive scheduled to start Nov 01, 2024.",
-      "narrative": "Rahul Verma scheduled the Eko Kiosk Festival Drive to begin on Nov 01, 2024. Scheduling is tracked in SocialBoard only — nothing is published to Instagram.",
+      "narrative": "Rahul Verma scheduled the Eko Kiosk Festival Drive to begin on Nov 01, 2024. Scheduling is tracked in NADIA only — nothing is published to Instagram.",
       "target": {
         "label": "Camp: Kiosk Festival",
         "to": "/campaigns/eko-kiosk-festival-drive",
@@ -10095,7 +10095,7 @@
       "kindIconClass": "text-status-active",
       "title": "Campaign Activated",
       "summary": "Financial Literacy Week activated for tracking.",
-      "narrative": "Ananya Iyer activated Financial Literacy Week for performance and lead tracking in SocialBoard.",
+      "narrative": "Ananya Iyer activated Financial Literacy Week for performance and lead tracking in NADIA.",
       "target": {
         "label": "Camp: Fin. Literacy",
         "to": "/campaigns/financial-literacy-week",
@@ -11663,7 +11663,7 @@
     {
       "scope": "instagram_manage_comments",
       "mandatory": true,
-      "connectDescription": "Ingest comments for automated NLP sentiment scoring, intent classification, and lead triage in Eko SocialBoard.",
+      "connectDescription": "Ingest comments for automated NLP sentiment scoring, intent classification, and lead triage in Eko NADIA.",
       "detailDescription": "Stream comment webhooks, sentiment moderation, and engagement indexing."
     },
     {

@@ -6,19 +6,19 @@ import logging
 
 from celery import Celery
 
-logger = logging.getLogger("socialboard.queue")
+logger = logging.getLogger("nadia.queue")
 
 
-TASK_RUN_JOB = "socialboard.instagram.run_sync_job"
-TASK_SCHEDULE = "socialboard.instagram.schedule_syncs"
-TASK_MAINTENANCE = "socialboard.instagram.maintenance"
-TASK_AI_JOB = "socialboard.ai.run_job"
-TASK_AI_SCHEDULE = "socialboard.ai.schedule_insights"
-TASK_ADS_JOB = "socialboard.ads.run_sync"
-TASK_ADS_SCHEDULE = "socialboard.ads.schedule_sync"
-TASK_PUBLISH = "socialboard.instagram.publish"
-TASK_FB_SYNC_PAGE = "socialboard.facebook.sync_page"
-TASK_FB_SCHEDULE = "socialboard.facebook.schedule_sync"
+TASK_RUN_JOB = "nadia.instagram.run_sync_job"
+TASK_SCHEDULE = "nadia.instagram.schedule_syncs"
+TASK_MAINTENANCE = "nadia.instagram.maintenance"
+TASK_AI_JOB = "nadia.ai.run_job"
+TASK_AI_SCHEDULE = "nadia.ai.schedule_insights"
+TASK_ADS_JOB = "nadia.ads.run_sync"
+TASK_ADS_SCHEDULE = "nadia.ads.schedule_sync"
+TASK_PUBLISH = "nadia.instagram.publish"
+TASK_FB_SYNC_PAGE = "nadia.facebook.sync_page"
+TASK_FB_SCHEDULE = "nadia.facebook.schedule_sync"
 
 
 def task_for_job(job_id: str) -> str:
@@ -36,14 +36,14 @@ def task_for_job(job_id: str) -> str:
 
 def build_celery(redis_url: str | None, *, tick_seconds: int = 300, concurrency: int = 2, ads_interval_minutes: int = 60,
                  facebook_interval_minutes: int = 60) -> Celery:
-    app = Celery("socialboard", broker=redis_url or "memory://", include=["app.worker.tasks"])
+    app = Celery("nadia", broker=redis_url or "memory://", include=["app.worker.tasks"])
     app.conf.update(
         task_ignore_result=True,          # results live in PostgreSQL job rows
         task_acks_late=True,              # ack after the task finished …
         task_reject_on_worker_lost=True,  # … and re-queue if the worker process died mid-task
         worker_prefetch_multiplier=1,     # don't hoard jobs on one worker
         worker_concurrency=concurrency,
-        task_default_queue="socialboard",
+        task_default_queue="nadia",
         task_time_limit=30 * 60,
         task_soft_time_limit=25 * 60,
         broker_connection_retry_on_startup=True,

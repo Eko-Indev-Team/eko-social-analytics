@@ -29,7 +29,7 @@ export type CampaignUpdateInput = Partial<
 
 /**
  * Allowed status changes — the same rules the FastAPI backend enforces (409 otherwise), so demo mode
- * behaves like api mode. These are SocialBoard planning states; nothing changes on Instagram.
+ * behaves like api mode. These are NADIA planning states; nothing changes on Instagram.
  */
 export const CAMPAIGN_TRANSITIONS: Record<CampaignStatus, CampaignStatus[]> = {
   draft: ['scheduled'],

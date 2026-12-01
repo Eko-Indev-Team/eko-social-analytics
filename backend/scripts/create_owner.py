@@ -13,7 +13,7 @@ Development database (seeded with ``python -m scripts.seed_demo_data``; the work
     python -m scripts.create_owner --email owner@eko.co.in --name "Mansi Kanchan"
     python -m scripts.create_owner --email workspace.owner@eko.co.in --member usr-mansi     # link the seeded owner
 
-The password is read from a hidden prompt (or the SOCIALBOARD_OWNER_PASSWORD environment variable for
+The password is read from a hidden prompt (or the NADIA_OWNER_PASSWORD environment variable for
 automation). It is never accepted as a command-line argument, printed or logged.
 Everyone else joins through invitations created in Settings -> Workspace & Team.
 """
@@ -42,7 +42,7 @@ def main() -> int:
     parser.add_argument("--create-workspace", metavar="NAME", default=None,
                         help="if the workspace id does not exist yet, create it as a real, empty workspace with this display name")
     parser.add_argument("--member", default=None, help="existing team_members.id to link (default: the workspace's Owner member)")
-    parser.add_argument("--platform-admin", action="store_true", help="also mark the account as an SocialBoard platform administrator")
+    parser.add_argument("--platform-admin", action="store_true", help="also mark the account as a NADIA platform administrator")
     args = parser.parse_args()
 
     settings = get_settings()
@@ -51,7 +51,7 @@ def main() -> int:
 
         print(domain_message(settings, "sign in") + " Use an allowed address or change ALLOWED_EMAIL_DOMAINS.", file=sys.stderr)
         return 1
-    password = os.environ.get("SOCIALBOARD_OWNER_PASSWORD")
+    password = os.environ.get("NADIA_OWNER_PASSWORD")
     if not password:
         password = getpass.getpass("New password: ")
         if password != getpass.getpass("Repeat password: "):

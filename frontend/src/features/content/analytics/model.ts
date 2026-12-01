@@ -47,7 +47,7 @@ export const watchHours = (views: number, avgWatchSec: number) => (views * avgWa
 export function metricsCsvRows({ item, analytics, campaign }: AnalyticsPageData): CsvCell[][] {
   const m = item.metrics;
   const rows: CsvCell[][] = [
-    ['# Eko SocialBoard — content metrics export (DEMO DATA, not retrieved from Instagram)'],
+    ['# Eko NADIA — content metrics export (DEMO DATA, not retrieved from Instagram)'],
     ['Field', 'Value'],
     ['Content ID', item.id],
     ['Title', item.title],

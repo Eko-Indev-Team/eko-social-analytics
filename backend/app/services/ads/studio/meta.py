@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 import httpx
 
-logger = logging.getLogger("socialboard.ads.studio")
+logger = logging.getLogger("nadia.ads.studio")
 
 GRAPH_BASE = "https://graph.facebook.com"
 INSIGHT_FIELDS = "reach,impressions,frequency,clicks,ctr,cpc,cpm,spend,actions"

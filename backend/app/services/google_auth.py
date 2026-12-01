@@ -40,13 +40,13 @@ from app.models import AuthSession, TeamMember, User, Workspace
 from . import auth as svc
 from .common import utcnow
 
-logger = logging.getLogger("socialboard.auth.google")
+logger = logging.getLogger("nadia.auth.google")
 
 AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs"
 ISSUERS = frozenset({"https://accounts.google.com", "accounts.google.com"})
-FLOW_COOKIE = "socialboard_google_flow"
+FLOW_COOKIE = "nadia_google_flow"
 FLOW_TTL_SECONDS = 600
 CLOCK_SKEW_SECONDS = 60
 

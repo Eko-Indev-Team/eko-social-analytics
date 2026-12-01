@@ -42,7 +42,7 @@ export function RecommendedActionsTable({ actions }: { actions: RecommendedActio
       toast({
         tone: 'success',
         title: next === 'done' ? t('Marked as done') : t('Action reopened'),
-        description: next === 'done' ? modeText(t('Saved in this browser only. SocialBoard never changes your Instagram campaigns.'), t('Saved in SocialBoard. SocialBoard never changes your Instagram campaigns.')) : undefined,
+        description: next === 'done' ? modeText(t('Saved in this browser only. NADIA never changes your Instagram campaigns.'), t('Saved in NADIA. NADIA never changes your Instagram campaigns.')) : undefined,
       });
   };
 
@@ -199,7 +199,7 @@ export function RecommendedActionsTable({ actions }: { actions: RecommendedActio
           <Field
             label={t('More feedback (optional)')}
             htmlFor="dismiss-note"
-            hint={modeText(t('Saved in this browser only.'), t('Saved in SocialBoard. No AI is trained on it.'))}
+            hint={modeText(t('Saved in this browser only.'), t('Saved in NADIA. No AI is trained on it.'))}
           >
             <textarea
               id="dismiss-note"

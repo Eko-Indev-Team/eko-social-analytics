@@ -114,7 +114,7 @@ export interface DraftSummary {
   id: string;
   /** Facebook / Instagram / Both (older drafts default to Both). */
   platform: Platform;
-  /** The SocialBoard campaign this draft belongs to, when it was made in New campaign. */
+  /** The NADIA campaign this draft belongs to, when it was made in New campaign. */
   campaignId: string | null;
   status: DraftStatus;
   mode: DraftMode;

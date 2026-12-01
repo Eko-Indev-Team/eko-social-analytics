@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-# Eko SocialBoard — one Dockerfile, two images (build from the repository root):
+# Eko NADIA — one Dockerfile, two images (build from the repository root):
 #
 #   docker build --target api -t eko-social-analytics-api .   # FastAPI API + Celery worker + beat + migration job
 #   docker build --target web -t eko-social-analytics-web .   # React app on unprivileged nginx, proxies /api to `api`

@@ -53,7 +53,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 const seed = {
   _meta: {
-    description: 'Eko SocialBoard DEMONSTRATION dataset exported from frontend/src/data. Not live Instagram data.',
+    description: 'Eko NADIA DEMONSTRATION dataset exported from frontend/src/data. Not live Instagram data.',
     source: 'frontend/scripts/export-demo-data.ts',
   },
   workspace,

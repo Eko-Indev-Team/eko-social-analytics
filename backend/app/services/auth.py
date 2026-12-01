@@ -32,7 +32,7 @@ from app.models import AuthSession, Invitation, TeamMember, User, Workspace
 from .common import IST, utcnow
 from .permissions import has_permission
 
-logger = logging.getLogger("socialboard.auth")
+logger = logging.getLogger("nadia.auth")
 
 UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 INVALID_CREDENTIALS = "Invalid email or password."
@@ -336,7 +336,7 @@ def default_workspace_settings(name: str) -> dict:
     }
 
 
-def create_workspace(db: Session, *, workspace_id: str, name: str, today: date | None = None, created_by: str = "SocialBoard setup") -> Workspace:
+def create_workspace(db: Session, *, workspace_id: str, name: str, today: date | None = None, created_by: str = "NADIA setup") -> Workspace:
     """A real, empty (``is_demo = false``) workspace plus its Settings row. Reporting period = the current month,
     baseline = the previous month (both in IST). No demo content is written."""
     from app.models import WorkspaceSettings

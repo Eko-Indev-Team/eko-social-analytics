@@ -4,7 +4,7 @@
 * Scoring correctness: accuracy / per-class F1 on scripted predictions with known answers.
 * Injection heuristic: recall on the attack examples and no false positives on the rest (deterministic).
 * Campaign scenarios: the analytics formulas on synthetic data with hand-computed expected values.
-* Live: ``SOCIALBOARD_LIVE_AI_EVAL=1`` runs the configured provider over the dataset (costs tokens; skipped otherwise).
+* Live: ``NADIA_LIVE_AI_EVAL=1`` runs the configured provider over the dataset (costs tokens; skipped otherwise).
 """
 
 from __future__ import annotations
@@ -79,7 +79,7 @@ def test_conversion_and_change_definitions():
     assert analytics.pct_change(80, 100) == -20.0 and abs(analytics.pct_change(80, 100)) >= analytics.NOTABLE_CHANGE_PCT
 
 
-@pytest.mark.skipif(os.environ.get("SOCIALBOARD_LIVE_AI_EVAL") != "1", reason="live provider evaluation is opt-in (SOCIALBOARD_LIVE_AI_EVAL=1; costs tokens)")
+@pytest.mark.skipif(os.environ.get("NADIA_LIVE_AI_EVAL") != "1", reason="live provider evaluation is opt-in (NADIA_LIVE_AI_EVAL=1; costs tokens)")
 def test_live_comment_classification_evaluation():  # pragma: no cover - requires a configured provider
     from app.ai.providers import build_provider
     from app.core.config import get_settings

@@ -24,7 +24,7 @@ from app.services.intelligence import jobs as ai_jobs
 from .celery_app import TASK_MAINTENANCE, TASK_RUN_JOB, TASK_SCHEDULE, celery_app
 from .queue import TASK_ADS_JOB, TASK_ADS_SCHEDULE, TASK_AI_JOB, TASK_AI_SCHEDULE, TASK_FB_SCHEDULE, TASK_FB_SYNC_PAGE, TASK_PUBLISH, task_for_job
 
-logger = logging.getLogger("socialboard.worker")
+logger = logging.getLogger("nadia.worker")
 
 
 @lru_cache

@@ -77,7 +77,7 @@ export default function SignupPage() {
     >
       {demo && (
         <Notice tone="demo" title={t('Demo mode has no accounts')} className="mb-4">
-          {t('Sign-up needs the SocialBoard server.')}
+          {t('Sign-up needs the NADIA server.')}
         </Notice>
       )}
       {googleStatus && !done && (

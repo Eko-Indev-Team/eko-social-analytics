@@ -1,4 +1,4 @@
-"""Seed PostgreSQL with the SocialBoard DEMONSTRATION dataset (safe to re-run).
+"""Seed PostgreSQL with the NADIA DEMONSTRATION dataset (safe to re-run).
 
     python -m scripts.seed_demo_data            # insert missing demo rows only
     python -m scripts.seed_demo_data --reset    # also restore existing demo rows to their original values

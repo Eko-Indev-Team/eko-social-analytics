@@ -33,7 +33,7 @@ from . import comments as comment_ai
 from . import insights as insight_ai
 from . import leads as lead_ai
 
-logger = logging.getLogger("socialboard.ai.jobs")
+logger = logging.getLogger("nadia.ai.jobs")
 ACTIVE = ("queued", "running", "retrying")
 TERMINAL = ("succeeded", "partially_succeeded", "failed", "cancelled")
 LEASE = timedelta(minutes=10)

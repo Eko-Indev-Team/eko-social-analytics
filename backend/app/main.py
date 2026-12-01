@@ -23,7 +23,7 @@ from app.core.middleware import BodySizeLimitMiddleware, RequestContextMiddlewar
 from app.core.security import build_rate_limiter
 from app.worker.queue import make_dispatcher
 
-logger = logging.getLogger("socialboard.api")
+logger = logging.getLogger("nadia.api")
 
 _SENSITIVE_QUERY = re.compile(r"(?<![A-Za-z0-9_])((?:code|state|signed_request|access_token|client_secret)=)[^&\s\"]+")
 
@@ -44,7 +44,7 @@ for _name in ("uvicorn.access", "uvicorn.error"):
         logging.getLogger(_name).addFilter(RedactSecretsFilter())
 
 DESCRIPTION = """
-Backend for **Eko SocialBoard** (Instagram Campaign Intelligence Platform).
+Backend for **Eko NADIA** (Instagram Campaign Intelligence Platform).
 
 * All seeded records are **demonstration data** (`is_demo = true`) — not live Instagram data.
 * **Instagram API with Instagram Login** (Phase 5): `/integrations/instagram/*` connects authorized Instagram

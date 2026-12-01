@@ -285,7 +285,7 @@ def test_sync_stores_the_lead_platform_and_keeps_it(ws_db, db_url):
 def test_studio_lead_form_answers_feed_the_qualification_fields(ws_db, db_url):
     spec = leadform.normalize(leadform_default(), fallback_privacy_url=PRIVACY)
     labels = {q["key"]: q["label"] for q in spec["questions"]}
-    # Synthetic form "F1" built by Ad Studio: SocialBoard's question keys and labels (the investment label has no
+    # Synthetic form "F1" built by Ad Studio: NADIA's question keys and labels (the investment label has no
     # "invest minimum" marker, so only the key mapping can find it).
     ws_db.add(AdsStudioDraft(id="ads_00f1", workspace_id=DEV_WORKSPACE, mode="live", status="built", platform="facebook",
                              brief={"destination": {"type": "lead_form", "url": "https://kiosk.eko.in/signup", "lead_form": spec}},
@@ -373,7 +373,7 @@ def test_unified_leads_counts_masking_and_filters(client, viewer_client, ad_lead
     assert client.get(api("/leads/unified?pageSize=500")).status_code == 422
 
 
-def test_unified_ad_lead_links_to_its_socialboard_campaign(client, ad_leads, connection):
+def test_unified_ad_lead_links_to_its_nadia_campaign(client, ad_leads, connection):
     with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
         bind_workspace(s, DEV_WORKSPACE)
         s.add(AdsStudioDraft(id="ads_00aa", workspace_id=DEV_WORKSPACE, mode="live", status="built", platform="both",
@@ -407,7 +407,7 @@ def test_summary_with_no_sources_is_null_not_zero(empty_client):
     assert set(body["kpis"]) == KPI_KEYS and set(body["byPlatform"]) == {"facebook", "instagram"}
     assert all(v is None for v in body["byPlatform"]["facebook"].values())
     ig = body["byPlatform"]["instagram"]
-    assert ig["leads"] == 0 and ig["qualifiedLeads"] == 0  # SocialBoard's own (empty) lead list is a real count
+    assert ig["leads"] == 0 and ig["qualifiedLeads"] == 0  # NADIA's own (empty) lead list is a real count
     assert all(ig[k] is None for k in KPI_KEYS - {"leads", "qualifiedLeads"})
 
 

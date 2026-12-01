@@ -35,7 +35,7 @@ export function DisconnectAccountModal({
       }
     >
       <div className="space-y-2 text-body-sm text-text-secondary">
-        <p>{t('SocialBoard will stop getting data from @{handle}.', { handle: account?.handle ?? '' })}</p>
+        <p>{t('NADIA will stop getting data from @{handle}.', { handle: account?.handle ?? '' })}</p>
         <p className="text-text-tertiary">
           {modeText(
             t('Demo only: the account is hidden until you reload the page. Nothing changes on Instagram.'),

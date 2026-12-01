@@ -268,7 +268,7 @@ export function FacebookConnectSection() {
         }
       >
         <p className="text-body-sm text-text-secondary">
-          {t('SocialBoard stops reading this Page and deletes its saved login. Nothing changes on Facebook. You can connect it again later.')}
+          {t('NADIA stops reading this Page and deletes its saved login. Nothing changes on Facebook. You can connect it again later.')}
         </p>
       </Modal>
     </section>

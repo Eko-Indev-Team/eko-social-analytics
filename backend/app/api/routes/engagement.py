@@ -49,7 +49,7 @@ def sentiment_trend(db: DB):
     return svc.sentiment_trend(db)
 
 
-@comments.post("/bulk", response_model=s.UpdatedCountOut, summary="Bulk triage status (SocialBoard only; nothing is posted to Instagram)")
+@comments.post("/bulk", response_model=s.UpdatedCountOut, summary="Bulk triage status (NADIA only; nothing is posted to Instagram)")
 def bulk_status(db: DB, body: s.CommentBulkIn, _perm=require("write")):
     return commit(db, svc.bulk_comment_status(db, body))
 

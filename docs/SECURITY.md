@@ -1,4 +1,4 @@
-# SocialBoard security notes
+# NADIA security notes
 
 This document describes the security controls that exist and how they were verified. It is **not** a compliance certification: no SOC 2, ISO 27001 or GDPR assessment has been performed.
 

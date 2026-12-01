@@ -29,7 +29,7 @@ from app.services.instagram.crypto import TokenCipher, TokenDecryptError
 from . import connections as conn
 from .provider import FacebookClient, FacebookError
 
-logger = logging.getLogger("socialboard.facebook")
+logger = logging.getLogger("nadia.facebook")
 
 # Daily Page metrics → candidate Graph metric names, first one Meta accepts wins (Meta renamed several in 2025:
 # impressions → media views). Values that no candidate returns stay NULL.

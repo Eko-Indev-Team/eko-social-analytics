@@ -2,7 +2,7 @@
 (function () {
   var theme = 'light';
   try {
-    if (window.localStorage.getItem('socialboard-theme') === 'dark') theme = 'dark';
+    if (window.localStorage.getItem('nadia-theme') === 'dark') theme = 'dark';
   } catch (e) {
     /* storage unavailable: keep the default */
   }

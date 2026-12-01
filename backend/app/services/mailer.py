@@ -18,7 +18,7 @@ from email.utils import formataddr, make_msgid, parseaddr
 
 from app.core.config import Settings
 
-logger = logging.getLogger("socialboard.mail")
+logger = logging.getLogger("nadia.mail")
 
 
 def send_email(settings: Settings, *, to: str, subject: str, text: str, html_body: str | None = None, raise_errors: bool = False) -> bool:
@@ -58,16 +58,16 @@ def send_email(settings: Settings, *, to: str, subject: str, text: str, html_bod
 
 def password_reset_message(link: str, ttl_minutes: int) -> tuple[str, str, str]:
     """(subject, plain text, html) for the reset email."""
-    subject = "Reset your SocialBoard password"
+    subject = "Reset your NADIA password"
     text = (
-        "Someone (hopefully you) asked to reset the password for your SocialBoard account.\n\n"
+        "Someone (hopefully you) asked to reset the password for your NADIA account.\n\n"
         f"Open this link to choose a new password. It expires in {ttl_minutes} minutes and works once:\n\n{link}\n\n"
         "If you did not ask for this, you can ignore this email. Your password stays the same.\n"
     )
     safe = html.escape(link, quote=True)
     body = (
         '<!doctype html><html><body style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#1f2937;line-height:1.5">'
-        "<p>Someone (hopefully you) asked to reset the password for your SocialBoard account.</p>"
+        "<p>Someone (hopefully you) asked to reset the password for your NADIA account.</p>"
         f'<p><a href="{safe}" style="display:inline-block;padding:10px 18px;background:#0284c7;color:#ffffff;'
         'text-decoration:none;border-radius:6px;font-weight:bold">Choose a new password</a></p>'
         f"<p>This link expires in {ttl_minutes} minutes and works once. If the button does not work, copy this address:<br>"

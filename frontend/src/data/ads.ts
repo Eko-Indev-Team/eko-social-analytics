@@ -239,5 +239,5 @@ export const demoAdDetails: Record<string, AdDetail> = Object.fromEntries(
   }),
 );
 
-/** Demo "SBI service pincodes" (the union of the demo ads' targeted pincodes), used to qualify SocialBoard leads in demo mode. */
+/** Demo "SBI service pincodes" (the union of the demo ads' targeted pincodes), used to qualify NADIA leads in demo mode. */
 export const demoServicePincodes: ReadonlySet<string> = new Set(SEEDS.flatMap((s) => s.pincodes));

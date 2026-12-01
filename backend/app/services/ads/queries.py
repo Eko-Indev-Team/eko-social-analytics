@@ -323,6 +323,6 @@ def set_lead_esaf(db: Session, settings: Settings, ctx: AuthContext, lead_id: st
                     f"qualification {diff[1]['before']} → {diff[1]['after']}.",
             target_label=f"Ad lead {lead.meta_lead_id}", target_to=f"/ads/leads?lead={lead.meta_lead_id}", module="Ads",
             payload={"type": "AD_LEAD_UPDATED", "lead_id": lead.meta_lead_id, "fields": ["esaf_response"]}, diff=diff,
-            narrative_suffix="Stored in SocialBoard only — nothing was sent to Meta or to the lead.",
+            narrative_suffix="Stored in NADIA only — nothing was sent to Meta or to the lead.",
         )
     return lead_out(lead, ad, reveal=ctx.can("ads:leads"))

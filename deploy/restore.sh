@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Restore an SocialBoard backup into a database and verify it.
+# Restore a NADIA backup into a database and verify it.
 #
-#   deploy/restore.sh backups/socialboard-20261011T120000Z.dump                 # → restores into socialboard_restore_check
-#   deploy/restore.sh FILE --target-db socialboard_staging
-#   deploy/restore.sh FILE --target-db socialboard --overwrite-live             # DANGER: replaces the live database
+#   deploy/restore.sh backups/nadia-20261011T120000Z.dump                 # → restores into nadia_restore_check
+#   deploy/restore.sh FILE --target-db nadia_staging
+#   deploy/restore.sh FILE --target-db nadia --overwrite-live             # DANGER: replaces the live database
 #
 # Default target is a separate verification database so a restore test never touches live data. Restoring over the
 # live database requires --overwrite-live AND typing the database name; stop api/worker/beat first.
@@ -12,7 +12,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ -f .env ]]; then set -a; . .env; set +a; fi
 FILE="${1:?usage: deploy/restore.sh BACKUP_FILE [--target-db NAME] [--overwrite-live]}"; shift || true
-TARGET="socialboard_restore_check"
+TARGET="nadia_restore_check"
 OVERWRITE_LIVE=0
 while [[ $# -gt 0 ]]; do
   case "$1" in

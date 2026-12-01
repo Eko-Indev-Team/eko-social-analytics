@@ -1,4 +1,6 @@
-# Eko SocialBoard (eko-social-analytics)
+# Eko NADIA (eko-social-analytics)
+
+**NADIA: Network Analytics, Digital Intelligence & Advertising.** Formerly SocialBoard (and InstaBoard before that).
 
 Eko's internal dashboard for recruiting SBI kiosk / CSP operators through Instagram and Facebook:
 
@@ -165,25 +167,25 @@ the export's custom radius scale. That way the exported class names render the s
 
 | Route | Screen (design-reference folder) |
 | --- | --- |
-| `/dashboard` | Dashboard — `eko_socialboard_instagram_campaign_intelligence` (dashboard view) |
-| `/campaigns` | Campaigns Management — `eko_socialboard_campaigns_management` |
-| `/campaigns/:campaignId` | Campaign Detail — `eko_socialboard_campaign_detail_sbi_csp_october` |
+| `/dashboard` | Dashboard — `eko_nadia_instagram_campaign_intelligence` (dashboard view) |
+| `/campaigns` | Campaigns Management — `eko_nadia_campaigns_management` |
+| `/campaigns/:campaignId` | Campaign Detail — `eko_nadia_campaign_detail_sbi_csp_october` |
 | *(global modal)* | New Campaign wizard — `campaignModal` in the dashboard export |
-| `/content` | Content Library — `eko_socialboard_content_library` |
-| `/content/:contentId` | Reel / Content Analytics — `eko_socialboard_reel_analytics_sbi_csp_mitra` |
-| `/audience` | Audience Intelligence — `eko_socialboard_audience_intelligence` |
-| `/comments` | Comments Intelligence — `eko_socialboard_comments_intelligence` |
+| `/content` | Content Library — `eko_nadia_content_library` |
+| `/content/:contentId` | Reel / Content Analytics — `eko_nadia_reel_analytics_sbi_csp_mitra` |
+| `/audience` | Audience Intelligence — `eko_nadia_audience_intelligence` |
+| `/comments` | Comments Intelligence — `eko_nadia_comments_intelligence` |
 | `/leads` | Leads Pipeline — `view-leads` + lead drawer in the dashboard export (supports `?lead=<id>`) |
-| `/ai-insights` | AI Insights Overview — `eko_socialboard_ai_insights_overview` |
-| `/ai-insights/:insightId` | AI Insight Detail — `eko_socialboard_ai_insight_detail` |
-| `/reports` | Reports Overview — `eko_socialboard_reports_overview` |
-| `/reports/:reportId` | Report Detail — `eko_socialboard_report_detail_sbi_csp_campaign` |
-| `/accounts` | Instagram Accounts Overview — `eko_socialboard_instagram_accounts_overview` |
-| `/accounts/connect` | Connect Instagram Account Flow — `eko_socialboard_connect_instagram_account_flow` |
-| `/accounts/:accountId` | Account Detail — `eko_socialboard_account_detail_eko_india_financial_services` |
-| `/notifications` | Notifications Inbox — `eko_socialboard_notifications_inbox` |
-| `/activity` | Activity Log & Audit Trail — `eko_socialboard_activity_log_audit_trail` |
-| `/settings` | Settings & Workspace Configuration — `eko_socialboard_settings_workspace_configuration` (tab kept in `?tab=`) |
+| `/ai-insights` | AI Insights Overview — `eko_nadia_ai_insights_overview` |
+| `/ai-insights/:insightId` | AI Insight Detail — `eko_nadia_ai_insight_detail` |
+| `/reports` | Reports Overview — `eko_nadia_reports_overview` |
+| `/reports/:reportId` | Report Detail — `eko_nadia_report_detail_sbi_csp_campaign` |
+| `/accounts` | Instagram Accounts Overview — `eko_nadia_instagram_accounts_overview` |
+| `/accounts/connect` | Connect Instagram Account Flow — `eko_nadia_connect_instagram_account_flow` |
+| `/accounts/:accountId` | Account Detail — `eko_nadia_account_detail_eko_india_financial_services` |
+| `/notifications` | Notifications Inbox — `eko_nadia_notifications_inbox` |
+| `/activity` | Activity Log & Audit Trail — `eko_nadia_activity_log_audit_trail` |
+| `/settings` | Settings & Workspace Configuration — `eko_nadia_settings_workspace_configuration` (tab kept in `?tab=`) |
 | `*` | Not Found page |
 
 The Leads screen exists only as a view inside the dashboard export; every other route has its own dedicated export.
@@ -242,7 +244,7 @@ test/           Vitest suites
 - **Tables:** sorting, filtering, search, pagination; row selection with bulk actions (campaigns, comments); a
   column chooser (content); and grid/list views.
 - **New Campaign wizard:** multi-step with validation and a review step, then **Save as Draft / Schedule**. It is
-  saved in SocialBoard only and never published to Instagram. Campaigns can also be edited, paused / resumed, and
+  saved in NADIA only and never published to Instagram. Campaigns can also be edited, paused / resumed, and
   duplicated.
 - **Leads:** the lead drawer has status updates, copy-a-suggested-reply, and a CSV export. Comments can be
   **converted to leads**, which de-duplicates by handle.

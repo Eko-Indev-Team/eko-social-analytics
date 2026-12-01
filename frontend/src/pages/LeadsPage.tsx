@@ -126,7 +126,7 @@ export default function LeadsPage() {
         .map(csvCell)
         .join(','),
     );
-    downloadTextFile(isDemoMode ? 'socialboard-leads-demo.csv' : 'socialboard-leads.csv', [header.join(','), ...lines].join('\r\n'));
+    downloadTextFile(isDemoMode ? 'nadia-leads-demo.csv' : 'nadia-leads.csv', [header.join(','), ...lines].join('\r\n'));
     toast({
       tone: isDemoMode ? 'demo' : 'success',
       title: t('Exported leads: {count}', { count: rows.length }),

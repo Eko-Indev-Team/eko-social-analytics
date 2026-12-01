@@ -46,7 +46,7 @@ describe('apiClient', () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
     const error = (await apiClient.get('/campaigns').catch((e: unknown) => e)) as ApiError;
     expect(error.code).toBe('network_error');
-    expect(error.message).toMatch(/Cannot reach the SocialBoard API/);
+    expect(error.message).toMatch(/Cannot reach the NADIA API/);
   });
 
   it('falls back to a generic message when the body is not JSON', async () => {

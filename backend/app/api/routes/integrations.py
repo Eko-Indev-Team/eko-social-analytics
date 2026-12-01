@@ -229,4 +229,4 @@ def data_deletion_status(db: DB, code: str = Path(min_length=8, max_length=64, p
         raise NotFoundError("Data deletion request", code)
     return {"confirmationCode": receipt.confirmation_code, "status": "completed" if receipt.completed_at else "pending",
             "completedAt": receipt.completed_at.isoformat() if receipt.completed_at else None,
-            "detail": "All Instagram data SocialBoard stored for this account (tokens, media, insights, comments) was deleted."}
+            "detail": "All Instagram data NADIA stored for this account (tokens, media, insights, comments) was deleted."}
