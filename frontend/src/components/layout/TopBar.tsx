@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { asset } from '@/lib/asset';
 import { useNavigate } from 'react-router-dom';
 import { useAppUi } from '@/app/AppUiContext';
 import { useMutation } from '@/hooks/useMutation';
@@ -68,7 +69,7 @@ export function TopBar() {
         <button type="button" className="lg:hidden p-1.5 -ml-1 text-text-secondary hover:text-text-primary" onClick={() => setMobileNavOpen(true)} aria-label={t('Open menu')}>
           <Icon name="menu" className="text-[1.375rem]" />
         </button>
-        <img src="/eko-wordmark.svg" alt="Eko" className="h-8 w-auto lg:hidden" />
+        <img src={asset('eko-wordmark.svg')} alt="Eko" className="h-8 w-auto lg:hidden" />
 
         <Dropdown
           align="left"

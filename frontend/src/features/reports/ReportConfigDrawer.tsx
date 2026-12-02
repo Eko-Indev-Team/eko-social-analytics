@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { asset } from '@/lib/asset';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { Drawer } from '@/components/ui/Overlay';
@@ -190,7 +191,7 @@ export function ReportConfigDrawer({
           <div>
             <span className="block text-label-md text-text-primary font-semibold mb-1.5">{t('Instagram account')}</span>
             <div className="flex items-center gap-2 px-3 py-2 bg-surface-canvas border border-border-strong rounded text-body-md text-text-primary">
-              <img alt="" className="w-4 h-4 object-contain" src="/eko-logo.png" />
+              <img alt="" className="w-4 h-4 object-contain" src={asset('eko-logo.png')} />
               <span className="font-semibold truncate">{account.data ? `@${account.data.handle}` : '…'}</span>
             </div>
           </div>
