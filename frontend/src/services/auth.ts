@@ -1,6 +1,6 @@
 import { apiClient } from '@/lib/api/client';
 import { config } from '@/lib/config';
-import type { AuthMe, AuthSessionInfo, InvitationPreview } from '@/types/auth';
+import type { AuthMe, AuthSessionInfo, InvitationPreview, WorkspaceMemberLoginActivity } from '@/types/auth';
 
 /** Sign-in methods offered by the server (GET /auth/providers, public). */
 export interface AuthProviders {
@@ -30,6 +30,7 @@ export const authService = {
       newPassword,
     }),
   sessions: () => apiClient.get<AuthSessionInfo[]>('/auth/sessions'),
+  workspaceMemberLoginActivity: () => apiClient.get<WorkspaceMemberLoginActivity[]>('/auth/workspace/member-login-activity'),
   revokeSession: (id: string) => apiClient.delete<void>(`/auth/sessions/${encodeURIComponent(id)}`),
   revokeOtherSessions: () => apiClient.post<{ revoked: number }>('/auth/sessions/revoke-others'),
   previewInvitation: (token: string) => apiClient.post<InvitationPreview>('/auth/invitations/preview', { token }),

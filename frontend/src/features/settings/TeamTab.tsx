@@ -12,6 +12,7 @@ import { useQuery } from '@/hooks/useQuery';
 import { msg, useT } from '@/i18n/I18nContext';
 import { modeText } from '@/lib/config';
 import { cn } from '@/lib/format';
+import { authService } from '@/services/auth';
 import { sessionUser, workspaceService } from '@/services/workspace';
 import type { TeamMember } from '@/types/domain';
 import { InviteMemberModal } from './InviteMemberModal';
@@ -45,6 +46,9 @@ export function TeamTab() {
   const canManage = auth.can('team:manage');
   const canManageAdmins = auth.can('admins:manage');
   const teamQ = useQuery('workspace:team', workspaceService.team);
+  const loginAuditQ = useQuery('auth:workspace-member-login-activity', authService.workspaceMemberLoginActivity, {
+    enabled: auth.status === 'authenticated' && canManage,
+  });
   const [filter, setFilter] = useState('');
   const [inviteOpen, setInviteOpen] = useState(false);
   const [editing, setEditing] = useState<TeamMember | null>(null);
@@ -251,6 +255,67 @@ export function TeamTab() {
           )}
         </QueryState>
       </div>
+
+      {auth.status === 'authenticated' && canManage && (
+        <div className="bg-surface-card border border-border-strong rounded-xl shadow-card overflow-hidden">
+          <div className="p-5 pb-4">
+            <SectionTitle
+              className="mb-2"
+              title={t('User login activity')}
+              subtitle={t('Workspace members’ latest successful sign-in and active session count.')}
+              actions={
+                <Button size="sm" variant="ghost" icon="refresh" disabled={loginAuditQ.isFetching} onClick={loginAuditQ.refetch}>
+                  {loginAuditQ.isFetching ? t('Refreshing…') : t('Refresh')}
+                </Button>
+              }
+            />
+            <p className="text-xs text-text-tertiary">{t('Only workspace member sign-in timing is shown. Passwords, session tokens, IP addresses and device details are not exposed here.')}</p>
+          </div>
+          <QueryState
+            query={loginAuditQ}
+            loading={<div className="p-5 space-y-3">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-10" />)}</div>}
+            empty={<p className="p-6 text-center text-body-sm text-text-secondary">{t('No workspace members to show.')}</p>}
+          >
+            {(rows) => (
+              <div className="overflow-x-auto custom-scrollbar border-t border-border-strong">
+                <table className="w-full text-left border-collapse min-w-[680px]">
+                  <thead>
+                    <tr className="text-text-secondary text-label-sm font-semibold">
+                      <th className="py-3 px-5">{t('Member')}</th>
+                      <th className="py-3 px-5">{t('Access')}</th>
+                      <th className="py-3 px-5">{t('Last sign-in')}</th>
+                      <th className="py-3 px-5">{t('Last activity')}</th>
+                      <th className="py-3 px-5 text-right">{t('Active sessions')}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border-subtle text-body-sm">
+                    {rows.map((row) => {
+                      const fmt = (value: string | null) => value
+                        ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
+                        : t('No sign-in recorded');
+                      return (
+                        <tr key={row.memberId} className="hover:bg-surface-canvas transition-colors">
+                          <td className="py-3 px-5">
+                            <div className="font-semibold text-text-primary">{row.name}</div>
+                            <div className="text-xs text-text-tertiary">{row.email}</div>
+                          </td>
+                          <td className="py-3 px-5">
+                            <span className="text-text-primary">{t(roleLabel(row.access))}</span>
+                            <span className="text-text-tertiary"> · {t(row.status)}</span>
+                          </td>
+                          <td className="py-3 px-5 text-text-secondary">{fmt(row.lastLoginAt)}</td>
+                          <td className="py-3 px-5 text-text-secondary">{row.lastSeenAt ? fmt(row.lastSeenAt) : '—'}</td>
+                          <td className="py-3 px-5 text-right tabular-nums text-text-primary">{row.activeSessions}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </QueryState>
+        </div>
+      )}
 
       <InviteMemberModal open={inviteOpen} onClose={() => setInviteOpen(false)} existingEmails={team.map((m) => m.email.toLowerCase())} canGrantAdmin={canManageAdmins} />
 

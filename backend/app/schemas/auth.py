@@ -65,6 +65,20 @@ class SessionInfoOut(ApiModel):
     current: bool = False
 
 
+class WorkspaceMemberLoginActivityOut(ApiModel):
+    """Privacy-minimized sign-in summary for members in the caller's workspace."""
+
+    member_id: str
+    name: str
+    email: str
+    role: str
+    access: str
+    status: str
+    last_login_at: str | None
+    last_seen_at: str | None
+    active_sessions: int
+
+
 class AuthMeOut(ApiModel):
     """``GET /auth/me`` / login result: who is signed in, where, and with which permissions."""
 

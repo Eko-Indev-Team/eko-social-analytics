@@ -15,9 +15,9 @@ from urllib.parse import urlencode
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Path, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
-from sqlalchemy import text
+from sqlalchemy import and_, func, select, text
 
-from app.api.deps import DB, Ctx, commit, require_auth
+from app.api.deps import DB, Ctx, commit, require, require_auth
 from app.models import AuthSession, TeamMember, User
 from app.schemas import auth as s
 from app.services import auth as svc
@@ -328,6 +328,57 @@ def change_password(body: s.PasswordChangeIn, request: Request, db: DB, ctx: Ctx
 @router.get("/sessions", response_model=list[s.SessionInfoOut], summary="Your active sessions")
 def list_sessions(db: DB, ctx: Ctx):
     return [s.SessionInfoOut(current=x.id == ctx.session_id, **_summary(x)) for x in svc.list_sessions(db, ctx)]
+
+
+@router.get("/workspace/member-login-activity", response_model=list[s.WorkspaceMemberLoginActivityOut],
+            summary="Workspace admins: member sign-in recency and active session counts")
+def workspace_member_login_activity(db: DB, ctx: Ctx, _perm=require("team:manage")):
+    """Return workspace-scoped sign-in summaries without passwords, tokens, IPs, or browser fingerprints."""
+    members = db.scalars(
+        select(TeamMember)
+        .where(TeamMember.workspace_id == ctx.workspace_id)
+        .order_by(TeamMember.position, TeamMember.created_at)
+    ).all()
+    now = svc.utcnow()
+    session_rows = db.execute(
+        select(
+            AuthSession.user_id,
+            func.max(AuthSession.created_at),
+            func.max(AuthSession.last_seen_at),
+            func.count(AuthSession.id).filter(and_(
+                AuthSession.revoked_at.is_(None),
+                AuthSession.idle_expires_at > now,
+                AuthSession.absolute_expires_at > now,
+                User.is_active.is_(True),
+                TeamMember.status == "active",
+            )),
+        )
+        .join(User, User.id == AuthSession.user_id)
+        .join(TeamMember, and_(
+            TeamMember.user_id == AuthSession.user_id,
+            TeamMember.workspace_id == AuthSession.workspace_id,
+        ))
+        .where(AuthSession.workspace_id == ctx.workspace_id)
+        .group_by(AuthSession.user_id)
+    ).all()
+    activity = {
+        row[0]: (row[1], row[2], row[3])
+        for row in session_rows
+    }
+    return [
+        s.WorkspaceMemberLoginActivityOut(
+            member_id=member.id,
+            name=member.name,
+            email=member.email,
+            role=member.role,
+            access=getattr(member.access, "value", member.access),
+            status=getattr(member.status, "value", member.status),
+            last_login_at=(activity[member.user_id][0].isoformat() if member.user_id in activity and activity[member.user_id][0] else None),
+            last_seen_at=(activity[member.user_id][1].isoformat() if member.user_id in activity and activity[member.user_id][1] else None),
+            active_sessions=(activity[member.user_id][2] if member.user_id in activity else 0),
+        )
+        for member in members
+    ]
 
 
 @router.delete("/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Revoke one of your sessions")

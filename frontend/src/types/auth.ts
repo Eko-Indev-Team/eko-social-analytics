@@ -21,6 +21,19 @@ export interface AuthSessionInfo {
   current: boolean;
 }
 
+/** Workspace-scoped member login summary; deliberately excludes passwords, tokens, IPs and device fingerprints. */
+export interface WorkspaceMemberLoginActivity {
+  memberId: string;
+  name: string;
+  email: string;
+  role: string;
+  access: TeamMember['access'];
+  status: TeamMember['status'];
+  lastLoginAt: string | null;
+  lastSeenAt: string | null;
+  activeSessions: number;
+}
+
 /** GET /auth/me and the login / accept-invitation responses. */
 export interface AuthMe {
   user: AuthUser;
