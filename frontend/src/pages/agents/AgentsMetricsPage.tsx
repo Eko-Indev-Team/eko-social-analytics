@@ -1,0 +1,158 @@
+import { useAuth } from '@/app/AuthContext';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { Badge, DemoBadge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Card, CardHeader } from '@/components/ui/Card';
+import { KpiCard } from '@/components/ui/KpiCard';
+import { EmptyState, QueryState } from '@/components/ui/States';
+import { useToast } from '@/components/ui/Toast';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { useMutation } from '@/hooks/useMutation';
+import { useQuery } from '@/hooks/useQuery';
+import { msg, useT } from '@/i18n/I18nContext';
+import { isDemoMode } from '@/lib/config';
+import { AgentsTabs, formatDateTime, percent } from '@/features/agents/agentMeta';
+import { agentsService } from '@/services/agents';
+
+const dash = (v: number | null | undefined, suffix = '') => (v === null || v === undefined ? '—' : `${v}${suffix}`);
+
+/** Metrics: acceptance, edit distance, time to decide, completion, time saved (estimate) and the evaluation results. */
+export default function AgentsMetricsPage() {
+  const t = useT();
+  useDocumentTitle(t('Agents metrics'));
+  const toast = useToast();
+  const { can } = useAuth();
+  const query = useQuery('agents:metrics', () => agentsService.metrics(30));
+  const runEval = useMutation(() => agentsService.runEval(), {
+    invalidate: ['agents:'],
+    onSuccess: (r) => toast({ tone: r.failed ? 'warning' : isDemoMode ? 'demo' : 'success', title: t('Evaluation: {passed}/{total} passed', { passed: r.passed, total: r.total }) }),
+  });
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title={t('Agents metrics')}
+        titleAddon={isDemoMode ? <DemoBadge /> : undefined}
+        description={t('Last 30 days. A human edit is the learning signal: the closer the edit distance is to 0, the better the drafts.')}
+        actions={
+          can('settings:manage') ? (
+            <Button icon="fact_check" onClick={() => runEval.mutate()} loading={runEval.isPending}>
+              {t('Run evaluation')}
+            </Button>
+          ) : undefined
+        }
+      />
+      <AgentsTabs />
+      <QueryState query={query}>
+        {(m) => (
+          <div className="space-y-6">
+            <div className="grid gap-4 grid-cols-2 lg:grid-cols-5">
+              <KpiCard label={msg('Acceptance rate')} value={percent(m.totals.acceptanceRate)} icon="thumb_up" tone="success" hint={msg('Approved or edited, out of all decided actions.')} />
+              <KpiCard label={msg('Avg. edit distance')} value={dash(m.totals.avgEditDistance)} icon="edit_note" tone="ai" hint={msg('Characters changed before approving (0 = approved as drafted).')} />
+              <KpiCard label={msg('Time to decide')} value={dash(m.totals.medianMinutesToDecide, ' min')} icon="timer" tone="teal" hint={msg('Median minutes from proposal to decision.')} />
+              <KpiCard label={msg('Completion rate')} value={percent(m.totals.completionRate)} icon="task_alt" tone="gold" hint={msg('Executed actions that finished without an error.')} />
+              <KpiCard
+                label={msg('Time saved')}
+                value={dash(Math.round(m.totals.timeSavedMinutesEstimate), ' min')}
+                icon="schedule"
+                tone="warning"
+                hint={msg('Estimate: done actions × the minutes a person usually spends on each.')}
+              />
+            </div>
+
+            <Card className="p-4">
+              <CardHeader title={t('Actions per agent')} subtitle={t('{n} proposed, {p} waiting', { n: m.totals.proposed, p: m.totals.pending })} />
+              {m.agents.length === 0 ? (
+                <EmptyState className="mt-4" icon="smart_toy" title={t('No agent actions yet')} />
+              ) : (
+                <div className="overflow-x-auto mt-3">
+                  <table className="w-full text-left border-collapse text-body-sm min-w-[720px]">
+                    <thead>
+                      <tr>
+                        <th className="py-2 px-3">{t('Agent')}</th>
+                        <th className="py-2 px-3 text-right">{t('Proposed')}</th>
+                        <th className="py-2 px-3 text-right">{t('Approved')}</th>
+                        <th className="py-2 px-3 text-right">{t('Edited')}</th>
+                        <th className="py-2 px-3 text-right">{t('Rejected')}</th>
+                        <th className="py-2 px-3 text-right">{t('Done')}</th>
+                        <th className="py-2 px-3 text-right">{t('Acceptance')}</th>
+                        <th className="py-2 px-3 text-right">{t('Edit distance')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border-subtle">
+                      {m.agents.map((a) => (
+                        <tr key={a.key}>
+                          <td className="py-2 px-3 font-semibold text-text-primary">{t(a.title)}</td>
+                          <td className="py-2 px-3 text-right tnum">{a.proposed ?? 0}</td>
+                          <td className="py-2 px-3 text-right tnum">{a.accepted ?? 0}</td>
+                          <td className="py-2 px-3 text-right tnum">{a.modified ?? 0}</td>
+                          <td className="py-2 px-3 text-right tnum">{a.rejected ?? 0}</td>
+                          <td className="py-2 px-3 text-right tnum">{a.done ?? 0}</td>
+                          <td className="py-2 px-3 text-right tnum">{percent(a.acceptanceRate)}</td>
+                          <td className="py-2 px-3 text-right tnum">{dash(a.avgEditDistance)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </Card>
+
+            <div className="grid gap-4 lg:grid-cols-2">
+              <Card className="p-4">
+                <CardHeader title={t('Edit distance trend')} subtitle={t('Average per day for approved actions')} />
+                {m.editDistanceTrend.length === 0 ? (
+                  <p className="mt-3 text-body-sm text-text-tertiary">{t('No decisions yet.')}</p>
+                ) : (
+                  <ul className="mt-3 space-y-1.5">
+                    {m.editDistanceTrend.map((d) => {
+                      const max = Math.max(1, ...m.editDistanceTrend.map((x) => x.avgEditDistance));
+                      return (
+                        <li key={d.date} className="flex items-center gap-2 text-[0.75rem]">
+                          <span className="w-20 text-text-tertiary tnum">{d.date}</span>
+                          <span className="flex-1 h-2 rounded-full bg-surface-card-subtle overflow-hidden">
+                            <span className="block h-full bg-ai-accent rounded-full" style={{ width: `${(d.avgEditDistance / max) * 100}%` }} />
+                          </span>
+                          <span className="w-24 text-right tnum text-text-secondary">
+                            {d.avgEditDistance} · {t('{n} decided', { n: d.decisions })}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </Card>
+
+              <Card className="p-4">
+                <CardHeader title={t('Evaluation')} subtitle={t('Golden cases each agent must pass (no AI tokens are used for deterministic agents).')} />
+                {!m.lastEval ? (
+                  <p className="mt-3 text-body-sm text-text-tertiary">{t('No evaluation has been run yet.')}</p>
+                ) : (
+                  <div className="mt-3 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2 text-body-sm">
+                      <Badge tone={m.lastEval.failed ? 'error' : 'active'} dot>
+                        {t('{passed}/{total} passed', { passed: m.lastEval.passed, total: m.lastEval.total })}
+                      </Badge>
+                      <span className="text-text-tertiary">{formatDateTime(m.lastEval.finishedAt ?? m.lastEval.startedAt)}</span>
+                    </div>
+                    <ul className="space-y-1 text-[0.8125rem]">
+                      {m.lastEval.results.map((r) => (
+                        <li key={`${r.agentKey}-${r.name}`} className="flex items-start gap-2">
+                          <Badge tone={r.passed ? 'active' : 'error'}>{r.passed ? t('Pass') : t('Fail')}</Badge>
+                          <span className="text-text-secondary">
+                            <span className="font-mono-code text-text-tertiary">{r.agentKey}</span> · {r.name}
+                            {r.problems.length > 0 && <span className="block text-error">{r.problems.join('; ')}</span>}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </Card>
+            </div>
+          </div>
+        )}
+      </QueryState>
+    </div>
+  );
+}

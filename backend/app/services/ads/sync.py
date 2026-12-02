@@ -210,7 +210,13 @@ def execute_run(session_factory, settings: Settings, run_id: str, *, client_fact
             _finish(run, "failed", code="internal_error", message=MESSAGES["internal_error"])
         db.commit()
         logger.info("ads sync finished %s status=%s code=%s", log, run.status, run.error_code)
-        return run.status
+        status, workspace_id = run.status, run.workspace_id
+    if status == "succeeded" and log["kind"] == "meta":
+        # Agents: ads_watchdog runs after each successful Meta sync when it is switched on (never raises).
+        from app.agents.ads_watchdog import after_ads_sync
+
+        after_ads_sync(session_factory, settings, workspace_id, run_id)
+    return status
 
 
 # ------------------------------------------------------------------------------ meta pull

@@ -384,6 +384,18 @@ class InstagramClient:
         return {"quota_usage": num(row.get("quota_usage")), "quota_total": num(config.get("quota_total")),
                 "quota_duration": num(config.get("quota_duration"))}
 
+    # ------------------------------------------------------------------ comment moderation (agents)
+    # POST /<IG_COMMENT_ID>/replies (message) and POST /<IG_COMMENT_ID> (hide) — need the manage-comments permission.
+    def reply_to_comment(self, token: str, ig_comment_id: str, message: str) -> str:
+        body = self._graph_post(f"{ig_comment_id}/replies", token, {"message": message}, retry=False)  # never twice
+        reply_id = body.get("id")
+        if not isinstance(reply_id, str | int) or not str(reply_id):
+            raise ProviderError("bad_response")
+        return str(reply_id)
+
+    def set_comment_hidden(self, token: str, ig_comment_id: str, hidden: bool) -> None:
+        self._graph_post(ig_comment_id, token, {"hide": "true" if hidden else "false"})
+
     # ------------------------------------------------------------------ plumbing
     def _graph_post(self, path: str, token: str, data: dict[str, str], *, retry: bool = True) -> dict:
         return self._request("POST", f"{self._host}/{self._version}/{path}", params={"access_token": token}, data=data, retry=retry)

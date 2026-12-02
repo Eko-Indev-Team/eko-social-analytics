@@ -29,6 +29,7 @@ function SideLink({ item, counts, onNavigate }: { item: NavItem; counts: NavCoun
   return (
     <NavLink
       to={item.to}
+      end={item.end}
       onClick={onNavigate}
       className={({ isActive }) =>
         cn(

@@ -4,6 +4,7 @@ from .ads import (
     AdsCreative, AdsCreativeImage, AdsCreativeLabel, AdsLead, AdsMetaAd, AdsOptimization, AdsReferenceDataset, AdsStudioDraft,
     AdsSyncRun, AdsTargetingRecord, AdsWebsiteSignup,
 )
+from .agents import Agent, AgentAction, AgentEvalCase, AgentEvalRun, AgentFeedback, AgentRun
 from .ai import AIAnalysisCache, AIJob, AIUsageRecord, CommentClassification, LeadAISummary
 from .auth import AuthSession, Invitation, PasswordResetToken, User
 from .account import AccountDailyMetric, AccountKpi, AccountReportingPeriod, AccountTelemetry, AudienceBreakdown, AudienceSnapshot, InstagramAccount, SyncLog
@@ -21,6 +22,7 @@ from .intelligence import ActivityActor, ActivityEvent, Insight, Notification, R
 from .workspace import ReferenceDocument, TeamMember, Workspace, WorkspaceDocument, WorkspaceSettings
 
 __all__ = [
+    "Agent", "AgentAction", "AgentEvalCase", "AgentEvalRun", "AgentFeedback", "AgentRun",
     "AdsCreative", "AdsCreativeImage", "AdsCreativeLabel", "AdsLead", "AdsMetaAd", "AdsOptimization", "AdsReferenceDataset",
     "AdsStudioDraft", "AdsSyncRun", "AdsTargetingRecord", "AdsWebsiteSignup",
     "AuthSession", "Invitation", "PasswordResetToken", "User", "WorkspaceDocument",

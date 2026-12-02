@@ -8,6 +8,7 @@ import { ImageWithFallback, Notice } from '@/components/ui/Misc';
 import { Modal } from '@/components/ui/Overlay';
 import { useToast } from '@/components/ui/Toast';
 import { apiAssetUrl } from '@/features/ads-reports/reportFormat';
+import { ComplianceNotice, useComplianceCheck } from '@/features/compliance/ComplianceFindings';
 import { localToIsoWithOffset } from '@/features/instagram/PublishComposer';
 import { useMutation } from '@/hooks/useMutation';
 import { useT } from '@/i18n/I18nContext';
@@ -41,6 +42,7 @@ export function FacebookPostComposer({ page, status }: { page: FacebookPage; sta
   const fileInput = useRef<HTMLInputElement>(null);
 
   const [message, setMessage] = useState('');
+  const compliance = useComplianceCheck(message, 'post'); // compliance_guard inline check
   const [link, setLink] = useState('');
   const [asset, setAsset] = useState<FacebookAsset | null>(null);
   const [when, setWhen] = useState<'now' | 'schedule'>('now');
@@ -193,6 +195,7 @@ export function FacebookPostComposer({ page, status }: { page: FacebookPage; sta
               onChange={(e) => setMessage(e.target.value)}
               placeholder={t('What do you want to tell people? Hindi and English both work.')}
             />
+            <ComplianceNotice result={compliance} className="mt-2" />
           </Field>
 
           <div className="space-y-4 min-w-0">

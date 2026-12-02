@@ -19,6 +19,10 @@ TASK_ADS_SCHEDULE = "nadia.ads.schedule_sync"
 TASK_PUBLISH = "nadia.instagram.publish"
 TASK_FB_SYNC_PAGE = "nadia.facebook.sync_page"
 TASK_FB_SCHEDULE = "nadia.facebook.schedule_sync"
+TASK_AGENTS_TICK = "nadia.agents.tick"
+TASK_AGENTS_RUN = "nadia.agents.run"
+TASK_AGENTS_EXECUTE = "nadia.agents.execute_action"
+AGENTS_TICK_SECONDS = 300.0
 
 
 def task_for_job(job_id: str) -> str:
@@ -31,6 +35,10 @@ def task_for_job(job_id: str) -> str:
         return TASK_PUBLISH
     if job_id.startswith("fbpg_"):  # a Facebook Page id: sync that Page
         return TASK_FB_SYNC_PAGE
+    if job_id.startswith("agr_"):  # an agent run
+        return TASK_AGENTS_RUN
+    if job_id.startswith("aga_"):  # an approved agent action
+        return TASK_AGENTS_EXECUTE
     return TASK_RUN_JOB
 
 
@@ -60,6 +68,8 @@ def build_celery(redis_url: str | None, *, tick_seconds: int = 300, concurrency:
             "ads-schedule-sync": {"task": TASK_ADS_SCHEDULE, "schedule": float(ads_interval_minutes * 60)},
             # Facebook Pages: posts + comments every FACEBOOK_SYNC_INTERVAL_MINUTES, Page insights once a day (no-op until configured).
             "facebook-schedule-sync": {"task": TASK_FB_SCHEDULE, "schedule": float(facebook_interval_minutes * 60)},
+            # Agents: queue every agent whose schedule is due, expire old proposals, reap stale runs.
+            "agents-tick": {"task": TASK_AGENTS_TICK, "schedule": AGENTS_TICK_SECONDS},
         },
     )
     return app

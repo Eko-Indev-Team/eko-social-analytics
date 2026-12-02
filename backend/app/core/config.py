@@ -121,6 +121,12 @@ class Settings(BaseSettings):
     smtp_starttls: bool | None = None  # unset = STARTTLS on every port except 465 (implicit TLS)
     smtp_timeout_seconds: float = Field(default=15.0, gt=0, le=120)
 
+    # --- Reporter agent: team tracker Google Sheet (optional) ---------------------------------
+    # Path to a Google service-account key file (JSON) and the tracker sheet id. Both optional; without them the
+    # ``update_tracker_sheet`` tool is not_configured. The sheet id can also be set in the reporter agent settings.
+    google_sheets_service_account_json: str | None = None
+    google_sheets_spreadsheet_id: str | None = None
+
     # --- Instagram integration (Phase 5) -----------------------------------------------------
     # The integration is enabled only when every required value below is set; with none of them set it
     # is cleanly disabled (demo data keeps working). A partial configuration is a startup error.
@@ -260,6 +266,11 @@ class Settings(BaseSettings):
     eko_signup_admin_base_url: str | None = None
     eko_signup_admin_user: str | None = None
     eko_signup_admin_password: SecretStr | None = None
+    # Kiosk KAI (Eko's read-only MCP server over the Kiosk application form, TARA and AUTOGMAP), used by the funnel_roi agent.
+    # Without KIOSK_KAI_TOKEN that source is "not configured" (CSV upload still works).
+    kiosk_kai_url: str = "https://indev.eko.in/kiosk-kai/mcp"
+    kiosk_kai_token: SecretStr | None = None
+    kiosk_kai_timeout_seconds: float = Field(default=20.0, gt=0, le=120)
     eko_signup_admin_verify_tls: bool = True
     # Ad Studio background pictures: "none" (default) or "pollinations" (free third-party service; off unless enabled).
     ad_studio_image_provider: Literal["none", "pollinations"] = "none"

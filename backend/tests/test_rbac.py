@@ -40,7 +40,7 @@ def test_every_api_route_requires_authentication(anon_client):
             response = anon_client.request(method, path, json={})
             assert response.status_code == 401, (method, route_path, response.status_code)
             checked += 1
-    assert checked >= 105  # 118 operations minus 8 public ones are checked today; a drop means routes went missing from the check
+    assert checked >= 121  # 16 /agents operations included; a drop means routes went missing from the check
 
 
 # ---------------------------------------------------------------------------------------- viewer
@@ -115,3 +115,26 @@ def test_platform_admin_is_separate_from_workspace_roles(client, db_session):
 def test_non_owners_cannot_grant_admin(client_as, role_member):
     c = client_as(role_member)
     assert c.patch(api("/workspace/members/usr-arjun"), json={"access": "Admin"}).status_code == 403
+
+
+# ------------------------------------------------------------------------------------------- agents
+# /agents (docs/AGENTS_PLAN.md): Members read, Editors decide on actions (or the tool's own permission), Admins manage.
+AGENT_READ_ROUTES = ["/agents", "/agents/actions", "/agents/runs", "/agents/metrics", "/agents/eval", "/agents/ops_watchdog/runs"]
+AGENT_ADMIN_ROUTES = [("patch", "/agents/ops_watchdog", {"autonomyLevel": 2}), ("post", "/agents/ops_watchdog/run", None),
+                      ("post", "/agents/ops_watchdog/kill", None), ("post", "/agents/eval/run", {})]
+
+
+def test_agents_routes_follow_the_role_rules(viewer_client, client_as):
+    editor, admin = client_as("usr-ananya"), client_as("usr-rahul")
+    for path in AGENT_READ_ROUTES:
+        assert viewer_client.get(api(path)).status_code == 200, path
+    # Deciding needs "write": a Viewer is refused before the action is even looked up.
+    for verb in ("approve", "modify", "reject", "undo"):
+        res = viewer_client.post(api(f"/agents/actions/aga_missing/{verb}"), json={"payload": {}} if verb == "modify" else {})
+        assert res.status_code == 403 and res.json()["error"]["details"] == {"required": "write"}, verb
+        assert editor.post(api(f"/agents/actions/aga_missing/{verb}"), json={"payload": {}} if verb == "modify" else {}).status_code == 404
+    for method, path, body in AGENT_ADMIN_ROUTES:
+        res = getattr(editor, method)(api(path), json=body)
+        assert res.status_code == 403 and res.json()["error"]["details"] == {"required": "settings:manage"}, path
+    for method, path, body in AGENT_ADMIN_ROUTES:
+        assert getattr(admin, method)(api(path), json=body).status_code == 200, path
