@@ -62,7 +62,7 @@ export function useCampaignActions() {
         : one
           ? t('"{name}" resumed', { name: eligible[0].name })
           : t('Campaigns resumed: {count}', { count: eligible.length });
-    const note = t('Changed in SocialBoard only, not on Instagram.');
+    const note = t('Changed in NADIA only, not on Instagram.');
     toast({
       tone: 'demo',
       title,
@@ -74,7 +74,7 @@ export function useCampaignActions() {
   const duplicate = async (c: Campaign, opts: { open?: boolean } = {}) => {
     const created = await duplicateMutation.mutate(c);
     if (!created) return;
-    toast({ tone: 'demo', title: t('Draft "{name}" created', { name: created.name }), description: t('Saved in SocialBoard only. Nothing was posted to Instagram.') });
+    toast({ tone: 'demo', title: t('Draft "{name}" created', { name: created.name }), description: t('Saved in NADIA only. Nothing was posted to Instagram.') });
     if (opts.open) navigate(`/campaigns/${created.id}`);
     return created;
   };

@@ -1,5 +1,5 @@
 """Ads core — HTTP routes: not-configured behaviour, PII masking / permissions, sync trigger, exports, pictures,
-creative labels, ESAF edits, and the qualification fields on SocialBoard's own leads. Synthetic data only."""
+creative labels, ESAF edits, and the qualification fields on NADIA's own leads. Synthetic data only."""
 
 from __future__ import annotations
 
@@ -192,8 +192,8 @@ def test_creative_labels(seeded, ads_as, viewer):
     assert editor.put(api("/ads/creative-labels/bad%20hash"), json={"imageType": "x"}).status_code == 422
 
 
-# ------------------------------------------------------------------ SocialBoard's own leads
-def test_socialboard_lead_qualification_fields(client, connection):
+# ------------------------------------------------------------------ NADIA's own leads
+def test_nadia_lead_qualification_fields(client, connection):
     with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
         s.add(AdsTargetingRecord(workspace_id=DEV_WORKSPACE, campaign_id="3001", pincodes=["110001"], locations=[], setup={}))
         s.add(AdsReferenceDataset(workspace_id=DEV_WORKSPACE, name="csp_villages_geocoded", row_count=1, data=[{"pincode": "141001"}]))

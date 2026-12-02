@@ -182,7 +182,7 @@ def known_campaign_names(db: Session) -> dict[str, str]:
 
 
 def sbi_service_pincodes(db: Session) -> set[str]:
-    """SBI service pincodes for SocialBoard's own leads: every pincode in ``ads_targeting_records`` plus the pincodes of
+    """SBI service pincodes for NADIA's own leads: every pincode in ``ads_targeting_records`` plus the pincodes of
     the ``csp_villages_geocoded`` reference dataset."""
     pins: set[str] = set()
     for row in db.scalars(select(AdsTargetingRecord.pincodes)):

@@ -202,7 +202,7 @@ export function GeneralTab({
           </SettingsCard>
           <p className="flex items-start gap-2 text-body-sm text-text-secondary px-1">
             <Icon name="verified_user" className="text-[1.125rem] text-tertiary shrink-0" />
-            {t('SocialBoard holds Instagram marketing data only. No customer bank or payment details.')}
+            {t('NADIA holds Instagram marketing data only. No customer bank or payment details.')}
           </p>
         </div>
       </div>

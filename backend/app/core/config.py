@@ -13,7 +13,7 @@ from pydantic import AliasChoices, Field, PostgresDsn, SecretStr, field_validato
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
-logger = logging.getLogger("socialboard.config")
+logger = logging.getLogger("nadia.config")
 
 INSTAGRAM_REQUIRED_ENV = (
     "INSTAGRAM_APP_ID",
@@ -25,7 +25,7 @@ INSTAGRAM_REQUIRED_ENV = (
 # Read-only Instagram Login scopes this phase may request (publishing / messaging need separate reviews).
 INSTAGRAM_READ_SCOPES = frozenset({"instagram_business_basic", "instagram_business_manage_insights", "instagram_business_manage_comments"})
 # Unified login: permissions are chosen in the dashboard configuration (not requested in the URL). These are the
-# read permissions SocialBoard uses; Meta's configuration may add more (e.g. instagram_manage_messages), unused here.
+# read permissions NADIA uses; Meta's configuration may add more (e.g. instagram_manage_messages), unused here.
 INSTAGRAM_UNIFIED_READ_SCOPES = ("instagram_basic", "instagram_manage_insights", "instagram_manage_comments")
 
 # Facebook Page permissions requested at login (Facebook Login for Business). pages_show_list + pages_read_engagement are
@@ -41,7 +41,7 @@ _PLACEHOLDER_MARKERS = ("change-me", "changeme", "placeholder", "example", "secr
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=BACKEND_DIR / ".env", env_file_encoding="utf-8", extra="ignore")
 
-    app_name: str = "Eko SocialBoard API"
+    app_name: str = "Eko NADIA API"
     app_env: Literal["development", "test", "production"] = "development"
 
     # Required — there is deliberately no default connection string.
@@ -63,7 +63,7 @@ class Settings(BaseSettings):
     # HMAC key for CSRF tokens and invitation tokens. REQUIRED in production (>= 32 random chars).
     # In development/test an ephemeral random key is generated when unset (sessions then end on restart).
     secret_key: SecretStr | None = None
-    session_cookie_name: str = "socialboard_session"
+    session_cookie_name: str = "nadia_session"
     # Sliding inactivity timeout, renewed on every authenticated request…
     session_idle_minutes: int = Field(default=120, ge=5, le=24 * 60)
     # …up to this absolute lifetime, after which the user must log in again.
@@ -117,7 +117,7 @@ class Settings(BaseSettings):
     # Read from SMTP_USER (SMTP_USERNAME is accepted as an alias).
     smtp_username: str | None = Field(default=None, validation_alias=AliasChoices("smtp_user", "smtp_username"))
     smtp_password: SecretStr | None = None
-    smtp_from: str | None = None  # e.g. "SocialBoard <no-reply@eko.co.in>"; defaults to SMTP_USER
+    smtp_from: str | None = None  # e.g. "NADIA <no-reply@eko.co.in>"; defaults to SMTP_USER
     smtp_starttls: bool | None = None  # unset = STARTTLS on every port except 465 (implicit TLS)
     smtp_timeout_seconds: float = Field(default=15.0, gt=0, le=120)
 

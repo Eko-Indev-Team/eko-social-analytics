@@ -1,6 +1,6 @@
 """Request bodies for write endpoints (mirror the frontend service payloads).
 
-Writes only change SocialBoard's own database. Nothing is published to Instagram, no message or
+Writes only change NADIA's own database. Nothing is published to Instagram, no message or
 email is sent, and no Meta / AI provider is contacted.
 """
 
@@ -30,7 +30,7 @@ DATE_PATTERN = r"^\d{4}-\d{2}-\d{2}$"
 
 
 class CampaignCreateIn(StrictInput):
-    """POST /campaigns (frontend ``NewCampaignInput``). Saved as a draft / schedule in SocialBoard only."""
+    """POST /campaigns (frontend ``NewCampaignInput``). Saved as a draft / schedule in NADIA only."""
 
     name: str = Field(min_length=3, max_length=200)
     objective: ObjectiveLiteral

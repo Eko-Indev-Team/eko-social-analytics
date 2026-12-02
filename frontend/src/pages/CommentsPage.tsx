@@ -54,7 +54,7 @@ function downloadCsv(rows: InstagramComment[], contentTitle: (id: string) => str
   const header = ['id', 'author', 'handle', 'comment', 'content', 'sentiment', 'intent', 'lead_potential', 'intent_score', 'status', 'received_at'];
   const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
   const lines = rows.map((c) => [c.ref, c.authorName, `@${c.handle}`, c.text, contentTitle(c.contentId), c.sentiment, c.intent, c.leadPotential, c.intentScore, c.status, c.receivedAt].map(esc).join(','));
-  const csv = [`# DEMO DATA - sample comments exported from Eko SocialBoard prototype`, header.join(','), ...lines].join('\n');
+  const csv = [`# DEMO DATA - sample comments exported from Eko NADIA prototype`, header.join(','), ...lines].join('\n');
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
   const a = document.createElement('a');
   a.href = url;
@@ -164,7 +164,7 @@ function InstagramComments() {
       const ok = await copyText(c.suggestedReply);
       toast(
         ok
-          ? { tone: 'success', title: t('Reply copied'), description: t('Paste it as a reply in the Instagram app. SocialBoard does not post replies.') }
+          ? { tone: 'success', title: t('Reply copied'), description: t('Paste it as a reply in the Instagram app. NADIA does not post replies.') }
           : { tone: 'error', title: t('Could not copy'), description: t('Select the text and copy it by hand.') },
       );
     },

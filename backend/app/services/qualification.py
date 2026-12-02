@@ -1,6 +1,6 @@
 """Lead qualification (product-owner rules of 2026-11-18; replaces AdMarketer's pincode + investment + franchise rule).
 
-Used by both Ads leads (Meta lead forms) and SocialBoard's own leads. Pure functions, no I/O.
+Used by both Ads leads (Meta lead forms) and NADIA's own leads. Pure functions, no I/O.
 
 Inputs are True / False / None (unknown):
 * ``pincode_match`` — the lead's pincode is in the SBI service pincodes;

@@ -11,7 +11,7 @@ import { statusMeta } from './commentMeta';
 /** Toast texts per new status (English keys; translated when shown). */
 const statusToast: Partial<Record<CommentStatus, { title: string; description?: string }>> = {
   reviewed: { title: msg('Marked as reviewed'), description: msg('Removed from the “Needs a reply” list.') },
-  responded: { title: msg('Marked as replied'), description: msg('Saved here only. Reply in the Instagram app — SocialBoard does not post replies.') },
+  responded: { title: msg('Marked as replied'), description: msg('Saved here only. Reply in the Instagram app — NADIA does not post replies.') },
   archived: { title: msg('Comment archived'), description: msg('Hidden from the list. Nothing changed on Instagram.') },
   needs_response: { title: msg('Moved back to “Needs a reply”') },
 };

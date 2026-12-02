@@ -242,7 +242,7 @@ export const adsService = {
     try {
       res = await fetch(`${config.apiBaseUrl}${adsExportPath(params)}`, { credentials: 'include' });
     } catch {
-      throw new ApiError(`Cannot reach the SocialBoard API at ${config.apiBaseUrl}. Is the backend running?`, 0, 'network_error');
+      throw new ApiError(`Cannot reach the NADIA API at ${config.apiBaseUrl}. Is the backend running?`, 0, 'network_error');
     }
     if (!res.ok) {
       let message = `Download failed (${res.status})`;

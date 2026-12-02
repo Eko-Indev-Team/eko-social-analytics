@@ -44,7 +44,7 @@ POST_FIELDS = ("id,message,permalink_url,created_time,status_type,full_picture,s
 SCHEDULED_FIELDS = "id,message,permalink_url,created_time,full_picture,is_published,scheduled_publish_time"
 COMMENT_FIELDS = "id,message,created_time,from{id,name},like_count,is_hidden,parent{id}"
 
-logger = logging.getLogger("socialboard.facebook")
+logger = logging.getLogger("nadia.facebook")
 for _noisy in ("httpx", "httpcore"):  # httpx logs full URLs (with access_token) at INFO
     logging.getLogger(_noisy).setLevel(logging.WARNING)
 

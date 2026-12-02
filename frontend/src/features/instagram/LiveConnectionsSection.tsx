@@ -146,7 +146,7 @@ export function LiveConnectionsSection() {
             <h2 id="live-ig-heading" className="font-heading text-[1.0625rem] font-semibold text-text-primary">{t('Live Instagram connections')}</h2>
             <LiveSourceBadge />
           </div>
-          <p className="text-body-sm text-text-secondary mt-0.5">{t('Read-only. SocialBoard never posts, replies or reads messages.')}</p>
+          <p className="text-body-sm text-text-secondary mt-0.5">{t('Read-only. NADIA never posts, replies or reads messages.')}</p>
         </div>
         {status.data?.enabled && (
           <Button variant="primary" size="md" icon={actions.connecting ? 'progress_activity' : 'add_link'} onClick={() => void actions.connect()} loading={actions.connecting}

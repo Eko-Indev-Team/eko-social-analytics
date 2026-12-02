@@ -56,6 +56,6 @@ describe('services in api mode', () => {
 
   it('does not fall back to demo data when the API is down', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
-    await expect(leadService.list()).rejects.toThrow(/Cannot reach the SocialBoard API/);
+    await expect(leadService.list()).rejects.toThrow(/Cannot reach the NADIA API/);
   });
 });

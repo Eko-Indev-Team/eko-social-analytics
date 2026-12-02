@@ -85,7 +85,7 @@ export default function AcceptInvitePage() {
             <TextInput id="invite-email" value={preview.email} readOnly disabled />
           </Field>
           {preview.accountExists ? (
-            <Field label={t('Your SocialBoard password')} htmlFor="invite-password" hint={t('You already have an account. Enter your password to join.')}>
+            <Field label={t('Your NADIA password')} htmlFor="invite-password" hint={t('You already have an account. Enter your password to join.')}>
               <TextInput id="invite-password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
             </Field>
           ) : (

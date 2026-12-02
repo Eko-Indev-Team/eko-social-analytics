@@ -55,7 +55,7 @@ INSTAGRAM_LOGIN_PROFILE_FIELDS = ["id", "user_id", "username", "name", "account_
 UNIFIED_PROFILE_FIELDS = ["id", "username", "name", "profile_picture_url", "followers_count", "follows_count", "media_count"]
 MAX_ASSIGNED_ACCOUNTS = 50
 
-logger = logging.getLogger("socialboard.instagram")
+logger = logging.getLogger("nadia.instagram")
 # httpx logs full request URLs (which carry access_token / client_secret query parameters) at INFO.
 for _noisy in ("httpx", "httpcore"):
     logging.getLogger(_noisy).setLevel(logging.WARNING)

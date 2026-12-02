@@ -143,7 +143,7 @@ describe('Ad form leads on the one Leads page (demo mode)', () => {
   }, 30000);
 });
 
-describe('SocialBoard Leads: SBI / ESAF fit (demo mode)', () => {
+describe('NADIA Leads: SBI / ESAF fit (demo mode)', () => {
   beforeEach(() => {
     clearQueryCache();
     denied.clear();

@@ -2,7 +2,7 @@
 
 ``AIGateway.generate(...)``:
 1. refuses when AI is disabled or the workspace exceeded its app-enforced budget (tokens this UTC month / requests
-   today, provider-reported tokens — this is SocialBoard's own limit, not a provider spending cap);
+   today, provider-reported tokens — this is NADIA's own limit, not a provider spending cap);
 2. bounds the input size;
 3. calls the provider with bounded retries + exponential backoff with jitter for retryable errors
    (rate limits honour ``Retry-After``; auth/config errors are never retried);
@@ -31,7 +31,7 @@ from .errors import AIBudgetExceededError, AIDisabledError, AIError, AIInvalidOu
 from .providers import AIProvider, build_provider
 from .schemas import json_schema
 
-logger = logging.getLogger("socialboard.ai")
+logger = logging.getLogger("nadia.ai")
 T = TypeVar("T", bound=BaseModel)
 
 

@@ -32,7 +32,7 @@ class User(TimestampMixin, Base):
     # Google account subject ("sub" claim), linked on first Google sign-in. Never reused for another user.
     google_sub: Mapped[str | None] = mapped_column(String(255), unique=True)
     is_active: Mapped[bool] = mapped_column(Boolean, server_default="true")
-    # Platform operators (SocialBoard staff). Grants NO access to workspace data by itself.
+    # Platform operators (NADIA staff). Grants NO access to workspace data by itself.
     is_platform_admin: Mapped[bool] = mapped_column(Boolean, server_default="false")
     password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

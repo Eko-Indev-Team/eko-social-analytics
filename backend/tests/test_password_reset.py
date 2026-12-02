@@ -139,7 +139,7 @@ def test_rate_limited_per_ip(connection, db_url, sent):
 # ------------------------------------------------------------------------------------- email delivery
 def test_dev_logs_the_link_when_smtp_is_missing(caplog):
     settings = make_settings(UNREACHABLE_DB).model_copy(update={"app_env": "development"})
-    with caplog.at_level(logging.WARNING, logger="socialboard.mail"):
+    with caplog.at_level(logging.WARNING, logger="nadia.mail"):
         assert mailer.deliver_password_reset(settings, to="a@eko.example", link="http://localhost:5173/reset-password?token=SECRET123") is False
     assert "DEV ONLY" in caplog.text and "SECRET123" in caplog.text
 
@@ -175,7 +175,7 @@ def test_sends_plain_and_html_mail_over_smtp(monkeypatch):
 
     monkeypatch.setattr(mailer.smtplib, "SMTP", FakeSMTP)
     settings = make_settings(UNREACHABLE_DB, smtp_host="smtp.example.test", smtp_username="mailer@eko.example",
-                             smtp_password="fake-smtp-password", smtp_from="SocialBoard <no-reply@eko.example>")
+                             smtp_password="fake-smtp-password", smtp_from="NADIA <no-reply@eko.example>")
     assert mailer.deliver_password_reset(settings, to="a@eko.example", link="https://app.example/reset-password?token=T0K3N")
     assert sent_messages[0] == "starttls" and sent_messages[1] == ("login", "mailer@eko.example")
     message = sent_messages[2]

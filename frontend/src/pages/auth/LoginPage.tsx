@@ -63,7 +63,7 @@ export default function LoginPage() {
 
   return (
     <AuthLayout
-      title={t('Sign in to SocialBoard')}
+      title={t('Sign in to NADIA')}
       subtitle={t('Use your {domains} work email.', { domains })}
       footer={
         <>
@@ -76,7 +76,7 @@ export default function LoginPage() {
     >
       {demo && (
         <Notice tone="demo" title={t('Demo mode has no accounts')} className="mb-4">
-          {t('Sign-in needs the SocialBoard server.')}{' '}
+          {t('Sign-in needs the NADIA server.')}{' '}
           <Link to="/dashboard" className="text-primary font-semibold hover:underline">
             {t('Continue to the demo')}
           </Link>

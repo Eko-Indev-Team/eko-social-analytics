@@ -4,7 +4,7 @@ import type { AudiencePageData } from './model';
 /** Builds the client-side "Audience Report" CSV from the demo dataset. */
 export function exportAudienceReport({ summary, intel, overview }: AudiencePageData) {
   const rows: CsvCell[][] = [
-    ['# Eko SocialBoard — Audience report for @ekoindia, Oct 1–31 2024 (DEMO DATA, not retrieved from Instagram)'],
+    ['# Eko NADIA — Audience report for @ekoindia, Oct 1–31 2024 (DEMO DATA, not retrieved from Instagram)'],
     [],
     ['KPI', 'Value', 'Change vs Sep (%)'],
     ['Total reach', overview.reach.value, overview.reach.delta],

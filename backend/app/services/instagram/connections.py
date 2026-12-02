@@ -242,7 +242,7 @@ def _save_connection(db: Session, cipher: TokenCipher, *, workspace_id: str, mem
         db, workspace_id=workspace_id, category="data_sync", kind="Integration", kind_icon="link", kind_tone="neutral",
         kind_icon_class="text-text-secondary", title="Instagram Account Reconnected" if reconnect else "Instagram Account Connected",
         summary=f"@{connection.username} was connected through {via}.",
-        narrative=f"@{connection.username} authorized SocialBoard with: {', '.join(connection.granted_scopes)}. The access token is stored encrypted.",
+        narrative=f"@{connection.username} authorized NADIA with: {', '.join(connection.granted_scopes)}. The access token is stored encrypted.",
         target={"label": f"@{connection.username}", "to": "/accounts", "module": "Accounts"}, actor_id=member_id,
         payload={"type": "INSTAGRAM_CONNECTED", "connection_id": connection.id, "scopes": connection.granted_scopes},
     )
@@ -312,7 +312,7 @@ def disconnect(db: Session, ctx: AuthContext, connection_id: str) -> InstagramCo
         kind_icon_class="text-text-secondary", title="Instagram Account Disconnected",
         summary=f"@{connection.username} was disconnected{f' by {member.name}' if member else ''}.",
         narrative="The encrypted access token and all media, insights and comments fetched for this account were deleted. "
-                  "SocialBoard can no longer call Instagram for it. Revoke the app in Instagram settings to remove Meta's grant too.",
+                  "NADIA can no longer call Instagram for it. Revoke the app in Instagram settings to remove Meta's grant too.",
         target={"label": f"@{connection.username}", "to": "/accounts", "module": "Accounts"}, actor_id=ctx.member_id,
         payload={"type": "INSTAGRAM_DISCONNECTED", "connection_id": connection.id},
     )
@@ -383,7 +383,7 @@ def handle_deauthorize(db: Session, settings: Settings, signed_request: str | No
         cancel_active_jobs(db, connection)
         db.execute(delete(InstagramToken).where(InstagramToken.connection_id == connection.id))
         if connection.status != IgConnectionStatus.disconnected:
-            mark_needs_reauth(connection, "app_removed", "SocialBoard was removed from this Instagram account's apps. Reconnect to resume.")
+            mark_needs_reauth(connection, "app_removed", "NADIA was removed from this Instagram account's apps. Reconnect to resume.")
             connection.token_expires_at = None
         affected += 1
     return affected

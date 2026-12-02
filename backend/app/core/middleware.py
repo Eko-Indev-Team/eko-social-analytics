@@ -22,7 +22,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .logging import request_id_var
 
-logger = logging.getLogger("socialboard.request")
+logger = logging.getLogger("nadia.request")
 _SAFE_ID = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
 
 

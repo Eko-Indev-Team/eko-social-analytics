@@ -1,4 +1,4 @@
-# SocialBoard operations runbook
+# NADIA operations runbook
 
 This covers the production Compose deployment (`docker-compose.yml`). In the standard flow, GitHub Actions transfers the exact merged source release and invokes the restricted Rainbow wrapper; the server builds local Docker images and deploys them. GHCR is not used for production app images. Direct Compose commands are for operator troubleshooting only. For local development, see the root README.
 
@@ -29,7 +29,7 @@ This covers the production Compose deployment (`docker-compose.yml`). In the sta
 **Compose project names:**
 
 - The production stack is project **`eko-social-analytics`**, and its containers are named `eko-social-analytics-<service>-1`.
-- The development `docker-compose.dev.yml` is project `socialboard`.
+- The development `docker-compose.dev.yml` is project `nadia`.
 - They must stay distinct: two projects with the same name and service names replace each other's containers.
 
 ## First deployment (staging or production)
@@ -52,7 +52,7 @@ database has **no workspace at all**. Create the first, real, empty workspace to
 docker compose exec api python -m scripts.create_owner --email you@eko.co.in --create-workspace "Eko India"
 ```
 
-- The command prompts twice for the Owner's password (hidden). For automation, set `SOCIALBOARD_OWNER_PASSWORD` in the
+- The command prompts twice for the Owner's password (hidden). For automation, set `NADIA_OWNER_PASSWORD` in the
   container environment instead; the password is never a command-line argument.
 - It creates workspace `ws-eko-india` (change the id with `--workspace <id>`) with `is_demo = false`, plan
   "Standard", time zone Asia/Kolkata and currency INR. The reporting period is the current month, the baseline is the
@@ -98,9 +98,9 @@ link an owner with `docker compose exec api python -m scripts.create_owner --ema
 
 | Command | Purpose |
 | --- | --- |
-| `deploy/backup.sh` | `pg_dump` custom format → `backups/socialboard-<UTC>.dump` plus `.sha256`, with a table-of-contents check. |
-| `deploy/restore.sh FILE` | Restores into **`socialboard_restore_check`**, a separate database, and prints verification counts. |
-| `deploy/restore.sh FILE --target-db socialboard --overwrite-live` | Replaces the live database. Asks you to type its name. Stop api, worker and beat first. |
+| `deploy/backup.sh` | `pg_dump` custom format → `backups/nadia-<UTC>.dump` plus `.sha256`, with a table-of-contents check. |
+| `deploy/restore.sh FILE` | Restores into **`nadia_restore_check`**, a separate database, and prints verification counts. |
+| `deploy/restore.sh FILE --target-db nadia --overwrite-live` | Replaces the live database. Asks you to type its name. Stop api, worker and beat first. |
 
 **Verified locally on 2026-10-11:**
 
@@ -167,7 +167,7 @@ Keep `.env` out of git (it is ignored) and readable only by the deploy user. Pre
 ## AI provider operations
 
 - **Disabled by default.** Set `AI_PROVIDER`, `AI_MODEL` and `AI_API_KEY` in the env file to enable it.
-- **Usage limits:** `AI_MONTHLY_TOKEN_LIMIT` and `AI_DAILY_REQUEST_LIMIT` are **SocialBoard-side** checks, not provider spending caps. Also set a hard budget in the provider console.
+- **Usage limits:** `AI_MONTHLY_TOKEN_LIMIT` and `AI_DAILY_REQUEST_LIMIT` are **NADIA-side** checks, not provider spending caps. Also set a hard budget in the provider console.
 - **Provider outages:** they surface as `retrying` or `failed` AI jobs with categories such as `rate_limited`, `provider_unavailable` or `provider_auth`. Deterministic analytics keep working.
 
 ## Incident troubleshooting

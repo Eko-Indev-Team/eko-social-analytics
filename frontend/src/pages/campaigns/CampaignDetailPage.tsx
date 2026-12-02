@@ -135,7 +135,7 @@ function CampaignDetail({ campaign }: { campaign: Campaign }) {
       return;
     }
     const ok = await schedule.mutate();
-    if (ok) toast({ tone: 'demo', title: t('"{name}" scheduled', { name: campaign.name }), description: t('Changed in SocialBoard only, not on Instagram.') });
+    if (ok) toast({ tone: 'demo', title: t('"{name}" scheduled', { name: campaign.name }), description: t('Changed in NADIA only, not on Instagram.') });
   };
 
   const tabLabel = { overview: t('Overview'), content: t('Posts'), audience: t('Audience'), comments: t('Comments'), leads: t('Leads'), ai: t('AI summary') }[tab];

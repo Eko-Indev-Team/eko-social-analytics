@@ -7,7 +7,7 @@ import { cn } from '@/lib/format';
 import { accountDetailService } from '@/services/accountDetails';
 import type { InstagramAccount } from '@/types/domain';
 
-/** "Review permissions": compares the sample account's granted permissions with what SocialBoard asks for. */
+/** "Review permissions": compares the sample account's granted permissions with what NADIA asks for. */
 export function ReviewPermissionsModal({ account, onClose, onReconnect }: { account: InstagramAccount | null; onClose: () => void; onReconnect: () => void }) {
   const t = useT();
   const catalog = useQuery('accounts:scopes', accountDetailService.scopeCatalog);

@@ -92,7 +92,7 @@ def publishing_status(request: Request, db: DB, ctx: Ctx):
                                                can_publish=reason is None, reason=reason))
     notes = list(NOTES)
     if pub_service.public_base(settings) is None:
-        notes.insert(0, "Uploading pictures needs SocialBoard's API on a public https address (INSTAGRAM_REDIRECT_URI). "
+        notes.insert(0, "Uploading pictures needs NADIA's API on a public https address (INSTAGRAM_REDIRECT_URI). "
                         "Until then, use links to pictures that are already online.")
     return s.PublishingStatusOut(
         enabled=settings.instagram_enabled, can_publish=ctx.can("instagram:publish"),

@@ -17,7 +17,7 @@ export function ScopesPolicySection({ scopes, rateLimitNotes, retention }: { sco
       <div className="mt-4 grid grid-cols-1 md:grid-cols-3 gap-6 text-body-sm text-text-secondary">
         <div className="space-y-2">
           <h3 className="text-label-md font-semibold text-text-primary">{t('Permissions')}</h3>
-          <p>{t('SocialBoard only asks to read data. Permissions held by the sample accounts:')}</p>
+          <p>{t('NADIA only asks to read data. Permissions held by the sample accounts:')}</p>
           <ul className="flex flex-wrap gap-1.5">
             {scopes.map((s) => (
               <li key={s} className="px-2 py-0.5 rounded-full bg-surface-canvas border border-border-subtle font-mono text-[0.6875rem] text-text-primary">

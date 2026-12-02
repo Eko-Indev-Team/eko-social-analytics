@@ -43,7 +43,7 @@ from .connections import mark_needs_reauth
 from .crypto import TokenCipher, TokenDecryptError
 from .provider import InstagramClient, ProviderError
 
-logger = logging.getLogger("socialboard.instagram.publish")
+logger = logging.getLogger("nadia.instagram.publish")
 
 PUBLISH_SCOPES = frozenset({"instagram_content_publish", "instagram_business_content_publish"})
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
@@ -196,7 +196,7 @@ def _check_items(db: Session, settings: Settings, kind: str, items: list[ItemIn]
             if asset is None:
                 raise UnprocessableError("An uploaded picture was not found. Upload it again.")
             if public_base(settings) is None:
-                raise UnprocessableError("Uploaded pictures need SocialBoard's API on a public https address (INSTAGRAM_REDIRECT_URI), "
+                raise UnprocessableError("Uploaded pictures need NADIA's API on a public https address (INSTAGRAM_REDIRECT_URI), "
                                          "because Instagram downloads them from there. Use a picture link instead.")
             out.append({"type": "image", "asset_id": asset.id})
         else:
@@ -302,7 +302,7 @@ def _media_url(db: Session, settings: Settings, item: dict) -> str:
     asset = db.get(InstagramPublishAsset, item.get("asset_id"))
     url = asset_url(settings, asset) if asset else None
     if not url:
-        raise _Stop("media_unavailable", "An uploaded picture is no longer available, or SocialBoard has no public https address.")
+        raise _Stop("media_unavailable", "An uploaded picture is no longer available, or NADIA has no public https address.")
     return url
 
 

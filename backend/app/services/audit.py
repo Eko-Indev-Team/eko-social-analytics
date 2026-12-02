@@ -15,7 +15,7 @@ from app.models import ActivityEvent
 
 from .common import session_member, utcnow
 
-ORIGIN = "SocialBoard API (local development)"
+ORIGIN = "NADIA API (local development)"
 
 
 def record_activity(db: Session, **fields: Any) -> ActivityEvent:
@@ -42,7 +42,7 @@ def record_user_change(
     payload: dict[str, Any],
     diff: list[dict[str, str]] | None = None,
     account_id: str | None = None,
-    narrative_suffix: str = "Stored in the SocialBoard database only — nothing was sent to Instagram.",
+    narrative_suffix: str = "Stored in the NADIA database only — nothing was sent to Instagram.",
 ) -> ActivityEvent:
     """Audit entry for a change made by the (demo) session user."""
     actor = session_member(db)

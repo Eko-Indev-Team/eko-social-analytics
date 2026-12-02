@@ -151,7 +151,7 @@ def bulk_comment_status(db: Session, body: s.CommentBulkIn) -> s.UpdatedCountOut
             summary=f"Set {updated} comment{'' if updated == 1 else 's'} to {body.status.replace('_', ' ')}.",
             target_label=f"{updated} comments", target_to="/comments", module="Comments Intelligence",
             payload={"type": "COMMENTS_BULK_STATUS", "status": body.status, "comment_ids": ids[:50]},
-            narrative_suffix="Triage state is stored in SocialBoard only — nothing was posted to Instagram.",
+            narrative_suffix="Triage state is stored in NADIA only — nothing was posted to Instagram.",
         )
     return s.UpdatedCountOut(updated=updated)
 
@@ -293,7 +293,7 @@ def set_action_status(db: Session, action_id: str, body: s.ActionStatusIn) -> s.
             target_to=f"/ai-insights/{action.insight_id}", module="AI insight",
             diff=[{"field": "Status", "before": before, "after": body.status}],
             payload={"type": "ACTION_STATUS", "action_id": action.id, "status": body.status, "has_feedback": bool(body.feedback)},
-            narrative_suffix="Tracked in SocialBoard only — SocialBoard does not change Instagram campaigns automatically.",
+            narrative_suffix="Tracked in NADIA only — NADIA does not change Instagram campaigns automatically.",
         )
     return action_out(action)
 
@@ -529,7 +529,7 @@ def save_notification_preferences(db: Session, body: s.NotificationPreferencesIn
             db, category="settings", kind="Config Change", icon="notifications", title="Notification Preferences Updated",
             summary="Updated notification channels, thresholds or categories.", target_label="Notifications",
             target_to="/notifications", module="Notifications", payload={"type": "NOTIFICATION_PREFERENCES_UPDATED"},
-            narrative_suffix="Saved in SocialBoard only — no email, SMS or WhatsApp delivery exists in this phase.",
+            narrative_suffix="Saved in NADIA only — no email, SMS or WhatsApp delivery exists in this phase.",
         )
     return row.notification_preferences
 
@@ -665,7 +665,7 @@ def save_settings(db: Session, body: WorkspaceSettingsIn) -> dict[str, Any]:
         record_activity(
             db, category="settings", kind="Config Change", kind_icon="settings", kind_tone="neutral", kind_icon_class="text-text-secondary",
             title="Workspace Settings Updated", summary=f"Updated {len(diff)} setting{'' if len(diff) == 1 else 's'}: {fields}.",
-            narrative=f"{member.name} saved workspace configuration changes through the SocialBoard API. Stored in the SocialBoard database only — no scheduler, AI engine or notification provider is connected in this phase.",
+            narrative=f"{member.name} saved workspace configuration changes through the NADIA API. Stored in the NADIA database only — no scheduler, AI engine or notification provider is connected in this phase.",
             target={"label": "Sys/Settings", "to": f"/settings?tab={SECTION_TAB.get(diff[0]['key'].split('.')[0], 'general')}", "module": "Settings"},
             actor_id=member.id, payload={"type": "SETTINGS_UPDATED", "changed_fields": [d["key"] for d in diff]},
             diff=[{"field": d["field"], "before": d["before"], "after": d["after"]} for d in diff],
@@ -697,7 +697,7 @@ DEFAULT_TRIGGER_META = [
 
 def settings_environment(db: Session) -> dict:
     return _reference_or(db, "settings_environment", {
-        "environment": "LIVE", "apiHost": "SocialBoard API (PostgreSQL)", "schemaVersion": "Meta Graph API", "plan": current_workspace(db).plan,
+        "environment": "LIVE", "apiHost": "NADIA API (PostgreSQL)", "schemaVersion": "Meta Graph API", "plan": current_workspace(db).plan,
     })
 
 
@@ -729,7 +729,7 @@ def _team_event(db: Session, title: str, summary: str, member: TeamMember, diff:
     actor = session_member(db)
     record_activity(
         db, category="security", kind="Team Change", kind_icon="group", kind_tone="neutral", kind_icon_class="text-tertiary", title=title,
-        summary=summary, narrative=f"{summary} Recorded by the SocialBoard API. No invitation email is sent and no identity provider is connected in this phase.",
+        summary=summary, narrative=f"{summary} Recorded by the NADIA API. No invitation email is sent and no identity provider is connected in this phase.",
         target={"label": member.name, "to": "/settings?tab=workspace", "module": "Workspace & Team"}, actor_id=actor.id,
         payload={"type": "TEAM_MEMBER_CHANGED", "member_id": member.id, "email": member.email, "access": ev(member.access)}, diff=diff,
     )

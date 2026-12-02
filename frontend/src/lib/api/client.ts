@@ -2,7 +2,7 @@ import { config } from '@/lib/config';
 import { ApiNotFoundError } from './errors';
 
 /**
- * HTTP client for the SocialBoard FastAPI backend (used when VITE_DATA_SOURCE=api).
+ * HTTP client for the NADIA FastAPI backend (used when VITE_DATA_SOURCE=api).
  * In demo mode (the default) nothing calls this, so the prototype makes no network requests.
  *
  * Errors are surfaced, never swallowed: there is no fallback to demo data after an API failure,
@@ -37,7 +37,7 @@ export function setCsrfToken(token: string | null) {
 }
 
 /** Fired when the API answers 401 (no / expired / revoked session). `AuthProvider` listens. */
-export const UNAUTHORIZED_EVENT = 'socialboard:unauthorized';
+export const UNAUTHORIZED_EVENT = 'nadia:unauthorized';
 
 async function request<T>(method: Method, path: string, body?: unknown, init?: RequestInit): Promise<T> {
   const url = `${config.apiBaseUrl}${path}`;
@@ -56,7 +56,7 @@ async function request<T>(method: Method, path: string, body?: unknown, init?: R
       body: body === undefined ? undefined : body instanceof Blob ? body : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError(`Cannot reach the SocialBoard API at ${config.apiBaseUrl}. Is the backend running?`, 0, 'network_error');
+    throw new ApiError(`Cannot reach the NADIA API at ${config.apiBaseUrl}. Is the backend running?`, 0, 'network_error');
   }
 
   const text = await res.text();

@@ -33,7 +33,7 @@ export const scopeCatalog: ScopeDefinition[] = [
   {
     scope: 'instagram_manage_comments',
     mandatory: true,
-    connectDescription: 'Ingest comments for automated NLP sentiment scoring, intent classification, and lead triage in Eko SocialBoard.',
+    connectDescription: 'Ingest comments for automated NLP sentiment scoring, intent classification, and lead triage in Eko NADIA.',
     detailDescription: 'Stream comment webhooks, sentiment moderation, and engagement indexing.',
   },
   {

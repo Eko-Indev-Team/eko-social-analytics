@@ -69,7 +69,7 @@ export function PerformanceAuditCard({ data }: { data: AnalyticsPageData }) {
         </div>
         <button
           type="button"
-          onClick={() => toast({ tone: 'demo', title: t('Needs the server'), description: t('AI scripts are made on the SocialBoard server, which is not connected here.') })}
+          onClick={() => toast({ tone: 'demo', title: t('Needs the server'), description: t('AI scripts are made on the NADIA server, which is not connected here.') })}
           className="px-4 py-1.5 bg-primary-container hover:bg-brand-primary-hover text-on-primary-container font-bold text-label-sm rounded-full shrink-0 transition-colors"
         >
           {t('Write a script')}

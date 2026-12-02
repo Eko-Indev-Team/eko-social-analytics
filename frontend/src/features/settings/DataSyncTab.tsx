@@ -53,7 +53,7 @@ export function DataSyncTab({ s, update, errors, primary }: SectionProps & { pri
               />
             </>
           }
-          subtitle={t('How often SocialBoard gets new numbers from Instagram.')}
+          subtitle={t('How often NADIA gets new numbers from Instagram.')}
           actions={<Switch size="md" label={t('Auto sync')} checked={sync.enabled} onChange={(v) => update((d) => void (d.sync.enabled = v))} />}
         />
 

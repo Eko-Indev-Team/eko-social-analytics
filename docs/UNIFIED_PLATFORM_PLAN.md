@@ -1,6 +1,6 @@
 # Unified Facebook + Instagram: plan and contracts (2026-11-30)
 
-SocialBoard is one place for Eko's Facebook and Instagram work. Until now the app was mostly Instagram: "New campaign"
+NADIA is one place for Eko's Facebook and Instagram work. Until now the app was mostly Instagram: "New campaign"
 was an Instagram-only planning record, Ad Studio (real Meta ads) was a separate tab, leads lived in two places, the
 dashboard showed Instagram only, and the Facebook Page (organic posts, comments, followers) was not connected at all.
 
@@ -227,8 +227,8 @@ Everything in the Part B section is implemented as written; these are the additi
 - **For Part A (dashboard).** Use `facebook_pages.followers_count` for followers, and sum `facebook_page_daily.reach`,
   `impressions` and `engagements` for the period. Pages with status `connected` or `action_required` are live.
 - **Worker.**
-  - The Celery beat task `socialboard.facebook.schedule_sync` runs every `FACEBOOK_SYNC_INTERVAL_MINUTES`. It sends
-    `socialboard.facebook.sync_page` for each due Page; Page insights are fetched at most once per UTC day.
+  - The Celery beat task `nadia.facebook.schedule_sync` runs every `FACEBOOK_SYNC_INTERVAL_MINUTES`. It sends
+    `nadia.facebook.sync_page` for each due Page; Page insights are fetched at most once per UTC day.
   - Rate limits and outages are retried with backoff, up to 4 times.
   - Metric names Meta renamed in 2025 (impressions → media views) are probed with fallbacks. A metric no name returns
     stays `null`.
@@ -291,17 +291,17 @@ Part A follows the contract above. Where it adds to it or had to choose:
   - "Post-graduate" (hyphen) parses as "Graduate", which still counts as education OK.
 - **`/leads/unified`.**
   - The response also has `page` and `pageSize`.
-  - `status` uses the SocialBoard pipeline statuses. Ad leads have `status: null`, so a status filter drops them.
+  - `status` uses the NADIA pipeline statuses. Ad leads have `status: null`, so a status filter drops them.
   - `qualification` also accepts `qualified` (sbi_strong + esaf_strong).
   - `counts` respect `q`, `status` and `qualification`, but not `platform`.
   - Ad leads with an unknown platform count only in `all`.
   - Ad-lead `phoneMasked` is always masked. `name` is `null` without `ads:leads`, and PII search needs `ads:leads`.
     Instagram leads keep today's fields (their name is visible to every member).
-  - `campaignId` is a SocialBoard campaign id, or `null`. An ad lead gets one only when its Meta campaign came from a
+  - `campaignId` is a NADIA campaign id, or `null`. An ad lead gets one only when its Meta campaign came from a
     linked Ad Studio draft. Otherwise `campaignName` is Meta's campaign name.
 - **`/dashboard/summary`.**
   - The response adds `notes: string[]`.
-  - Instagram leads always include SocialBoard's own leads table, so the count is `0`, not `null`, when it is empty.
+  - Instagram leads always include NADIA's own leads table, so the count is `0`, not `null`, when it is empty.
   - Reach and impressions add organic and paid numbers.
   - Periods differ by source: Instagram uses the last synced 28 days, the Page the last 30 days, and ads their
     lifetime totals.

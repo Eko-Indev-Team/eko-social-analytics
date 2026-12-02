@@ -162,7 +162,7 @@ export default function ActivityLogPage() {
 
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-body-sm text-text-tertiary">
         <Icon name="verified_user" className="text-[1rem]" />
-        {t(modeText(msg('Sample records, kept only in this browser session.'), msg('Saved in SocialBoard. Retention rules are not set up yet.')))}
+        {t(modeText(msg('Sample records, kept only in this browser session.'), msg('Saved in NADIA. Retention rules are not set up yet.')))}
         <Link to="/settings?tab=data-sync" className="text-primary hover:underline font-semibold">
           {t('Data settings')}
         </Link>

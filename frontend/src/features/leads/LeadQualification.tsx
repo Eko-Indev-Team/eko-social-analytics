@@ -15,7 +15,7 @@ type Tri = '' | 'yes' | 'no';
 const toTri = (v: boolean | undefined): Tri => (v === undefined ? '' : v ? 'yes' : 'no');
 
 /**
- * SBI / ESAF fit of an SocialBoard lead: the status badge with plain-word reasons, and (for editors) the answers that
+ * SBI / ESAF fit of a NADIA lead: the status badge with plain-word reasons, and (for editors) the answers that
  * decide it: pincode, education, can invest and the ESAF answer. The status is recomputed after saving.
  */
 export function LeadQualification({ lead }: { lead: Lead }) {

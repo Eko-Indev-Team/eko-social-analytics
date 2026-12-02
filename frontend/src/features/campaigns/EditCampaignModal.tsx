@@ -60,7 +60,7 @@ function EditForm({ campaign, onClose }: { campaign: Campaign; onClose: () => vo
       toast({ tone: 'error', title: t('Could not save changes'), description: t('Please try again.') });
       return;
     }
-    toast({ tone: 'demo', title: t('Campaign saved'), description: t('Changed in SocialBoard only, not on Instagram.') });
+    toast({ tone: 'demo', title: t('Campaign saved'), description: t('Changed in NADIA only, not on Instagram.') });
     onClose();
   };
 
@@ -103,7 +103,7 @@ function EditForm({ campaign, onClose }: { campaign: Campaign; onClose: () => vo
           <AudienceFields values={values} onChange={onChange} />
         </div>
         {requireDates && <p className="text-[0.75rem] text-text-tertiary">{t('Start and end dates are needed for this campaign.')}</p>}
-        <Notice tone="demo">{t('Changes stay in SocialBoard. Nothing changes on Instagram.')}</Notice>
+        <Notice tone="demo">{t('Changes stay in NADIA. Nothing changes on Instagram.')}</Notice>
         <button type="submit" className="hidden" aria-hidden tabIndex={-1} />
       </form>
     </Modal>

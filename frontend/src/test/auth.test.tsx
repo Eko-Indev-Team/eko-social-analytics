@@ -71,7 +71,7 @@ describe('auth in api mode', () => {
     expect(screen.queryByText(/leads/i)).not.toBeInTheDocument();
 
     resolveMe(err(401, 'not_authenticated', 'Sign in to continue.'));
-    expect(await screen.findByRole('heading', { name: /sign in to socialboard/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /sign in to nadia/i })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/login');
     expect(router.state.location.search).toContain('next=%2Fleads');
     // The sign-in page only asks which sign-in methods exist (public); nothing protected is fetched.
@@ -88,7 +88,7 @@ describe('auth in api mode', () => {
       return err(503, 'unavailable', 'not under test');
     });
     const router = renderAt('/settings');
-    await screen.findByRole('heading', { name: /sign in to socialboard/i });
+    await screen.findByRole('heading', { name: /sign in to nadia/i });
 
     fireEvent.change(screen.getByLabelText(/work email/i), { target: { value: 'owner@example.test' } });
     fireEvent.change(screen.getByLabelText(/^password/i), { target: { value: 'wrong' } });
@@ -112,7 +112,7 @@ describe('auth in api mode', () => {
     const router = renderAt('/dashboard');
     expect(await screen.findAllByText('Test Owner')).not.toHaveLength(0);
     expect(router.state.location.pathname).toBe('/dashboard');
-    expect(screen.queryByRole('heading', { name: /sign in to socialboard/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /sign in to nadia/i })).not.toBeInTheDocument();
   });
 
   it('shows the expired-session screen when the API answers 401 mid-session', async () => {
@@ -139,7 +139,7 @@ describe('auth in api mode', () => {
       throw new TypeError('Failed to fetch');
     });
     renderAt('/campaigns');
-    expect(await screen.findByRole('heading', { name: /sign in to socialboard/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /sign in to nadia/i })).toBeInTheDocument();
     expect(screen.queryByText(/SBI CSP/i)).not.toBeInTheDocument();
   });
 });

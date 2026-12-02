@@ -30,7 +30,7 @@ class PlatformSplitOut(ApiModel):
 
 
 class UnifiedLeadOut(ApiModel):
-    # "ig:<lead id>" (SocialBoard / Instagram lead) or "ad:<Meta lead id>" (Meta lead-form lead).
+    # "ig:<lead id>" (NADIA / Instagram lead) or "ad:<Meta lead id>" (Meta lead-form lead).
     id: str
     kind: Literal["instagram", "ad"]
     # null = an ad lead Meta did not say the platform of (only listed under "all").
@@ -41,12 +41,12 @@ class UnifiedLeadOut(ApiModel):
     location: str | None
     pincode: str | None
     source_label: str
-    # SocialBoard campaign id (an ad lead has one only when its ad was built in the campaign flow).
+    # NADIA campaign id (an ad lead has one only when its ad was built in the campaign flow).
     campaign_id: str | None
     campaign_name: str | None
     ad_name: str | None
     created_at: str | None
-    # SocialBoard pipeline status (Instagram leads); null for ad leads (they have no pipeline status).
+    # NADIA pipeline status (Instagram leads); null for ad leads (they have no pipeline status).
     status: Literal["new", "contacted", "qualified", "converted", "lost"] | None
     qualification_status: QualificationStatus | None
 

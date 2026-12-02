@@ -38,7 +38,7 @@ function PublishBody({ status }: { status: PublishingStatus }) {
       <EmptyState
         icon="send"
         title={t('Connect a real account to publish')}
-        description={t('Sample mode has no real Instagram accounts. Run SocialBoard in API mode and connect an account to publish posts here.')}
+        description={t('Sample mode has no real Instagram accounts. Run NADIA in API mode and connect an account to publish posts here.')}
       />
     );
   else if (!status.enabled)

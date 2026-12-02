@@ -11,7 +11,7 @@ export type Vars = Record<string, string | number>;
 export type Translate = (text: string, vars?: Vars) => string;
 type Dictionary = Record<string, string>;
 
-const STORAGE_KEY = 'socialboard-lang';
+const STORAGE_KEY = 'nadia-lang';
 
 const loaders = import.meta.glob<Dictionary>('./locales/*.json', { import: 'default' });
 

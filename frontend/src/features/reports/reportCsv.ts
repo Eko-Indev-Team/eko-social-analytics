@@ -30,7 +30,7 @@ export function downloadCsv(filename: string, rows: Cell[][]) {
   return blob.size;
 }
 
-const DISCLAIMER = 'DEMO DATA - generated in the browser from SocialBoard sample data; not retrieved from Instagram / Meta Graph API.';
+const DISCLAIMER = 'DEMO DATA - generated in the browser from NADIA sample data; not retrieved from Instagram / Meta Graph API.';
 const r1 = (v: number | null) => (v === null ? '' : Math.round(v));
 const r2 = (v: number | null) => (v === null ? '' : v.toFixed(2));
 
@@ -81,7 +81,7 @@ export function downloadReportCsv(detail: ReportDetail) {
 }
 
 export function downloadLibraryCsv(items: ReportListItem[]) {
-  return downloadCsv('socialboard-reports-index-demo.csv', [
+  return downloadCsv('nadia-reports-index-demo.csv', [
     [DISCLAIMER],
     ['Report ID', 'Title', 'Type', 'Status', 'Period start', 'Period end', 'Scope', 'Summary', 'Views', 'Leads', 'Generated'],
     ...items.map((r) => [

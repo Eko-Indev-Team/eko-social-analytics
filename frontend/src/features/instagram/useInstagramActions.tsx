@@ -45,7 +45,7 @@ export function useInstagramActions(opts: { onDisconnected?: () => void } = {}) 
     invalidate: INSTAGRAM_QUERY_KEYS,
     onSuccess: (c) => {
       setDisconnecting(null);
-      toast({ title: t('@{handle} disconnected', { handle: c.username }), description: t('Its login and fetched data were deleted from SocialBoard.') });
+      toast({ title: t('@{handle} disconnected', { handle: c.username }), description: t('Its login and fetched data were deleted from NADIA.') });
       opts.onDisconnected?.();
     },
     onError: (err) => toast({ tone: 'error', ...describeError(err, t) }),
@@ -61,7 +61,7 @@ export function useInstagramActions(opts: { onDisconnected?: () => void } = {}) 
       confirmLabel={t('Disconnect account')}
       icon="link_off"
     >
-      <p>{t('SocialBoard will delete the encrypted access token and all posts, numbers and comments it fetched for this account.')}</p>
+      <p>{t('NADIA will delete the encrypted access token and all posts, numbers and comments it fetched for this account.')}</p>
       <p>{t('Campaigns and leads are not affected. To remove access on Instagram too, go to Settings → Apps and websites.')}</p>
     </ConfirmModal>
   );

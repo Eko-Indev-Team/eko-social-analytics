@@ -2,7 +2,7 @@
 (port of AdMarketer ``src/creative/image_gen.py``; only when ``AD_STUDIO_IMAGE_PROVIDER=pollinations``).
 
 Not ported: AdMarketer's Playwright compositor (``compose.py``), which overlays logo/headline/CTA boxes on the photo by
-rendering HTML in a headless browser. It needs Chromium + Playwright, a heavy new mandatory dependency, so SocialBoard
+rendering HTML in a headless browser. It needs Chromium + Playwright, a heavy new mandatory dependency, so NADIA
 uploads the picture as-is (Meta shows the copy as the ad text around it). Compose the final picture in a design tool and
 upload it if you need text on the image.
 """
@@ -15,7 +15,7 @@ import urllib.parse
 
 import httpx
 
-logger = logging.getLogger("socialboard.ads.studio")
+logger = logging.getLogger("nadia.ads.studio")
 
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MIN_IMAGE_BYTES = 100

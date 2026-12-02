@@ -6,7 +6,7 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Root size: the brand kit sets 17px (theme.css, kept unchanged). SocialBoard used 16px (2026-10-12); 14px since
+/* Root size: the brand kit sets 17px (theme.css, kept unchanged). NADIA used 16px (2026-10-12); 14px since
    2026-11-26 because the UI looked too big at 100% browser zoom, and 13px later the same day ("thoda aur chhota").
    Everything is in rem, so this one value scales the whole UI. */
 html {

@@ -107,7 +107,7 @@ export const facebookCallbackReasons: Record<string, { title: string; detail: st
   session_mismatch: { title: msg('Different session'), detail: msg('Finish the login in the same browser where you started it.') },
   invalid_callback: { title: msg('Incomplete response'), detail: msg('Facebook did not return an authorization code. Try again.') },
   exchange_failed: { title: msg('Could not complete sign-in'), detail: msg('Facebook did not finish the login. Try again.') },
-  permission_missing: { title: msg('Page permissions not granted'), detail: msg('Connect again and allow every Page permission SocialBoard asks for.') },
+  permission_missing: { title: msg('Page permissions not granted'), detail: msg('Connect again and allow every Page permission NADIA asks for.') },
   rate_limited: { title: msg('Facebook rate limit reached'), detail: msg('Wait a few minutes and try again.') },
   provider_unavailable: { title: msg('Facebook is unavailable'), detail: msg('Facebook did not respond in time. Try again shortly.') },
   integration_disabled: { title: msg('Facebook is not set up'), detail: msg('The server has no Facebook app settings yet.') },

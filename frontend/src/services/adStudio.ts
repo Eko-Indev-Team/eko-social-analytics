@@ -436,7 +436,7 @@ export const adStudioService = {
           advice: [],
           guardrails: d.guardrails,
           fetchedAt: null,
-          note: 'No results: this ad was not published to Meta (dry run), so there are no real numbers. SocialBoard does not show example numbers.',
+          note: 'No results: this ad was not published to Meta (dry run), so there are no real numbers. NADIA does not show example numbers.',
         };
       },
       `/ads/studio/drafts/${encodeURIComponent(id)}/insights`,

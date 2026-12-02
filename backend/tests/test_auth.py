@@ -35,7 +35,7 @@ def test_login_sets_a_hardened_session_cookie(anon_client):
     assert body["user"]["email"] == OWNER_EMAIL and body["role"] == "Owner" and body["workspace"]["id"] == "ws-eko-india"
     assert "write" in body["permissions"] and "admins:manage" in body["permissions"] and len(body["csrfToken"]) == 64
     cookie = response.headers["set-cookie"].lower()
-    assert "socialboard_session=" in cookie and "httponly" in cookie and "samesite=lax" in cookie and "path=/" in cookie
+    assert "nadia_session=" in cookie and "httponly" in cookie and "samesite=lax" in cookie and "path=/" in cookie
     assert "secure" not in cookie  # COOKIE_SECURE=false in development; enforced true in production (see config tests)
 
 
@@ -54,7 +54,7 @@ def test_invalid_credentials_do_not_reveal_which_part_was_wrong(anon_client):
     assert wrong_password.status_code == unknown_email.status_code == 401
     assert wrong_password.json() == unknown_email.json() == {"error": {"code": "not_authenticated", "message": "Invalid email or password.", "details": None}}
     cookie = wrong_password.headers.get("set-cookie", "").lower()
-    assert "socialboard_session=" not in cookie or "max-age=0" in cookie  # no session is issued (only a cookie deletion)
+    assert "nadia_session=" not in cookie or "max-age=0" in cookie  # no session is issued (only a cookie deletion)
 
 
 def test_repeated_failures_are_rate_limited(anon_client):
@@ -81,7 +81,7 @@ def test_protected_endpoints_reject_anonymous_requests(anon_client):
 
 
 def test_unknown_session_token_is_rejected(anon_client):
-    anon_client.cookies.set("socialboard_session", "forged-token-value")
+    anon_client.cookies.set("nadia_session", "forged-token-value")
     response = anon_client.get(api("/campaigns"))
     assert response.status_code == 401 and response.json()["error"]["code"] == "session_expired"
 
@@ -113,7 +113,7 @@ def test_idle_and_absolute_expiry(client, db_session):
     db_session.commit()
     expired = client.get(api("/campaigns"))
     assert expired.status_code == 401 and expired.json()["error"]["code"] == "session_expired"
-    assert "socialboard_session=" in expired.headers.get("set-cookie", "")  # dead cookie is cleared
+    assert "nadia_session=" in expired.headers.get("set-cookie", "")  # dead cookie is cleared
 
 
 def test_absolute_expiry_cannot_be_extended(client, db_session):

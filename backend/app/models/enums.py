@@ -293,7 +293,7 @@ class IgConnectionStatus(StrEnum):
     connected = "connected"
     needs_reauth = "needs_reauth"  # token expired / revoked / permission removed — user must reconnect
     error = "error"  # last sync failed for a non-token reason
-    disconnected = "disconnected"  # disconnected in SocialBoard; token deleted
+    disconnected = "disconnected"  # disconnected in NADIA; token deleted
 
 
 class IgSyncStatus(StrEnum):

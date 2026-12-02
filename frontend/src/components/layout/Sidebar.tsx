@@ -68,7 +68,7 @@ export function Sidebar() {
           <img alt="Eko" className="h-8 w-auto shrink-0" src={asset('eko-wordmark.svg')} />
           <div className="flex flex-col min-w-0">
             <div className="flex items-center gap-1.5">
-              <span className="font-heading text-headline-sm text-slate-100 font-bold tracking-tight">SocialBoard</span>
+              <span className="font-heading text-headline-sm text-slate-100 font-bold tracking-tight">NADIA</span>
             </div>
             <span className="text-label-sm font-semibold ig-gradient-text truncate">{t('Facebook + Instagram')}</span>
           </div>

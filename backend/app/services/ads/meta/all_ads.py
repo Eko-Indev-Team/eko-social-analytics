@@ -402,7 +402,7 @@ def qualify_lead(lead: dict, targeted: set[str], markers: Markers, *, staff_esaf
     ``pincode_qualified`` (stage 1, a bool) for the reports and adds the new status fields. ``qualified`` is now
     ``qualification_status in {sbi_strong, esaf_strong}`` and ``passes_screening_questions`` = can_invest AND education_ok.
     A staff-set ESAF answer (``staff_esaf``) wins over the lead-form answer. ``field_labels`` (Ad Studio lead forms: qualification
-    field → the label SocialBoard gave that question) is read first, then the configured label markers."""
+    field → the label NADIA gave that question) is read first, then the configured label markers."""
     answers = lead.get("answers", {}) or {}
     pin = lead.get("submitted_pincode")
     lead["pincode_qualified"] = bool(pin and targeted and pin in targeted)

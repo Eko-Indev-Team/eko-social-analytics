@@ -1,13 +1,13 @@
 /**
  * Facebook Page (organic): connect, growth, posts and comments. Mirrors the `/facebook/*` API in
- * docs/UNIFIED_PLATFORM_PLAN.md (Part B), camelCase like every other SocialBoard response.
+ * docs/UNIFIED_PLATFORM_PLAN.md (Part B), camelCase like every other NADIA response.
  */
 
 /** `action_required` = connected, but Meta has not granted every Page permission yet. */
 export type FacebookPageStatus = 'connected' | 'action_required' | 'expired' | 'disconnected';
 
 export interface FacebookPage {
-  /** SocialBoard id (used in `/facebook/pages/{id}/…`). */
+  /** NADIA id (used in `/facebook/pages/{id}/…`). */
   id: string;
   /** The Page id on Facebook. */
   pageId: string;
@@ -18,7 +18,7 @@ export interface FacebookPage {
   fanCount: number | null;
   status: FacebookPageStatus;
   grantedScopes: string[];
-  /** Permissions SocialBoard asked for that Meta has not granted (optional in the response). */
+  /** Permissions NADIA asked for that Meta has not granted (optional in the response). */
   missingScopes?: string[];
   connectedByName?: string | null;
   connectedAt?: string | null;
@@ -77,7 +77,7 @@ export interface FacebookSummary {
 export type FacebookPostStatus = 'published' | 'scheduled' | 'deleted';
 
 export interface FacebookPost {
-  /** SocialBoard id (`fbpo_…`). */
+  /** NADIA id (`fbpo_…`). */
   id: string;
   pageId?: string;
   /** The post id on Facebook. */
@@ -128,10 +128,10 @@ export interface FacebookAsset {
 }
 
 export interface FacebookComment {
-  /** SocialBoard id (`fbcm_…`). */
+  /** NADIA id (`fbcm_…`). */
   id: string;
   pageId?: string;
-  /** SocialBoard id of the post. */
+  /** NADIA id of the post. */
   postId: string | null;
   /** The comment id on Facebook. */
   fbCommentId: string | null;

@@ -87,7 +87,7 @@ export default function ReportsPage() {
 
   const duplicate = useMutation(reportService.duplicate, {
     invalidate: ['reports'],
-    onSuccess: (r) => toast({ tone: 'demo', title: t('Copy created: {name}', { name: r.title }), description: t(modeText(msg('Saved for this session only (sample data).'), msg('Saved to SocialBoard.'))) }),
+    onSuccess: (r) => toast({ tone: 'demo', title: t('Copy created: {name}', { name: r.title }), description: t(modeText(msg('Saved for this session only (sample data).'), msg('Saved to NADIA.'))) }),
   });
   const archive = useMutation(reportService.setArchived, {
     invalidate: ['reports'],

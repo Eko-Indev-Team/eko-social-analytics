@@ -1,8 +1,8 @@
-"""Instagram content publishing: posts SocialBoard publishes to a connected professional account.
+"""Instagram content publishing: posts NADIA publishes to a connected professional account.
 
 * ``InstagramPublication`` — one post (photo, carousel, reel or story): caption, media items, schedule, the Meta
   container ids created for it and the published media id/permalink. Publishing runs in the background worker.
-* ``InstagramPublishAsset`` — a JPEG uploaded to SocialBoard for a post. Meta fetches images from a public URL
+* ``InstagramPublishAsset`` — a JPEG uploaded to NADIA for a post. Meta fetches images from a public URL
   (there is no binary upload for images), so each asset gets an unguessable ``public_token`` served at
   ``<API>/integrations/instagram/media/<token>.jpg`` while its post is pending.
 """

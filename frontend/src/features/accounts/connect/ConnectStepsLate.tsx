@@ -115,7 +115,7 @@ export function StepScopes({
             aria-invalid={!!errors.ack || undefined}
           />
           <span className="text-body-sm text-text-primary">
-            {t('I understand SocialBoard can only read insights and comments. It never sees direct messages or changes settings.')}
+            {t('I understand NADIA can only read insights and comments. It never sees direct messages or changes settings.')}
             <span className="text-error ml-0.5">*</span>
           </span>
         </label>

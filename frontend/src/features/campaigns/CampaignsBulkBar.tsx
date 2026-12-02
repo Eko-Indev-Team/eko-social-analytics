@@ -2,7 +2,7 @@ import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/I18nContext';
 import type { Campaign } from '@/types/domain';
 
-/** Bulk actions for selected rows (pause / resume in SocialBoard only, CSV download). */
+/** Bulk actions for selected rows (pause / resume in NADIA only, CSV download). */
 export function CampaignsBulkBar({
   selected,
   pending,

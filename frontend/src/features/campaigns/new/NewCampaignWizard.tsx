@@ -288,7 +288,7 @@ export function NewCampaignWizard({ options }: { options: StudioOptions }) {
       toast({
         tone: isDemoMode ? 'demo' : 'success',
         title: t('Draft "{name}" saved', { name: campaign.name }),
-        description: t('Saved in SocialBoard only. Nothing was sent to Meta.'),
+        description: t('Saved in NADIA only. Nothing was sent to Meta.'),
       });
       navigate(`/campaigns/${campaign.id}`);
       return;

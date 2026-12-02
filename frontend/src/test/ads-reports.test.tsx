@@ -104,7 +104,7 @@ describe('Ad Studio', () => {
     expect(screen.getAllByText(/nothing was sent to Meta/).length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'Publish (paused)' })).toBeDisabled();
     // Dry runs never get example numbers.
-    expect(await screen.findByText(/SocialBoard does not show example numbers/)).toBeInTheDocument();
+    expect(await screen.findByText(/NADIA does not show example numbers/)).toBeInTheDocument();
 
     const created = (await campaignService.list('instagram')).find((c) => c.name === 'IG wizard test');
     expect(created).toMatchObject({ platform: 'instagram', status: 'draft' });

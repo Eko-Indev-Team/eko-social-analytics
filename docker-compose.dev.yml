@@ -1,28 +1,28 @@
-# Local services for SocialBoard development.
+# Local services for NADIA development.
 #
 #   docker compose -f docker-compose.dev.yml --env-file backend/.env up -d db          # PostgreSQL (or use the Docker-free helper, see backend/README.md)
 #   docker compose -f docker-compose.dev.yml --env-file backend/.env up -d redis       # Redis: Celery broker for background syncs (Phase 6)
 #
 # Reads LOCAL_PG_USER / LOCAL_PG_PASSWORD / LOCAL_PG_PORT from backend/.env (copy backend/.env.example);
 # pass it with --env-file so Compose can interpolate them.
-# The init script creates the `socialboard` and `socialboard_test` databases on first start.
-name: socialboard   # fixed project name, independent of the checkout folder's name
+# The init script creates the `nadia` and `nadia_test` databases on first start.
+name: nadia   # fixed project name, independent of the checkout folder's name
 services:
   db:
     image: postgres:17-alpine
-    container_name: socialboard-db
+    container_name: nadia-db
     environment:
-      POSTGRES_USER: ${LOCAL_PG_USER:-socialboard}
+      POSTGRES_USER: ${LOCAL_PG_USER:-nadia}
       POSTGRES_PASSWORD: ${LOCAL_PG_PASSWORD:?Set LOCAL_PG_PASSWORD in backend/.env}
-      POSTGRES_DB: socialboard
+      POSTGRES_DB: nadia
       TZ: UTC
     ports:
       - "127.0.0.1:${LOCAL_PG_PORT:-5544}:5432"   # bound to localhost only
     volumes:
-      - socialboard-pgdata:/var/lib/postgresql/data
+      - nadia-pgdata:/var/lib/postgresql/data
       - ./backend/scripts/docker-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d socialboard"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d nadia"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -30,13 +30,13 @@ services:
 
   redis:
     image: redis:7.4-alpine
-    container_name: socialboard-redis
+    container_name: nadia-redis
     # Append-only persistence so queued messages survive a restart (job state itself lives in PostgreSQL).
     command: ["redis-server", "--appendonly", "yes", "--save", ""]
     ports:
       - "127.0.0.1:${LOCAL_REDIS_PORT:-6379}:6379"   # bound to localhost only; no password in local development
     volumes:
-      - socialboard-redisdata:/data
+      - nadia-redisdata:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -45,5 +45,5 @@ services:
     restart: unless-stopped
 
 volumes:
-  socialboard-pgdata:
-  socialboard-redisdata:
+  nadia-pgdata:
+  nadia-redisdata:

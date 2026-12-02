@@ -34,7 +34,7 @@ def test_anonymous_requests_are_rejected_before_touching_the_database(offline_cl
 
 
 def test_database_errors_return_structured_503(offline_client):
-    offline_client.cookies.set("socialboard_session", "some-session-token")  # forces the session lookup
+    offline_client.cookies.set("nadia_session", "some-session-token")  # forces the session lookup
     response = offline_client.get(api("/campaigns"))
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "database_unavailable"

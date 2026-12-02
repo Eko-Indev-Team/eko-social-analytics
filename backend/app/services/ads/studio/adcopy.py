@@ -1,4 +1,4 @@
-"""Ad copy for Ad Studio: a locked caption, or new copy written by SocialBoard's AI provider (replaces AdMarketer's Gemini call).
+"""Ad copy for Ad Studio: a locked caption, or new copy written by NADIA's AI provider (replaces AdMarketer's Gemini call).
 
 Every result says where it came from (``source``):
 
@@ -21,7 +21,7 @@ from app.ai.safety import sanitize_untrusted
 
 from . import rules
 
-logger = logging.getLogger("socialboard.ads.studio")
+logger = logging.getLogger("nadia.ads.studio")
 
 PROMPT_VERSION = "ads-studio-copy-v1"
 TASK = "ads_studio_copy"

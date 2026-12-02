@@ -278,7 +278,7 @@ class AdsStudioDraft(WorkspaceOwned, TimestampMixin, Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     # Where the ad runs: 'facebook' | 'instagram' | 'both' (Meta publisher_platforms).
     platform: Mapped[str] = mapped_column(String(16), server_default="both")
-    # The SocialBoard campaign this ad belongs to (unified campaign flow), if any.
+    # The NADIA campaign this ad belongs to (unified campaign flow), if any.
     campaign_id: Mapped[str | None] = mapped_column(ForeignKey("campaigns.id", ondelete="SET NULL"), index=True)
     brief: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
     copy: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))

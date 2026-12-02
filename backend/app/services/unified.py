@@ -1,6 +1,6 @@
 """Unified Facebook + Instagram reads (docs/UNIFIED_PLATFORM_PLAN.md, Part A).
 
-* ``unified_leads``     — SocialBoard's own (Instagram) leads and Meta lead-form leads in one list, with per-platform counts.
+* ``unified_leads``     — NADIA's own (Instagram) leads and Meta lead-form leads in one list, with per-platform counts.
                           Masking follows ``/ads/leads``: ad-lead names need ``ads:leads``; phones are always masked here
                           (the existing lead drawers show the full record to roles allowed to see it).
 * ``dashboard_summary`` — KPIs per platform from stored data only: Instagram (connected accounts' synced insights +
@@ -28,7 +28,7 @@ from app.services.ads import platform_split
 from app.services.auth import AuthContext
 from app.services.qualification import QUALIFIED_STATUSES
 
-logger = logging.getLogger("socialboard.unified")
+logger = logging.getLogger("nadia.unified")
 
 IG_SOURCE_LABELS = {"comment": "Instagram comment", "dm": "Instagram DM", "bio_link": "Instagram bio link",
                     "profile_visit": "Instagram profile visit"}
@@ -57,7 +57,7 @@ def _iso(value: datetime | None) -> str | None:
 
 
 def _draft_campaigns(db: Session) -> dict[str, Campaign]:
-    """Meta campaign id → the SocialBoard campaign whose Ad Studio draft created it."""
+    """Meta campaign id → the NADIA campaign whose Ad Studio draft created it."""
     out: dict[str, Campaign] = {}
     drafts = db.scalars(select(AdsStudioDraft).where(AdsStudioDraft.mode == "live", AdsStudioDraft.campaign_id.is_not(None)))
     campaigns = {c.id: c for c in db.scalars(select(Campaign))}

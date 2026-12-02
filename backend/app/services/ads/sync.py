@@ -42,7 +42,7 @@ from . import records
 from .meta.all_ads import AdsFetcher, Markers, PullResult, channel_for, effective_targeted_pincodes, extract_contact, get_all_real_ads, qualify_lead
 from .meta.client import TOKEN_EXPIRED, MetaAdsClient, clean_error
 
-logger = logging.getLogger("socialboard.ads")
+logger = logging.getLogger("nadia.ads")
 
 Dispatcher = Callable[[str, float], None]
 ACTIVE_WHERE = text("status IN ('queued', 'running')")
@@ -339,7 +339,7 @@ def persist_leads(db: Session, result: PullResult, markers: Markers) -> dict[str
 
 
 def studio_form_labels(db: Session) -> dict[str, dict[str, str]]:
-    """Lead forms created by Ad Studio: Meta form id → {qualification field: question label}, so answers to SocialBoard's
+    """Lead forms created by Ad Studio: Meta form id → {qualification field: question label}, so answers to NADIA's
     own questions feed the right field whatever the label says."""
     from app.models import AdsStudioDraft
     from app.services.ads.studio.leadform import field_labels

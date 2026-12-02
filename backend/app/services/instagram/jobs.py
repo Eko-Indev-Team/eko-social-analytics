@@ -41,7 +41,7 @@ from .crypto import TokenCipher
 from .provider import InstagramClient, ProviderError
 from .sync import JobCancelled, StopSync, SyncEngine
 
-logger = logging.getLogger("socialboard.sync")
+logger = logging.getLogger("nadia.sync")
 
 Dispatcher = Callable[[str, float], None]  # (job_id, countdown_seconds)
 ACTIVE_WHERE = text("status IN ('queued', 'running', 'retrying')")

@@ -161,7 +161,7 @@ export function ActionPlanSection({ insight, busy, onToggleStep }: { insight: In
     <SectionShell
       title={t('Next steps')}
       subtitle={t('Tick each step when your team has done it.')}
-      tip={t('Your team does these steps. SocialBoard does not post, change budgets or edit campaigns.')}
+      tip={t('Your team does these steps. NADIA does not post, change budgets or edit campaigns.')}
       badge={<span className="text-body-sm text-text-tertiary tnum">{t('{done} of {total} done', { done, total: steps.length })}</span>}
     >
       <ol className="space-y-3">

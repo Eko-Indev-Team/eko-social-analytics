@@ -147,7 +147,7 @@ export function InstagramTab() {
 
       <p className="flex items-center gap-2 text-body-sm text-text-secondary px-1">
         <Icon name="lock" className="text-[1.125rem] text-text-tertiary" />
-        {t('SocialBoard never asks for your Instagram password.')}
+        {t('NADIA never asks for your Instagram password.')}
       </p>
 
       <Modal

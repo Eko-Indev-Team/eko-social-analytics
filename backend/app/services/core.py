@@ -189,7 +189,7 @@ def _metrics_out(m: CampaignMetrics | None) -> s.CampaignMetricsOut | None:
 
 
 def campaign_ad_splits(db: Session, campaign_ids: list[str] | None = None) -> dict[str, dict]:
-    """SocialBoard campaign id → Facebook / Instagram split of the Meta ads its live Ad Studio drafts created (only campaigns
+    """NADIA campaign id → Facebook / Instagram split of the Meta ads its live Ad Studio drafts created (only campaigns
     with at least one synced ad)."""
     from app.models import AdsMetaAd, AdsStudioDraft
     from app.services.ads import platform_split
@@ -291,7 +291,7 @@ def _next_campaign_code(db: Session) -> str:
     return f"#CAM-{max(numbers, default=8800) + 1}"
 
 
-# Allowed campaign status changes. Statuses are SocialBoard's own planning states — changing them
+# Allowed campaign status changes. Statuses are NADIA's own planning states — changing them
 # never publishes, pauses or edits anything on Instagram.
 CAMPAIGN_TRANSITIONS: dict[str, frozenset[str]] = {
     "draft": frozenset({"scheduled"}),
@@ -363,7 +363,7 @@ def create_campaign(db: Session, body: CampaignCreateIn) -> s.CampaignOut:
         summary=f"Created {campaign.code} \"{campaign.name}\" ({PLATFORM_LABELS[body.platform]}) as {body.status}.", target_label=campaign.code,
         target_to=f"/campaigns/{campaign.id}", module="Campaigns", account_id=campaign.account_id,
         payload={"type": "CAMPAIGN_CREATED", "campaign_id": campaign.id, "status": body.status, "platform": body.platform},
-        narrative_suffix="Saved in SocialBoard only — nothing was published to Facebook or Instagram.",
+        narrative_suffix="Saved in NADIA only — nothing was published to Facebook or Instagram.",
     )
     return campaign_out(campaign)
 
@@ -437,7 +437,7 @@ def update_campaign(db: Session, campaign_id: str, body: CampaignPatchIn) -> s.C
             summary=f"{campaign.code} \"{campaign.name}\": " + "; ".join(f"{c['field']} {c['before']} → {c['after']}" for c in changes[:3]) + ".",
             target_label=campaign.code, target_to=f"/campaigns/{campaign.id}", module="Campaigns", account_id=campaign.account_id,
             payload={"type": "CAMPAIGN_UPDATED", "campaign_id": campaign.id, "fields": sorted(patch)}, diff=changes,
-            narrative_suffix="Changed in SocialBoard only — nothing was changed on Instagram.",
+            narrative_suffix="Changed in NADIA only — nothing was changed on Instagram.",
         )
     return campaign_out(campaign)
 
@@ -585,7 +585,7 @@ def update_lead(db: Session, lead_id: str, body: LeadPatchIn) -> s.LeadOut:
             summary=f"{lead.name} (@{lead.handle}): " + "; ".join(f"{c['field']} {c['before']} → {c['after']}" for c in audit_diff[:3]) + ".",
             target_label=f"@{lead.handle}", target_to=f"/leads?lead={lead.id}", module="Leads",
             payload={"type": "LEAD_UPDATED", "lead_id": lead.id, "fields": sorted(patch)}, diff=audit_diff,
-            narrative_suffix="Stored in SocialBoard only — no message was sent to the lead.",
+            narrative_suffix="Stored in NADIA only — no message was sent to the lead.",
         )
     return lead_out(lead)
 

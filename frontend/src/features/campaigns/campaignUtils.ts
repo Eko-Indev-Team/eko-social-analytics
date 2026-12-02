@@ -79,7 +79,7 @@ export function parseHashtags(raw: string): string[] {
 }
 
 /** Client-side CSV of the given campaigns (demo data only). */
-export function downloadCampaignsCsv(rows: Campaign[], filename = 'socialboard-campaigns-demo.csv') {
+export function downloadCampaignsCsv(rows: Campaign[], filename = 'nadia-campaigns-demo.csv') {
   const header = ['Code', 'Name', 'Platform', 'Objective', 'Status', 'Start', 'End', 'Views', 'Reach', 'Engagement %', 'Leads', 'Conversion %', 'Budget INR', 'Regions', 'Hashtags'];
   const esc = (v: string | number | null | undefined) => {
     const s = v === null || v === undefined ? '' : String(v);
@@ -106,7 +106,7 @@ export function downloadCampaignsCsv(rows: Campaign[], filename = 'socialboard-c
       .map(esc)
       .join(','),
   );
-  const csv = ['# Eko SocialBoard demo data - not retrieved from Instagram', header.join(','), ...lines].join('\n');
+  const csv = ['# Eko NADIA demo data - not retrieved from Instagram', header.join(','), ...lines].join('\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');

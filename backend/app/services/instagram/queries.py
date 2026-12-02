@@ -181,7 +181,7 @@ def account_history(db: Session, connection_id: str, *, days: int) -> s.AccountH
     first = db.scalar(select(func.min(InstagramAccountInsight.captured_at)).where(InstagramAccountInsight.connection_id == connection.id))
     return s.AccountHistoryOut(
         days=days, first_observation_at=first, series=series,
-        note="Built only from observations SocialBoard stored during syncs. Follower counts start on the first sync (Instagram "
+        note="Built only from observations NADIA stored during syncs. Follower counts start on the first sync (Instagram "
              "does not provide past follower counts through this API); daily reach covers what the API returned. Empty days are gaps, not zeros.",
     )
 

@@ -1,4 +1,4 @@
-"""Write endpoints used by the frontend (all local to SocialBoard; nothing reaches Instagram/Meta/AI)."""
+"""Write endpoints used by the frontend (all local to NADIA; nothing reaches Instagram/Meta/AI)."""
 
 from __future__ import annotations
 

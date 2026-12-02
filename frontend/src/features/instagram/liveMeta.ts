@@ -31,7 +31,7 @@ export const callbackReasons: Record<string, { title: string; detail: string }> 
   forbidden: { title: msg('Permission required'), detail: msg('Only workspace owners and admins can connect Instagram accounts.') },
   invalid_callback: { title: msg('Incomplete response'), detail: msg('Instagram did not return an authorization code. Try again.') },
   exchange_failed: { title: msg('Could not complete sign-in'), detail: msg('Instagram did not finish the login. Try again.') },
-  permission_missing: { title: msg('Basic permission not granted'), detail: msg('SocialBoard needs the basic profile permission. Reconnect and allow it.') },
+  permission_missing: { title: msg('Basic permission not granted'), detail: msg('NADIA needs the basic profile permission. Reconnect and allow it.') },
   not_professional: { title: msg('Professional account required'), detail: msg('Only Instagram Business or Creator accounts can be connected.') },
   account_mismatch: { title: msg('Account check failed'), detail: msg('The authorized account could not be verified. Nothing was connected.') },
   rate_limited: { title: msg('Instagram rate limit reached'), detail: msg('Wait a few minutes and try again.') },
@@ -43,11 +43,11 @@ export const callbackReasons: Record<string, { title: string; detail: string }> 
 export const scopeDescriptions: Record<string, string> = {
   instagram_business_basic: msg('Your profile and list of posts. Required.'),
   instagram_business_manage_insights: msg('Views, reach, likes, comments, shares and saves.'),
-  instagram_business_manage_comments: msg('Comments on your posts. SocialBoard only reads them.'),
+  instagram_business_manage_comments: msg('Comments on your posts. NADIA only reads them.'),
   // Meta Unified login names for the same permissions.
   instagram_basic: msg('Your profile and list of posts. Required.'),
   instagram_manage_insights: msg('Views, reach, likes, comments, shares and saves.'),
-  instagram_manage_comments: msg('Comments on your posts. SocialBoard only reads them.'),
+  instagram_manage_comments: msg('Comments on your posts. NADIA only reads them.'),
 };
 
 export const metricLabels: Record<string, string> = {

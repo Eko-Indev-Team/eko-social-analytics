@@ -1,4 +1,4 @@
-# SocialBoard frontend
+# NADIA frontend
 
 ```bash
 npm install

@@ -117,7 +117,7 @@ export default function CampaignsPage() {
   };
 
   const exportSelected = () => {
-    downloadCampaignsCsv(selectedCampaigns, 'socialboard-selected-campaigns-demo.csv');
+    downloadCampaignsCsv(selectedCampaigns, 'nadia-selected-campaigns-demo.csv');
     toast({ tone: 'demo', title: t('Downloaded {count} campaigns as CSV', { count: selectedCampaigns.length }), description: t('Made in your browser from sample data.') });
   };
 

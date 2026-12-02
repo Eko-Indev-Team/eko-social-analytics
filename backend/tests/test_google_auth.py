@@ -200,7 +200,7 @@ def test_new_user_files_a_pending_signup_request(gclient, fake, db_session):
     response = callback(gclient, state=query["state"], code="auth-code")
     path, params = outcome(response)
     assert path == "/signup" and params == {"google": "pending"}
-    assert "socialboard_session" not in response.headers.get("set-cookie", "")
+    assert "nadia_session" not in response.headers.get("set-cookie", "")
     form = fake.token_requests[0]
     assert form["code"] == "auth-code" and form["grant_type"] == "authorization_code" and len(form["code_verifier"]) >= 43
     user = db_session.scalar(select(User).where(User.email == "new.joiner@eko.co.in"))
@@ -228,7 +228,7 @@ def test_existing_user_is_linked_on_first_use_and_signed_in(connection, db_url, 
         fake.overrides = {"email": owner.email.upper(), "sub": "google-owner-sub", "name": "Someone Else"}
         response = callback(c, state=query["state"], code="abc")
         assert response.status_code == 303 and response.headers["location"] == "http://localhost:5173/leads?lead=lead-1"
-        assert "socialboard_session=" in response.headers["set-cookie"]
+        assert "nadia_session=" in response.headers["set-cookie"]
         me = c.get(api("/auth/me"))
         assert me.status_code == 200 and me.json()["user"]["id"] == owner.id
         db_session.expire_all()

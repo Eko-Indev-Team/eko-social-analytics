@@ -94,7 +94,7 @@ export function AiStatusNotice() {
           : t('Used this month: {used} tokens', { used: formatNumber(s.usage.tokensMonth) })}
       </span>
       <InfoTip
-        text={t('{requests} requests this month, {failed} failed. SocialBoard sets these limits, not the AI provider.', {
+        text={t('{requests} requests this month, {failed} failed. NADIA sets these limits, not the AI provider.', {
           requests: s.usage.requestsMonth,
           failed: s.usage.failuresMonth,
         })}
