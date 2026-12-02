@@ -11,7 +11,7 @@ Everything else requires a valid session; state-changing calls also require the 
 from __future__ import annotations
 
 import hmac
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Path, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
@@ -161,7 +161,15 @@ def _google_client(request: Request) -> google.GoogleClient:
 
 
 def _flow_cookie_path(request: Request) -> str:
-    return f"{request.app.state.settings.api_prefix.rstrip('/')}/auth/google"
+    """Path of the short-lived Google flow cookie, taken from the PUBLIC callback URL.
+
+    Behind a reverse proxy under a sub-path (indev.eko.in/eko-social-analytics/api/v1/...) the browser sees the
+    public path, not the app's own ``/api/v1``; a cookie scoped to ``/api/v1/auth/google`` would never be sent to the
+    callback, so every Google sign-in failed with "missing flow cookie"."""
+    path = urlparse(request.app.state.settings.google_callback_url).path.rstrip("/")
+    if path.endswith("/callback"):
+        path = path[: -len("/callback")]
+    return path or "/"
 
 
 def _google_redirect(request: Request, location: str) -> RedirectResponse:
