@@ -9,6 +9,7 @@ import { useT } from '@/i18n/I18nContext';
 import { ApiError } from '@/lib/api/client';
 import { allowedDomainsLabel, emailDomainAllowed } from '@/lib/emailDomain';
 import { authService } from '@/services/auth';
+import { PasswordInput } from '@/features/auth/PasswordInput';
 import { AuthLayout } from '@/features/auth/AuthLayout';
 import { GoogleButton, OrDivider, googleStatusMessage, useGoogleEnabled } from '@/features/auth/GoogleSignIn';
 
@@ -64,6 +65,7 @@ export default function SignupPage() {
 
   return (
     <AuthLayout
+      tab="signup"
       title={t('Create your account')}
       subtitle={t('Use your {domains} work email. An admin approves new accounts.', { domains })}
       footer={
@@ -105,10 +107,10 @@ export default function SignupPage() {
               <TextInput id="signup-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} disabled={submitting || demo} />
             </Field>
             <Field label={t('Password')} htmlFor="signup-password" required hint={t('At least {count} characters.', { count: MIN_LENGTH })}>
-              <TextInput id="signup-password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} disabled={submitting || demo} />
+              <PasswordInput id="signup-password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} disabled={submitting || demo} />
             </Field>
             <Field label={t('Confirm password')} htmlFor="signup-confirm" required>
-              <TextInput id="signup-confirm" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} disabled={submitting || demo} />
+              <PasswordInput id="signup-confirm" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} disabled={submitting || demo} />
             </Field>
             {error && (
               <p className="text-body-sm text-error font-medium" role="alert">
