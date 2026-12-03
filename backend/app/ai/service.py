@@ -8,6 +8,9 @@
    (rate limits honour ``Retry-After``; auth/config errors are never retried);
 4. validates the output with the Pydantic schema (invalid output counts as a retryable failure);
 5. records one ``AIUsageRecord`` per provider call (tokens, latency, outcome) — never prompts or outputs.
+
+With ``claude_cli`` (the shared Claude subscription) it also enforces the hourly/daily call limits of ``app.ai.limits``
+and never retries at this level (the provider already retries invalid output once): no retry storms.
 """
 
 from __future__ import annotations
@@ -28,6 +31,7 @@ from app.core.config import Settings
 from app.models import AIUsageRecord
 
 from .errors import AIBudgetExceededError, AIDisabledError, AIError, AIInvalidOutputError, AIRateLimitedError
+from .limits import CACHE_HIT, CallCounter
 from .providers import AIProvider, build_provider
 from .schemas import json_schema
 
@@ -51,12 +55,13 @@ def usage_this_period(db: Session, workspace_id: str, *, now: datetime | None = 
     day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
     tokens = db.scalar(select(func.coalesce(func.sum(func.coalesce(AIUsageRecord.input_tokens, 0) + func.coalesce(AIUsageRecord.output_tokens, 0)), 0))
                        .where(AIUsageRecord.workspace_id == workspace_id, AIUsageRecord.created_at >= month_start)) or 0
+    calls = (AIUsageRecord.workspace_id == workspace_id, AIUsageRecord.outcome != CACHE_HIT)  # cache hits cost nothing
     requests_today = db.scalar(select(func.count()).select_from(AIUsageRecord)
-                               .where(AIUsageRecord.workspace_id == workspace_id, AIUsageRecord.created_at >= day_start)) or 0
+                               .where(*calls, AIUsageRecord.created_at >= day_start)) or 0
     requests_month = db.scalar(select(func.count()).select_from(AIUsageRecord)
-                               .where(AIUsageRecord.workspace_id == workspace_id, AIUsageRecord.created_at >= month_start)) or 0
+                               .where(*calls, AIUsageRecord.created_at >= month_start)) or 0
     failures_month = db.scalar(select(func.count()).select_from(AIUsageRecord)
-                               .where(AIUsageRecord.workspace_id == workspace_id, AIUsageRecord.created_at >= month_start, AIUsageRecord.outcome != "ok")) or 0
+                               .where(*calls, AIUsageRecord.created_at >= month_start, AIUsageRecord.outcome != "ok")) or 0
     avg_latency = db.scalar(select(func.avg(AIUsageRecord.latency_ms)).where(
         AIUsageRecord.workspace_id == workspace_id, AIUsageRecord.created_at >= month_start, AIUsageRecord.outcome == "ok"))
     return {"tokens_month": int(tokens), "requests_today": int(requests_today), "requests_month": int(requests_month),
@@ -95,6 +100,10 @@ class AIGateway:
             raise AIBudgetExceededError()
         if self.settings.ai_daily_request_limit and usage["requests_today"] >= self.settings.ai_daily_request_limit:
             raise AIBudgetExceededError("This workspace reached its daily AI request limit. Try again tomorrow; deterministic analytics remain available.")
+        if self.settings.ai_provider == "claude_cli":
+            reached = CallCounter(self.settings, self.db, self.workspace_id).blocked()
+            if reached:
+                raise AIBudgetExceededError(f"The {reached} AI call limit (shared Claude subscription) is reached. Try again later.")
 
     def generate(self, *, task: str, prompt_version: str, system: str, user: str, schema: type[T], job_id: str | None = None,
                  max_output_tokens: int | None = None) -> Generation:
@@ -103,7 +112,8 @@ class AIGateway:
             raise AIError("The analysis input is larger than the configured AI_MAX_INPUT_CHARS limit; narrow the date range or batch size.")
         attempts = 0
         last: AIError | None = None
-        for attempt in range(self.settings.ai_max_retries + 1):
+        cli = self.settings.ai_provider == "claude_cli"
+        for attempt in range(1 if cli else self.settings.ai_max_retries + 1):
             attempts += 1
             if attempt:
                 base = self.settings.ai_retry_backoff_seconds * (2 ** (attempt - 1))
@@ -116,13 +126,20 @@ class AIGateway:
                 result = self.provider.complete_structured(system=system, user=user, schema_name=schema.__name__, schema=json_schema(schema),
                                                            max_output_tokens=max_output_tokens or self.settings.ai_max_output_tokens)
             except AIError as exc:
-                self._record(task, prompt_version, exc.category, None, None, int((time.perf_counter() - started) * 1000), job_id)
+                for _ in range(max(1, getattr(exc, "calls", 1)) if cli else 1):
+                    self._record(task, prompt_version, exc.category, None, None, int((time.perf_counter() - started) * 1000), job_id)
+                if cli:
+                    CallCounter(self.settings, self.db, self.workspace_id).add(getattr(exc, "calls", 1))
                 last = exc
                 if not exc.retryable:
                     raise
                 if isinstance(exc, AIRateLimitedError) and exc.retry_after and exc.retry_after > 60:
                     raise  # a long wait belongs to the job-level retry, not a blocking sleep
                 continue
+            if cli:
+                CallCounter(self.settings, self.db, self.workspace_id).add(result.calls)
+                for _ in range(result.calls - 1):  # the provider's invalid-output retry was a call too
+                    self._record(task, prompt_version, "invalid_output", None, None, 0, job_id)
             try:
                 parsed = schema.model_validate(result.data)
             except ValidationError:

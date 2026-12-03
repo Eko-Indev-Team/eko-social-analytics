@@ -8,6 +8,7 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useT } from '@/i18n/I18nContext';
 import { ApiError } from '@/lib/api/client';
 import { allowedDomainsLabel, emailDomainAllowed } from '@/lib/emailDomain';
+import { PasswordInput } from '@/features/auth/PasswordInput';
 import { AuthLayout, safeNext } from '@/features/auth/AuthLayout';
 import { GoogleButton, OrDivider, googleStatusMessage, useGoogleEnabled } from '@/features/auth/GoogleSignIn';
 
@@ -63,6 +64,7 @@ export default function LoginPage() {
 
   return (
     <AuthLayout
+      tab="login"
       title={t('Sign in to NADIA')}
       subtitle={t('Use your {domains} work email.', { domains })}
       footer={
@@ -109,7 +111,7 @@ export default function LoginPage() {
               <TextInput id="login-email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} disabled={submitting || demo} autoFocus />
             </Field>
             <Field label={t('Password')} htmlFor="login-password" required>
-              <TextInput id="login-password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} disabled={submitting || demo} />
+              <PasswordInput id="login-password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} disabled={submitting || demo} />
             </Field>
             {error && (
               <p className="text-body-sm text-error font-medium" role="alert">

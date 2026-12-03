@@ -6,6 +6,8 @@ export interface NavItem {
   to: string;
   icon: string;
   iconClassName?: string;
+  /** Active only on this exact path (not its sub-pages). */
+  end?: boolean;
   badge?: { kind: 'count'; key: 'comments' | 'leads' } | { kind: 'ai' };
 }
 
@@ -48,6 +50,16 @@ export const mainNav: NavSection[] = [
   {
     label: msg('Intelligence'),
     items: [{ label: msg('AI insights'), to: '/ai-insights', icon: 'auto_awesome', badge: { kind: 'ai' } }],
+  },
+  {
+    // NADIA agents (docs/AGENTS_PLAN.md): settings, the approval inbox, run history and metrics.
+    label: msg('Agents'),
+    items: [
+      { label: msg('Agents'), to: '/agents', icon: 'smart_toy', end: true },
+      { label: msg('Inbox'), to: '/agents/inbox', icon: 'inbox' },
+      { label: msg('Activity'), to: '/agents/runs', icon: 'timeline' },
+      { label: msg('Metrics'), to: '/agents/metrics', icon: 'monitoring' },
+    ],
   },
   {
     label: msg('Reporting'),

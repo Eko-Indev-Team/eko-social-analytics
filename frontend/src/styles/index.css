@@ -124,3 +124,30 @@ html {
 .kpi-card:hover {
   box-shadow: var(--app-shadow-card), 0 18px 36px -12px color-mix(in srgb, var(--kpi-tone) 70%, transparent);
 }
+
+/* Sign-in / sign-up pages: slow floating light, a rise-in on load and a living illustration (AuthLayout). */
+@keyframes nadia-float-a { 0%, 100% { transform: translate(0, 0) scale(1); } 50% { transform: translate(40px, -30px) scale(1.08); } }
+@keyframes nadia-float-b { 0%, 100% { transform: translate(0, 0) scale(1); } 50% { transform: translate(-30px, 40px) scale(0.94); } }
+@keyframes nadia-float-c { 0%, 100% { transform: translate(0, 0); } 50% { transform: translate(24px, 28px); } }
+@keyframes nadia-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes nadia-dash { to { stroke-dashoffset: -40; } }
+@keyframes nadia-ring { 0% { transform: scale(0.7); opacity: 0.7; } 100% { transform: scale(1.9); opacity: 0; } }
+@keyframes nadia-grow { 0%, 12% { transform: scaleY(0.15); } 55%, 100% { transform: scaleY(1); } }
+@keyframes nadia-draw { from { stroke-dashoffset: 320; } to { stroke-dashoffset: 0; } }
+@keyframes nadia-pop { 0%, 20% { opacity: 0; transform: translateX(10px) scale(0.9); } 35%, 85% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateX(-6px); } }
+@keyframes nadia-sheen { from { background-position: 0% 50%; } to { background-position: 200% 50%; } }
+.nadia-blob-a { animation: nadia-float-a 14s ease-in-out infinite; }
+.nadia-blob-b { animation: nadia-float-b 18s ease-in-out infinite; }
+.nadia-blob-c { animation: nadia-float-c 16s ease-in-out infinite; }
+.nadia-rise { animation: nadia-rise 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.nadia-flow { animation: nadia-dash 1.6s linear infinite; }
+.nadia-ring { transform-box: fill-box; transform-origin: center; animation: nadia-ring 2.4s ease-out infinite; }
+.nadia-bar { transform-box: fill-box; transform-origin: bottom; animation: nadia-grow 4.8s cubic-bezier(0.2, 0.7, 0.2, 1) infinite alternate; }
+.nadia-line { stroke-dasharray: 320; animation: nadia-draw 2.4s 0.4s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.nadia-pop { transform-box: fill-box; transform-origin: center; animation: nadia-pop 4.8s ease-in-out infinite; }
+.nadia-sheen { background-size: 200% 100%; animation: nadia-sheen 6s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .nadia-blob-a, .nadia-blob-b, .nadia-blob-c, .nadia-rise, .nadia-flow, .nadia-ring, .nadia-bar, .nadia-line, .nadia-pop, .nadia-sheen {
+    animation: none !important;
+  }
+}

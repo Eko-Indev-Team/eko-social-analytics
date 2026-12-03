@@ -12,12 +12,12 @@ from datetime import timedelta
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.ai.errors import AIRateLimitedError
 from app.main import create_app
-from app.models import Comment, InstagramSyncRun, InstagramToken
+from app.models import Comment, InstagramSyncRun, InstagramToken, Lead
 from app.services.common import utcnow
 from app.services.instagram import jobs as sync_jobs
 
@@ -111,7 +111,12 @@ def test_full_operator_journey(platform, connection):
 
     # 8. Lead creation (user-controlled conversion) and status updates ----------------------------------------
     with Session(bind=connection) as s:
-        comment_id = s.query(Comment.id).filter(Comment.workspace_id == DEV_WORKSPACE, Comment.lead_id.is_(None)).first()[0]
+        # A comment whose author has no lead yet, so the conversion really creates one (201). Picking "any comment
+        # without a lead" depended on row order: an author who already had a lead returns 200 (idempotent).
+        existing = select(func.lower(Lead.handle)).where(Lead.workspace_id == DEV_WORKSPACE)
+        comment_id = s.scalar(select(Comment.id).where(Comment.workspace_id == DEV_WORKSPACE, Comment.lead_id.is_(None),
+                                                       func.lower(Comment.handle).not_in(existing)).order_by(Comment.id).limit(1))
+        assert comment_id is not None
     converted = owner.post(api(f"/comments/{comment_id}/convert-to-lead"))
     assert converted.status_code == 201
     lead_id = converted.json()["lead"]["id"]

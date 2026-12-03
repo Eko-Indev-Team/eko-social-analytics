@@ -1,0 +1,20 @@
+# systemd *user* unit for the Claude bridge (runs as the Linux user that is logged in to the Claude Code CLI).
+#   install: see README.md in this folder
+[Unit]
+Description=Claude bridge for NADIA (Claude Code CLI over a local HTTP endpoint)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+# CLAUDE_BRIDGE_TOKEN=... and optional overrides live here (chmod 600), never in this unit file.
+EnvironmentFile=%h/.config/claude-bridge/env
+ExecStart=/usr/bin/python3 %h/claude-bridge/bridge.py
+Restart=on-failure
+RestartSec=5
+# Light hardening that works in a user unit (filesystem sandboxing needs privileges user units may not have).
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

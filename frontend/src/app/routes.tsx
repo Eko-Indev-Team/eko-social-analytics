@@ -32,6 +32,10 @@ const AdsPerformancePage = lazy(() => import('@/pages/ads/AdsPerformancePage'));
 const AdsExperimentsPage = lazy(() => import('@/pages/ads/AdsExperimentsPage'));
 const AdsSignupsPage = lazy(() => import('@/pages/ads/AdsSignupsPage'));
 const AdsOverviewPage = lazy(() => import('@/pages/ads/AdsOverviewPage'));
+const AgentsPage = lazy(() => import('@/pages/agents/AgentsPage'));
+const AgentsInboxPage = lazy(() => import('@/pages/agents/AgentsInboxPage'));
+const AgentsRunsPage = lazy(() => import('@/pages/agents/AgentsRunsPage'));
+const AgentsMetricsPage = lazy(() => import('@/pages/agents/AgentsMetricsPage'));
 const LoginPage = lazy(() => import('@/pages/auth/LoginPage'));
 const SignupPage = lazy(() => import('@/pages/auth/SignupPage'));
 const AcceptInvitePage = lazy(() => import('@/pages/auth/AcceptInvitePage'));
@@ -97,6 +101,10 @@ export const routes: RouteObject[] = [
       { path: 'accounts/live/:connectionId', element: <LiveAccountDetailPage /> },
       { path: 'accounts/:accountId', element: <AccountDetailPage /> },
       { path: 'instagram/publish', element: <PublishPage /> },
+      { path: 'agents', element: <AgentsPage /> },
+      { path: 'agents/inbox', element: <AgentsInboxPage /> },
+      { path: 'agents/runs', element: <AgentsRunsPage /> },
+      { path: 'agents/metrics', element: <AgentsMetricsPage /> },
       { path: 'notifications', element: <NotificationsPage /> },
       { path: 'activity', element: <ActivityLogPage /> },
       { path: 'settings', element: <SettingsPage /> },

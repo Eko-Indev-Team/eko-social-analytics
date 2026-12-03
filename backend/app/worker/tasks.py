@@ -22,7 +22,7 @@ from app.services.ads import sync as ads_sync
 from app.services.intelligence import jobs as ai_jobs
 
 from .celery_app import TASK_MAINTENANCE, TASK_RUN_JOB, TASK_SCHEDULE, celery_app
-from .queue import TASK_ADS_JOB, TASK_ADS_SCHEDULE, TASK_AI_JOB, TASK_AI_SCHEDULE, TASK_FB_SCHEDULE, TASK_FB_SYNC_PAGE, TASK_PUBLISH, task_for_job
+from .queue import TASK_AGENTS_EXECUTE, TASK_AGENTS_RUN, TASK_AGENTS_TICK, TASK_ADS_JOB, TASK_ADS_SCHEDULE, TASK_AI_JOB, TASK_AI_SCHEDULE, TASK_FB_SCHEDULE, TASK_FB_SYNC_PAGE, TASK_PUBLISH, task_for_job
 
 logger = logging.getLogger("nadia.worker")
 
@@ -154,6 +154,35 @@ def maintenance() -> dict:
         cleaned = housekeeping.run(db)
         jobs.record_heartbeat(db, "worker", {"reaped": reaped, "dispatched": dispatched, "cleaned": cleaned, "host": socket.gethostname(), "pid": os.getpid()})
     return {"reaped": reaped, "dispatched": dispatched, "cleaned": cleaned}
+
+
+@celery_app.task(name=TASK_AGENTS_TICK, ignore_result=True)
+def agents_tick() -> dict:
+    from app.agents import runner as agents_runner
+
+    return agents_runner.tick(_session_factory(), get_settings(), celery_dispatcher)
+
+
+@celery_app.task(name=TASK_AGENTS_RUN, ignore_result=True)
+def agents_run(run_id: str) -> str:
+    from app.agents import runner as agents_runner
+
+    token = job_id_var.set(run_id)
+    try:
+        return agents_runner.run_job(_session_factory(), get_settings(), run_id)
+    finally:
+        job_id_var.reset(token)
+
+
+@celery_app.task(name=TASK_AGENTS_EXECUTE, ignore_result=True)
+def agents_execute_action(action_id: str) -> str:
+    from app.agents import runner as agents_runner
+
+    token = job_id_var.set(action_id)
+    try:
+        return agents_runner.execute_action_job(_session_factory(), get_settings(), action_id)
+    finally:
+        job_id_var.reset(token)
 
 
 @setup_logging.connect

@@ -36,6 +36,7 @@ import {
 import { PlatformPicker } from '../PlatformPicker';
 import { PictureStep } from './PictureStep';
 import { StepRail, type RailStep } from './StepRail';
+import { ComplianceNotice, useComplianceCheck } from '@/features/compliance/ComplianceFindings';
 
 /** The nine steps of New campaign (docs/UNIFIED_PLATFORM_PLAN.md, Part C). Steps 4-8 are the old Ad Studio steps. */
 export const NEW_CAMPAIGN_STEPS = [
@@ -179,6 +180,13 @@ export function NewCampaignWizard({ options }: { options: StudioOptions }) {
   };
 
   const key = NEW_CAMPAIGN_STEPS[step].key;
+  // compliance_guard: check the ad words on "Check and save" (banned claims, SBI/ESAF wording, Meta policy, PII).
+  const adText = form.copy
+    ? [form.copy.headlineLine1, form.copy.headlineLine2, form.copy.subheading, form.copy.primaryText, form.copy.description, ...(form.copy.bullets ?? []), form.copy.ctaText]
+        .filter(Boolean)
+        .join('\n')
+    : '';
+  const compliance = useComplianceCheck(key === 'review' && !skipAd ? adText : '', 'ad', form.language);
   const isSkipped = (k: NewCampaignStepKey) => skipAd && AD_STEPS.includes(k);
 
   /** Problems that keep a step from being finished (empty = fine). */
@@ -479,6 +487,7 @@ export function NewCampaignWizard({ options }: { options: StudioOptions }) {
             {!skipAd && <Notice tone="demo">{t('"Save as draft" is a dry run: you see exactly what would go to Meta, and nothing is sent.')}</Notice>}
             {!canWrite && <Notice tone="info">{t('Your role can look but not create campaigns.')}</Notice>}
             {publishBlocked && !skipAd && <p className="text-body-sm text-text-secondary">{publishBlocked}</p>}
+            {!skipAd && <ComplianceNotice result={compliance} />}
           </div>
         )}
 

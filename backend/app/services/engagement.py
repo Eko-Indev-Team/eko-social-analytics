@@ -156,9 +156,10 @@ def bulk_comment_status(db: Session, body: s.CommentBulkIn) -> s.UpdatedCountOut
     return s.UpdatedCountOut(updated=updated)
 
 
-def convert_comment_to_lead(db: Session, comment_id: str) -> s.CommentConvertOut:
+def convert_comment_to_lead(db: Session, comment_id: str, *, audit: bool = True) -> s.CommentConvertOut:
     """Idempotent: converting the same comment twice (or a commenter who is already a lead) never
-    creates a second lead. Lead creation and the comment update happen in one transaction."""
+    creates a second lead. Lead creation and the comment update happen in one transaction.
+    ``audit=False``: the caller records its own audit entry (the agents runner, which has no signed-in user)."""
     comment = _get_comment(db, comment_id)
 
     if comment.lead_id:  # already converted / linked → repeated request
@@ -194,6 +195,8 @@ def convert_comment_to_lead(db: Session, comment_id: str) -> s.CommentConvertOut
     comment.lead_id = lead.id
     comment.status = "lead_created"
     db.flush()
+    if not audit:
+        return s.CommentConvertOut(lead=lead_out(lead), comment=comment_out(comment), created=created)
     record_user_change(
         db, category="leads", kind="Comment → Lead", icon="person_add", title="Comment Converted to Lead" if created else "Comment Linked to Lead",
         summary=(f"Created lead {lead.name} (@{lead.handle}) from comment {comment.ref}." if created

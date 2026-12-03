@@ -73,3 +73,31 @@ def _close(value: float, allowed: float, rel_tol: float) -> bool:
     # Compact formats: 12.5K / 1.2M written as 12.5 / 1.2 with the unit dropped are not accepted; but rounding to
     # one decimal of a percentage or to an integer is (12.37 → 12.4, 1203 → 1,203).
     return round(allowed, 1) == value or round(allowed) == value
+
+
+# ------------------------------------------------------------------------------------------ PII masking
+# Never sent to a model: phone numbers, e-mail addresses, Aadhaar-like numbers (and any other long digit run).
+_PHONE = re.compile(r"(?<![\d+])(?:\+91[\s-]?|91[\s-]|0)?[6-9](?:[\s-]?\d){9}(?!\d)")
+_AADHAAR = re.compile(r"(?<!\d)[2-9]\d{3}[\s-]?\d{4}[\s-]?\d{4}(?!\d)")
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+_LONG_DIGITS = re.compile(r"(?<!\d)\d(?:[\s-]?\d){7,}(?!\d)")
+
+
+def mask_pii(text: str | None) -> str:
+    if not text:
+        return ""
+    out = _EMAIL.sub("[email]", str(text))
+    out = _AADHAAR.sub("[id-number]", out)
+    out = _PHONE.sub("[phone]", out)
+    return _LONG_DIGITS.sub("[number]", out)
+
+
+def mask_payload(value: object) -> object:
+    """Every string inside a JSON-like value, PII-masked (keys are kept)."""
+    if isinstance(value, str):
+        return mask_pii(value)
+    if isinstance(value, dict):
+        return {k: mask_payload(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [mask_payload(v) for v in value]
+    return value

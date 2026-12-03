@@ -13,6 +13,8 @@ from pydantic import AliasChoices, Field, PostgresDsn, SecretStr, field_validato
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
+# claude_cli default model (Haiku: cheapest on the shared subscription; `--model haiku` resolves to it). AI_MODEL overrides.
+DEFAULT_CLI_MODEL = "claude-haiku-5-5"
 logger = logging.getLogger("nadia.config")
 
 INSTAGRAM_REQUIRED_ENV = (
@@ -121,6 +123,12 @@ class Settings(BaseSettings):
     smtp_starttls: bool | None = None  # unset = STARTTLS on every port except 465 (implicit TLS)
     smtp_timeout_seconds: float = Field(default=15.0, gt=0, le=120)
 
+    # --- Reporter agent: team tracker Google Sheet (optional) ---------------------------------
+    # Path to a Google service-account key file (JSON) and the tracker sheet id. Both optional; without them the
+    # ``update_tracker_sheet`` tool is not_configured. The sheet id can also be set in the reporter agent settings.
+    google_sheets_service_account_json: str | None = None
+    google_sheets_spreadsheet_id: str | None = None
+
     # --- Instagram integration (Phase 5) -----------------------------------------------------
     # The integration is enabled only when every required value below is set; with none of them set it
     # is cleanly disabled (demo data keeps working). A partial configuration is a startup error.
@@ -208,8 +216,9 @@ class Settings(BaseSettings):
 
     # --- AI intelligence (Phase 7) ----------------------------------------------------------
     # Provider-independent: "none" (default — AI features off, deterministic analytics still work),
-    # "anthropic" (Messages API) or "openai_compatible" (any /chat/completions endpoint with JSON-schema output).
-    ai_provider: Literal["none", "anthropic", "openai_compatible"] = "none"
+    # "anthropic" (Messages API), "openai_compatible" (any /chat/completions endpoint with JSON-schema output) or
+    # "claude_cli" (the owner's Claude subscription through the Claude Code CLI, or a host bridge to it; no API key).
+    ai_provider: Literal["none", "anthropic", "openai_compatible", "claude_cli"] = "none"
     # Model name is deliberately not defaulted (availability differs per account/provider).
     ai_model: str | None = None
     ai_api_key: SecretStr | None = None
@@ -232,6 +241,18 @@ class Settings(BaseSettings):
     ai_analysis_max_days: int = Field(default=366, ge=7, le=3 * 366)
     # Daily scheduled insight generation per workspace (only when AI is enabled and the worker/beat run).
     ai_scheduled_insights_enabled: bool = False
+    # --- claude_cli provider (one Claude subscription shared with other apps: NADIA must stay frugal) ---------
+    # Explicit path to the `claude` executable. Empty = discover it (desktop app's bundled CLI on Windows, PATH, ~/.local/bin).
+    ai_cli_path: str | None = None
+    # Bridge mode (server: NADIA in Docker, the CLI on the host): POST {url}/v1/structured with a Bearer token.
+    ai_cli_bridge_url: str | None = None
+    ai_cli_bridge_token: SecretStr | None = None
+    ai_cli_timeout_seconds: float = Field(default=120.0, gt=0, le=600)
+    # One call at a time (Redis lock with REDIS_URL, else a process semaphore).
+    ai_cli_max_concurrency: int = Field(default=1, ge=1, le=4)
+    # Provider calls per workspace per IST day / per IST clock hour (cache hits are free). 0 = no limit.
+    ai_daily_call_limit: int = Field(default=200, ge=0)
+    ai_hourly_call_limit: int = Field(default=20, ge=0)
 
     # --- Ads module (Meta Marketing API; port of AdMarketer) ---------------------------------
     # Without META_ADS_ACCESS_TOKEN the module is cleanly "not configured": empty lists, configured:false, sync refused.
@@ -260,6 +281,11 @@ class Settings(BaseSettings):
     eko_signup_admin_base_url: str | None = None
     eko_signup_admin_user: str | None = None
     eko_signup_admin_password: SecretStr | None = None
+    # Kiosk KAI (Eko's read-only MCP server over the Kiosk application form, TARA and AUTOGMAP), used by the funnel_roi agent.
+    # Without KIOSK_KAI_TOKEN that source is "not configured" (CSV upload still works).
+    kiosk_kai_url: str = "https://indev.eko.in/kiosk-kai/mcp"
+    kiosk_kai_token: SecretStr | None = None
+    kiosk_kai_timeout_seconds: float = Field(default=20.0, gt=0, le=120)
     eko_signup_admin_verify_tls: bool = True
     # Ad Studio background pictures: "none" (default) or "pollinations" (free third-party service; off unless enabled).
     ad_studio_image_provider: Literal["none", "pollinations"] = "none"
@@ -309,7 +335,8 @@ class Settings(BaseSettings):
         """Live publishing needs the token, the ad account and the Page (AdMarketer's META_CONNECTED)."""
         return bool(self.meta_ads_access_token and self.meta_ads_publish_account_id and self.meta_ads_page_id)
 
-    @field_validator("secret_key", "cookie_domain", "redis_url", "ai_model", "ai_api_key", "ai_base_url", "instagram_app_id", "instagram_app_secret", "instagram_config_id", "instagram_redirect_uri",
+    @field_validator("secret_key", "cookie_domain", "redis_url", "ai_model", "ai_api_key", "ai_base_url", "ai_cli_path", "ai_cli_bridge_url",
+                     "ai_cli_bridge_token", "instagram_app_id", "instagram_app_secret", "instagram_config_id", "instagram_redirect_uri",
                      "instagram_graph_api_version", "instagram_token_encryption_key", "instagram_token_previous_keys", mode="before")
     @classmethod
     def _blank_is_unset(cls, value: object) -> object:
@@ -423,6 +450,14 @@ class Settings(BaseSettings):
     def _ai_config_complete(self) -> Settings:
         if self.ai_provider == "none":
             return self
+        if self.ai_provider == "claude_cli":
+            if self.ai_model is None:
+                self.ai_model = DEFAULT_CLI_MODEL
+            if bool(self.ai_cli_bridge_url) != bool(self.ai_cli_bridge_token):
+                raise ValueError("AI_CLI_BRIDGE_URL and AI_CLI_BRIDGE_TOKEN must be set together")
+            if self.ai_cli_bridge_url and not self.ai_cli_bridge_url.startswith(("http://", "https://")):
+                raise ValueError("AI_CLI_BRIDGE_URL must start with http:// or https://")
+            return self
         missing = [name for name, value in (("AI_MODEL", self.ai_model), ("AI_API_KEY", self.ai_api_key)) if value is None]
         if self.ai_provider == "openai_compatible" and not self.ai_base_url:
             missing.append("AI_BASE_URL")
@@ -435,6 +470,13 @@ class Settings(BaseSettings):
 
     @property
     def ai_enabled(self) -> bool:
+        """AI configured. For claude_cli: a bridge is set or the CLI executable is found (never a model call)."""
+        if self.ai_provider == "claude_cli":
+            if self.ai_cli_bridge_url and self.ai_cli_bridge_token:
+                return True
+            from app.ai.claude_cli import find_claude_cli
+
+            return find_claude_cli(self.ai_cli_path, discover=self.app_env != "test") is not None
         return self.ai_provider != "none"
 
     @property
