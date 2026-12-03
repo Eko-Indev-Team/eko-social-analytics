@@ -317,3 +317,16 @@ def test_bootstrap_is_off_for_unlisted_emails_and_when_a_workspace_exists(connec
         db_session.expire_all()
         assert db_session.scalar(select(func.count()).select_from(Workspace)) == 0
     assert count >= 1
+
+
+def test_flow_cookie_path_follows_the_public_sub_path(connection, db_url, fake):
+    """Behind a proxy under /eko-social-analytics/ the browser only returns the flow cookie when its Path is the
+    public one; a Path of /api/v1/auth/google made every Google sign-in on the server fail."""
+    redirect = "https://indev.eko.in/eko-social-analytics/api/v1/auth/google/callback"
+    with TestClient(google_app(connection, db_url, fake, google_redirect_uri=redirect)) as c:
+        response = c.get(api("/auth/google/start"), params={"mode": "login"}, follow_redirects=False)
+        cookie = response.headers["set-cookie"]
+        assert "Path=/eko-social-analytics/api/v1/auth/google;" in cookie or cookie.endswith("Path=/eko-social-analytics/api/v1/auth/google")
+    with TestClient(google_app(connection, db_url, fake)) as c:  # local default stays /api/v1/auth/google
+        response = c.get(api("/auth/google/start"), params={"mode": "login"}, follow_redirects=False)
+        assert "Path=/api/v1/auth/google" in response.headers["set-cookie"]
