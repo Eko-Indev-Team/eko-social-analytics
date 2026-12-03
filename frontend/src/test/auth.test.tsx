@@ -102,7 +102,8 @@ describe('auth in api mode', () => {
     expect(await screen.findAllByText('Test Owner')).not.toHaveLength(0);
 
     await act(() => apiClient.post('/leads/lead-1/notes', { text: 'x' }).catch(() => undefined));
-    const [, init] = fetchMock.mock.calls.at(-1)!;
+    // Pages may poll in the background (e.g. the approvals badge), so pick the mutation itself.
+    const [, init] = fetchMock.mock.calls.filter(([url]) => String(url).includes('/leads/lead-1/notes')).at(-1)!;
     expect((init.headers as Record<string, string>)['X-CSRF-Token']).toBe('csrf-test-token');
     expect(init.credentials).toBe('include');
   });
