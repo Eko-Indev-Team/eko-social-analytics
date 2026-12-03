@@ -8,7 +8,10 @@
   other agents' pending actions, and proposes ``flag_content`` (an in-app notification with the findings) per item with
   a finding, plus ``block_action`` for a pending agent action with a blocking finding.
 
-No AI: the rules are deterministic (``compliance_rules.py``) and editable in this agent's settings (``rules``).
+The rules are deterministic (``compliance_rules.py``) and editable in this agent's settings (``rules``). AI (exception
+only, ``ai`` setting) is asked for a second opinion on *uncertain* sweep items — text with warnings but no block, i.e.
+neither a clean pass nor a clear block. Its opinion is shown as a warning on the flag; it never removes a finding and
+can never un-block a rule's block (items with a block are never sent to AI).
 """
 
 from __future__ import annotations
@@ -117,8 +120,9 @@ class ComplianceGuard(Agent):
     tools = ("flag_content", "block_action")
     default_schedule = "daily 02:00"
     default_limits = {"max_actions_per_run": 50, "dedupe_hours": 24 * 7, "action_ttl_hours": 72}
-    default_settings = {"rules": []}
+    default_settings = {"rules": [], "ai": True}
     implemented = True
+    ai_capable = True
     trigger_label = "Inline + nightly sweep"
     minutes_saved_per_action = 4.0
 
@@ -172,6 +176,9 @@ class ComplianceGuard(Agent):
                 payload={"title": f"Compliance: {item['label']} needs a fix" if blocks else f"Compliance warning: {item['label']}",
                          "body": f"{item['label']} — {summary}. Edit the text before it is published.", "href": item.get("href"),
                          "fixLabel": "Open", "findings": findings, "agentTitle": self.title}))
+            if not blocks:  # uncertain: warnings only — AI may give a second opinion (never for a block)
+                out[-1].ai_request = {"reason": "uncertain: warnings only", "text": item["text"][:1500], "channel": item.get("channel"),
+                                      "warnings": [f["label"] for f in findings]}
             if blocks and item["type"] == "agent_action":
                 out.append(ProposedAction(
                     kind="block_action", fingerprint=f"block:{item['id']}:{digest}", risk="low", confidence=0.9, target_type="agent_action",
@@ -179,6 +186,21 @@ class ComplianceGuard(Agent):
                     rationale=f"The pending action breaks a blocking rule ({blocks[0]['label']}); it would fail at execution anyway.",
                     payload={"title": f"Block {item['label']}", "actionId": item["id"], "findings": findings}))
         return out
+
+    def ai_assist(self, ai: Any, p: ProposedAction, snapshot: dict[str, Any]) -> None:
+        from app.ai.prompts import AGENT_SYSTEMS
+        from app.ai.schemas import ComplianceOpinion
+
+        req = p.ai_request or {}
+        out, model = ai.ask(system=AGENT_SYSTEMS["compliance"], schema=ComplianceOpinion,
+                            payload={"text": req["text"], "channel": req.get("channel"), "ruleWarnings": req.get("warnings")})
+        if out is None:
+            return
+        p.ai_model = model
+        p.evidence = [*(p.evidence or []), {
+            "label": f"Warning: AI second opinion ({model})", "value": f"{out.verdict} ({out.confidence:.0%}): {out.reason}",
+            "source": "agent ai", "severity": "warn"}]
+        p.payload = {**p.payload, "aiOpinion": {"verdict": out.verdict, "reason": out.reason, "confidence": out.confidence, "model": model}}
 
     def golden_cases(self) -> list[dict[str, Any]]:
         def item(text: str, **extra: Any) -> dict[str, Any]:

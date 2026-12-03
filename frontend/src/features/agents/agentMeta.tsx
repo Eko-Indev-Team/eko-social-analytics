@@ -58,6 +58,7 @@ export const LIMIT_LABELS: Record<string, string> = {
   max_messages_per_day: msg('Max messages per day'),
   max_budget_change_pct: msg('Max budget change per day (%)'),
   max_leads_per_day: msg('Leads followed up per day'),
+  aiDailyLimit: msg('AI calls per day (this agent)'),
 };
 
 /** "12 min ago" / "in 3 h" from an ISO timestamp. */

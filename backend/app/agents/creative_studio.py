@@ -14,7 +14,10 @@ report's results per ad give a cost per lead per angle. Angles that cost less ge
 with at least ``minResultsForAngle`` leads is the "winner". Proposals are ordered by that weight. No data → equal
 weights (the snapshot says so).
 
-No AI: ``ai_rewrite`` is a marked, unused hook.
+AI (exception only, ``ai`` setting): only when *every* template for a draft's language fails the guardrails or a blocking
+``compliance_guard`` rule. Then AI writes 2–3 variants; each must pass the same guardrails and compliance rules (failures
+are dropped). The first passing variant is proposed (the others are attached as alternatives); when none passes, or AI is
+off / limited / failing, a task asks the team to fix the template library.
 """
 
 from __future__ import annotations
@@ -80,8 +83,11 @@ _ESAF_RE = re.compile(r"esaf|बिना निवेश|zero investment|no inv
 _PLACEHOLDER_RE = re.compile(r"\{([a-z_]+)\}")
 
 
-def ai_rewrite(text: str) -> str:  # optional, off: owner said no AI for now (never called)
-    return text
+def compliance_blocks(t: dict[str, Any], rules: list[dict[str, Any]] | None) -> list[str]:
+    from .compliance_rules import check_content, effective_rules
+
+    text = "\n".join(str(t.get(k) or "") for k in ("headline", "primaryText", "description"))
+    return [f["label"] for f in check_content(text, {"channel": "ad"}, effective_rules(rules)) if f["severity"] == "block"]
 
 
 def angles_of(text: str) -> list[str]:
@@ -156,8 +162,9 @@ class CreativeStudio(Agent):
     tools = ("add_draft_variant",)
     default_schedule = "weekly thu 10:00"
     default_limits = {"max_actions_per_run": 20, "dedupe_hours": 24 * 7}
-    default_settings = {**DEFAULT_SETTINGS, "templates": [dict(t) for t in DEFAULT_TEMPLATES]}
+    default_settings = {**DEFAULT_SETTINGS, "templates": [dict(t) for t in DEFAULT_TEMPLATES], "ai": True}
     implemented = True
+    ai_capable = True
     trigger_label = "Weekly + on ad fatigue"
     minutes_saved_per_action = 10.0
 
@@ -176,6 +183,7 @@ class CreativeStudio(Agent):
                 continue
             copy = d.copy or {}
             drafts.append({"draftId": d.id, "campaignId": c.id, "campaignName": c.name, "campaignStatus": getattr(c.status, "value", c.status),
+                           "isDemo": bool(c.is_demo),
                            "metaCampaignId": (d.meta_ids or {}).get("campaign_id"), "mode": d.mode, "language": (d.brief or {}).get("language") or "hindi",
                            "angle": copy.get("angle"), "districts": list((d.targeting or {}).get("districts") or [])[:5],
                            "headline": copy.get("headline"), "primaryText": copy.get("primary_text"),
@@ -208,7 +216,11 @@ class CreativeStudio(Agent):
             cid = str((a.payload or {}).get("campaignId") or "")
             if cid:
                 fatigued[cid] = (a.payload or {}).get("title") or "Ad fatigue"
-        return {"observedAt": now.isoformat(), "settings": cfg, "drafts": drafts,
+        from app.models import Agent as AgentRow
+
+        guard = db.scalar(select(AgentRow).where(AgentRow.key == "compliance_guard"))
+        saved_rules = (guard.settings or {}).get("rules") if guard is not None else None
+        return {"observedAt": now.isoformat(), "settings": cfg, "drafts": drafts, "complianceRules": saved_rules if isinstance(saved_rules, list) else [],
                 "angleStats": {k: {**v, "spend": round(v["spend"], 2)} for k, v in angle_stats.items()}, "fatiguedCampaigns": fatigued,
                 "notes": notes}
 
@@ -226,7 +238,9 @@ class CreativeStudio(Agent):
         cfg = effective_settings(snapshot.get("settings"))
         stats = snapshot.get("angleStats") or {}
         weights, winner = self.weights(stats, cfg["minResultsForAngle"])
-        templates = [t for t in clean_templates(cfg["templates"]) if not template_problems(t)]
+        rules = snapshot.get("complianceRules") or None
+        written = clean_templates(cfg["templates"])
+        templates = [t for t in written if not template_problems(t) and not compliance_blocks(t, rules)]
         fatigued = snapshot.get("fatiguedCampaigns") or {}
         per = max(1, int(cfg["variantsPerDraft"]))
         out: list[ProposedAction] = []
@@ -238,6 +252,22 @@ class CreativeStudio(Agent):
                        and (district or "{district}" not in f"{t['headline']} {t['primaryText']} {t['description']}")]
             # Prefer angles the draft does not use yet, then the learned weight.
             current = set(a for a in d.get("variantAngles") or [] if a)
+            if not any(t["language"] == language for t in templates):
+                # Every template for this language fails the guardrails or compliance: a task, which AI may replace.
+                failing = [t["id"] for t in written if t["language"] == language]
+                reason = "every template fails the guardrails or compliance" if failing else "no template for this language"
+                out.append(ProposedAction(
+                    kind="create_task", fingerprint=f"variant_task:{d['draftId']}:{language}", risk="low", confidence=0.6,
+                    target_type="ads_studio_draft", target_id=d["draftId"],
+                    rationale=f"No usable {language} template for \"{d.get('campaignName')}\" ({reason}), so no variant can be proposed from the library.",
+                    evidence=[_ev("Campaign", d.get("campaignName"), "campaigns"), _ev("Failing templates", ", ".join(failing) or "—", "creative_studio settings")],
+                    payload={"title": f"Ad copy templates needed for \"{d.get('campaignName')}\"", "href": "/agents", "agentTitle": self.title,
+                             "body": f"Every {language} ad copy template fails the Ad Studio guardrails or the compliance rules ({reason}). "
+                                     "Fix the template library in the Creative studio settings."},
+                    ai_request={"reason": reason, "draft": d, "language": language, "rules": rules,
+                                "angle": d.get("angle") if d.get("angle") in ANGLES else "trust_sbi", "district": (d.get("districts") or [None])[0]},
+                ))
+                continue
             options.sort(key=lambda t: (t["angle"] in current, -weights.get(t["angle"], 1.0), t["id"]))
             seen_angles: set[str] = set()
             picked = []
@@ -274,6 +304,43 @@ class CreativeStudio(Agent):
                              "templateId": t["id"], "headline": headline, "primaryText": primary, "description": desc, "ctaText": t["ctaText"]},
                 ))
         return out
+
+    # ------------------------------------------------------------------------------------------ AI fallback
+    def ai_assist(self, ai: Any, p: ProposedAction, snapshot: dict[str, Any]) -> None:
+        import hashlib
+
+        from app.ai.prompts import AGENT_SYSTEMS
+        from app.ai.schemas import CopyVariants
+
+        req = p.ai_request or {}
+        d, language = req["draft"], req["language"]
+        cta = rules.APPROVED_CTAS[0]
+        out, model = ai.ask(system=AGENT_SYSTEMS["ad_copy"], schema=CopyVariants, demo=bool(d.get("isDemo")),
+                            payload={"language": language, "angle": ANGLE_LABELS.get(req["angle"], req["angle"]), "district": req.get("district"),
+                                     "currentHeadline": d.get("headline"), "ctaText": cta})
+        if out is None:
+            return
+        passing = []
+        for v in out.variants:
+            t = {"id": "ai", "angle": req["angle"], "language": language, "headline": v.headline, "primaryText": v.primaryText,
+                 "description": v.description, "ctaText": cta}
+            if not template_problems(t) and not compliance_blocks(t, req.get("rules")):
+                passing.append(t)
+        if not passing:
+            ai.note("AI ad copy failed the guardrails or compliance, used template")
+            return
+        first = passing[0]
+        digest = hashlib.sha256(f"{first['headline']}|{first['primaryText']}".encode()).hexdigest()[:10]
+        p.ai_model = model
+        p.kind, p.fingerprint, p.risk, p.confidence = "add_draft_variant", f"variant:{d['draftId']}:ai-{digest}", "low", 0.5
+        p.rationale = (f"No template could be used ({req['reason']}), so AI wrote {len(out.variants)} variant(s); {len(passing)} passed the Ad Studio "
+                       "guardrails and compliance rules. It is stored on the draft for an A/B test, not published.")
+        p.evidence = [_ev("Campaign", d.get("campaignName"), "campaigns"), _ev("Current headline", d.get("headline") or "—", "ads_studio_drafts"),
+                      _ev("AI variants passing / written", f"{len(passing)} / {len(out.variants)}", f"agent ai · {model}")]
+        p.payload = {"title": f"New AI-assisted variant for \"{d.get('campaignName')}\"", "draftId": d["draftId"], "campaignId": d.get("campaignId"),
+                     "campaignName": d.get("campaignName"), "angle": req["angle"], "language": language, "templateId": f"ai-{digest}",
+                     "headline": first["headline"], "primaryText": first["primaryText"], "description": first["description"], "ctaText": cta,
+                     "aiAlternatives": [{k: t[k] for k in ("headline", "primaryText", "description")} for t in passing[1:]]}
 
     # -------------------------------------------------------------------------------------------- golden set
     def golden_cases(self) -> list[dict[str, Any]]:

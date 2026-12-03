@@ -134,13 +134,25 @@ function demoMetrics(days: number): AgentMetrics {
     editDistanceTrend: [...byDay.entries()].map(([date, ds]) => ({ date, avgEditDistance: ds.reduce((s, d) => s + d, 0) / ds.length, decisions: ds.length })),
     agents: rows,
     lastEval: demoEval,
+    // Demo mode never calls AI: the usage card shows AI as not configured.
+    ai: {
+      provider: null, model: null, configured: false, callsToday: 0, callsThisHour: 0, cacheHitsToday: 0, dailyLimit: 200, hourlyLimit: 20,
+      inputTokensToday: 0, outputTokensToday: 0, equivalentCostUsdToday: 0, agents: [],
+    },
   };
 }
+
+/** Agents with an AI fallback (backend ``ai_capable``); in demo mode AI is never configured, so it is shown as off. */
+const AI_CAPABLE = new Set(['engagement_responder', 'lead_followup', 'compliance_guard', 'content_scheduler', 'creative_studio', 'ops_watchdog']);
+const demoAi = (key: string) => ({
+  capable: AI_CAPABLE.has(key), enabled: false, configured: false, model: null, callsToday: 0, cacheHitsToday: 0, dailyLimit: AI_CAPABLE.has(key) ? 20 : 0,
+});
 
 let demoEval: AgentEvalRun | null = null;
 
 export const agentsService = {
-  list: () => fromSource<AgentInfo[]>(() => agents.map((a) => ({ ...a, metrics7d: { ...a.metrics7d, ...demoMetricsRow(a.key) } })), '/agents'),
+  list: () =>
+    fromSource<AgentInfo[]>(() => agents.map((a) => ({ ...a, ai: a.ai ?? demoAi(a.key), metrics7d: { ...a.metrics7d, ...demoMetricsRow(a.key) } })), '/agents'),
 
   inbox: (status = 'proposed', agent?: string) => {
     const params = new URLSearchParams({ status });

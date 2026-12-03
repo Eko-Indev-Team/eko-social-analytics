@@ -131,8 +131,34 @@ approval**. An Owner can lift that per tool once the metrics justify it (accepta
 3. **Phase 2:** Meta webhooks (lead, comment and message events instead of polling), WhatsApp channel, Google Sheets
    tracker, prompt-patch review, and a per-agent promotion to L2/L3 after the metrics are in.
 
+## 4a. AI: only for exceptions, through the owner's Claude subscription (owner decisions, 2026-12-03)
+
+The owner wants this free, with no API key. NADIA uses the **Claude Code CLI** (`AI_PROVIDER=claude_cli`).
+- **Laptop:** the CLI bundled with the desktop app, found automatically.
+- **Server:** a small host bridge (`deploy/claude-bridge/`) running as user `mansi`.
+
+The owner's own Claude Code work and DISHA use the same subscription, so its **5-hour usage limit is shared**. NADIA is built to be frugal:
+- **Rules and templates do the regular work.** An agent asks AI only when its rules cannot handle a case:
+  - `engagement_responder`: intent unknown, low confidence, or another script.
+  - `lead_followup`: a free-text answer the rules cannot read.
+  - `compliance_guard`: text that is neither a clear pass nor a clear block (AI adds a warning and never un-blocks).
+  - `content_scheduler`: no caption template fits.
+  - `creative_studio`: every template fails the guardrails.
+  - `ops_watchdog`: off by default; it can explain an unknown error code.
+- **Never AI:** `reporter`, `ads_watchdog`, `campaign_planner` and `funnel_roi`.
+- **Model:** Haiku by default (`AI_MODEL=claude-haiku-5-5`, lightest on the limit). It can be switched to `claude-sonnet-4-6` globally or per agent (`aiModel`).
+- **Limits:**
+  - One call at a time (`AI_CLI_MAX_CONCURRENCY=1`).
+  - `AI_HOURLY_CALL_LIMIT=20`, `AI_DAILY_CALL_LIMIT=200`, and a per-agent `aiDailyLimit` of 20.
+  - Answers are cached for 7 days.
+  - When a limit is hit, or the subscription reports its usage limit, the agent falls back to its template and says so. It never retries in a loop.
+- **Privacy and control:**
+  - Phone numbers, emails and Aadhaar-like numbers are masked before sending, and no tools or MCP servers are given to the model.
+  - AI output still goes through `compliance_guard` and approval.
+  - Each action shows "AI-assisted (model)" or "Template", plus the reason AI was asked.
+
 ## 5. What only the owner can provide
-- **AI:** `AI_PROVIDER=anthropic` and an API key, plus a monthly budget (`AI_MONTHLY_BUDGET_USD`).
+- **AI:** see 4a. On the laptop, set `AI_PROVIDER=claude_cli` in `backend/.env`. On the server, install the bridge as `mansi` and set `AI_CLI_BRIDGE_URL` and `AI_CLI_BRIDGE_TOKEN`.
 - **WhatsApp Business:** Cloud API phone number ID and token, or access to AutoGMap's WhatsApp sender, plus the
   approved message templates for follow-ups outside 24 h.
 - **Meta permissions:** `instagram_manage_messages` and `pages_messaging` (DMs), `ads_management` (pause and budget),

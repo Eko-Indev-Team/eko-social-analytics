@@ -98,6 +98,78 @@ export default function AgentsMetricsPage() {
               )}
             </Card>
 
+            {m.ai && (
+              <Card className="p-4" data-testid="agents-ai-usage">
+                <CardHeader
+                  title={t('AI usage')}
+                  subtitle={
+                    m.ai.configured
+                      ? t('AI is only asked when the rules of an agent cannot handle a case. Model: {model}', { model: m.ai.model ?? '—' })
+                      : t('AI is not configured on this server: agents use their templates and rules only.')
+                  }
+                />
+                <dl className="grid gap-2 grid-cols-2 sm:grid-cols-4 mt-3 text-[0.8125rem]">
+                  <div className="rounded-lg bg-surface-card-subtle border border-border-strong px-3 py-2">
+                    <dt className="text-text-tertiary">{t('AI calls today')}</dt>
+                    <dd className="font-semibold text-text-primary tnum">
+                      {m.ai.callsToday}
+                      {m.ai.dailyLimit ? ` / ${m.ai.dailyLimit}` : ''}
+                    </dd>
+                  </div>
+                  <div className="rounded-lg bg-surface-card-subtle border border-border-strong px-3 py-2">
+                    <dt className="text-text-tertiary">{t('AI calls this hour')}</dt>
+                    <dd className="font-semibold text-text-primary tnum">
+                      {m.ai.callsThisHour}
+                      {m.ai.hourlyLimit ? ` / ${m.ai.hourlyLimit}` : ''}
+                    </dd>
+                  </div>
+                  <div className="rounded-lg bg-surface-card-subtle border border-border-strong px-3 py-2">
+                    <dt className="text-text-tertiary">{t('Cache hits today')}</dt>
+                    <dd className="font-semibold text-text-primary tnum">{m.ai.cacheHitsToday}</dd>
+                  </div>
+                  <div className="rounded-lg bg-surface-card-subtle border border-border-strong px-3 py-2">
+                    <dt className="text-text-tertiary">{t('Tokens today (in / out)')}</dt>
+                    <dd className="font-semibold text-text-primary tnum">
+                      {m.ai.inputTokensToday} / {m.ai.outputTokensToday}
+                    </dd>
+                  </div>
+                </dl>
+                <p className="mt-2 text-[0.75rem] text-text-tertiary">
+                  {t('Equivalent cost today: ${cost} (list-price equivalent; the subscription is not billed per call).', {
+                    cost: m.ai.equivalentCostUsdToday.toFixed(4),
+                  })}
+                </p>
+                {m.ai.agents.length === 0 ? (
+                  <p className="mt-3 text-body-sm text-text-tertiary">{t('No agent needed AI in this period.')}</p>
+                ) : (
+                  <div className="overflow-x-auto mt-3">
+                    <table className="w-full text-left border-collapse text-body-sm min-w-[560px]">
+                      <thead>
+                        <tr>
+                          <th className="py-2 px-3">{t('Agent')}</th>
+                          <th className="py-2 px-3 text-right">{t('AI needed')}</th>
+                          <th className="py-2 px-3 text-right">{t('AI used')}</th>
+                          <th className="py-2 px-3 text-right">{t('From cache')}</th>
+                          <th className="py-2 px-3 text-right">{t('Template instead')}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border-subtle">
+                        {m.ai.agents.map((a) => (
+                          <tr key={a.key}>
+                            <td className="py-2 px-3 font-semibold text-text-primary">{t(a.title)}</td>
+                            <td className="py-2 px-3 text-right tnum">{a.aiNeeded}</td>
+                            <td className="py-2 px-3 text-right tnum">{a.aiUsed}</td>
+                            <td className="py-2 px-3 text-right tnum">{a.aiCacheHits}</td>
+                            <td className="py-2 px-3 text-right tnum">{a.aiFallback}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </Card>
+            )}
+
             <div className="grid gap-4 lg:grid-cols-2">
               <Card className="p-4">
                 <CardHeader title={t('Edit distance trend')} subtitle={t('Average per day for approved actions')} />

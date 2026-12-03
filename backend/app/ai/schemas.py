@@ -64,3 +64,46 @@ class LeadSummary(_Strict):
 def json_schema(model: type[BaseModel]) -> dict:
     """JSON schema sent to providers (Pydantic's schema; validation is always repeated locally)."""
     return model.model_json_schema()
+
+
+# ------------------------------------------------------------------------- agent exceptions
+# Small shapes for the agents' AI fallback (only called when the rules cannot handle a case).
+AgentIntent = Literal["application", "eligibility", "product", "location", "positive_feedback", "complaint", "spam", "unknown"]
+
+
+class ReplyDraft(_Strict):
+    reply: str = Field(min_length=1, max_length=600, description="Reply in the comment's own language; keep {name} where the template has it.")
+    intent: AgentIntent
+    confidence: float = Field(ge=0, le=1)
+
+
+class LeadFields(_Strict):
+    pincode: str | None = Field(default=None, pattern=r"^[1-9][0-9]{5}$", description="6-digit Indian PIN code, or null when not readable.")
+    educationLevel: str | None = Field(default=None, max_length=40)
+    educationAtLeast12th: bool | None = None
+    canInvest: bool | None = None
+    confidence: float = Field(ge=0, le=1)
+
+
+class ComplianceOpinion(_Strict):
+    verdict: Literal["ok", "concern"]
+    reason: str = Field(min_length=3, max_length=240)
+    confidence: float = Field(ge=0, le=1)
+
+
+class CaptionDraft(_Strict):
+    caption: str = Field(min_length=20, max_length=1200)
+
+
+class CopyVariant(_Strict):
+    headline: str = Field(min_length=3, max_length=60)
+    primaryText: str = Field(min_length=10, max_length=250)
+    description: str = Field(min_length=3, max_length=60)
+
+
+class CopyVariants(_Strict):
+    variants: list[CopyVariant] = Field(min_length=1, max_length=3)
+
+
+class ErrorExplanation(_Strict):
+    explanation: str = Field(min_length=10, max_length=300)

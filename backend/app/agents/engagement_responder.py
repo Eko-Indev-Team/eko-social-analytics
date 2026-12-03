@@ -23,6 +23,11 @@ Per comment it plans:
 
 Never twice: a comment that already has a reply from the account/Page, or any open/done action of this agent, is skipped;
 replies stop at ``daily_reply_cap`` per IST day.
+
+AI (exception only, ``ai`` setting): when the rules cannot handle a comment — no intent found, confidence below
+``min_confidence``, or a language other than Hindi / Hinglish / English — the task for a person is planned as usual and
+AI drafts a reply and intent. A confident, answerable AI result becomes the reply (still approval-only, still checked by
+``compliance_guard``); a low-confidence one stays a task with the AI draft. Complaints never go to AI.
 """
 
 from __future__ import annotations
@@ -39,7 +44,7 @@ from app.services.common import IST
 
 from . import tools_engagement as tools  # registers the tools
 from .base import Agent, AgentContext, ProposedAction
-from .compliance_rules import detect_language, hinglish_markers
+from .compliance_rules import check_content, detect_language, hinglish_markers, workspace_rules
 
 INTENTS = ("application", "eligibility", "product", "location", "positive_feedback", "complaint", "spam")
 LANGS = ("en", "hi", "hinglish")
@@ -120,6 +125,19 @@ DEFAULT_SETTINGS: dict[str, Any] = {"daily_reply_cap": tools.DEFAULT_DAILY_REPLY
                                     "templates": DEFAULT_TEMPLATES}
 
 
+REPLYABLE = ("application", "eligibility", "product", "location", "positive_feedback")
+# Letters of scripts other than Latin and Devanagari (Bengali, Gurmukhi, Gujarati, Odia, Tamil, Telugu, Kannada,
+# Malayalam, Thai…, Arabic/Urdu, Cyrillic, CJK): the templates cannot answer those comments in their own language.
+_OTHER_SCRIPT = re.compile(r"[\u0600-\u06ff\u0980-\u0dff\u0e00-\u0fff\u0400-\u04ff\u4e00-\u9fff]")
+_LETTER = re.compile(r"[a-zA-Z\u0900-\u097f]")
+
+
+def unsupported_language(text: str | None) -> bool:
+    """True when most letters are in a script the templates do not cover (not Hindi, Hinglish or English)."""
+    other = len(_OTHER_SCRIPT.findall(text or ""))
+    return other > 0 and other >= len(_LETTER.findall(text or ""))
+
+
 # ------------------------------------------------------------------------------------------------ helpers
 def _iso(value: datetime | None) -> str | None:
     return value.isoformat() if value else None
@@ -177,8 +195,9 @@ class EngagementResponder(Agent):
     tools = ("reply_instagram_comment", "reply_facebook_comment", "hide_comment", "convert_to_lead", "create_task")
     default_schedule = "every 15m"
     default_limits = {"max_actions_per_run": 30, "daily_action_cap": 200, "dedupe_hours": 24 * 30, "action_ttl_hours": 48}
-    default_settings = DEFAULT_SETTINGS
+    default_settings = {**DEFAULT_SETTINGS, "ai": True}
     implemented = True
+    ai_capable = True
     trigger_label = "New comment + every 15 min"
     minutes_saved_per_action = 3.0
 
@@ -282,7 +301,7 @@ class EngagementResponder(Agent):
         templates = merged_settings({"templates": snapshot.get("templates") or {}})["templates"]
         min_conf = float(cfg.get("min_confidence") if cfg.get("min_confidence") is not None else 0.6)
         cap = int(cfg.get("daily_reply_cap") if cfg.get("daily_reply_cap") is not None else tools.DEFAULT_DAILY_REPLY_CAP)
-        budget = max(0, cap - int(snapshot.get("repliesToday") or 0))
+        budget = {"left": max(0, cap - int(snapshot.get("repliesToday") or 0))}  # shared with ai_assist
         handled = set(snapshot.get("handledTargetIds") or [])
         out: list[ProposedAction] = []
 
@@ -333,15 +352,27 @@ class EngagementResponder(Agent):
                                                     "originalComment": original}, **common))
                 continue
 
-            # 2. Complaints, unclear and low-confidence comments → a person.
-            if intent in ("complaint", "unknown") or conf < min_conf:
+            # 2. Complaints, unclear, low-confidence and other-language comments → a person (AI may draft, see ai_assist).
+            unsupported = unsupported_language(text)
+            if intent in ("complaint", "unknown") or conf < min_conf or unsupported:
                 reason = ("a complaint" if intent == "complaint" else "unclear (no stored classification or keyword matched)" if intent == "unknown"
+                          else "in a language the reply templates do not cover" if unsupported
                           else f"classified as {INTENT_LABELS[intent]} with low confidence ({conf:.0%} < {min_conf:.0%})")
                 body = f"{who} on {where} wrote: \"{text[:400]}\"\n\nThis is {reason}, so a person should answer."
                 if draft:
                     body += f"\n\nSuggested reply ({template_key}): {draft}"
                 task(f"Answer {who} on {where}", body, f"The comment is {reason}; complaints and unclear cases always go to a person, never an automatic reply.",
                      f"task:{platform}:{item['id']}", conf)
+                if intent != "complaint":
+                    ai_reason = ("intent unknown" if intent == "unknown" else "language not Hindi, Hinglish or English" if unsupported
+                                 else f"low confidence ({conf:.0%} < {min_conf:.0%})")
+                    reply_lang = lang if not unsupported else "en"
+                    out[-1].ai_request = {
+                        "reason": ai_reason, "text": text, "author": author, "who": who, "where": where, "platform": platform,
+                        "languageHint": "other (reply in that language if you can, else simple English)" if unsupported else lang,
+                        "templates": {i: templates[i][reply_lang] for i in REPLYABLE if i in templates},
+                        "canReply": bool(item.get("canReply")), "canConvert": bool(item.get("canConvert")), "minConfidence": min_conf,
+                        "budget": budget, "cap": cap, "original": original, "evidence": evidence, "lang": lang}
                 continue
 
             # 3. Applicants → lead (Comments Intelligence rows with a campaign).
@@ -359,20 +390,20 @@ class EngagementResponder(Agent):
                 continue  # no public reply possible for these rows; nothing else to do
 
             # 4. Reply (Instagram / Facebook) — or a task with the draft when replying is not possible.
-            if not item.get("canReply") or budget <= 0:
+            if not item.get("canReply") or budget["left"] <= 0:
                 why = item.get("replyBlockedReason") if not item.get("canReply") else f"the daily reply cap ({cap}) is reached"
                 task(f"Reply to {who} on {where}",
                      f"{who} wrote: \"{text[:400]}\"\n\nNADIA cannot reply itself ({why}). Suggested reply ({template_key}):\n{draft}",
                      f"Drafted a {INTENT_LABELS[intent]} reply, but {why}; a person can post it.", f"task:{platform}:{item['id']}", conf)
                 continue
-            budget -= 1
+            budget["left"] -= 1
             kind = "reply_instagram_comment" if platform == "instagram" else "reply_facebook_comment"
             out.append(ProposedAction(
                 kind=kind, fingerprint=f"reply:{platform}:{item['id']}", risk="medium", confidence=conf,
                 rationale=(f"{who} asked a {INTENT_LABELS[intent]} on {where} ({how}). The reply is the '{template_key}' FAQ template, "
                            f"in the comment's language. Public replies always wait for approval."),
                 evidence=[*evidence, _ev("Template used", template_key, "agent settings · templates"),
-                          _ev("Replies today", f"{cap - budget} of {cap}", "agent_actions")],
+                          _ev("Replies today", f"{cap - budget['left']} of {cap}", "agent_actions")],
                 payload={"title": f"Reply to {who} on {where}", "message": draft, "platform": platform, "commentId": item["id"],
                          "intent": intent, "language": lang, "template": template_key, "audienceLanguage": lang, "originalComment": original},
                 **common))
@@ -383,8 +414,48 @@ class EngagementResponder(Agent):
                      f"task_lead:{platform}:{item['id']}", conf)
         return out
 
-    def ai_rewrite(self, text: str) -> str:  # optional, off: owner said no AI for now (never called)
-        return text
+    # ------------------------------------------------------------------------------------------ AI fallback
+    def ai_assist(self, ai: Any, p: ProposedAction, snapshot: dict[str, Any]) -> None:
+        from app.ai.prompts import AGENT_SYSTEMS
+        from app.ai.schemas import ReplyDraft
+
+        req = p.ai_request or {}
+        out, model = ai.ask(system=AGENT_SYSTEMS["reply"], schema=ReplyDraft,
+                            payload={"comment": req["text"][:600], "languageHint": req["languageHint"], "faqTemplates": req["templates"]})
+        if out is None:
+            return
+        reply = render(out.reply, name=req.get("author"))
+        if any(f["severity"] == "block" for f in check_content(reply, {"channel": "public_reply"}, workspace_rules(ai.db))):
+            ai.note("AI reply failed compliance, used template")
+            return
+        p.ai_model = model
+        platform, who, where = req["platform"], req["who"], req["where"]
+        ai_ev = [_ev("AI intent", f"{INTENT_LABELS.get(out.intent, out.intent)} ({out.confidence:.0%})", f"agent ai · {model}"),
+                 _ev("AI draft reply", reply, f"agent ai · {model}")]
+        confident = out.intent in REPLYABLE and out.confidence >= float(req["minConfidence"])
+        budget = req["budget"]
+        if confident and platform in ("instagram", "facebook") and req["canReply"] and budget["left"] > 0:
+            budget["left"] -= 1
+            p.kind = "reply_instagram_comment" if platform == "instagram" else "reply_facebook_comment"
+            p.fingerprint, p.risk, p.confidence = f"reply:{platform}:{p.target_id}", "medium", round(out.confidence, 2)
+            p.rationale = (f"The rules could not handle this comment ({req['reason']}), so AI drafted the reply: "
+                           f"{INTENT_LABELS.get(out.intent, out.intent)} with {out.confidence:.0%} confidence. Public replies always wait for approval.")
+            p.evidence = [*req["evidence"], *ai_ev, _ev("Replies today", f"{req['cap'] - budget['left']} of {req['cap']}", "agent_actions")]
+            p.payload = {"title": f"Reply to {who} on {where}", "message": reply, "platform": platform, "commentId": p.target_id,
+                         "intent": out.intent, "language": req["lang"], "template": None, "audienceLanguage": req["lang"],
+                         "originalComment": req["original"]}
+            return
+        if confident and platform == "nadia" and out.intent == "application" and req["canConvert"]:
+            p.kind, p.fingerprint, p.confidence = "convert_to_lead", f"lead:{p.target_id}", round(out.confidence, 2)
+            p.rationale = f"The rules could not handle this comment ({req['reason']}); AI reads it as an application ({out.confidence:.0%})."
+            p.evidence = [*req["evidence"], *ai_ev]
+            p.payload = {"title": f"Turn {who} into a lead", "commentId": p.target_id, "originalComment": req["original"]}
+            return
+        # Low confidence (or nothing to answer publicly): the task stays, with the AI draft for the person.
+        p.evidence = [*(p.evidence or []), *ai_ev]
+        p.payload = {**p.payload, "draftReply": reply,
+                     "body": (f"{p.payload.get('body') or ''}\n\nAI draft ({model}, {out.confidence:.0%} confident, intent "
+                              f"{INTENT_LABELS.get(out.intent, out.intent)}): {reply}").strip()}
 
     # --------------------------------------------------------------------------------------------- golden set
     def golden_cases(self) -> list[dict[str, Any]]:

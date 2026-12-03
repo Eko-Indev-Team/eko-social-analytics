@@ -30,6 +30,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.core.tenancy import active_workspace, bind_workspace
+from app.ai.agent_ai import AgentAI
 from app.models import ActivityActor, Agent as AgentRow, AgentAction, AgentRun, Workspace
 from app.services.audit import record_activity
 from app.services.common import IST, utcnow
@@ -212,8 +213,18 @@ def _process(db: Session, settings: Settings, run: AgentRun, now: datetime) -> N
         _finish(run, "skipped_not_configured", error="not_implemented_yet", now=now)
         return
 
-    decisions, counts = apply_proposals(db, settings, ctx, agent, row, proposals, limits, now)
-    run.context_snapshot = {**snapshot, "harness": {**harness, "decisions": decisions}}
+    ai = AgentAI.for_run(ctx, agent) if agent.ai_capable else None
+    try:
+        decisions, counts = apply_proposals(db, settings, ctx, agent, row, proposals, limits, now, snapshot=snapshot, ai=ai)
+    finally:
+        if ai is not None:
+            ai.close()
+    notes = list(snapshot.get("notes") or [])
+    if ai is not None:
+        harness["ai"] = ai.summary()
+        notes += [n for n in ai.notes if n not in notes]
+        counts.update({k: v for k, v in ai.stats.items() if v})
+    run.context_snapshot = {**snapshot, **({"notes": notes} if notes else {}), "harness": {**harness, "decisions": decisions}}
     run.counts = counts
     row.last_run_at = now
     _finish(run, "succeeded", now=now)
@@ -225,7 +236,8 @@ def _process(db: Session, settings: Settings, run: AgentRun, now: datetime) -> N
 
 
 def apply_proposals(db: Session, settings: Settings, ctx: AgentContext, agent: Agent, row: AgentRow, proposals: list[ProposedAction],
-                    limits: dict[str, Any], now: datetime) -> tuple[list[dict[str, Any]], dict[str, int]]:
+                    limits: dict[str, Any], now: datetime, *, snapshot: dict[str, Any] | None = None,
+                    ai: AgentAI | None = None) -> tuple[list[dict[str, Any]], dict[str, int]]:
     counts = {"planned": len(proposals), "proposed": 0, "autoExecuted": 0, "deduplicated": 0, "overLimit": 0, "failed": 0}
     decisions: list[dict[str, Any]] = []
     dedupe_since = now - timedelta(hours=float(limits.get("dedupe_hours") or 0))
@@ -249,6 +261,13 @@ def apply_proposals(db: Session, settings: Settings, ctx: AgentContext, agent: A
             decisions.append({**entry, "outcome": "over_limit"})
             counts["overLimit"] += 1
             continue
+        if ai is not None:
+            _ai_step(ai, agent, p, snapshot or {})
+            if not has_tool(p.kind):
+                decisions.append({**entry, "outcome": "unknown_tool"})
+                counts["failed"] += 1
+                continue
+            entry["kind"] = p.kind
         tool = get_tool(p.kind)
         if tool.content_fields:  # compliance_guard inline check: findings show as evidence on the Inbox card
             from .compliance_rules import proposal_evidence
@@ -279,6 +298,24 @@ def apply_proposals(db: Session, settings: Settings, ctx: AgentContext, agent: A
             outcome = "suggested" if mode == "suggest" else "awaiting_approval"
         decisions.append({**entry, "outcome": outcome, "actionId": action.id})
     return decisions, counts
+
+
+def _ai_step(ai: AgentAI, agent: Agent, p: ProposedAction, snapshot: dict[str, Any]) -> None:
+    """AI only for the cases the rules could not handle (``ai_request``); every action is marked AI-assisted or Template."""
+    request = p.ai_request
+    if request:
+        try:
+            agent.ai_assist(ai, p, snapshot)
+        except Exception:  # noqa: BLE001 — a broken AI step must never cost the action: the template stays
+            logger.exception("AI step of %s failed", agent.key)
+            ai.note("AI step failed, used template")
+        p.evidence = [*(p.evidence or []), {"label": "AI reason", "value": str(request.get("reason") or "rules could not decide"),
+                                            "source": "agent ai", "aiReason": str(request.get("reason") or "")}]
+    written = f"AI-assisted ({p.ai_model})" if p.ai_model else "Template"
+    p.evidence = [*(p.evidence or []), {"label": "Written by", "value": written, "source": "agent ai"}]
+    if request:
+        p.payload = {**(p.payload or {}), "aiReason": str(request.get("reason") or ""), "writtenBy": "ai" if p.ai_model else "template",
+                     **({"aiModel": p.ai_model} if p.ai_model else {})}
 
 
 # ------------------------------------------------------------------------------------------------ actions

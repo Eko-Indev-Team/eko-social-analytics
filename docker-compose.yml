@@ -92,6 +92,7 @@ services:
 
   api:
     <<: *backend
+    extra_hosts: ["host.docker.internal:host-gateway"]   # AI_CLI_BRIDGE_URL=http://host.docker.internal:8765 (deploy/claude-bridge)
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -103,6 +104,7 @@ services:
 
   worker:
     <<: *backend
+    extra_hosts: ["host.docker.internal:host-gateway"]
     command: ["sh", "-c", "exec celery -A app.worker.celery_app worker --loglevel=INFO --concurrency=$${INSTAGRAM_WORKER_CONCURRENCY:-2} --hostname=worker@%h"]
     healthcheck:
       test: ["CMD-SHELL", "celery -A app.worker.celery_app inspect ping -d worker@$$HOSTNAME --timeout 10 | grep -q pong"]

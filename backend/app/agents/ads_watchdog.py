@@ -227,7 +227,7 @@ class AdsWatchdog(Agent):
         for a in ads:
             if a["status"] != "ACTIVE" or a["impressions"] < cfg["minImpressionsForCtr"]:
                 continue
-            reasons, ev = [], []
+            reasons: list[str] = []
             frequency = a["impressions"] / a["reach"] if a["reach"] else None
             if frequency is not None and frequency > cfg["frequencyMax"]:
                 reasons.append(f"frequency {frequency:.1f} is above {cfg['frequencyMax']:g}")

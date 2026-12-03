@@ -9,6 +9,11 @@ An agent is three steps:
 * ``execute(ctx, action, payload)`` performs one approved action through a registered **tool** (``app.agents.tools``).
 
 Agents never make numbers up: when a source is missing the runner skips the run with ``skipped_not_configured``.
+
+AI is an **exception handler only**: ``plan`` always produces the rule/template result. When a rule cannot handle a
+case, ``plan`` sets ``ai_request`` (``{"reason": ..., ...context}``) on that proposal; for proposals that survive dedupe
+and limits the runner then calls ``ai_assist`` (``app.ai.agent_ai.AgentAI``), which may improve the proposal or leave the
+template in place (AI off, limit reached, error, or output that fails the guardrails/compliance).
 """
 
 from __future__ import annotations
@@ -36,6 +41,10 @@ BASE_LIMITS: dict[str, Any] = {
 }
 
 
+# AI-capable agents: AI calls per IST day for this agent (on top of the workspace's hourly / daily limits).
+AI_LIMITS: dict[str, Any] = {"aiDailyLimit": 20}
+
+
 class NotImplementedYet(Exception):
     """``plan`` of an agent that is defined (Phase 1+) but not built yet."""
 
@@ -52,6 +61,9 @@ class ProposedAction:
     target_id: str | None = None
     fingerprint: str | None = None   # same issue → same fingerprint (dedupe)
     expires_in: timedelta | None = None
+    # Set by ``plan`` only when the rules cannot handle the case: {"reason": "intent unknown", ...context}. Never stored.
+    ai_request: dict[str, Any] | None = field(default=None, repr=False)
+    ai_model: str | None = None      # set by ``ai_assist`` when AI output was used
 
 
 @dataclass
@@ -85,9 +97,15 @@ class Agent:
     prompt_version: ClassVar[str | None] = None
     # Rough minutes a person spends on one completed action (shown as an *estimate* on the metrics page).
     minutes_saved_per_action: ClassVar[float] = 5.0
+    # True for agents with an AI fallback (``ai_assist``); they get the ``ai`` settings toggle and the ``aiDailyLimit`` limit.
+    ai_capable: ClassVar[bool] = False
 
     def limits(self) -> dict[str, Any]:
-        return {**BASE_LIMITS, **self.default_limits}
+        return {**BASE_LIMITS, **(AI_LIMITS if self.ai_capable else {}), **self.default_limits}
+
+    def ai_assist(self, ai: Any, proposal: ProposedAction, snapshot: dict[str, Any]) -> None:
+        """Handle ``proposal.ai_request`` with ``ai`` (``AgentAI``). Leave the proposal unchanged to keep the template."""
+        return None
 
     def collect(self, ctx: AgentContext) -> dict[str, Any]:
         return {}

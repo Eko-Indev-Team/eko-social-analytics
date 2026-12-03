@@ -55,8 +55,8 @@ def list_agents(request: Request, db: DB, ctx: Ctx, _perm=require("read")):
 
 
 @router.get("/metrics", summary="Acceptance rate, edit distance trend, time to decide, completion rate, actions per agent")
-def agent_metrics(db: DB, _perm=require("read"), days: int = Query(30, ge=1, le=365)):
-    return svc.metrics(db, days=days)
+def agent_metrics(request: Request, db: DB, ctx: Ctx, _perm=require("read"), days: int = Query(30, ge=1, le=365)):
+    return svc.metrics(db, days=days, settings=request.app.state.settings, workspace_id=ctx.workspace_id)
 
 
 @router.get("/actions", summary="The approval inbox (status=proposed by default; status=all or a comma list)")

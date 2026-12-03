@@ -137,3 +137,20 @@ class LeadAISummary(WorkspaceOwned, Base):
     injection_suspected: Mapped[bool] = mapped_column(Boolean, server_default="false")
     job_id: Mapped[str | None] = mapped_column(ForeignKey("ai_jobs.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AIResponseCache(WorkspaceOwned, Base):
+    """One structured AI answer, keyed by sha256(system + user + schema + model): an identical request inside the
+    validity window (7 days) is answered from here at no cost. Inputs are PII-masked before they are hashed or sent."""
+
+    __tablename__ = "ai_response_cache"
+    __table_args__ = (UniqueConstraint("workspace_id", "cache_key"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    cache_key: Mapped[str] = mapped_column(String(64))
+    task: Mapped[str] = mapped_column(String(40))
+    model: Mapped[str] = mapped_column(String(120))
+    data: Mapped[dict[str, Any]] = mapped_column()
+    hits: Mapped[int] = mapped_column(Integer, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)

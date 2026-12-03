@@ -105,6 +105,18 @@ export interface AgentMetricsRow {
   avgEditDistance?: number | null;
 }
 
+/** AI fallback of one agent (only used when the agent's rules cannot handle a case). */
+export interface AgentAiInfo {
+  capable: boolean;
+  enabled: boolean;
+  /** The server has an AI provider (e.g. the Claude subscription through the CLI). */
+  configured: boolean;
+  model: string | null;
+  callsToday: number;
+  cacheHitsToday: number;
+  dailyLimit: number;
+}
+
 export interface AgentInfo {
   key: string;
   title: string;
@@ -126,6 +138,8 @@ export interface AgentInfo {
   optionalSources: AgentSource[];
   lastRun: AgentRunSummary | null;
   metrics7d: AgentMetricsRow & { runs: number };
+  /** Missing on older servers. */
+  ai?: AgentAiInfo;
 }
 
 export interface AgentPatch {
@@ -179,4 +193,23 @@ export interface AgentMetrics {
   editDistanceTrend: { date: string; avgEditDistance: number; decisions: number }[];
   agents: (AgentMetricsRow & { key: string; title: string })[];
   lastEval: AgentEvalRun | null;
+  /** Shared-subscription AI usage (missing on older servers). */
+  ai?: AgentAiMetrics;
+}
+
+export interface AgentAiMetrics {
+  provider: string | null;
+  model: string | null;
+  configured: boolean | null;
+  callsToday: number;
+  callsThisHour: number;
+  cacheHitsToday: number;
+  dailyLimit: number | null;
+  hourlyLimit: number | null;
+  inputTokensToday: number;
+  outputTokensToday: number;
+  /** List-price equivalent reported by the CLI; a subscription is not billed per call. */
+  equivalentCostUsdToday: number;
+  /** How often each agent needed AI (cases its rules could not handle) in the period. */
+  agents: { key: string; title: string; aiNeeded: number; aiUsed: number; aiCacheHits: number; aiFallback: number }[];
 }

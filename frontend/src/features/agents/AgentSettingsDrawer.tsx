@@ -152,6 +152,18 @@ export function AgentSettingsDrawer({
             </div>
           )}
         </fieldset>
+        {agent.ai?.capable && (
+          <div className="space-y-1">
+            <Toggle
+              checked={panelValue?.ai === true}
+              onChange={(on) => setSettingsText(JSON.stringify({ ...(panelValue ?? {}), ai: on }, null, 2))}
+              disabled={readOnly || !panelValue}
+              label={t('Use AI for cases the rules cannot handle')}
+              description={t('Templates and rules always come first. AI is asked only for exceptions, within the AI limits; otherwise the template is used.')}
+            />
+            {!agent.ai.configured && <p className="text-[0.75rem] text-text-tertiary">{t('AI is not configured on this server, so templates are always used.')}</p>}
+          </div>
+        )}
         {Panel && panelValue && <Panel value={panelValue} readOnly={readOnly} onChange={(next) => setSettingsText(JSON.stringify(next, null, 2))} />}
         <Field label={t('Agent-specific settings (JSON)')} htmlFor="agent-settings-json">
           <textarea

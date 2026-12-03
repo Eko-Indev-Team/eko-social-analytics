@@ -19,6 +19,12 @@ unchanged) and this agent's own history (``agent_actions`` for the lead), and pl
 
 Limits: ``max_leads_per_day`` distinct leads touched per IST day, quiet hours (no contact proposals inside the window),
 and one open proposal per lead and kind (plus fingerprints per stage, deduped for ``dedupe_hours``).
+
+AI (exception only, ``ai`` setting): routine messages are never AI-written. Only when a lead *did* answer but the rules
+cannot read the answer (an education answer ``parse_education`` does not recognise, a PIN question answered without a
+readable 6-digit PIN) does AI read those answers. Fields it reads confidently are taken out of the "please share" message;
+when nothing is left to ask, the proposal becomes a call task asking staff to confirm and record what AI read (the
+qualification rules and stored values are never changed by AI). Demo leads never go to AI.
 """
 
 from __future__ import annotations
@@ -30,6 +36,7 @@ from typing import Any
 
 from sqlalchemy import or_, select
 
+from app.ai.safety import mask_pii
 from app.models import AdsLead, AdsMetaAd, AgentAction, Campaign, Lead, TeamMember
 from app.services.common import IST
 from app.services.qualification import QUALIFIED_STATUSES, STATUS_LABELS
@@ -119,8 +126,23 @@ def render(template: str, **values: str) -> str:
     return re.sub(r"\{(\w+)\}", lambda m: str(values.get(m.group(1), m.group(0))), template or "").strip()
 
 
-def ai_rewrite(text: str, language: str) -> str:  # optional, off: owner said no AI for now (never called)
-    return text
+_PIN_LABEL = re.compile(r"pin|पिन|postal|zip", re.I)
+_PIN_VALUE = re.compile(r"(?<!\d)[1-9]\d{5}(?!\d)")
+AI_MIN_CONFIDENCE = 0.7
+
+
+def _unreadable(education_answer: str | None, education_ok: bool | None, pin_answer: str | None, pincode: str | None) -> dict[str, str]:
+    """Answers the lead gave that the rules could not read (field → answer text, truncated)."""
+    out: dict[str, str] = {}
+    if education_answer and str(education_answer).strip() and education_ok is None:
+        out["education"] = mask_pii(str(education_answer).strip())[:200]
+    if not pincode and pin_answer and str(pin_answer).strip() and not _PIN_VALUE.search(str(pin_answer)):
+        out["pincode"] = mask_pii(str(pin_answer).strip())[:200]
+    return out
+
+
+def _pin_answer(answers: dict[str, Any] | None) -> str | None:
+    return next((str(v) for k, v in (answers or {}).items() if _PIN_LABEL.search(str(k)) and str(v or "").strip()), None)
 
 
 class LeadFollowup(Agent):
@@ -134,8 +156,9 @@ class LeadFollowup(Agent):
     default_schedule = "every 1h"
     default_limits = {"max_actions_per_run": 40, "daily_action_cap": 200, "max_leads_per_day": 50, "dedupe_hours": 168,
                       "action_ttl_hours": 48, "quiet_hours": {"start": "21:00", "end": "09:00"}}
-    default_settings = DEFAULT_SETTINGS
+    default_settings = {**DEFAULT_SETTINGS, "ai": True}
     implemented = True
+    ai_capable = True
     trigger_label = "New lead + hourly"
     minutes_saved_per_action = 4.0
 
@@ -163,7 +186,8 @@ class LeadFollowup(Agent):
                 "createdAt": _iso(lead.created_at), "updatedAt": _iso(lead.updated_at), "lastContactLabel": lead.last_contact_label,
                 "phoneMasked": lead.phone_masked, "campaign": campaigns.get(lead.campaign_id),
                 "recipientId": None,  # NADIA stores no Instagram-scoped user id for leads yet (see notes)
-                "language": _lang([lead.first_message, lead.name], default_lang),
+                "language": _lang([lead.first_message, lead.name], default_lang), "isDemo": bool(lead.is_demo),
+                "unreadable": _unreadable(lead.education_answer, lead.education_ok, None, lead.pincode),
             })
         shown_ads = {a.ad_id: a for a in db.scalars(select(AdsMetaAd))}
         from app.services.ads.queries import mask_phone
@@ -180,7 +204,8 @@ class LeadFollowup(Agent):
                 "educationOk": lead.education_ok, "canInvest": lead.can_invest, "esaf": lead.esaf_response,
                 "createdAt": _iso(created) or lead.created_time, "updatedAt": None, "lastContactLabel": None,
                 "phoneMasked": mask_phone(lead.phone), "campaign": ad.campaign_name, "recipientId": None,
-                "language": _lang(list((lead.answers or {}).values()), default_lang),
+                "language": _lang(list((lead.answers or {}).values()), default_lang), "isDemo": False,
+                "unreadable": _unreadable(lead.education_answer, lead.education_ok, _pin_answer(lead.answers), lead.submitted_pincode),
             })
 
         for item in leads:
@@ -319,16 +344,20 @@ class LeadFollowup(Agent):
 
         lang = lead.get("language") if lead.get("language") in ("hi", "en") else "hi"
         name = (lead.get("name") or "").split(" ")[0] if key.startswith("ig:") and lead.get("name") else templates["name_fallback"][lang]
+        def ask_text(fields: list[str]) -> str:
+            parts = [templates["fields"][lang].get(f, f) for f in fields]
+            joined = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + templates["and"][lang] + parts[-1]
+            body = render(templates["ask_missing"][lang], name=name, missing=joined)
+            return body if stage == "first" else templates["reminder_prefix"][lang] + body
+
         if seq == "esaf":
             text = render(templates["esaf_pitch"][lang], name=name)
             topic = "ESAF pitch"
+            if stage != "first":
+                text = templates["reminder_prefix"][lang] + text
         else:
-            parts = [templates["fields"][lang].get(f, f) for f in missing]
-            joined = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + templates["and"][lang] + parts[-1]
-            text = render(templates["ask_missing"][lang], name=name, missing=joined)
+            text = ask_text(missing)
             topic = "ask for " + ", ".join(FIELD_LABELS_EN[f] for f in missing)
-        if stage != "first":
-            text = templates["reminder_prefix"][lang] + text
         use_dm = key.startswith("ig:") and dm_ready and bool(lead.get("recipientId"))
         stage_label = {"first": "", "reminder_24h": " (24 h reminder)", "reminder_72h": " (72 h reminder)"}[stage]
         evidence = [*base_evidence, _ev("Missing", ", ".join(FIELD_LABELS_EN[f] for f in missing) or "—", "app.services.qualification"),
@@ -353,7 +382,49 @@ class LeadFollowup(Agent):
                 payload={**payload, "assigneeId": assignee["id"] if assignee else None, "assigneeName": assignee["name"] if assignee else None,
                          "title": f"Call {label}: {topic}{stage_label}", "body": text},
             ))
+        unreadable = {f: t for f, t in (lead.get("unreadable") or {}).items() if f in missing}
+        if unreadable and out:
+            out[-1].ai_request = {"reason": ", ".join(f"{FIELD_LABELS_EN[f]} answer unreadable by rules" for f in unreadable),
+                                  "answers": unreadable, "missing": missing, "askText": ask_text, "label": label, "demo": bool(lead.get("isDemo")),
+                                  "callers": callers}
         return out
+
+    # ------------------------------------------------------------------------------------------ AI fallback
+    def ai_assist(self, ai: Any, p: ProposedAction, snapshot: dict[str, Any]) -> None:
+        from app.ai.prompts import AGENT_SYSTEMS
+        from app.ai.schemas import LeadFields
+
+        req = p.ai_request or {}
+        out, model = ai.ask(system=AGENT_SYSTEMS["lead_fields"], schema=LeadFields, demo=req.get("demo", False),
+                            payload={"unreadableAnswers": req["answers"]})
+        if out is None or out.confidence < AI_MIN_CONFIDENCE:
+            if out is not None:
+                ai.note("AI was not confident reading a lead's answers, used template")
+            return
+        read: dict[str, str] = {}
+        if "pincode" in req["answers"] and out.pincode:
+            read["pincode"] = out.pincode
+        if "education" in req["answers"] and out.educationAtLeast12th is not None:
+            read["education"] = f"{out.educationLevel or '?'} ({'12th or higher' if out.educationAtLeast12th else 'below 12th'})"
+        if not read:
+            return
+        p.ai_model = model
+        evidence = [_ev(f"AI read {FIELD_LABELS_EN[f]}", v, f"agent ai · {model} (from the lead's own answer)") for f, v in read.items()]
+        p.evidence = [*(p.evidence or []), *evidence]
+        remaining = [f for f in req["missing"] if f not in read]
+        if remaining:
+            p.payload = {**p.payload, "missing": remaining, "body": req["askText"](remaining), "aiRead": read}
+            p.rationale += f" AI read {', '.join(FIELD_LABELS_EN[f] for f in read)} from the lead's answer, so only the rest is asked."
+            return
+        assignee = (req.get("callers") or [None])[0]
+        details = "; ".join(f"{FIELD_LABELS_EN[f]}: {v}" for f, v in read.items())
+        p.kind = "create_call_task"
+        p.rationale = (f"The lead answered, but the rules could not read it ({req['reason']}). AI read it as {details}. "
+                       "A person should confirm this on a call and record it; NADIA does not change the lead's qualification itself.")
+        p.payload = {**p.payload, "channel": "call_task", "aiRead": read, "assigneeId": assignee["id"] if assignee else None,
+                     "assigneeName": assignee["name"] if assignee else None, "title": f"Confirm details: {req['label']}",
+                     "body": f"AI read the lead's own answers as {details}. Please confirm with the lead and record the details on the lead."}
+        p.payload.pop("recipientId", None)
 
     @staticmethod
     def _reasons(lead: dict[str, Any]) -> list[str]:

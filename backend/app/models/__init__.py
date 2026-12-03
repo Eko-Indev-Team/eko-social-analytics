@@ -5,7 +5,7 @@ from .ads import (
     AdsSyncRun, AdsTargetingRecord, AdsWebsiteSignup,
 )
 from .agents import Agent, AgentAction, AgentEvalCase, AgentEvalRun, AgentFeedback, AgentRun
-from .ai import AIAnalysisCache, AIJob, AIUsageRecord, CommentClassification, LeadAISummary
+from .ai import AIAnalysisCache, AIJob, AIResponseCache, AIUsageRecord, CommentClassification, LeadAISummary
 from .auth import AuthSession, Invitation, PasswordResetToken, User
 from .account import AccountDailyMetric, AccountKpi, AccountReportingPeriod, AccountTelemetry, AudienceBreakdown, AudienceSnapshot, InstagramAccount, SyncLog
 from .base import Base
@@ -26,7 +26,7 @@ __all__ = [
     "AdsCreative", "AdsCreativeImage", "AdsCreativeLabel", "AdsLead", "AdsMetaAd", "AdsOptimization", "AdsReferenceDataset",
     "AdsStudioDraft", "AdsSyncRun", "AdsTargetingRecord", "AdsWebsiteSignup",
     "AuthSession", "Invitation", "PasswordResetToken", "User", "WorkspaceDocument",
-    "AIAnalysisCache", "AIJob", "AIUsageRecord", "CommentClassification", "LeadAISummary",
+    "AIAnalysisCache", "AIJob", "AIResponseCache", "AIUsageRecord", "CommentClassification", "LeadAISummary",
     "InstagramAccountInsight", "InstagramComment", "InstagramConnection", "InstagramDataDeletionRequest", "InstagramMedia",
     "InstagramMediaInsight", "InstagramOAuthState", "InstagramSyncRun", "InstagramToken", "WorkerHeartbeat",
     "InstagramPublication", "InstagramPublishAsset",

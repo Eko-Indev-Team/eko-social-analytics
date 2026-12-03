@@ -13,12 +13,13 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.core.errors import ConflictError, NotFoundError, UnprocessableError
-from app.models import AgentAction, AgentEvalCase, AgentEvalRun, AgentFeedback, AgentRun, TeamMember
+from app.ai.limits import AGENT_TASK_PREFIX, CACHE_HIT, CallCounter, ist_day_start, ist_hour_start
+from app.models import AgentAction, AgentEvalCase, AgentEvalRun, AgentFeedback, AgentRun, AIUsageRecord, TeamMember
 from app.services.auth import AuthContext, ForbiddenError
 from app.services.common import utcnow
 
 from . import runner, schedule as schedules
-from .base import BASE_LIMITS, Agent
+from .base import Agent
 from .registry import AGENTS, get_agent
 from .sources import check_sources
 from .tools import get_tool, has_tool
@@ -123,6 +124,28 @@ def _metrics(db: Session, since: datetime, key: str | None = None) -> dict[str, 
     return out
 
 
+def _ai_calls_today(db: Session, now: datetime) -> dict[str, dict[str, int]]:
+    """Per agent key: provider calls and cache hits this IST day (from ai_usage_records)."""
+    out: dict[str, dict[str, int]] = {}
+    rows = db.execute(select(AIUsageRecord.task, AIUsageRecord.outcome, func.count()).where(
+        AIUsageRecord.created_at >= ist_day_start(now), AIUsageRecord.task.like(f"{AGENT_TASK_PREFIX}%"))
+        .group_by(AIUsageRecord.task, AIUsageRecord.outcome))
+    for task, outcome, n in rows:
+        entry = out.setdefault(task[len(AGENT_TASK_PREFIX):], {"calls": 0, "cacheHits": 0})
+        entry["cacheHits" if outcome == CACHE_HIT else "calls"] += int(n)
+    return out
+
+
+def ai_info(agent: Agent, row: Any, settings: Settings, today: dict[str, dict[str, int]]) -> dict[str, Any]:
+    raw = (row.settings if row is not None else None) or {}
+    limits = runner.effective_limits(agent, row)
+    used = today.get(agent.key) or {}
+    return {"capable": agent.ai_capable, "enabled": bool(agent.ai_capable and raw.get("ai", agent.default_settings.get("ai", False)) is True),
+            "configured": settings.ai_enabled, "model": (str(raw.get("aiModel") or "").strip() or settings.ai_model) if agent.ai_capable else None,
+            "callsToday": used.get("calls", 0), "cacheHitsToday": used.get("cacheHits", 0),
+            "dailyLimit": int(limits.get("aiDailyLimit") or 0) if agent.ai_capable else 0}
+
+
 def list_agents(db: Session, settings: Settings, workspace_id: str) -> list[dict[str, Any]]:
     rows = runner.ensure_agents(db, workspace_id)
     week = _metrics(db, utcnow() - timedelta(days=7))
@@ -132,6 +155,7 @@ def list_agents(db: Session, settings: Settings, workspace_id: str) -> list[dict
                             .group_by(AgentRun.agent_key)).all())
     all_sources = {k for a in AGENTS.values() for k in (*a.required_sources, *a.optional_sources)}
     sources = check_sources(db, settings, sorted(all_sources))
+    ai_today = _ai_calls_today(db, utcnow())
     out = []
     for key, agent in AGENTS.items():
         row = rows[key]
@@ -156,6 +180,7 @@ def list_agents(db: Session, settings: Settings, workspace_id: str) -> list[dict
             "optionalSources": [{**sources[k], "required": False} for k in agent.optional_sources],
             "lastRun": _run_out(last) if last else None,
             "metrics7d": {"runs": runs7.get(key, 0), **{k: v for k, v in (week.get(key) or {}).items() if k != "byStatus"}},
+            "ai": ai_info(agent, row, settings, ai_today),
         })
     return out
 
@@ -208,7 +233,7 @@ def update_agent(db: Session, settings: Settings, ctx: AuthContext, key: str, pa
         row.autonomy_level = int(patch["autonomyLevel"])
         changed["autonomyLevel"] = row.autonomy_level
     if patch.get("limits") is not None:
-        allowed = set(BASE_LIMITS) | set(agent.default_limits)
+        allowed = set(agent.limits())
         unknown = sorted(set(patch["limits"]) - allowed)
         if unknown:
             raise UnprocessableError("Unknown limit(s): " + ", ".join(unknown), details={"allowed": sorted(allowed)})
@@ -231,6 +256,15 @@ def update_agent(db: Session, settings: Settings, ctx: AuthContext, key: str, pa
             raise UnprocessableError(str(exc)) from None
         changed["schedule"] = row.schedule
     if patch.get("settings") is not None:
+        if "ai" in patch["settings"]:
+            if not agent.ai_capable:
+                raise UnprocessableError(f"{agent.title} does not use AI.")
+            if not isinstance(patch["settings"]["ai"], bool):
+                raise UnprocessableError("settings.ai must be true or false.")
+        if "aiModel" in patch["settings"]:
+            model = patch["settings"]["aiModel"]
+            if model is not None and not (isinstance(model, str) and re.fullmatch(r"[A-Za-z0-9._:-]{0,80}", model)):
+                raise UnprocessableError("settings.aiModel must be a model id like claude-haiku-5-5 (or empty for the server default).")
         row.settings = {**(row.settings or {}), **patch["settings"]}
         changed["settings"] = patch["settings"]
     if patch.get("paused") is not None:
@@ -394,7 +428,34 @@ def _decision_audit(db: Session, ctx: AuthContext, action: AgentAction, verb: st
 
 
 # --------------------------------------------------------------------------------------------- metrics
-def metrics(db: Session, *, days: int = 30) -> dict[str, Any]:
+def ai_metrics(db: Session, settings: Settings | None, workspace_id: str | None, since: datetime, now: datetime) -> dict[str, Any]:
+    """Shared-subscription AI usage: calls today / this hour, cache hits, tokens, equivalent cost, how often AI was needed."""
+    base = select(func.count()).select_from(AIUsageRecord)
+    calls_today = db.scalar(base.where(AIUsageRecord.created_at >= ist_day_start(now), AIUsageRecord.outcome != CACHE_HIT)) or 0
+    calls_hour = db.scalar(base.where(AIUsageRecord.created_at >= ist_hour_start(now), AIUsageRecord.outcome != CACHE_HIT)) or 0
+    hits_today = db.scalar(base.where(AIUsageRecord.created_at >= ist_day_start(now), AIUsageRecord.outcome == CACHE_HIT)) or 0
+    tokens = db.execute(select(func.coalesce(func.sum(AIUsageRecord.input_tokens), 0), func.coalesce(func.sum(AIUsageRecord.output_tokens), 0))
+                        .where(AIUsageRecord.created_at >= ist_day_start(now))).one()
+    cost = db.scalar(select(func.coalesce(func.sum(AgentRun.ai_cost_usd), 0)).where(AgentRun.queued_at >= ist_day_start(now))) or 0
+    per_agent: dict[str, dict[str, int]] = {}
+    for key, counts in db.execute(select(AgentRun.agent_key, AgentRun.counts).where(AgentRun.queued_at >= since)):
+        if not isinstance(counts, dict) or not counts.get("aiNeeded"):
+            continue
+        m = per_agent.setdefault(key, {"aiNeeded": 0, "aiUsed": 0, "aiCacheHits": 0, "aiFallback": 0})
+        for k in m:
+            m[k] += int(counts.get(k) or 0)
+    if settings is not None and workspace_id and settings.redis_url:
+        live = CallCounter(settings, db, workspace_id).counts()  # the counters the limits are enforced on
+        calls_today, calls_hour = max(calls_today, live["day"]), max(calls_hour, live["hour"])
+    return {"provider": settings.ai_provider if settings else None, "model": settings.ai_model if settings else None,
+            "configured": settings.ai_enabled if settings else None, "callsToday": int(calls_today), "callsThisHour": int(calls_hour),
+            "cacheHitsToday": int(hits_today), "dailyLimit": settings.ai_daily_call_limit if settings else None,
+            "hourlyLimit": settings.ai_hourly_call_limit if settings else None, "inputTokensToday": int(tokens[0]),
+            "outputTokensToday": int(tokens[1]), "equivalentCostUsdToday": round(float(cost), 4),
+            "agents": [{"key": k, "title": AGENTS[k].title if k in AGENTS else k, **v} for k, v in sorted(per_agent.items())]}
+
+
+def metrics(db: Session, *, days: int = 30, settings: Settings | None = None, workspace_id: str | None = None) -> dict[str, Any]:
     now = utcnow()
     since = now - timedelta(days=days)
     per_agent = _metrics(db, since)
@@ -423,6 +484,7 @@ def metrics(db: Session, *, days: int = 30) -> dict[str, Any]:
         "agents": [{"key": k, "title": AGENTS[k].title if k in AGENTS else k, **{x: y for x, y in m.items() if x != "byStatus"}}
                    for k, m in sorted(per_agent.items())],
         "lastEval": _eval_run_out(last_eval) if last_eval else None,
+        "ai": ai_metrics(db, settings, workspace_id, since, now),
     }
 
 

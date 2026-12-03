@@ -12,6 +12,9 @@ Every 15 minutes it reads NADIA's own tables and raises one ``notify`` action pe
 Each issue has a stable fingerprint, so an unresolved problem is raised once per dedupe window (24 h by default),
 not on every run. Numbers come only from the tables above; when there is no data the check is skipped and the
 snapshot says why (``notes``) — never a guessed number.
+
+AI (exception only, ``ai`` setting, **off by default**): for a sync error code NADIA does not know, one short
+plain-language explanation is added to the alert. Known codes never go to AI.
 """
 
 from __future__ import annotations
@@ -35,6 +38,14 @@ ADS_STUCK_MINUTES = 60
 SPIKE_FACTOR = 1.5
 ADS_FRESH_HOURS = 6
 WORKER_STALE_SECONDS = 180
+# Error codes / categories NADIA itself writes or explains already; anything else may get an AI explanation (when enabled).
+KNOWN_ERROR_CODES = frozenset({
+    "token_invalid", "token_expired", "permission_missing", "permission_denied", "rate_limited", "timeout", "network_error",
+    "connection_unavailable", "connection_disconnected", "worker_lost", "internal_error", "not_configured", "integration_disabled",
+    "meta_error", "processing_timeout", "ads_not_configured", "ads_workspace_unresolved", "background_sync_unavailable",
+    "facebook_page_not_connected", "image_service_error", "publishing_unavailable", "no_leads", "provider_unavailable", "provider_auth",
+    "auth", "unknown", "server_error", "invalid_response", "not_found",
+})
 
 FIX_LINKS = {
     "instagram": ("/settings?tab=instagram", "Reconnect Instagram"),
@@ -89,7 +100,9 @@ class OpsWatchdog(Agent):
     default_enabled = True
     default_limits = {"max_actions_per_run": 15, "daily_action_cap": 60, "dedupe_hours": 24, "action_ttl_hours": 48,
                       "quiet_hours": {"start": "22:00", "end": "07:00"}}
+    default_settings = {"ai": False}  # optional: explain unknown error codes
     implemented = True
+    ai_capable = True
     trigger_label = "Every 15 min"
     minutes_saved_per_action = 10.0
 
@@ -179,6 +192,12 @@ class OpsWatchdog(Agent):
         now = _dt(snapshot.get("observedAt")) or datetime.now(IST)
         out: list[ProposedAction] = []
 
+        def explain_unknown(code: Any, detail: Any = None) -> None:
+            """The last alert gets an AI request when its error code is not one NADIA knows."""
+            text = str(code or "").strip()
+            if text and text.lower() not in KNOWN_ERROR_CODES and out:
+                out[-1].ai_request = {"reason": f"unknown error code ({text[:60]})", "code": text[:80], "detail": str(detail or "")[:300]}
+
         def alert(fp: str, title: str, body: str, *, severity: str, fix: str, evidence: list[dict], rationale: str,
                   target: tuple[str, str] | None = None, confidence: float = 0.95, meta: list[dict] | None = None) -> None:
             href, label = FIX_LINKS[fix]
@@ -213,6 +232,7 @@ class OpsWatchdog(Agent):
                       severity="urgent", fix="instagram", target=("instagram_connection", c["id"]),
                       rationale="The connection status is needs_reauth.",
                       evidence=[_ev("Account", handle, src), _ev("Status", "needs_reauth", src), _ev("Last error", c.get("lastErrorCode") or "—", src)])
+                explain_unknown(c.get("lastErrorCode"))
             if c.get("missingScopes"):
                 scopes = ", ".join(c["missingScopes"])
                 alert(f"ig_missing_scopes:{c['id']}:{scopes}", f"Instagram {handle} is missing permissions",
@@ -236,6 +256,7 @@ class OpsWatchdog(Agent):
                       severity="high", fix="facebook", target=("facebook_page", p["id"]),
                       rationale="facebook_pages.last_error_code is set after the last sync.",
                       evidence=[_ev("Page", p["name"], src), _ev("Error", p["lastErrorCode"], src), _ev("Last synced", p.get("lastSyncedAt") or "never", src)])
+                explain_unknown(p.get("lastErrorCode"), p.get("lastError"))
             if p.get("missingScopes") and p.get("status") != "expired":
                 scopes = ", ".join(p["missingScopes"])
                 alert(f"fb_missing_scopes:{p['id']}:{scopes}", f"Facebook Page \"{p['name']}\" is missing permissions",
@@ -256,6 +277,7 @@ class OpsWatchdog(Agent):
                       rationale="The most recent instagram_sync_runs row has status failed.",
                       evidence=[_ev("Account", handle, src), _ev("Run", r["id"], src), _ev("Error", r.get("errorCategory") or "—", src),
                                 _ev("Finished", r.get("finishedAt") or "—", src)])
+                explain_unknown(r.get("errorCategory"))
             elif (r["status"] == "running" and lease and lease < now) or (
                     r["status"] == "queued" and queued and now - queued > timedelta(minutes=IG_STUCK_QUEUED_MINUTES)):
                 alert(f"ig_sync_stuck:{r['connectionId']}", f"Instagram sync looks stuck for {handle}",
@@ -277,6 +299,7 @@ class OpsWatchdog(Agent):
                       rationale="The most recent ads_sync_runs row has status failed.",
                       evidence=[_ev("Sync", label, src), _ev("Run", r["id"], src), _ev("Error", r.get("errorCode") or "—", src),
                                 _ev("Finished", r.get("finishedAt") or "—", src)])
+                explain_unknown(r.get("errorCode"))
             elif r["status"] in ("queued", "running") and ((lease and lease < now) or (queued and now - queued > timedelta(minutes=ADS_STUCK_MINUTES))):
                 alert(f"ads_sync_stuck:{r['kind']}", f"{label} sync looks stuck",
                       f"A {label} sync has been {r['status']} since {_ist(queued) if queued else 'an unknown time'}. Check the background worker.",
@@ -341,6 +364,19 @@ class OpsWatchdog(Agent):
         return out
 
     # -------------------------------------------------------------------------------------------- golden set
+    # ------------------------------------------------------------------------------------------ AI fallback
+    def ai_assist(self, ai: Any, p: ProposedAction, snapshot: dict[str, Any]) -> None:
+        from app.ai.prompts import AGENT_SYSTEMS
+        from app.ai.schemas import ErrorExplanation
+
+        req = p.ai_request or {}
+        out, model = ai.ask(system=AGENT_SYSTEMS["error"], schema=ErrorExplanation, payload={"code": req["code"], "detail": req.get("detail")})
+        if out is None:
+            return
+        p.ai_model = model
+        p.evidence = [*(p.evidence or []), _ev(f"Possible meaning (AI, {model})", out.explanation, "agent ai")]
+        p.payload = {**p.payload, "body": f"{p.payload.get('body') or ''}\n\nPossible meaning (AI, may be wrong): {out.explanation}".strip()}
+
     def golden_cases(self) -> list[dict[str, Any]]:
         now = "2026-12-02T06:00:00+00:00"
         empty = {"observedAt": now, "instagram": [], "facebookPages": [], "instagramSyncRuns": [], "adsSyncRuns": [],

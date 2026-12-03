@@ -16,8 +16,9 @@ Daily (and on Run now) it:
      picture link from ``mediaLibrary``; with no unused picture, or no publishing permission, it becomes a team task
      (``create_task``).
 
-No AI (owner decision): text comes from editable templates in the agent settings; numbers from the tables above.
-Scheduling tools always need approval.
+Text comes from editable templates in the agent settings; numbers from the tables above. Scheduling tools always need
+approval. AI (exception only, ``ai`` setting) writes an Instagram caption only when no caption template fits: the library
+is empty or every template fails a blocking ``compliance_guard`` rule. The AI caption is checked by the same rules.
 """
 
 from __future__ import annotations
@@ -187,8 +188,9 @@ class ContentScheduler(Agent):
     default_schedule = "daily 07:00"
     default_autonomy = 1
     default_limits = {"max_actions_per_run": 12, "dedupe_hours": 168, "action_ttl_hours": 72}
-    default_settings = DEFAULT_SETTINGS
+    default_settings = {**DEFAULT_SETTINGS, "ai": True}
     implemented = True
+    ai_capable = True
     trigger_label = "Daily 07:00 IST + manual"
     minutes_saved_per_action = 15.0
 
@@ -294,7 +296,12 @@ class ContentScheduler(Agent):
 
         library = [{"url": str(i.get("url")), "type": "video" if i.get("type") == "video" else "image"}
                    for i in (cfg.get("mediaLibrary") or []) if isinstance(i, dict) and str(i.get("url") or "").startswith("https://")]
+        from app.models import Agent as AgentRow
+
+        guard = db.scalar(select(AgentRow).where(AgentRow.key == "compliance_guard"))
+        saved_rules = (guard.settings or {}).get("rules") if guard is not None else None
         return {"observedAt": now.isoformat(), "settings": cfg, "lookbackDays": lookback, "horizonDays": horizon,
+                "complianceRules": saved_rules if isinstance(saved_rules, list) else [],
                 "instagram": instagram, "instagramPosts": ig_posts, "instagramScheduled": ig_scheduled,
                 "facebookPages": pages, "facebookPosts": fb_posts, "facebookScheduled": fb_scheduled,
                 "openActions": open_actions, "reposted": sorted(reposted),
@@ -308,7 +315,13 @@ class ContentScheduler(Agent):
         min_posts = int(cfg.get("minPostsForSlots") or 8)
         per_week = {**DEFAULT_SETTINGS["postsPerWeek"], **(cfg.get("postsPerWeek") or {})}
         defaults = {**DEFAULT_SETTINGS["defaultSlots"], **(cfg.get("defaultSlots") or {})}
-        templates = [t for t in (cfg.get("captionTemplates") or []) if isinstance(t, dict) and str(t.get("text") or "").strip()]
+        from .compliance_rules import check_content, effective_rules
+
+        rules = effective_rules(snapshot.get("complianceRules") or None)
+        written = [t for t in (cfg.get("captionTemplates") or []) if isinstance(t, dict) and str(t.get("text") or "").strip()]
+        # A template "fits" when it passes the blocking compliance rules (a template that would be blocked is never used).
+        templates = [t for t in written if not any(f["severity"] == "block" for f in check_content(str(t["text"]), {"channel": "post"}, rules))]
+        no_fit_reason = None if templates else ("caption templates empty" if not written else "no caption template fits (all fail compliance)")
         out: list[ProposedAction] = []
         open_by_platform: dict[str, list[datetime]] = {"instagram": [], "facebook": []}
         for a in snapshot.get("openActions") or []:
@@ -422,7 +435,8 @@ class ContentScheduler(Agent):
                     ))
                 else:
                     reason = ("the account was connected without the publishing permission" if not account.get("canPublish")
-                              else "there is no unused picture in the media library" if not media else "the caption template library is empty")
+                              else "there is no unused picture in the media library" if not media
+                              else "no caption template fits" if written else "the caption template library is empty")
                     out.append(ProposedAction(
                         kind="create_task", fingerprint=f"ig_task:{account['id']}:{stamp}", risk="low", confidence=0.6,
                         target_type="instagram_connection", target_id=account["id"],
@@ -433,7 +447,41 @@ class ContentScheduler(Agent):
                                           f"({reason}). Draft caption:\n\n{caption}"),
                                  "href": "/instagram/publish", "scheduledAt": when.isoformat(), "caption": caption, "agentTitle": self.title},
                     ))
+                    if no_fit_reason:
+                        out[-1].ai_request = {"reason": no_fit_reason, "dayName": DAY_NAMES[local.weekday()], "account": account, "media": media,
+                                              "stamp": stamp, "when": when.isoformat(), "local": local, "why": why, "evidence": evidence,
+                                              "slotSource": best["source"], "rules": rules}
         return out
+
+    # ------------------------------------------------------------------------------------------ AI fallback
+    def ai_assist(self, ai: Any, p: ProposedAction, snapshot: dict[str, Any]) -> None:
+        from app.ai.prompts import AGENT_SYSTEMS
+        from app.ai.schemas import CaptionDraft
+
+        from .compliance_rules import check_content
+
+        req = p.ai_request or {}
+        out, model = ai.ask(system=AGENT_SYSTEMS["caption"], schema=CaptionDraft,
+                            payload={"platform": "instagram", "dayName": req["dayName"], "language": "English or simple Hinglish"})
+        if out is None:
+            return
+        caption = out.caption.strip()
+        if any(f["severity"] == "block" for f in check_content(caption, {"channel": "post"}, req["rules"])):
+            ai.note("AI caption failed compliance, used template")
+            return
+        p.ai_model = model
+        account, media, local = req["account"], req["media"], req["local"]
+        if account.get("canPublish") and media:
+            p.kind, p.fingerprint, p.risk = "schedule_instagram_post", f"ig_slot:{account['id']}:{req['stamp']}", "medium"
+            p.confidence = 0.6 if req["slotSource"] == "history" else 0.45
+            p.rationale = req["why"] + f" No caption template fits ({req['reason']}), so AI drafted the caption; edit it before approving."
+            p.evidence = [*req["evidence"], _ev("Media", media["url"], "content_scheduler settings (mediaLibrary)")]
+            p.payload = {"platform": "instagram", "title": f"Instagram post {local:%a %d %b, %H:%M} IST", "connectionId": account["id"],
+                         "account": f"@{account['username']}", "caption": caption, "mediaUrl": media["url"], "mediaType": media["type"],
+                         "scheduledAt": req["when"], "templateKey": None, "slotSource": req["slotSource"], "agentTitle": self.title}
+            return
+        p.payload = {**p.payload, "caption": caption,
+                     "body": f"{p.payload.get('body') or ''}\n\nAI draft caption ({model}):\n\n{caption}".strip()}
 
     # ------------------------------------------------------------------------------------------ golden set
     def golden_cases(self) -> list[dict[str, Any]]:

@@ -88,6 +88,15 @@ export function AgentCard({
         </div>
       </dl>
 
+      {agent.ai?.capable && (
+        <p className="text-[0.75rem] text-text-secondary flex items-center gap-1" data-testid={`agent-ai-${agent.key}`}>
+          <Icon name="auto_awesome" className="text-[0.9rem]" />
+          {agent.ai.enabled && agent.ai.configured ? t('AI: on') : t('AI: off')}
+          <span aria-hidden="true">·</span>
+          <span className="tnum">{t('{used} calls today / {limit}', { used: agent.ai.callsToday, limit: agent.ai.dailyLimit })}</span>
+        </p>
+      )}
+
       <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-border-subtle">
         <label className="flex items-center gap-1.5 text-[0.75rem] text-text-secondary mt-2">
           <span className="sr-only">{t('Autonomy level for {agent}', { agent: t(agent.title) })}</span>
