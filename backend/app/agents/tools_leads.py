@@ -180,7 +180,7 @@ def _send_dm(ctx: AgentContext, connection: InstagramConnection, recipient_id: s
     except Exception:  # noqa: BLE001 — never leak key material
         raise ToolError("not_configured: the stored Instagram token cannot be read. Reconnect the account.") from None
     try:
-        client = InstagramClient(ctx.settings)
+        client = InstagramClient(ctx.settings).use_flow(connection.auth_mode)
     except RuntimeError:
         raise ToolError("not_configured: the Instagram integration is not configured on the server.") from None
     try:

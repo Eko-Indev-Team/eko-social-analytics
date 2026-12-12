@@ -57,6 +57,19 @@ Frontend build-time variables: `VITE_DATA_SOURCE` (`demo` | `api`) and `VITE_API
 | `INSTAGRAM_RETRY_BACKOFF_SECONDS` | `0.5` |  |
 | `INSTAGRAM_OAUTH_STATE_TTL_SECONDS` | `600` |  |
 
+## Facebook and Meta webhooks
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`, `FACEBOOK_REDIRECT_URI` | Unset | Facebook OAuth settings. The app secret also verifies Page event signatures. |
+| `FACEBOOK_AUTH_TOKEN_TYPE` | `user` | Set to `system_user` for Business Integration System User OAuth. |
+| `FACEBOOK_CONFIG_ID` | Unset | Facebook Login for Business configuration ID. If unset, OAuth uses `FACEBOOK_OAUTH_SCOPES`. |
+| `FACEBOOK_WEBHOOK_VERIFY_TOKEN`, `INSTAGRAM_WEBHOOK_VERIFY_TOKEN` | Unset | Use different random values, each at least 16 characters. Leave unset to disable that receiver. |
+| `INSTAGRAM_WEBHOOK_APP_SECRET` | Unset | Optional event webhook signing secret. Defaults to `INSTAGRAM_APP_SECRET`. |
+| `META_WEBHOOK_MAX_RETRIES` | `5` | Retries after the initial attempt. |
+| `META_WEBHOOK_RETRY_BASE_SECONDS`, `META_WEBHOOK_RETRY_MAX_SECONDS` | `30`, `3600` | Exponential retry delay and cap. |
+| `META_WEBHOOK_RETENTION_DAYS` | `30` | Retention for finished events, measured from receipt. |
+
 ## Background sync
 
 | Variable | Default | Notes |

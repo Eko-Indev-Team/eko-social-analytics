@@ -151,6 +151,73 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Facebook connect section (api mode)', () => {
+  it('selects delegated Page and ad account for the workspace', async () => {
+    const business = {
+      businessId: '80011', tokenType: 'system_user', status: 'connected', expiresAt: null, dataAccessExpiresAt: null,
+      scopes: ['pages_manage_metadata'], missingScopes: ['leads_retrieval'],
+      pages: [{ id: '1010', name: 'Shared Page' }], adAccounts: [{ id: '42', name: 'Shared ad account' }],
+      forms: [], pageId: null, adAccountId: null,
+    };
+    const calls = mockFetch((url) => {
+      if (url.endsWith('/facebook/status')) return { body: status({ pages: [], business, authTokenType: 'system_user' }) };
+      if (url.endsWith('/facebook/business/assets')) return { body: business };
+    });
+    renderAt('/accounts', <FacebookConnectSection />);
+    const page = await screen.findByRole('combobox', { name: 'Facebook Page' });
+    fireEvent.change(page, { target: { value: '1010' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Ad account' }), { target: { value: '42' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save assets' }));
+    await waitFor(() => {
+      const request = calls.find(({ url, init }) => url.endsWith('/facebook/business/assets') && init?.method === 'PUT');
+      expect(JSON.parse(String(request?.init?.body))).toEqual({ pageId: '1010', adAccountId: '42' });
+    });
+    expect(screen.getByText(/leads_retrieval/)).toBeInTheDocument();
+  });
+
+  it('saves a Page-only selection without an ad account and explains that Ads are unavailable', async () => {
+    const business = {
+      businessId: '80011', tokenType: 'system_user', status: 'connected', expiresAt: null, dataAccessExpiresAt: null,
+      scopes: ['pages_show_list'], missingScopes: [], pages: [{ id: '1010', name: 'Kiosk Page' }], adAccounts: [],
+      forms: [], pageId: null, adAccountId: null, adsAvailable: false,
+    };
+    const calls = mockFetch((url) => {
+      if (url.endsWith('/facebook/status')) return { body: status({ pages: [], business, authTokenType: 'system_user' }) };
+      if (url.endsWith('/facebook/business/assets')) return { body: { ...business, pageId: '1010' } };
+    });
+    renderAt('/accounts', <FacebookConnectSection />);
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Facebook Page' }), { target: { value: '1010' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Ad account' }), { target: { value: 'page-only' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save assets' }));
+    await waitFor(() => {
+      const request = calls.find(({ url, init }) => url.endsWith('/facebook/business/assets') && init?.method === 'PUT');
+      expect(JSON.parse(String(request?.init?.body))).toEqual({ pageId: '1010' });
+    });
+  });
+
+  it('chooses the Instagram identity for Kiosk ads and shows the Page webhook state', async () => {
+    const business = {
+      businessId: '80011', tokenType: 'system_user', status: 'connected', expiresAt: null, dataAccessExpiresAt: null,
+      scopes: ['ads_management', 'ads_read', 'pages_manage_metadata'], missingScopes: [],
+      pages: [{ id: '1010', name: 'Kiosk Page' }], adAccounts: [{ id: '42', name: 'Kiosk ads' }], forms: [],
+      pageId: '1010', adAccountId: '42', adsAvailable: true, pageWebhookStatus: 'resubscribe_required',
+      instagramIdentities: [{ id: '17841400000000777', username: 'kiosk_ig' }], instagramActorId: null,
+    };
+    const calls = mockFetch((url) => {
+      if (url.endsWith('/facebook/status')) return { body: status({ pages: [], business, authTokenType: 'system_user' }) };
+      if (url.endsWith('/facebook/business/instagram-identity')) return { body: { ...business, instagramActorId: '17841400000000777' } };
+    });
+    renderAt('/accounts', <FacebookConnectSection />);
+    expect(await screen.findByTestId('facebook-webhook-status')).toHaveTextContent('Renew after reauthorization');
+    expect(screen.getByRole('button', { name: 'Renew Page webhook subscription' })).toBeInTheDocument();
+    expect(screen.queryByTestId('facebook-page-only')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Instagram account for ads' }), { target: { value: '17841400000000777' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Instagram identity' }));
+    await waitFor(() => {
+      const request = calls.find(({ url, init }) => url.endsWith('/facebook/business/instagram-identity') && init?.method === 'PUT');
+      expect(JSON.parse(String(request?.init?.body))).toEqual({ instagramActorId: '17841400000000777' });
+    });
+  });
+
   it('not set up: shows the missing server settings to an admin, and no connect button', async () => {
     mockFetch((url) => (url.endsWith('/facebook/status') ? { body: { configured: false, pages: [] } } : undefined));
     renderAt('/accounts', <FacebookConnectSection />);

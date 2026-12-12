@@ -36,7 +36,9 @@ from app.models import (
     AdsCreative, AdsCreativeImage, AdsLead, AdsMetaAd, AdsOptimization, AdsSyncRun, AdsTargetingRecord, AdsWebsiteSignup, Workspace,
 )
 from app.models.ads import ACTIVE_SYNC_STATUSES
+from app.models.facebook_business import FacebookBusinessConnection
 from app.services.common import utcnow
+from app.services.facebook import business
 
 from . import records
 from .meta.all_ads import AdsFetcher, Markers, PullResult, channel_for, effective_targeted_pincodes, extract_contact, get_all_real_ads, qualify_lead
@@ -54,7 +56,7 @@ SCHEDULER_LOCK = 0x0AD5_5C4E
 MESSAGES = {
     "not_configured": "Meta Ads is not connected: add META_ADS_ACCESS_TOKEN to backend/.env.",
     "signups_not_configured": "Website signups are not connected: set EKO_SIGNUP_ADMIN_BASE_URL, EKO_SIGNUP_ADMIN_USER and EKO_SIGNUP_ADMIN_PASSWORD.",
-    TOKEN_EXPIRED: "The Meta access token expired or was revoked. Create a new one (a System User token does not expire) and update META_ADS_ACCESS_TOKEN.",
+    TOKEN_EXPIRED: "The Meta access token expired or was revoked. Reconnect the Facebook business or rotate the configured Marketing API credential.",
     "empty_pull": "Meta returned no ads. The data already stored was kept.",
     "worker_lost": "The worker stopped while syncing. The data already stored was kept.",
     "internal_error": "An internal error interrupted the sync. The data already stored was kept.",
@@ -100,6 +102,16 @@ def resolve_workspace_id(db: Session, settings: Settings) -> str:
     return ids[0]
 
 
+def credentials(db: Session, settings: Settings, workspace_id: str, *, lock: bool = False, publish: bool = False) -> Settings:
+    scoped = business.ads_settings(db, settings, workspace_id, lock=lock, publish=publish)
+    if scoped is not None:
+        return scoped
+    if owns_ads(db, settings, workspace_id):
+        return settings
+    return settings.model_copy(update={"meta_ads_access_token": None, "meta_ads_account_ids": [],
+                                       "meta_ads_publish_account_id": None, "meta_ads_page_id": None})
+
+
 def owns_ads(db: Session, settings: Settings, workspace_id: str) -> bool:
     try:
         return resolve_workspace_id(db, settings) == workspace_id
@@ -131,7 +143,7 @@ def check_configured(settings: Settings, kind: str) -> None:
 def enqueue(db: Session, settings: Settings, workspace_id: str, *, kind: str = "meta", trigger: str = "manual",
             member_id: str | None = None) -> EnqueueResult:
     """Queue a run (deduplicated: an already queued/running run of that kind is returned instead)."""
-    check_configured(settings, kind)
+    check_configured(credentials(db, settings, workspace_id) if kind == "meta" else settings, kind)
     existing = active_run(db, workspace_id, kind)
     if existing is not None:
         return EnqueueResult(existing, False)
@@ -182,13 +194,18 @@ def execute_run(session_factory, settings: Settings, run_id: str, *, client_fact
         bind_workspace(db, run.workspace_id)
         log = {"run": run.id, "kind": run.kind, "trigger": run.trigger}
         logger.info("ads sync started %s", log)
+        scoped = settings
         try:
             if run.kind == "meta":
-                check_configured(settings, "meta")
-                factory = client_factory or (lambda: MetaAdsClient(settings))
+                scoped = credentials(db, settings, run.workspace_id, lock=True)
+                check_configured(scoped, "meta")
+                app_secret = None
+                if scoped is not settings and scoped.facebook_app_secret:
+                    app_secret = scoped.facebook_app_secret.get_secret_value()
+                factory = client_factory or (lambda: MetaAdsClient(scoped, app_secret=app_secret))
                 with factory() as client:
-                    counts = run_meta_sync(db, settings, client)
-                if settings.ads_signups_configured:
+                    counts = run_meta_sync(db, scoped, client)
+                if settings.ads_signups_configured and owns_ads(db, settings, run.workspace_id):
                     try:
                         counts["signups"] = run_signup_sync(db, settings, signup_fetcher=signup_fetcher)
                     except SyncFailed as exc:  # the Meta part succeeded; report the signup problem in the counts
@@ -198,11 +215,13 @@ def execute_run(session_factory, settings: Settings, run_id: str, *, client_fact
                 check_configured(settings, "signups")
                 counts = {"signups": run_signup_sync(db, settings, signup_fetcher=signup_fetcher)}
             _finish(run, "succeeded", counts=counts)
-        except AdsNotConfiguredError as exc:
+        except (AdsNotConfiguredError, business.BusinessAccessError) as exc:
             db.rollback()
             _finish(run, "failed", code="not_configured", message=exc.message)
         except SyncFailed as exc:
             db.rollback()
+            if exc.code == TOKEN_EXPIRED and scoped is not settings and scoped.meta_ads_access_token:
+                business.expire_if_current(db, settings, run.workspace_id, scoped.meta_ads_access_token.get_secret_value())
             _finish(run, "failed", code=exc.code, message=exc.message)
         except Exception as exc:  # noqa: BLE001 — never leave a run running; log the class only (no payloads/PII)
             db.rollback()
@@ -228,8 +247,31 @@ def markers_for(settings: Settings) -> Markers:
 def run_meta_sync(db: Session, settings: Settings, client: MetaAdsClient) -> dict[str, Any]:
     """Pull everything and persist it. Raises :class:`SyncFailed` (nothing written) on a failed or empty pull."""
     targeting_db = records.load_targeting_db(db)
-    result = get_all_real_ads(client, targeting_db=targeting_db, markers=markers_for(settings),
-                              account_ids=settings.meta_ads_account_ids or None)
+    options = {"targeting_db": targeting_db, "markers": markers_for(settings),
+               "account_ids": settings.meta_ads_account_ids or None}
+    integration = business.connection(db, settings.meta_ads_workspace_id) if settings.meta_ads_workspace_id else None
+    if integration is None:
+        result = get_all_real_ads(client, **options)
+    else:
+        from app.services.facebook import connections as facebook
+        from app.services.facebook.queries import connected_business_page
+        from app.services.instagram.crypto import TokenCipher, TokenDecryptError
+
+        form_ids = {form["id"] for form in integration.forms}
+        try:
+            page = connected_business_page(db, integration.page_id)
+            token = facebook.page_token(TokenCipher.from_settings(settings), page) if "leads_retrieval" in page.granted_scopes else None
+        except (business.BusinessAccessError, TokenDecryptError):
+            token = None
+        if token and form_ids:
+            from pydantic import SecretStr
+
+            page_settings = settings.model_copy(update={"meta_ads_access_token": SecretStr(token)})
+            secret = settings.facebook_app_secret.get_secret_value() if settings.facebook_app_secret else None
+            with MetaAdsClient(page_settings, app_secret=secret) as lead_client:
+                result = get_all_real_ads(client, **options, lead_client=lead_client, allowed_form_ids=form_ids)
+        else:
+            result = get_all_real_ads(client, **options, allowed_form_ids=set())
     if result.error:
         code = TOKEN_EXPIRED if result.error == TOKEN_EXPIRED else "meta_error"
         raise SyncFailed(code, MESSAGES.get(code) if code == TOKEN_EXPIRED else f"Meta API error: {result.error}"[:500])
@@ -489,26 +531,37 @@ def _jsonable(value: object) -> bool:
 # ------------------------------------------------------------------- schedule & recovery
 def schedule_due(db: Session, settings: Settings, dispatcher: Dispatcher | None) -> int:
     """Queue a scheduled Meta sync when the interval elapsed (one per workspace; advisory lock against double beat)."""
-    if not settings.sync_scheduler_enabled or not settings.meta_ads_configured:
+    if not settings.sync_scheduler_enabled:
         return 0
     if not db.execute(text("SELECT pg_try_advisory_xact_lock(:k)"), {"k": SCHEDULER_LOCK}).scalar():
         return 0
-    try:
-        workspace_id = resolve_workspace_id(db, settings)
-    except AdsWorkspaceError as exc:
-        logger.warning("ads scheduler skipped: %s", exc.message)
-        db.commit()
-        return 0
-    last = db.scalar(select(func.max(AdsSyncRun.queued_at)).where(AdsSyncRun.workspace_id == workspace_id, AdsSyncRun.kind == "meta"))
-    # 90 % of the interval so a beat firing exactly on the interval is not skipped by a few seconds.
-    if last is not None and last > utcnow() - timedelta(minutes=settings.meta_ads_sync_interval_minutes * 0.9):
-        db.commit()
-        return 0
-    result = enqueue(db, settings, workspace_id, kind="meta", trigger="scheduled")
+    workspaces = set(db.scalars(select(FacebookBusinessConnection.workspace_id).where(
+        FacebookBusinessConnection.status == "connected", FacebookBusinessConnection.ad_account_id.is_not(None),
+    )))
+    if settings.meta_ads_configured:
+        try:
+            workspaces.add(resolve_workspace_id(db, settings))
+        except AdsWorkspaceError as exc:
+            logger.warning("legacy ads scheduler skipped: %s", exc.message)
+    ids = []
+    cutoff = utcnow() - timedelta(minutes=settings.meta_ads_sync_interval_minutes * 0.9)
+    for workspace_id in sorted(workspaces):
+        last = db.scalar(select(func.max(AdsSyncRun.queued_at)).where(
+            AdsSyncRun.workspace_id == workspace_id, AdsSyncRun.kind == "meta",
+        ))
+        if last is not None and last > cutoff:
+            continue
+        try:
+            result = enqueue(db, settings, workspace_id, kind="meta", trigger="scheduled")
+        except (AdsNotConfiguredError, business.BusinessAccessError):
+            continue
+        if result.created:
+            ids.append(result.run.id)
     db.commit()
-    if result.created and dispatcher:
-        dispatcher(result.run.id, 0.0)
-    return int(result.created)
+    if dispatcher:
+        for run_id in ids:
+            dispatcher(run_id, 0.0)
+    return len(ids)
 
 
 def reap_stale_runs(db: Session) -> int:

@@ -8,9 +8,11 @@ message is passed through ``clean_error`` so a token or full Graph URL can never
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import httpx
 
@@ -42,11 +44,13 @@ def clean_error(msg: object) -> str:
 
 @dataclass
 class MetaConfig:
-    token: str
+    token: str = field(repr=False)
     api_version: str
     account_id: str
     page_id: str
     timeout: float = 20.0
+    app_secret: str | None = field(default=None, repr=False)
+    page_token: str | None = field(default=None, repr=False)
 
 
 class MetaStudioClient:
@@ -67,7 +71,12 @@ class MetaStudioClient:
         self.close()
 
     # ------------------------------------------------------------------ transport
-    def _request(self, method: str, path: str, **kwargs) -> dict:
+    def _request(self, method: str, path: str, *, token: str | None = None, **kwargs) -> dict:
+        if self.cfg.app_secret:
+            proof = hmac.new(self.cfg.app_secret.encode(), (token or self.cfg.token).encode(), hashlib.sha256).hexdigest()
+            kwargs["params"] = {**kwargs.get("params", {}), "appsecret_proof": proof}
+        if token:
+            kwargs["headers"] = {"Authorization": f"Bearer {token}"}
         try:
             response = self._http.request(method, path, **kwargs)
         except httpx.TimeoutException:
@@ -104,7 +113,7 @@ class MetaStudioClient:
         (pages_manage_ads / leads_retrieval). Not verified against real Meta."""
         if not page_id:
             raise MetaPublishError("A lead form needs the Facebook Page (META_ADS_PAGE_ID).")
-        data = self._request("POST", f"/{page_id}/leadgen_forms", json=body)
+        data = self._request("POST", f"/{page_id}/leadgen_forms", json=body, token=self.cfg.page_token)
         if not data.get("id"):
             raise MetaPublishError("Meta did not return an id for the new lead form.")
         return str(data["id"])
@@ -118,8 +127,15 @@ class MetaStudioClient:
             raise MetaPublishError("Meta did not return an image hash for the uploaded picture.")
         return str(first["hash"])
 
+    def update_object(self, node_id: str, values: dict) -> None:
+        self._request("POST", f"/{node_id}", json=values)
+
     def set_status(self, node_id: str, status: str) -> None:
-        self._request("POST", f"/{node_id}", json={"status": status})
+        self.update_object(node_id, {"status": status})
+
+    def account_currency(self) -> str:
+        result = self._request("GET", f"/{self.account}", params={"fields": "currency"})
+        return str(result.get("currency") or "")
 
     def search_district(self, name: str, state_hint: str | None) -> dict | None:
         """AdMarketer ``geo_resolver.resolve_district``: Meta location search, India only, state hint disambiguates."""

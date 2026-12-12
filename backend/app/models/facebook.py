@@ -56,6 +56,12 @@ class FacebookPage(WorkspaceOwned, TimestampMixin, Base):
     # Our own safe error code/message (never raw provider payloads or tokens).
     last_error_code: Mapped[str | None] = mapped_column(String(64))
     last_error: Mapped[str | None] = mapped_column(Text)
+    # Legacy User flow: the app-scoped ID of the person whose login produced the Page token (signed callbacks match it).
+    provider_user_id: Mapped[str | None] = mapped_column(String(64), index=True)
+    # Webhook subscription lifecycle (subscribed / resubscribe_required / unsubscribed / failed).
+    webhook_status: Mapped[str | None] = mapped_column(String(24))
+    webhook_fields: Mapped[list[Any] | None] = mapped_column()
+    webhook_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class FacebookPost(WorkspaceOwned, TimestampMixin, Base):

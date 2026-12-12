@@ -374,7 +374,7 @@ def run_page_sync(session_factory, settings: Settings, *, client_factory: Callab
                   attempt: int = 0) -> str:
     """Worker entry point. Returns an outcome string; raises :class:`RetryLater` for transient failures."""
     with session_factory() as db:
-        page = db.get(FacebookPage, page_id)  # unbound session: the worker has no request workspace
+        page = db.get(FacebookPage, page_id, with_for_update=True)  # unbound worker session
         if page is None:
             return "missing"
         bind_workspace(db, page.workspace_id)
@@ -392,9 +392,11 @@ def run_page_sync(session_factory, settings: Settings, *, client_factory: Callab
             result = sync_page(db, settings, client, token, page, now=now, include_insights=include_insights)
         except FacebookError as exc:
             db.rollback()
-            page = db.get(FacebookPage, page_id)
+            page = db.get(FacebookPage, page_id, with_for_update=True, populate_existing=True)
             if page is None:
                 return "missing"
+            if page.status not in conn.ACTIVE_STATUSES:
+                return "skipped"
             handle_failure(page, exc)
             db.commit()
             if exc.kind in ("rate_limited", "unavailable"):

@@ -40,6 +40,7 @@ PAGE_ID = "1010"
 PAGE2_ID = "2020"
 PAGE_TOKEN = "FB-PAGE-TEST-TOKEN-1010"
 PAGE2_TOKEN = "FB-PAGE-TEST-TOKEN-2020"
+LOGIN_USER_ID = "7700001"  # app-scoped ID of the person who completes the legacy login
 ALL_SCOPES = ["pages_show_list", "pages_read_engagement", "pages_manage_posts", "pages_manage_engagement", "read_insights",
               "pages_read_user_content"]
 JPEG = b"\xff\xd8\xff\xe0" + b"\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00" + b"\xff\xc0\x00\x11\x08\x04\x38\x04\x38\x03" + b"\x00" * 64 + b"\xff\xd9"
@@ -143,6 +144,8 @@ class FakeGraph:
                                                  + [{"permission": "public_profile", "status": "declined"}]})
             if parts == ["me", "accounts"]:
                 return httpx.Response(200, json={"data": self.accounts, "paging": {"cursors": {"before": "a"}}})
+            if parts == ["me"] and params.get("fields") == "id":
+                return httpx.Response(200, json={"id": LOGIN_USER_ID})
         if token not in self.page_tokens:
             return self.error(190)
 
@@ -320,6 +323,82 @@ def test_settings_are_off_by_default_and_validated():
         make_settings(UNREACHABLE_DB, facebook_graph_api_version="26")
 
 
+def test_system_user_callback_selects_assets_and_rotates_without_user_exchange(owner, connection):
+    from app.models.facebook_business import FacebookBusinessConnection
+    from app.services.ads import sync as ads_sync
+    from app.services.facebook import business
+
+    token = "MOCK-BUSINESS-FIRST"
+    portfolio = "80011"
+    scopes = sorted(business.FEATURE_SCOPES)
+    calls = []
+    valid = True
+
+    def meta(request):
+        path = request.url.path.split("/v26.0/")[-1]
+        calls.append(path)
+        params = request.url.params
+        if path == "oauth/access_token":
+            assert "grant_type" not in params
+            return httpx.Response(200, json={"access_token": token})
+        if path == "debug_token":
+            assert params["input_token"] == token
+            return httpx.Response(200, json={"data": {"app_id": APP_ID, "is_valid": valid, "scopes": scopes}})
+        if path == "me":
+            assert params["fields"] == "client_business_id"
+            return httpx.Response(200, json={"client_business_id": portfolio})
+        if path == "me/accounts":
+            return httpx.Response(200, json={"data": [{"id": PAGE_ID, "name": "Shared Page", "access_token": PAGE_TOKEN}]})
+        if path == "me/adaccounts":
+            return httpx.Response(200, json={"data": [{"id": "act_42", "name": "Shared ad account"}]})
+        if path == f"{PAGE_ID}/leadgen_forms":
+            assert params["access_token"] == PAGE_TOKEN
+            return httpx.Response(200, json={"data": [{"id": "123", "name": "Instant Form"}]})
+        raise AssertionError(path)
+
+    owner.app.state.settings = owner.app.state.settings.model_copy(update={
+        "facebook_auth_token_type": "system_user", "facebook_config_id": "9999",
+    })
+    owner.app.state.facebook_transport = httpx.MockTransport(meta)
+    dialog = owner.get(api("/facebook/connect-url")).json()["url"]
+    params = parse_qs(urlparse(dialog).query)
+    assert params["config_id"] == ["9999"] and "scope" not in params
+    assert callback(owner, code="good-code", state=params["state"][0])["facebook"] == "connected"
+    assert callback(owner, code="good-code", state=params["state"][0])["reason"] == "state_used"
+    status_response = owner.get(api("/facebook/status"))
+    assert token not in status_response.text and PAGE_TOKEN not in status_response.text
+    assert status_response.json()["business"]["businessId"] == portfolio
+    assert owner.put(api("/facebook/business/assets"), json={"pageId": PAGE_ID, "adAccountId": "43"}).status_code == 409
+    selected = owner.put(api("/facebook/business/assets"), json={"pageId": PAGE_ID, "adAccountId": "42"})
+    assert selected.status_code == 200, selected.text
+    assert selected.json()["forms"][0]["id"] == "123"
+    cipher = TokenCipher.from_settings(owner.app.state.settings)
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as db:
+        row = db.get(FacebookBusinessConnection, DEV_WORKSPACE)
+        assert row.token_ciphertext != token and cipher.decrypt(row.token_ciphertext, row.token_key_version) == token
+        settings = ads_sync.credentials(db, owner.app.state.settings, DEV_WORKSPACE, publish=True)
+        assert settings.meta_ads_account_ids == ["act_42"]
+        assert settings.meta_ads_access_token.get_secret_value() == token
+        assert ads_sync.credentials(db, owner.app.state.settings, "unrelated").meta_ads_access_token is None
+    token = "MOCK-BUSINESS-ROTATED"
+    assert callback(owner, code="good-code", state=start(owner))["facebook"] == "connected"
+    assert owner.get(api("/facebook/status")).json()["business"]["adAccountId"] == "42"
+    assert "me/permissions" not in calls
+    valid = False
+    validation = owner.post(api("/facebook/business/validate"))
+    assert validation.status_code == 200 and validation.json()["status"] == "expired"
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as db:
+        row = db.get(FacebookBusinessConnection, DEV_WORKSPACE)
+        assert row.token_ciphertext is None
+        assert db.scalar(select(FacebookPage).where(FacebookPage.page_id == PAGE_ID)).token_ciphertext is None
+    assert owner.delete(api("/facebook/business")).status_code == 200
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as db:
+        row = db.get(FacebookBusinessConnection, DEV_WORKSPACE)
+        assert row.token_ciphertext is None and row.status == "disconnected"
+        with pytest.raises(business.BusinessAccessError):
+            ads_sync.credentials(db, owner.app.state.settings, DEV_WORKSPACE)
+
+
 def test_not_configured_reports_no_pages_and_refuses_connect(client):
     status = client.get(api("/facebook/status"))
     assert status.status_code == 200
@@ -384,6 +463,15 @@ def test_an_instagram_state_cannot_complete_a_facebook_connect(owner):
     assert response.status_code == 200
     ig_state = parse_qs(urlparse(response.json()["authorizationUrl"]).query)["state"][0]
     assert callback(owner, code="good-code", state=ig_state)["reason"] == "invalid_state"
+
+
+def test_facebook_state_cannot_be_consumed_by_instagram(owner):
+    state = start(owner)
+    response = owner.get(
+        api("/integrations/instagram/callback"), params={"state": state, "code": "good-code"}, follow_redirects=False,
+    )
+    assert parse_qs(urlparse(response.headers["location"]).query)["reason"] == ["invalid_state"]
+    assert callback(owner, code="good-code", state=state)["facebook"] == "connected"
 
 
 def test_missing_permissions(owner, graph, connection):
@@ -702,3 +790,192 @@ def test_facebook_migration_downgrades_and_upgrades(engine, db_url):
     assert set(tables) <= set(inspector.get_table_names())
     uniques = {tuple(u["column_names"]) for t in tables for u in inspector.get_unique_constraints(t)}
     assert {("workspace_id", "page_id"), ("page_id", "fb_post_id"), ("page_id", "fb_comment_id"), ("page_id", "date")} <= uniques
+
+
+# ------------------------------------------------- Page-only onboarding, signed callbacks, Instagram ad identity
+SYSTEM_USER_ID = "61550000000009"
+
+
+def fb_signed_request(payload: dict, secret: str = APP_SECRET) -> str:
+    import base64
+    import json
+
+    body = base64.urlsafe_b64encode(json.dumps({"algorithm": "HMAC-SHA256", **payload}).encode()).decode().rstrip("=")
+    sig = base64.urlsafe_b64encode(hmac.new(secret.encode(), body.encode(), hashlib.sha256).digest()).decode().rstrip("=")
+    return f"{sig}.{body}"
+
+
+class BusinessMeta:
+    """Facebook Login for Business (System-user) responses; ``scopes`` decides whether ad accounts may be listed."""
+
+    def __init__(self, scopes) -> None:
+        self.scopes = sorted(scopes)
+        self.linked_instagram: dict | None = {"id": "17841400000000777", "username": "kiosk_ig"}
+        self.calls: list[httpx.Request] = []
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        self.calls.append(request)
+        path = request.url.path.split("/v26.0/")[-1]
+        params = request.url.params
+        if path == "oauth/access_token":
+            return httpx.Response(200, json={"access_token": "MOCK-BUSINESS-TOKEN"})
+        if path == "debug_token":
+            return httpx.Response(200, json={"data": {"app_id": APP_ID, "is_valid": True, "scopes": self.scopes,
+                                                      "user_id": SYSTEM_USER_ID}})
+        if path == "me" and params["fields"] == "client_business_id":
+            return httpx.Response(200, json={"client_business_id": "80021"})
+        if path == "me/accounts":
+            return httpx.Response(200, json={"data": [{"id": PAGE_ID, "name": "Kiosk Page", "access_token": PAGE_TOKEN}]})
+        if path == "me/adaccounts":
+            assert "ads_read" in self.scopes, "a Page-only grant must not list ad accounts"
+            return httpx.Response(200, json={"data": [{"id": "act_42", "account_id": "42", "name": "Kiosk ads"}]})
+        if path == f"{PAGE_ID}/leadgen_forms":
+            return httpx.Response(200, json={"data": []})
+        if path == PAGE_ID and params["fields"].startswith("instagram_business_account"):
+            assert params["access_token"] == PAGE_TOKEN
+            return httpx.Response(200, json={"id": PAGE_ID, **({"instagram_business_account": self.linked_instagram}
+                                                               if self.linked_instagram else {})})
+        if path == f"{PAGE_ID}/subscribed_apps":
+            return httpx.Response(200, json={"success": True})
+        raise AssertionError(f"{request.method} {path}")
+
+
+def business_owner(owner, meta: BusinessMeta):
+    owner.app.state.settings = owner.app.state.settings.model_copy(update={
+        "facebook_auth_token_type": "system_user", "facebook_config_id": "9999"})
+    owner.app.state.facebook_transport = httpx.MockTransport(meta.handle)
+    assert callback(owner, code="good-code", state=start(owner))["facebook"] == "connected"
+    return owner
+
+
+def test_page_only_business_connection_enables_organic_features_without_ads(owner, connection):
+    from app.models.facebook_business import FacebookBusinessConnection
+    from app.services.ads import sync as ads_sync
+    from app.services.facebook import business
+
+    meta = BusinessMeta(business.REQUIRED_SCOPES | {"pages_manage_metadata", "pages_manage_posts"})
+    business_owner(owner, meta)
+    status = owner.get(api("/facebook/status")).json()["business"]
+    assert status["adAccounts"] == [] and status["adsAvailable"] is False
+    assert owner.put(api("/facebook/business/assets"), json={"pageId": PAGE_ID, "adAccountId": "42"}).status_code == 409
+    selected = owner.put(api("/facebook/business/assets"), json={"pageId": PAGE_ID})
+    assert selected.status_code == 200, selected.text
+    assert selected.json()["pageId"] == PAGE_ID and selected.json()["adAccountId"] is None
+    assert not any(r.url.path.endswith("/me/adaccounts") for r in meta.calls)
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as db:
+        row = db.get(FacebookBusinessConnection, DEV_WORKSPACE)
+        assert row.provider_user_id == SYSTEM_USER_ID and row.credential_generation >= 1
+        assert db.scalar(select(FacebookPage).where(FacebookPage.page_id == PAGE_ID)).status == "connected"
+        with pytest.raises(business.BusinessAccessError, match="Page-only"):
+            ads_sync.credentials(db, owner.app.state.settings, DEV_WORKSPACE)
+    assert owner.get(api("/facebook/business/instagram-identities")).status_code == 409
+
+
+def test_facebook_signed_deauthorization_and_deletion(owner, connection, fb_app):
+    from app.models.facebook_business import FacebookBusinessConnection
+    from app.services.facebook import business
+
+    business_owner(owner, BusinessMeta(business.FEATURE_SCOPES))
+    assert owner.put(api("/facebook/business/assets"), json={"pageId": PAGE_ID, "adAccountId": "42"}).status_code == 200
+    with Session(bind=connection) as db:
+        generation = db.get(FacebookBusinessConnection, DEV_WORKSPACE).credential_generation
+    with TestClient(fb_app()) as meta_client:
+        url = api("/integrations/facebook/deauthorize")
+        assert meta_client.post(url, data={"signed_request": fb_signed_request({"user_id": SYSTEM_USER_ID}, "wrong")}).status_code == 400
+        assert meta_client.post(url, data={"signed_request": "not-signed"}).status_code == 400
+        assert meta_client.post(url, data={"signed_request": fb_signed_request({"user_id": "123"})}).json()["connections"] == 0
+        assert meta_client.post(url, data={"signed_request": fb_signed_request({"user_id": SYSTEM_USER_ID})}).json()["connections"] == 1
+    with Session(bind=connection) as db:
+        row = db.get(FacebookBusinessConnection, DEV_WORKSPACE)
+        assert row.status == "expired" and row.token_ciphertext is None and row.credential_generation > generation
+        assert db.scalar(select(FacebookPage).where(FacebookPage.page_id == PAGE_ID)).token_ciphertext is None
+
+    with TestClient(fb_app()) as meta_client:
+        url = api("/integrations/facebook/data-deletion")
+        unmatched = meta_client.post(url, data={"signed_request": fb_signed_request({"user_id": "123"})}).json()
+        assert meta_client.get(api(f"/integrations/facebook/data-deletion/{unmatched['confirmationCode']}")).json()["status"] == "pending"
+        receipt = meta_client.post(url, data={"signed_request": fb_signed_request({"user_id": SYSTEM_USER_ID})}).json()
+        assert receipt["url"].endswith(f"/integrations/facebook/data-deletion/{receipt['confirmationCode']}")
+        state = meta_client.get(api(f"/integrations/facebook/data-deletion/{receipt['confirmationCode']}")).json()
+        assert state["status"] == "completed" and state["completedAt"]
+        # Receipts are per app: the Instagram status page never reveals a Facebook receipt.
+        assert meta_client.get(api(f"/integrations/instagram/data-deletion/{receipt['confirmationCode']}")).status_code == 404
+        assert meta_client.post(url, data={"signed_request": fb_signed_request({"user_id": SYSTEM_USER_ID})}).json() == receipt
+    with Session(bind=connection) as db:
+        row = db.get(FacebookBusinessConnection, DEV_WORKSPACE)
+        assert row.status == "disconnected" and row.provider_user_id is None and row.token_ciphertext is None
+
+
+def test_legacy_login_identity_is_recorded_and_honoured_by_deauthorization(owner, connection, fb_app):
+    connect(owner)
+    with Session(bind=connection) as db:
+        assert {p.provider_user_id for p in db.scalars(select(FacebookPage))} == {LOGIN_USER_ID}
+    with TestClient(fb_app()) as meta_client:
+        response = meta_client.post(api("/integrations/facebook/deauthorize"),
+                                    data={"signed_request": fb_signed_request({"user_id": LOGIN_USER_ID})})
+        assert response.json()["connections"] == 2
+    with Session(bind=connection) as db:
+        pages = list(db.scalars(select(FacebookPage)))
+        assert all(p.status == "expired" and p.token_ciphertext is None and p.last_error_code == "app_removed" for p in pages)
+
+
+def test_instagram_ad_identity_is_chosen_from_the_page_and_rechecked(owner, connection):
+    from app.models.facebook_business import FacebookBusinessConnection
+    from app.services.facebook import business
+
+    meta = BusinessMeta(business.FEATURE_SCOPES)
+    business_owner(owner, meta)
+    assert owner.put(api("/facebook/business/assets"), json={"pageId": PAGE_ID, "adAccountId": "42"}).status_code == 200
+    identities = owner.get(api("/facebook/business/instagram-identities"))
+    assert identities.status_code == 200 and identities.json() == [{"id": "17841400000000777", "username": "kiosk_ig"}]
+    wrong = owner.put(api("/facebook/business/instagram-identity"), json={"instagramActorId": "17841400000000999"})
+    assert wrong.status_code == 409
+    chosen = owner.put(api("/facebook/business/instagram-identity"), json={"instagramActorId": "17841400000000777"})
+    assert chosen.status_code == 200 and chosen.json()["instagramActorId"] == "17841400000000777"
+
+    # Reconnecting keeps a still-valid identity; the Page losing the link clears it at publish-time verification.
+    assert callback(owner, code="good-code", state=start(owner))["facebook"] == "connected"
+    assert owner.get(api("/facebook/status")).json()["business"]["instagramActorId"] == "17841400000000777"
+    meta.linked_instagram = None
+    client = FacebookClient(owner.app.state.settings, transport=owner.app.state.facebook_transport)
+    try:
+        with Session(bind=connection, join_transaction_mode="create_savepoint") as db:
+            with pytest.raises(business.BusinessAccessError, match="no longer links"):
+                business.verified_instagram_actor(db, owner.app.state.settings, client, DEV_WORKSPACE)
+            assert db.get(FacebookBusinessConnection, DEV_WORKSPACE).instagram_actor_id is None
+    finally:
+        client.close()
+    cleared = owner.put(api("/facebook/business/instagram-identity"), json={"instagramActorId": None})
+    assert cleared.status_code == 200 and cleared.json()["instagramActorId"] is None
+
+
+def test_page_webhook_subscription_lifecycle(owner, connection):
+    from app.services.facebook import business
+
+    meta = BusinessMeta(business.FEATURE_SCOPES)
+    business_owner(owner, meta)
+    assert owner.put(api("/facebook/business/assets"), json={"pageId": PAGE_ID, "adAccountId": "42"}).status_code == 200
+    subscribed = owner.post(api("/facebook/business/subscribe"))
+    assert subscribed.status_code == 200 and subscribed.json()["subscribedFields"] == ["feed", "leadgen"]
+    assert owner.get(api("/facebook/status")).json()["business"]["pageWebhookStatus"] == "subscribed"
+    assert callback(owner, code="good-code", state=start(owner))["facebook"] == "connected"
+    assert owner.get(api("/facebook/status")).json()["business"]["pageWebhookStatus"] == "resubscribe_required"
+    removed = owner.delete(api("/facebook/business/subscribe"))
+    assert removed.status_code == 200 and removed.json()["webhookStatus"] == "unsubscribed"
+    assert [r.method for r in meta.calls if r.url.path.endswith("/subscribed_apps")] == ["POST", "DELETE"]
+
+
+def test_a_shared_page_keeps_its_webhook_subscription_for_the_other_workspace(owner, other_page, connection):
+    from app.services.facebook import business
+
+    meta = BusinessMeta(business.FEATURE_SCOPES)
+    business_owner(owner, meta)
+    assert owner.put(api("/facebook/business/assets"), json={"pageId": PAGE_ID, "adAccountId": "42"}).status_code == 200
+    assert owner.post(api("/facebook/business/subscribe")).status_code == 200
+    refused = owner.delete(api("/facebook/business/subscribe"))
+    assert refused.status_code == 409 and "Another workspace" in refused.json()["error"]["message"]
+    own_page = next(p["id"] for p in owner.get(api("/facebook/status")).json()["pages"] if p["pageId"] == PAGE_ID)
+    assert owner.delete(api(f"/facebook/pages/{own_page}")).status_code == 200  # disconnecting still works locally
+    assert [r.method for r in meta.calls if r.url.path.endswith("/subscribed_apps")] == ["POST"]
+    with Session(bind=connection) as db:
+        assert db.get(FacebookPage, other_page).status == "connected"

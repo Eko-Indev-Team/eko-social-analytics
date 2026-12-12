@@ -32,12 +32,16 @@ def mask_phone(phone: str | None) -> str | None:
 # ------------------------------------------------------------------------------------ status
 def status(db: Session, settings: Settings, ctx: AuthContext) -> dict[str, Any]:
     owns = sync.owns_ads(db, settings, ctx.workspace_id)
+    try:
+        ads = sync.credentials(db, settings, ctx.workspace_id)
+    except sync.business.BusinessAccessError:
+        ads = None
     last = sync.last_finished(db, "meta")
     active = sync.active_run(db, ctx.workspace_id)
     return {
-        "configured": settings.meta_ads_configured and owns,
+        "configured": bool(ads and ads.meta_ads_configured),
         "signups_configured": settings.ads_signups_configured and owns,
-        "studio_publish_configured": settings.ad_studio_publish_configured and owns,
+        "studio_publish_configured": bool(ads and ads.ad_studio_publish_configured),
         "last_synced_at": sync.last_success_at(db, "meta"),
         "last_sync_status": last.status if last else None,
         "last_error_code": last.error_code if last and last.status == "failed" else None,

@@ -259,6 +259,65 @@ def test_live_publish_activate_and_insights_with_mocked_meta(studio, reference, 
         assert row.status == "active" and row.created_by_member_id == "usr-rahul"
 
 
+def test_business_draft_publishes_and_updates_with_the_workspace_credential(studio, reference, connection):
+    import json
+
+    import httpx
+    from cryptography.fernet import Fernet
+
+    from app.models.facebook_business import FacebookBusinessConnection
+    from app.services.instagram.crypto import TokenCipher
+
+    key = Fernet.generate_key().decode()
+    token = "MOCK-BUSINESS-ADS-TOKEN"
+    encrypted, version = TokenCipher(key, 1).encrypt(token)
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as session:
+        session.add(FacebookBusinessConnection(
+            workspace_id=DEV_WORKSPACE, business_id="80012", token_ciphertext=encrypted, token_key_version=version,
+            token_type="system_user", status="connected", scopes=["ads_management", "ads_read"], granular_scopes={},
+            pages=[], ad_accounts=[], forms=[], page_id="1010", ad_account_id="42",
+        ))
+        session.commit()
+    owner = studio(instagram_token_encryption_key=key, instagram_app_id="1234567890",
+                   instagram_app_secret="synthetic-instagram-app-secret", instagram_graph_api_version="v26.0",
+                   instagram_redirect_uri="http://localhost:8100/api/v1/integrations/instagram/callback")
+    calls = []
+
+    def graph(request):
+        assert request.headers["authorization"] == f"Bearer {token}"
+        node = request.url.path.split("/v26.0/")[-1]
+        calls.append((request.method, node, request.content))
+        if request.method == "GET" and node == "act_42":
+            return httpx.Response(200, json={"currency": "INR"})
+        if node == "act_42/adimages":
+            return httpx.Response(200, json={"images": {"upload": {"hash": "hash123"}}})
+        if node.startswith("act_42/"):
+            return httpx.Response(200, json={"id": f"id_{node.split('/')[-1]}"})
+        return httpx.Response(200, json={"success": True})
+
+    owner.app.state.ads_studio_meta_transport = httpx.MockTransport(graph)
+    draft = make_draft(owner, platform="facebook")
+    path = api(f"/ads/studio/drafts/{draft['id']}")
+    assert owner.put(f"{path}/image", content=PNG, headers={"content-type": "image/png"}).status_code == 200
+    published = owner.post(f"{path}/publish")
+    assert published.status_code == 200 and published.json()["status"] == "built", published.text
+    assert owner.patch(f"{path}/business-campaign", json={"name": "Approved name"}).status_code == 200
+    assert owner.patch(f"{path}/business-campaign", json={"dailyBudget": 401}).status_code == 422
+    assert owner.patch(f"{path}/business-campaign", json={"dailyBudget": 300}).status_code == 200
+    assert owner.post(f"{path}/activate", json={"confirmDailyBudget": 300}).status_code == 200
+    paused = owner.patch(f"{path}/business-campaign", json={"pause": True})
+    assert paused.status_code == 200 and paused.json()["status"] == "built"
+    assert owner.post(f"{path}/activate", json={"confirmDailyBudget": 300}).status_code == 200
+    assert any(node == "id_adsets" and body and json.loads(body).get("daily_budget") == 30000 for _, node, body in calls)
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as session:
+        row = session.get(FacebookBusinessConnection, DEV_WORKSPACE)
+        row.ad_account_id = "43"
+        session.commit()
+    before = len(calls)
+    assert owner.patch(f"{path}/business-campaign", json={"pause": True}).status_code == 409
+    assert len(calls) == before
+
+
 def test_failed_live_publish_is_recorded_with_leftovers(studio):
     meta = FakeMeta(fail_on="adcreatives")
     owner = studio(meta=meta, **LIVE)

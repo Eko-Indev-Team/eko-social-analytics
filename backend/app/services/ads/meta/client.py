@@ -10,6 +10,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import logging
 import re
 import threading
@@ -74,10 +76,12 @@ class MetaAdsClient:
     no-op ``sleep``."""
 
     def __init__(self, settings: Settings, *, transport: httpx.BaseTransport | None = None,
-                 sleep: Callable[[float], None] = time.sleep, image_transport: httpx.BaseTransport | None = None) -> None:
+                 sleep: Callable[[float], None] = time.sleep, image_transport: httpx.BaseTransport | None = None,
+                 app_secret: str | None = None) -> None:
         if settings.meta_ads_access_token is None:
             raise MetaNotConfiguredError("META_ADS_ACCESS_TOKEN is not set")
         self._token = settings.meta_ads_access_token.get_secret_value()
+        self._proof = hmac.new(app_secret.encode(), self._token.encode(), hashlib.sha256).hexdigest() if app_secret else None
         self.base_url = f"{GRAPH_HOST}/{settings.meta_ads_api_version}"
         self._sleep = sleep
         self._sem = threading.Semaphore(settings.meta_ads_max_concurrency)
@@ -100,6 +104,8 @@ class MetaAdsClient:
     def get(self, path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         """GET ``/<version>/<path>``; retries code 17 after 4 s and 8 s (AdMarketer ``_get``)."""
         query = {**(params or {}), "access_token": self._token}
+        if self._proof:
+            query["appsecret_proof"] = self._proof
         last: MetaApiError | None = None
         for attempt, delay in enumerate(RETRY_DELAYS):
             if delay:

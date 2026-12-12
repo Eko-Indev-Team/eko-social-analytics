@@ -27,7 +27,7 @@ import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
@@ -35,7 +35,7 @@ from app.core.errors import ApiError, NotFoundError
 from app.core.tenancy import bind_workspace
 from app.models import (
     InstagramAccountInsight, InstagramConnection, InstagramDataDeletionRequest, InstagramMedia, InstagramOAuthState,
-    InstagramToken, TeamMember,
+    InstagramToken, MetaWebhookEvent, TeamMember,
 )
 from app.models.enums import IgConnectionStatus
 from app.services.audit import record_activity
@@ -46,6 +46,7 @@ from app.services.permissions import has_permission
 from .crypto import TokenCipher
 from .provider import INSTAGRAM_LOGIN_PROFILE_FIELDS, InstagramClient, ProviderError
 
+STATE_PREFIX = "igs_"
 PROFILE_FIELDS = INSTAGRAM_LOGIN_PROFILE_FIELDS
 PROFESSIONAL_TYPES = {"BUSINESS", "MEDIA_CREATOR", "CREATOR"}
 
@@ -73,10 +74,11 @@ def begin_connect(db: Session, settings: Settings, client: InstagramClient, ctx:
     now = utcnow()
     # Housekeeping: expired or used states of this workspace are no longer needed.
     db.execute(delete(InstagramOAuthState).where(
+        InstagramOAuthState.id.startswith(STATE_PREFIX, autoescape=True),
         (InstagramOAuthState.expires_at < now) | (InstagramOAuthState.consumed_at.is_not(None))))
     state = secrets.token_urlsafe(32)
     db.add(InstagramOAuthState(
-        id=f"igs_{secrets.token_hex(8)}", state_hash=_digest(state), workspace_id=ctx.workspace_id, user_id=ctx.user_id,
+        id=f"{STATE_PREFIX}{secrets.token_hex(8)}", state_hash=_digest(state), workspace_id=ctx.workspace_id, user_id=ctx.user_id,
         member_id=ctx.member_id, session_id=ctx.session_id, created_at=now,
         expires_at=now + timedelta(seconds=settings.instagram_oauth_state_ttl_seconds),
     ))
@@ -108,7 +110,8 @@ def complete_callback(db: Session, settings: Settings, client_factory, cipher_fa
     now = utcnow()
     row = db.execute(
         update(InstagramOAuthState)
-        .where(InstagramOAuthState.state_hash == _digest(state), InstagramOAuthState.consumed_at.is_(None))
+        .where(InstagramOAuthState.state_hash == _digest(state), InstagramOAuthState.consumed_at.is_(None),
+               InstagramOAuthState.id.startswith(STATE_PREFIX, autoescape=True))
         .values(consumed_at=now)
         .returning(InstagramOAuthState.workspace_id, InstagramOAuthState.user_id, InstagramOAuthState.member_id,
                    InstagramOAuthState.session_id, InstagramOAuthState.expires_at)
@@ -116,7 +119,10 @@ def complete_callback(db: Session, settings: Settings, client_factory, cipher_fa
     ).first()
     db.commit()
     if row is None:
-        used = db.scalar(select(InstagramOAuthState.id).where(InstagramOAuthState.state_hash == _digest(state)))
+        used = db.scalar(select(InstagramOAuthState.id).where(
+            InstagramOAuthState.state_hash == _digest(state),
+            InstagramOAuthState.id.startswith(STATE_PREFIX, autoescape=True),
+        ))
         return CallbackResult("state_used" if used else "invalid_state")
     workspace_id, user_id, member_id, session_id, expires_at = row
     if expires_at <= now:
@@ -144,7 +150,8 @@ def complete_callback(db: Session, settings: Settings, client_factory, cipher_fa
     client: InstagramClient = client_factory()
     try:
         if client.unified:
-            return _complete_unified(db, client, cipher_factory, workspace_id=workspace_id, member_id=member_id, now=now, code=code)
+            return _complete_unified(db, client, cipher_factory, workspace_id=workspace_id, member_id=member_id, now=now, code=code,
+                                     config_id=settings.instagram_config_id)
         short = client.exchange_code(code)
         if "instagram_business_basic" not in short.permissions:
             return CallbackResult("permission_missing")
@@ -170,7 +177,7 @@ def complete_callback(db: Session, settings: Settings, client_factory, cipher_fa
     expires = now + timedelta(seconds=long.expires_in) if long.expires_in else None
     connection = _save_connection(db, cipher_factory(), workspace_id=workspace_id, member_id=member_id, now=now, ig_user_id=ig_user_id,
                                   profile=profile, scoped_id=scoped_id or None, scopes=short.permissions, token=long.access_token,
-                                  expires=expires, via="Instagram Login")
+                                  expires=expires, via="Instagram Login", provenance=Provenance("instagram_login"))
     db.commit()
     return CallbackResult("connected", connection.id)
 
@@ -180,7 +187,7 @@ def _provider_failure(exc: ProviderError) -> CallbackResult:
 
 
 def _complete_unified(db: Session, client: InstagramClient, cipher_factory, *, workspace_id: str, member_id: str, now: datetime,
-                      code: str) -> CallbackResult:
+                      code: str, config_id: str | None = None) -> CallbackResult:
     """Unified login: one Business Integration System User token covers every Instagram account the client picked;
     each becomes (or updates) its own connection holding an encrypted copy of that token."""
     try:
@@ -193,14 +200,20 @@ def _complete_unified(db: Session, client: InstagramClient, cipher_factory, *, w
         accounts = client.assigned_instagram_accounts(token)
         if not accounts:
             return CallbackResult("no_instagram_account")
+        expires = datetime.fromtimestamp(info.expires_at, tz=timezone.utc) if info.expires_at else None
+        if expires is not None and expires <= now:
+            return CallbackResult("exchange_failed")
         profiles = [client.profile(token, str(account["id"])) for account in accounts]
     except ProviderError as exc:
         return _provider_failure(exc)
+    try:
+        # Documented for Business Integration System User tokens; recorded for provenance only (never used to match a
+        # deletion request until Meta's signed identifier for Unified login is verified).
+        client_business_id = client.business_identity(token)
+    except ProviderError:
+        client_business_id = None
 
-    expires = datetime.fromtimestamp(info.expires_at, tz=timezone.utc) if info.expires_at else None
-    bind_workspace(db, workspace_id)
-    cipher = cipher_factory()
-    first: InstagramConnection | None = None
+    validated_profiles: list[tuple[str, dict]] = []
     for account, profile in zip(accounts, profiles, strict=True):
         ig_user_id = str(account["id"])
         if str(profile.get("id") or ig_user_id) != ig_user_id:
@@ -209,18 +222,34 @@ def _complete_unified(db: Session, client: InstagramClient, cipher_factory, *, w
             profile = {**profile, "username": account.get("username")}
         if not profile.get("username"):
             return CallbackResult("exchange_failed")
+        validated_profiles.append((ig_user_id, profile))
+
+    bind_workspace(db, workspace_id)
+    cipher = cipher_factory()
+    first: InstagramConnection | None = None
+    for ig_user_id, profile in validated_profiles:
         connection = _save_connection(db, cipher, workspace_id=workspace_id, member_id=member_id, now=now, ig_user_id=ig_user_id,
                                       profile=profile, scoped_id=None, scopes=info.scopes, token=token, expires=expires,
-                                      via="Meta Unified login")
+                                      via="Meta Unified login", provenance=Provenance(
+                                          "unified", config_id, client_business_id, info.user_id))
         first = first or connection
     db.commit()
     assert first is not None
     return CallbackResult("connected", first.id)
 
 
+@dataclass(frozen=True)
+class Provenance:
+    """How a connection's credential was issued (stored per connection, so each one keeps its own Graph host)."""
+    auth_mode: str
+    config_id: str | None = None
+    client_business_id: str | None = None
+    provider_user_id: str | None = None
+
+
 def _save_connection(db: Session, cipher: TokenCipher, *, workspace_id: str, member_id: str, now: datetime, ig_user_id: str,
                      profile: dict, scoped_id: str | None, scopes: list[str], token: str, expires: datetime | None,
-                     via: str) -> InstagramConnection:
+                     via: str, provenance: Provenance) -> InstagramConnection:
     connection = db.scalar(select(InstagramConnection).where(InstagramConnection.ig_user_id == ig_user_id))
     reconnect = connection is not None
     if connection is None:
@@ -236,6 +265,11 @@ def _save_connection(db: Session, cipher: TokenCipher, *, workspace_id: str, mem
     connection.disconnected_at = None
     connection.last_error_code = connection.last_error_message = None
     connection.token_expires_at = expires
+    connection.auth_mode, connection.config_id = provenance.auth_mode, provenance.config_id
+    connection.client_business_id, connection.provider_user_id = provenance.client_business_id, provenance.provider_user_id
+    if connection.webhook_status == "subscribed":
+        # A new grant may cover different assets: the subscription must be confirmed again with the new credential.
+        connection.webhook_status = "resubscribe_required"
     store_token(db, cipher, connection, token, issued_at=now, expires_at=expires)
     db.flush()
     record_activity(
@@ -278,11 +312,17 @@ def store_token(db: Session, cipher: TokenCipher, connection: InstagramConnectio
         row.refreshed_at = issued_at
     else:
         row.issued_at, row.refreshed_at = issued_at, None
+        bump_generation(connection)
+
+
+def bump_generation(connection: InstagramConnection) -> None:
+    """A new, revoked or deleted grant: results computed with an older credential must no longer change this connection."""
+    connection.credential_generation = (connection.credential_generation or 0) + 1
 
 
 # ------------------------------------------------------------------------------ disconnect
-def get_connection(db: Session, connection_id: str, *, include_disconnected: bool = False) -> InstagramConnection:
-    connection = db.get(InstagramConnection, connection_id)
+def get_connection(db: Session, connection_id: str, *, include_disconnected: bool = False, lock: bool = False) -> InstagramConnection:
+    connection = db.get(InstagramConnection, connection_id, with_for_update=lock, populate_existing=lock)
     if connection is None or (connection.status == IgConnectionStatus.disconnected and not include_disconnected):
         raise NotFoundError("Instagram account", connection_id)
     return connection
@@ -303,9 +343,12 @@ def disconnect(db: Session, ctx: AuthContext, connection_id: str) -> InstagramCo
     connection = get_connection(db, connection_id)
     cancel_active_jobs(db, connection)
     purge_provider_data(db, connection)
+    bump_generation(connection)
     connection.status = IgConnectionStatus.disconnected
     connection.disconnected_at = utcnow()
     connection.last_error_code = connection.last_error_message = None
+    if connection.webhook_status in ("subscribed", "resubscribe_required"):
+        connection.webhook_status = "unsubscribed"
     member = db.get(TeamMember, ctx.member_id)
     record_activity(
         db, workspace_id=ctx.workspace_id, category="data_sync", kind="Integration", kind_icon="link_off", kind_tone="neutral",
@@ -332,6 +375,34 @@ def cancel_active_jobs(db: Session, connection: InstagramConnection) -> None:
                .execution_options(synchronize_session=False))
     db.execute(update(InstagramSyncRun).where(InstagramSyncRun.connection_id == connection.id, InstagramSyncRun.status == "running")
                .values(cancel_requested=True).execution_options(synchronize_session=False))
+
+
+def shared_with_another_workspace(db: Session, connection: InstagramConnection) -> bool:
+    """Whether another workspace still has this Instagram account connected.
+
+    Meta's webhook subscription belongs to the account, not to a workspace: unsubscribing it would also stop delivery for
+    that other workspace. Reads the table directly (ids and status only) because the tenant filter hides other workspaces."""
+    table = InstagramConnection.__table__
+    return bool(db.execute(select(func.count()).select_from(table).where(
+        table.c.ig_user_id == connection.ig_user_id, table.c.workspace_id != connection.workspace_id,
+        table.c.status != IgConnectionStatus.disconnected.value)).scalar())
+
+
+def client_for(client, connection: InstagramConnection):
+    """Point a provider client at the Graph host of the flow this connection was authorized with."""
+    use_flow = getattr(client, "use_flow", None)
+    if callable(use_flow):
+        use_flow(connection.auth_mode)
+    return client
+
+
+def still_current(db: Session, connection: InstagramConnection, generation: int) -> bool:
+    """Lock the connection and report whether the grant a worker started with is still the stored, active one.
+
+    A worker must call this before it changes the connection's status: a sync that finishes after a disconnect,
+    deauthorization or reconnect must not mark the newer state connected, failed or needing reauthorization."""
+    db.refresh(connection, ["status", "credential_generation"], with_for_update=True)
+    return connection.credential_generation == generation and connection.status != IgConnectionStatus.disconnected
 
 
 def mark_needs_reauth(connection: InstagramConnection, code: str, message: str) -> None:
@@ -370,9 +441,14 @@ def parse_signed_request(signed_request: str | None, app_secret: str) -> dict:
 
 
 def _connections_for_provider_user(db: Session, provider_user_id: str) -> list[InstagramConnection]:
-    # Called without a bound workspace (Meta's request names no workspace): every matching connection.
+    """Every connection whose credential belongs to the signed user, across workspaces (Meta names no workspace).
+
+    Instagram Login: the app-scoped user ID or the professional account ID. Unified login: the token's user as reported by
+    debug_token (``provider_user_id``). The client portfolio (``client_business_id``) is deliberately not matched: Meta has
+    not documented that a signed callback carries it, and matching a portfolio would erase other people's connections."""
     return list(db.scalars(select(InstagramConnection).where(
-        (InstagramConnection.app_scoped_user_id == provider_user_id) | (InstagramConnection.ig_user_id == provider_user_id))))
+        (InstagramConnection.app_scoped_user_id == provider_user_id) | (InstagramConnection.ig_user_id == provider_user_id)
+        | (InstagramConnection.provider_user_id == provider_user_id)).with_for_update()))
 
 
 def handle_deauthorize(db: Session, settings: Settings, signed_request: str | None) -> int:
@@ -382,6 +458,9 @@ def handle_deauthorize(db: Session, settings: Settings, signed_request: str | No
     for connection in _connections_for_provider_user(db, str(data["user_id"])):
         cancel_active_jobs(db, connection)
         db.execute(delete(InstagramToken).where(InstagramToken.connection_id == connection.id))
+        bump_generation(connection)
+        if connection.webhook_status in ("subscribed", "resubscribe_required"):
+            connection.webhook_status = "resubscribe_required"  # Meta stops delivery when the app is removed
         if connection.status != IgConnectionStatus.disconnected:
             mark_needs_reauth(connection, "app_removed", "NADIA was removed from this Instagram account's apps. Reconnect to resume.")
             connection.token_expires_at = None
@@ -394,16 +473,38 @@ def handle_data_deletion(db: Session, settings: Settings, signed_request: str | 
     data = parse_signed_request(signed_request, settings.instagram_app_secret.get_secret_value())  # type: ignore[union-attr]
     provider_user_id = str(data["user_id"])
     connections = _connections_for_provider_user(db, provider_user_id)
+    if not connections:
+        # A verified request may be retried after its original records were removed.
+        previous = db.scalar(select(InstagramDataDeletionRequest).where(
+            InstagramDataDeletionRequest.provider == "instagram",
+            InstagramDataDeletionRequest.provider_user_hash == _digest(provider_user_id),
+            InstagramDataDeletionRequest.completed_at.is_not(None),
+        ).order_by(InstagramDataDeletionRequest.completed_at.desc()).limit(1))
+        if previous is not None:
+            return previous
+    account_ids = {connection.ig_user_id for connection in connections}
     for connection in connections:
+        account_ids.add(connection.ig_user_id)
+        if connection.app_scoped_user_id:
+            account_ids.add(connection.app_scoped_user_id)
         cancel_active_jobs(db, connection)
         purge_provider_data(db, connection)
+        bump_generation(connection)
         connection.status = IgConnectionStatus.disconnected
         connection.disconnected_at = utcnow()
         connection.username = "deleted"
         connection.name = connection.account_type = None
         connection.app_scoped_user_id = None
+        connection.provider_user_id = connection.client_business_id = connection.config_id = None
+        connection.webhook_status, connection.webhook_fields = None, None
         connection.ig_user_id = f"deleted-{connection.id}"  # drop the provider identifier, keep uniqueness
+    db.flush()
+    db.execute(delete(MetaWebhookEvent).where(
+        MetaWebhookEvent.source == "instagram", MetaWebhookEvent.object == "instagram",
+        MetaWebhookEvent.account_id.in_(account_ids),
+    ))
     receipt = InstagramDataDeletionRequest(confirmation_code=secrets.token_hex(12), provider_user_hash=_digest(provider_user_id),
-                                           requested_at=utcnow(), completed_at=utcnow(), connections_affected=len(connections))
+                                           requested_at=utcnow(), completed_at=utcnow() if connections else None,
+                                           connections_affected=len(connections), provider="instagram")
     db.add(receipt)
     return receipt

@@ -48,6 +48,11 @@ class InstagramConnectionOut(ApiModel):
     last_error_message: str | None
     insights_available: bool
     comments_available: bool
+    # "unified" / "instagram_login"; null for connections made before the flow was recorded (reconnect to record it).
+    auth_mode: str | None = None
+    # subscribed / resubscribe_required / unsubscribed / failed; null = never subscribed from NADIA.
+    webhook_status: str | None = None
+    webhook_fields: list[str] = []
 
 
 class MetricValueOut(ApiModel):

@@ -385,6 +385,18 @@ def find_education_answer(answers: dict, markers: Markers) -> str | None:
 LEAD_PLATFORMS = {"fb": "facebook", "facebook": "facebook", "ig": "instagram", "instagram": "instagram"}
 
 
+def answers_from_field_data(field_data: object, questions: dict[str, str]) -> dict[str, str]:
+    """A lead's ``field_data`` → {question label: answer text} (label from the form's questions, else Meta's field name).
+    Works for any form: no question is mandatory and custom questions are kept as they are."""
+    answers: dict[str, str] = {}
+    for fld in field_data if isinstance(field_data, list) else []:
+        if not isinstance(fld, dict) or not fld.get("name"):
+            continue
+        values = fld.get("values") if isinstance(fld.get("values"), list) else []
+        answers[questions.get(fld["name"], fld["name"])] = ", ".join(str(v) for v in values)
+    return answers
+
+
 def lead_platform(value: object) -> str | None:
     """Meta lead ``platform`` field (``fb`` / ``ig``) → 'facebook' / 'instagram'; anything else → None (Meta did not say)."""
     return LEAD_PLATFORMS.get(str(value or "").strip().lower())
@@ -496,10 +508,11 @@ class AdsFetcher:
         data = self.client.get(form_id, {"fields": "questions"})
         return {q["key"]: q["label"] for q in data.get("questions", []) if q.get("key")}
 
-    def leads(self, form_id: str) -> list[dict]:
+    def leads(self, form_id: str, *, include_attribution: bool = False) -> list[dict]:
         """Every lead ever submitted to the form (all pages)."""
         leads: list[dict] = []
-        params: dict[str, Any] = {"fields": LEAD_FIELDS, "limit": 100}
+        fields = f"{LEAD_FIELDS},ad_id,campaign_id" if include_attribution else LEAD_FIELDS
+        params: dict[str, Any] = {"fields": fields, "limit": 100}
         while True:
             data = self.client.get(f"{form_id}/leads", params)
             leads.extend(data.get("data", []))
@@ -507,27 +520,25 @@ class AdsFetcher:
             after = paging.get("cursors", {}).get("after")
             if not paging.get("next") or not after:
                 break
-            params = {"fields": LEAD_FIELDS, "limit": 100, "after": after}
+            params = {"fields": fields, "limit": 100, "after": after}
         return leads
 
-    def readable_leads(self, form_id: str) -> list[dict] | None:
+    def readable_leads(self, form_id: str, *, include_attribution: bool = False) -> list[dict] | None:
         """Leads with question labels as answer keys, newest first. None when the lead list could not be fetched."""
         try:
             questions = self.lead_form_questions(form_id)
         except MetaApiError:
             questions = {}
         try:
-            raw_leads = self.leads(form_id)
+            raw_leads = self.leads(form_id, include_attribution=True) if include_attribution else self.leads(form_id)
         except MetaApiError:
             return None
         out = []
         for lead in raw_leads:
-            answers = {}
-            for fld in lead.get("field_data", []):
-                label = questions.get(fld["name"], fld["name"])
-                answers[label] = ", ".join(fld.get("values", []))
-            out.append({"id": lead["id"], "created_time": lead.get("created_time"), "answers": answers, "_form_id": form_id,
-                        "platform": lead_platform(lead.get("platform"))})
+            out.append({"id": lead["id"], "created_time": lead.get("created_time"), "answers": answers_from_field_data(lead.get("field_data"), questions),
+                        "_form_id": form_id, "platform": lead_platform(lead.get("platform"))})
+            if include_attribution:
+                out[-1].update(meta_ad_id=str(lead.get("ad_id") or ""), meta_campaign_id=str(lead.get("campaign_id") or ""))
         out.sort(key=lambda lead: lead.get("created_time") or "", reverse=True)
         return out
 
@@ -641,7 +652,7 @@ def process_campaign(fetcher: AdsFetcher, account: dict, campaign: dict) -> dict
     }
 
 
-def assign_leads_across_shared_forms(fetcher: AdsFetcher, results: list[dict]) -> tuple[set[str], dict[str, set[str]]]:
+def assign_leads_across_shared_forms(fetcher: AdsFetcher, results: list[dict], *, verify_attribution: bool = False) -> tuple[set[str], dict[str, set[str]]]:
     """Fetch each shared form's leads once and assign them across the campaigns using it. Returns the forms whose
     lead list could not be fetched, and the lead ids each fetched form returned."""
     by_form: dict[str, list[dict]] = {}
@@ -652,17 +663,25 @@ def assign_leads_across_shared_forms(fetcher: AdsFetcher, results: list[dict]) -
     failed: set[str] = set()
     seen: dict[str, set[str]] = {}
     for form_id, campaigns in by_form.items():
-        raw_leads = fetcher.readable_leads(form_id)
+        raw_leads = fetcher.readable_leads(form_id, include_attribution=True) if verify_attribution else fetcher.readable_leads(form_id)
         if raw_leads is None:
             failed.add(form_id)
             continue
-        seen[form_id] = {str(lead["id"]) for lead in raw_leads}
-        assign_leads(campaigns, raw_leads)
+        if verify_attribution:
+            for campaign in campaigns:
+                matching = [lead for lead in raw_leads if lead["meta_campaign_id"] == campaign["campaign_id"]
+                            or (not lead["meta_campaign_id"] and lead["meta_ad_id"] == campaign["ad_id"])]
+                assign_leads([campaign], matching)
+            seen[form_id] = {str(lead["id"]) for campaign in campaigns for lead in campaign["leads_data"]}
+        else:
+            seen[form_id] = {str(lead["id"]) for lead in raw_leads}
+            assign_leads(campaigns, raw_leads)
     return failed, seen
 
 
 def get_all_real_ads(client: MetaAdsClient, *, targeting_db: dict[str, dict], markers: Markers,
-                     account_ids: list[str] | None = None) -> PullResult:
+                     account_ids: list[str] | None = None, lead_client: MetaAdsClient | None = None,
+                     allowed_form_ids: set[str] | None = None) -> PullResult:
     """One newest-first record per campaign that actually delivered. ``targeting_db`` is the durable per-campaign
     targeting record (copied; the updated copy is returned in the result)."""
     fetcher = AdsFetcher(client)
@@ -696,7 +715,9 @@ def get_all_real_ads(client: MetaAdsClient, *, targeting_db: dict[str, dict], ma
                 results.append(row)
 
     restore_targeting_from_db(results, db)
-    failed_forms, form_lead_ids = assign_leads_across_shared_forms(fetcher, results)
+    lead_rows = results if allowed_form_ids is None else [r for r in results if r.get("_lead_form_id") in allowed_form_ids]
+    lead_fetcher = AdsFetcher(lead_client) if lead_client is not None else fetcher
+    failed_forms, form_lead_ids = assign_leads_across_shared_forms(lead_fetcher, lead_rows, verify_attribution=allowed_form_ids is not None)
     changed = update_ad_pincode_db(results, db)
     remark_qualified_with_ad_pincode_db(results, db, markers)
 
