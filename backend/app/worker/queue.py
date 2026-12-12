@@ -22,6 +22,7 @@ TASK_FB_SCHEDULE = "nadia.facebook.schedule_sync"
 TASK_AGENTS_TICK = "nadia.agents.tick"
 TASK_AGENTS_RUN = "nadia.agents.run"
 TASK_AGENTS_EXECUTE = "nadia.agents.execute_action"
+TASK_WEBHOOK_EVENT = "nadia.meta.webhook_event"
 AGENTS_TICK_SECONDS = 300.0
 
 
@@ -39,6 +40,8 @@ def task_for_job(job_id: str) -> str:
         return TASK_AGENTS_RUN
     if job_id.startswith("aga_"):  # an approved agent action
         return TASK_AGENTS_EXECUTE
+    if job_id.startswith("mwh_"):  # an accepted Meta webhook event
+        return TASK_WEBHOOK_EVENT
     return TASK_RUN_JOB
 
 

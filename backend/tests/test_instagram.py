@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.main import create_app
 from app.models import (  # noqa: I001
     InstagramAccountInsight, InstagramComment, InstagramConnection, InstagramMedia, InstagramMediaInsight, InstagramOAuthState,
-    InstagramSyncRun, InstagramToken,
+    InstagramSyncRun, InstagramToken, MetaWebhookEvent,
 )
 from app.services.common import utcnow
 from app.services.instagram.crypto import TokenCipher, TokenDecryptError
@@ -621,6 +621,13 @@ def test_deauthorize_callback_deletes_tokens(owner, connection, ig_app):
 def test_data_deletion_callback_purges_and_returns_a_receipt(owner, connection, ig_app):
     account = connect(owner)
     sync(owner, account)
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        for account_id in (IG_ID, SCOPED_ID, "unrelated"):
+            s.add(MetaWebhookEvent(
+                id=f"mwh_{account_id}", source="instagram", object="instagram", field="comments",
+                account_id=account_id, dedup_key=account_id, payload={"text": "synthetic comment"},
+            ))
+        s.commit()
     with TestClient(ig_app()) as meta_client:
         response = meta_client.post(api("/integrations/instagram/data-deletion"), data={"signed_request": signed_request({"user_id": SCOPED_ID})})
         assert response.status_code == 200
@@ -628,8 +635,19 @@ def test_data_deletion_callback_purges_and_returns_a_receipt(owner, connection, 
         assert receipt["url"].endswith(f"/integrations/instagram/data-deletion/{receipt['confirmationCode']}")
         status = meta_client.get(api(f"/integrations/instagram/data-deletion/{receipt['confirmationCode']}")).json()
         assert status["status"] == "completed"
+        repeated = meta_client.post(api("/integrations/instagram/data-deletion"),
+                                    data={"signed_request": signed_request({"user_id": SCOPED_ID})})
+        assert repeated.json() == receipt
+        unmatched = meta_client.post(api("/integrations/instagram/data-deletion"),
+                                     data={"signed_request": signed_request({"user_id": "unrelated"})})
+        assert unmatched.status_code == 200
+        code = unmatched.json()["confirmationCode"]
+        status = meta_client.get(api(f"/integrations/instagram/data-deletion/{code}")).json()
+        assert status["status"] == "pending"
+        assert status["completedAt"] is None
     with Session(bind=connection) as s:
         conn = s.get(InstagramConnection, account)
         assert conn.status.value == "disconnected" and conn.username == "deleted" and conn.ig_user_id != IG_ID
         assert s.scalar(select(func.count()).select_from(InstagramMedia)) == 0
         assert s.get(InstagramToken, account) is None
+        assert list(s.scalars(select(MetaWebhookEvent.account_id))) == ["unrelated"]

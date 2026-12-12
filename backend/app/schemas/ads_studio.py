@@ -99,6 +99,12 @@ class DraftCreateIn(ApiModel):
     lead_form: LeadFormIn | None = None
 
 
+class BusinessDraftUpdateIn(ApiModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    daily_budget: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    pause: bool = False
+
+
 class ActivateIn(ApiModel):
     confirm_daily_budget: float = Field(gt=0)
 

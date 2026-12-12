@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from app.core.config import Settings
 from app.models import FacebookComment, FacebookPage, FacebookPageDaily, FacebookPost
@@ -24,10 +24,36 @@ def page_out(settings: Settings, page: FacebookPage) -> s.FacebookPageOut:
         connected_at=page.connected_at, last_synced_at=page.last_synced_at, last_error_code=page.last_error_code, last_error=page.last_error)
 
 
+from . import business
+
+
+def connected_business_page(db: Session, page_id: str) -> FacebookPage:
+    page = db.scalar(select(FacebookPage).where(FacebookPage.page_id == page_id, FacebookPage.status.in_(conn.ACTIVE_STATUSES)))
+    if page is None:
+        raise business.BusinessAccessError("The selected Page needs to be reconnected.")
+    return page
+
+
+def business_out(row) -> s.FacebookBusinessOut:
+    db = object_session(row)
+    page = db.scalar(select(FacebookPage).where(FacebookPage.page_id == row.page_id)) if db is not None and row.page_id else None
+    return s.FacebookBusinessOut(
+        business_id=row.business_id, status=business.status(row), token_type=row.token_type,
+        expires_at=row.expires_at, data_access_expires_at=row.data_access_expires_at,
+        scopes=row.scopes, missing_scopes=sorted(business.FEATURE_SCOPES - set(row.scopes)),
+        pages=row.pages, ad_accounts=row.ad_accounts, forms=row.forms, page_id=row.page_id, ad_account_id=row.ad_account_id,
+        ads_available=bool(row.page_id and row.ad_account_id and business.ADS_SCOPE in row.scopes),
+        instagram_identities=row.instagram_actors or [], instagram_actor_id=row.instagram_actor_id,
+        page_webhook_status=page.webhook_status if page is not None else None,
+    )
+
+
 def status(db: Session, settings: Settings, ctx: AuthContext) -> s.FacebookStatusOut:
     pages = db.scalars(select(FacebookPage).where(FacebookPage.status != "disconnected").order_by(FacebookPage.connected_at)) \
         if settings.facebook_configured else []
+    row = business.connection(db, ctx.workspace_id)
     return s.FacebookStatusOut(
+        business=business_out(row) if row else None, auth_token_type=settings.facebook_auth_token_type,
         configured=settings.facebook_configured, missing_config=settings.facebook_missing_config, api_version=settings.facebook_graph_api_version,
         requested_scopes=list(settings.facebook_oauth_scopes), can_manage=ctx.can("accounts:manage"), can_publish=ctx.can("facebook:publish"),
         pages=[page_out(settings, p) for p in pages])

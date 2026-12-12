@@ -36,7 +36,7 @@ from app.models.enums import ACTIVE_JOB_STATES, IgConnectionStatus, IgSyncStatus
 from app.services.auth import RateLimitedError
 from app.services.common import utcnow
 
-from .connections import mark_needs_reauth, purge_provider_data
+from .connections import client_for, mark_needs_reauth, purge_provider_data, still_current
 from .crypto import TokenCipher
 from .provider import InstagramClient, ProviderError
 from .sync import JobCancelled, StopSync, SyncEngine
@@ -161,6 +161,7 @@ def execute_job(session_factory, settings: Settings, *, client_factory: Callable
             return job.status.value
         connection.last_sync_attempt_at = utcnow()
         connection.last_sync_status = IgSyncStatus.running.value
+        generation = connection.credential_generation or 0
         db.commit()
         logger.info("sync job started %s", log)
 
@@ -176,16 +177,26 @@ def execute_job(session_factory, settings: Settings, *, client_factory: Callable
             if job.cancel_requested:
                 raise JobCancelled()
 
+        def fail(category: str, message: str, **kwargs) -> float | None:
+            return _fail(job, connection, category, message, current=still_current(db, connection, generation), **kwargs)
+
         retry_in: float | None = None
-        client = client_factory()
+        client = client_for(client_factory(), connection)
         try:
             status = SyncEngine(db, settings, client, cipher_factory(), connection, job, checkpoint).run()
             checkpoint("finishing", 99)  # last chance to notice a disconnect/cancel before reporting success
-            _finish(job, status)
-            connection.status = IgConnectionStatus.connected
-            connection.last_synced_at = job.finished_at
-            connection.last_sync_status = status.value
-            connection.last_error_code = connection.last_error_message = None
+            if not still_current(db, connection, generation):
+                if connection.status == IgConnectionStatus.disconnected:
+                    raise JobCancelled()
+                # Deauthorized or reconnected meanwhile: keep the newer connection state untouched.
+                _finish(job, status)
+                connection.last_sync_status = status.value
+            else:
+                _finish(job, status)
+                connection.status = IgConnectionStatus.connected
+                connection.last_synced_at = job.finished_at
+                connection.last_sync_status = status.value
+                connection.last_error_code = connection.last_error_message = None
         except JobCancelled:
             db.rollback()
             if connection.status == IgConnectionStatus.disconnected:
@@ -196,18 +207,18 @@ def execute_job(session_factory, settings: Settings, *, client_factory: Callable
                 connection.last_sync_status = IgSyncStatus.cancelled.value
         except StopSync as stop:
             db.rollback()
-            _fail(job, connection, stop.category, stop.message)
+            fail(stop.category, stop.message)
         except ProviderError as exc:
             db.rollback()
             category = {"token_invalid": "token_invalid", "permission_denied": "permission_denied", "rate_limited": "rate_limited",
                         "unavailable": "provider_unavailable", "bad_response": "bad_response"}.get(exc.kind, "provider_rejected")
             if category == "rate_limited" and exc.provider_code == 4:
                 pause_app(db, settings, retry_after=exc.retry_after)
-            retry_in = _fail(job, connection, category, exc.safe_message, retry_after=exc.retry_after, settings=settings)
+            retry_in = fail(category, exc.safe_message, retry_after=exc.retry_after, settings=settings)
         except Exception as exc:  # noqa: BLE001 — never leave a job running; log the class only (no payloads)
             db.rollback()
             logger.error("sync job crashed %s error=%s", log, exc.__class__.__name__)
-            retry_in = _fail(job, connection, "internal_error", "An internal error interrupted the sync; it will be retried.", settings=settings)
+            retry_in = fail("internal_error", "An internal error interrupted the sync; it will be retried.", settings=settings)
         finally:
             client.close()
         db.commit()
@@ -236,8 +247,15 @@ def backoff_seconds(settings: Settings, attempt: int, retry_after: int | None = 
 
 
 def _fail(job: InstagramSyncRun, connection: InstagramConnection, category: str, message: str, *,
-          retry_after: int | None = None, settings: Settings | None = None) -> float | None:
-    """Terminal failure, or schedule a retry. Returns the retry delay (seconds) when retrying."""
+          retry_after: int | None = None, settings: Settings | None = None, current: bool = True) -> float | None:
+    """Terminal failure, or schedule a retry. Returns the retry delay (seconds) when retrying.
+
+    ``current`` is False when the credential the job used was replaced, revoked or disconnected meanwhile: the job
+    still fails, but neither retries with the stale grant nor changes the connection."""
+    if not current:
+        _finish(job, IgSyncStatus.failed if category != "cancelled" else IgSyncStatus.cancelled, category=category,
+                message=message + " The account's authorization changed while this sync ran.")
+        return None
     if category in RETRYABLE and settings is not None and job.retry_count < job.max_retries:
         delay = backoff_seconds(settings, job.retry_count, retry_after, category=category)
         job.status = IgSyncStatus.retrying

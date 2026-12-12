@@ -20,10 +20,11 @@ from sqlalchemy.orm import Session
 from app.models import InstagramConnection, InstagramToken
 from app.services.common import utcnow
 from app.services.instagram.crypto import TokenCipher
+from app.services.instagram.provider import InstagramClient, ProviderError
 
 from .conftest import UNREACHABLE_DB, api
 from .test_instagram import (  # noqa: F401 — imported fixtures
-    APP_SECRET, FERNET_KEY, IG_ID, LONG, FakeMeta, callback, ig_app, ig_client_as, ig_settings, owner, sync,
+    APP_SECRET, FERNET_KEY, IG_ID, LONG, FakeMeta, callback, ig_app, ig_client_as, ig_settings, owner, run_job, signed_request, sync,
 )
 
 pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
@@ -31,6 +32,8 @@ pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
 CONFIG_ID = "987654321012345"
 SUAT = LONG  # the base fake accepts this token on Graph reads
 SECOND_IG_ID = "17841400000000002"
+SYSTEM_USER_ID = "61550000000001"  # debug_token user_id of the Business Integration System User token
+CLIENT_BUSINESS_ID = "880000000000001"  # the client's business portfolio
 UNIFIED_SCOPES = ["instagram_basic", "instagram_manage_insights", "instagram_manage_comments", "instagram_manage_messages"]
 
 
@@ -41,6 +44,7 @@ class FakeUnifiedMeta(FakeMeta):
         super().__init__()
         self.scopes = list(UNIFIED_SCOPES)
         self.expires_at = 0  # Meta reports 0 for a token that does not expire
+        self.data_access_expires_at = 0
         self.token_app_id = "1234567890"
         self.accounts = [{"id": IG_ID, "username": "eko_live_test"}]
         # The Facebook-host IG User node has no user_id / account_type.
@@ -64,11 +68,19 @@ class FakeUnifiedMeta(FakeMeta):
             self.calls.append(request)
             assert params["access_token"] == f"1234567890|{APP_SECRET}" and params["input_token"] == SUAT
             return httpx.Response(200, json={"data": {"app_id": self.token_app_id, "type": "SYSTEM_USER", "is_valid": True,
-                                                      "expires_at": self.expires_at, "scopes": self.scopes}})
+                                                      "expires_at": self.expires_at, "data_access_expires_at": self.data_access_expires_at,
+                                                      "scopes": self.scopes, "user_id": SYSTEM_USER_ID}})
+        if path == "/v26.0/me" and params.get("fields") == "client_business_id":
+            self.calls.append(request)
+            assert params["access_token"] == SUAT
+            return httpx.Response(200, json={"client_business_id": CLIENT_BUSINESS_ID, "id": SYSTEM_USER_ID})
         if path == "/v26.0/me/assigned_instagram_accounts":
             self.calls.append(request)
             assert params["access_token"] == SUAT
             return httpx.Response(200, json={"data": self.accounts, "paging": {"cursors": {"before": "a", "after": "b"}}})
+        if path in (f"/v26.0/{IG_ID}/subscribed_apps", f"/v26.0/{SECOND_IG_ID}/subscribed_apps"):
+            self.calls.append(request)
+            return httpx.Response(200, json={"success": True})
         if path in (f"/v26.0/{IG_ID}", f"/v26.0/{SECOND_IG_ID}"):
             self.calls.append(request)
             assert "user_id" not in params["fields"] and "account_type" not in params["fields"]
@@ -113,6 +125,41 @@ def test_configuration_selects_unified_login():
         ig_settings(UNREACHABLE_DB, instagram_config_id="my-config")
 
 
+def test_unified_token_inspection_requires_the_configured_app_and_uses_earliest_expiry(meta):
+    client = InstagramClient(ig_settings(UNREACHABLE_DB, **UNIFIED), transport=httpx.MockTransport(meta.handle))
+    try:
+        meta.expires_at = 2_000_000_000
+        meta.data_access_expires_at = 1_900_000_000
+        assert client.inspect_token(SUAT).expires_at == meta.data_access_expires_at
+        meta.token_app_id = None
+        assert not client.inspect_token(SUAT).is_valid
+        meta.token_app_id = "1234567890"
+        meta.data_access_expires_at = True
+        with pytest.raises(ProviderError) as error:
+            client.inspect_token(SUAT)
+        assert error.value.kind == "bad_response"
+    finally:
+        client.close()
+
+
+@pytest.mark.parametrize("live_comments", [False, True])
+def test_unified_subscription_uses_the_professional_account(live_comments):
+    expected = ["comments", "mentions"] + (["live_comments"] if live_comments else [])
+
+    def subscribe(request: httpx.Request) -> httpx.Response:
+        assert (request.method, request.url.host, request.url.path) == (
+            "POST", "graph.facebook.com", f"/v26.0/{IG_ID}/subscribed_apps",
+        )
+        assert parse_qs(request.content.decode()) == {"subscribed_fields": [",".join(expected)], "access_token": [SUAT]}
+        return httpx.Response(200, json={"success": True})
+
+    client = InstagramClient(ig_settings(UNREACHABLE_DB, **UNIFIED), transport=httpx.MockTransport(subscribe))
+    try:
+        assert client.subscribe_webhooks(SUAT, IG_ID, live_comments=live_comments) == expected
+    finally:
+        client.close()
+
+
 def test_status_reports_the_unified_permissions(unified_owner):
     status = unified_owner.get(api("/integrations/instagram/status")).json()
     assert status["enabled"] and status["requestedScopes"] == ["instagram_basic", "instagram_manage_insights", "instagram_manage_comments"]
@@ -154,6 +201,11 @@ def test_unified_callback_failures(unified_owner, connection, meta):
     meta.scopes = ["instagram_manage_messages"]
     assert callback(unified_owner, code="good-code", state=start_unified(unified_owner)) == {"instagram": "error", "reason": "permission_missing"}
     meta.scopes = list(UNIFIED_SCOPES)
+    meta.data_access_expires_at = int((utcnow() - timedelta(minutes=5)).timestamp())
+    assert callback(unified_owner, code="good-code", state=start_unified(unified_owner)) == {"instagram": "error", "reason": "exchange_failed"}
+    meta.data_access_expires_at = 0
+    meta.token_app_id = None
+    assert callback(unified_owner, code="good-code", state=start_unified(unified_owner)) == {"instagram": "error", "reason": "exchange_failed"}
     meta.token_app_id = "5555555555"  # token issued to a different app
     assert callback(unified_owner, code="good-code", state=start_unified(unified_owner)) == {"instagram": "error", "reason": "exchange_failed"}
     with Session(bind=connection) as s:
@@ -171,3 +223,188 @@ def test_unified_sync_reads_from_graph_facebook_and_never_refreshes(unified_owne
     assert meta.count("/refresh_access_token") == 0
     assert meta.count(f"/{IG_ID}/insights") >= 1 and meta.count(f"/{IG_ID}/media") >= 1
     assert not any(w["code"] == "insights_not_granted" for w in run["warnings"])
+
+
+# ------------------------------------------------------------------ provenance, identity, webhooks, revocation races
+def connect_unified(client) -> str:
+    result = callback(client, code="good-code", state=start_unified(client))
+    assert result["instagram"] == "connected", result
+    return result["account"]
+
+
+def test_client_follows_the_flow_recorded_on_the_connection():
+    from app.services.instagram.provider import FB_GRAPH_HOST, GRAPH_HOST
+
+    client = InstagramClient(ig_settings(UNREACHABLE_DB, **UNIFIED))
+    try:
+        assert client.unified and not client.supports_refresh
+        assert client.use_flow(None).unified  # unrecorded (legacy rows): the server's configured flow
+        client.use_flow("instagram_login")
+        assert not client.unified and client.supports_refresh and client._host == GRAPH_HOST  # noqa: SLF001
+        client.use_flow("unified")
+        assert client.unified and client._host == FB_GRAPH_HOST  # noqa: SLF001
+        client.use_flow("something-else")
+        assert client.unified
+    finally:
+        client.close()
+
+
+def test_unified_connection_records_its_provenance(unified_owner, connection, meta):
+    account = connect_unified(unified_owner)
+    with Session(bind=connection) as s:
+        row = s.get(InstagramConnection, account)
+        assert (row.auth_mode, row.config_id, row.client_business_id, row.provider_user_id) == (
+            "unified", CONFIG_ID, CLIENT_BUSINESS_ID, SYSTEM_USER_ID)
+        first_generation = row.credential_generation
+        assert first_generation >= 1
+    assert unified_owner.get(api(f"/integrations/instagram/accounts/{account}")).json()["authMode"] == "unified"
+    connect_unified(unified_owner)  # a new grant replaces the credential: a new generation
+    with Session(bind=connection) as s:
+        assert s.get(InstagramConnection, account).credential_generation == first_generation + 1
+
+
+def test_unified_deletion_matches_the_token_user_never_the_portfolio(unified_owner, ig_app, connection, meta):
+    from fastapi.testclient import TestClient
+
+    account = connect_unified(unified_owner)
+    with TestClient(ig_app(**UNIFIED)) as meta_client:
+        portfolio = meta_client.post(api("/integrations/instagram/data-deletion"),
+                                     data={"signed_request": signed_request({"user_id": CLIENT_BUSINESS_ID})})
+        assert portfolio.status_code == 200
+        code = portfolio.json()["confirmationCode"]
+        assert meta_client.get(api(f"/integrations/instagram/data-deletion/{code}")).json()["status"] == "pending"
+        with Session(bind=connection) as s:
+            assert s.get(InstagramConnection, account).status.value == "connected"
+        matched = meta_client.post(api("/integrations/instagram/data-deletion"),
+                                   data={"signed_request": signed_request({"user_id": SYSTEM_USER_ID})})
+        code = matched.json()["confirmationCode"]
+        assert meta_client.get(api(f"/integrations/instagram/data-deletion/{code}")).json()["status"] == "completed"
+    with Session(bind=connection) as s:
+        row = s.get(InstagramConnection, account)
+        assert row.status.value == "disconnected" and row.username == "deleted"
+        assert (row.provider_user_id, row.client_business_id, row.config_id) == (None, None, None)
+        assert s.get(InstagramToken, account) is None
+
+
+def test_webhook_subscription_lifecycle(unified_owner, connection, meta):
+    account = connect_unified(unified_owner)
+    base = api(f"/integrations/instagram/accounts/{account}/webhooks")
+    subscribed = unified_owner.post(f"{base}/subscribe")
+    assert subscribed.status_code == 200, subscribed.text
+    assert subscribed.json() == {"subscribedFields": ["comments", "mentions"], "webhookStatus": "subscribed"}
+    request = [r for r in meta.calls if r.url.path.endswith("/subscribed_apps")][-1]
+    assert request.method == "POST" and b"subscribed_fields=comments%2Cmentions" in request.content
+    detail = unified_owner.get(api(f"/integrations/instagram/accounts/{account}")).json()
+    assert detail["webhookStatus"] == "subscribed" and detail["webhookFields"] == ["comments", "mentions"]
+
+    connect_unified(unified_owner)  # a new grant: the subscription must be confirmed again
+    assert unified_owner.get(api(f"/integrations/instagram/accounts/{account}")).json()["webhookStatus"] == "resubscribe_required"
+
+    removed = unified_owner.post(f"{base}/unsubscribe")
+    assert removed.status_code == 200 and removed.json()["webhookStatus"] == "unsubscribed"
+    assert [r for r in meta.calls if r.url.path.endswith("/subscribed_apps")][-1].method == "DELETE"
+
+    assert unified_owner.post(f"{base}/subscribe").status_code == 200
+    deletes = sum(1 for r in meta.calls if r.url.path.endswith("/subscribed_apps") and r.method == "DELETE")
+    assert unified_owner.post(api(f"/integrations/instagram/accounts/{account}/disconnect")).status_code == 200
+    assert sum(1 for r in meta.calls if r.url.path.endswith("/subscribed_apps") and r.method == "DELETE") == deletes + 1
+    with Session(bind=connection) as s:
+        assert s.get(InstagramConnection, account).webhook_status == "unsubscribed"
+
+
+def _queued_job(client, account: str) -> str:
+    response = client.post(api(f"/integrations/instagram/accounts/{account}/sync"))
+    assert response.status_code == 202, response.text
+    return response.json()["job"]["id"]
+
+
+def _engine_that(monkeypatch, connection, change, *, raise_error=None):
+    """Replace the sync engine: it changes the connection from another session (a concurrent request) mid-run."""
+    from app.models.enums import IgSyncStatus
+    from app.services.instagram import jobs
+
+    class Engine:
+        def __init__(self, *_args, **_kwargs) -> None:
+            pass
+
+        def run(self):
+            with Session(bind=connection, join_transaction_mode="create_savepoint") as other:
+                change(other)
+                other.commit()
+            if raise_error is not None:
+                raise raise_error
+            return IgSyncStatus.succeeded
+
+    monkeypatch.setattr(jobs, "SyncEngine", Engine)
+
+
+def test_a_sync_finishing_after_deauthorization_does_not_reconnect_the_account(unified_owner, connection, meta, monkeypatch):
+    from app.services.instagram import connections as ig_conn
+
+    account = connect_unified(unified_owner)
+    job = _queued_job(unified_owner, account)
+    settings = unified_owner.app.state.settings
+    _engine_that(monkeypatch, connection, lambda db: ig_conn.handle_deauthorize(
+        db, settings, signed_request({"user_id": SYSTEM_USER_ID})))
+    assert run_job(unified_owner.app, job) == "cancelled"  # deauthorization stops the running job at its next checkpoint
+    with Session(bind=connection) as s:
+        row = s.get(InstagramConnection, account)
+        assert row.status.value == "needs_reauth" and row.last_error_code == "app_removed"
+
+
+def test_a_stale_token_rejection_does_not_invalidate_a_newer_grant(unified_owner, connection, meta, monkeypatch):
+    from app.services.instagram.connections import bump_generation
+
+    account = connect_unified(unified_owner)
+    job = _queued_job(unified_owner, account)
+
+    def reconnect(db):
+        bump_generation(db.get(InstagramConnection, account))
+
+    _engine_that(monkeypatch, connection, reconnect, raise_error=ProviderError("token_invalid"))
+    assert run_job(unified_owner.app, job) == "failed"
+    with Session(bind=connection) as s:
+        assert s.get(InstagramConnection, account).status.value == "connected"
+    status = unified_owner.get(api(f"/sync-jobs/{job}")).json()
+    assert "authorization changed" in status["errorMessage"]
+
+
+def test_a_disconnect_during_a_sync_is_never_undone(unified_owner, connection, meta, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.services.instagram import connections as ig_conn
+
+    account = connect_unified(unified_owner)
+    job = _queued_job(unified_owner, account)
+
+    def disconnect(db):
+        row = db.get(InstagramConnection, account)
+        ig_conn.disconnect(db, SimpleNamespace(member_id=row.connected_by_member_id, workspace_id=row.workspace_id), account)
+
+    _engine_that(monkeypatch, connection, disconnect)
+    assert run_job(unified_owner.app, job) == "cancelled"
+    with Session(bind=connection) as s:
+        assert s.get(InstagramConnection, account).status.value == "disconnected"
+        assert s.get(InstagramToken, account) is None
+
+
+def test_a_shared_instagram_account_keeps_its_webhook_subscription_for_the_other_workspace(unified_owner, connection, meta):
+    from datetime import date
+
+    from app.models import Workspace
+
+    account = connect_unified(unified_owner)
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        s.add(Workspace(id="ws-ig-shared", name="Shared IG Co", plan="Starter", timezone="UTC", currency="USD",
+                        reporting_start=date(2026, 9, 1), reporting_end=date(2026, 9, 30), reporting_label="Sep",
+                        baseline_start=date(2026, 8, 1), baseline_end=date(2026, 8, 31), baseline_label="Aug", last_synced_label="never"))
+        s.flush()
+        s.add(InstagramConnection(id="igc_5ba7ed01", workspace_id="ws-ig-shared", ig_user_id=IG_ID, username="eko_live_test",
+                                  status="connected", granted_scopes=list(UNIFIED_SCOPES), connected_at=utcnow()))
+        s.commit()
+    base = api(f"/integrations/instagram/accounts/{account}")
+    assert unified_owner.post(f"{base}/webhooks/subscribe").status_code == 200
+    refused = unified_owner.post(f"{base}/webhooks/unsubscribe")
+    assert refused.status_code == 409 and "Another workspace" in refused.json()["error"]["message"]
+    assert unified_owner.post(f"{base}/disconnect").status_code == 200  # disconnecting still works locally
+    assert not any(r.url.path.endswith("/subscribed_apps") and r.method == "DELETE" for r in meta.calls)

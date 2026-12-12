@@ -48,8 +48,9 @@ def ads_status(request: Request, db: DB, ctx: Ctx):
 def ads_sync(request: Request, db: DB, ctx: Ctx, body: s.AdsSyncIn | None = None, _perm=require("ads:manage")):
     settings = request.app.state.settings
     kind = body.kind if body else "meta"
-    sync.check_configured(settings, kind)
-    if sync.resolve_workspace_id(db, settings) != ctx.workspace_id:
+    effective = sync.credentials(db, settings, ctx.workspace_id) if kind == "meta" else settings
+    sync.check_configured(effective, kind)
+    if kind != "meta" and sync.resolve_workspace_id(db, settings) != ctx.workspace_id:
         raise sync.AdsWorkspaceError("The Meta Ads credentials on this server belong to another workspace.")
     dispatcher = getattr(request.app.state, "job_dispatcher", None)
     if dispatcher is None:

@@ -105,6 +105,7 @@ class TokenInfo:
     scopes: list[str]
     expires_at: int | None  # unix seconds; None = does not expire (Meta reports 0)
     is_valid: bool
+    user_id: str | None = None  # the token's user (for Unified login: the Business Integration System User)
 
 
 @dataclass
@@ -187,6 +188,14 @@ class InstagramClient:
     def unified(self) -> bool:
         return self._unified
 
+    def use_flow(self, flow: str | None) -> InstagramClient:
+        """Call the Graph host matching how a stored connection was authorized ("unified" or "instagram_login").
+        ``None`` (connections made before the flow was recorded) keeps the server's configured flow."""
+        if flow in ("unified", "instagram_login"):
+            self._unified = flow == "unified"
+            self._host = FB_GRAPH_HOST if self._unified else GRAPH_HOST
+        return self
+
     @property
     def supports_refresh(self) -> bool:
         """Only legacy Instagram-login tokens have a refresh endpoint."""
@@ -261,12 +270,31 @@ class InstagramClient:
             raise ProviderError("bad_response")
         scopes = data.get("scopes")
         scopes = [str(s) for s in scopes] if isinstance(scopes, list) else []
-        expires = data.get("expires_at")
-        expires_at = int(expires) if isinstance(expires, int | float) and expires > 0 else None
-        valid = bool(data.get("is_valid"))
-        if data.get("app_id") is not None and str(data["app_id"]) != str(self._settings.instagram_app_id):
-            valid = False  # issued to another app
-        return TokenInfo(scopes=scopes, expires_at=expires_at, is_valid=valid)
+        expirations: list[int] = []
+        for field in ("expires_at", "data_access_expires_at"):
+            value = data.get(field)
+            if value is None:
+                continue
+            if type(value) is not int or not 0 <= value < 253402300799:
+                raise ProviderError("bad_response")
+            if value:
+                expirations.append(value)
+        expires_at = min(expirations, default=None)
+        valid = data.get("is_valid") is True and str(data.get("app_id")) == str(self._settings.instagram_app_id)
+        # The Unified flow documents the issued token type, but the debugger's type label
+        # is not documented. Reject explicit incompatible credential categories.
+        if data.get("type") in ("APP", "PAGE"):
+            valid = False
+        user_id = data.get("user_id")
+        user_id = str(user_id) if isinstance(user_id, str | int) and str(user_id).isascii() and str(user_id).isdigit() else None
+        return TokenInfo(scopes=scopes, expires_at=expires_at, is_valid=valid, user_id=user_id)
+
+    def business_identity(self, token: str) -> str | None:
+        """``client_business_id`` of a Unified-login (Business Integration System User) token, or None if not returned."""
+        body = self._request("GET", f"{FB_GRAPH_HOST}/{self._version}/me",
+                             params={"fields": "client_business_id", "access_token": token})
+        value = str(body.get("client_business_id") or "")
+        return value if value.isascii() and value.isdigit() and len(value) <= 32 else None
 
     def assigned_instagram_accounts(self, token: str) -> list[dict]:
         """Instagram professional accounts the client selected in the Unified-login dialog."""
@@ -281,6 +309,28 @@ class InstagramClient:
             if after is None:
                 break
         return accounts[:MAX_ASSIGNED_ACCOUNTS]
+
+    def subscribe_webhooks(self, token: str, ig_user_id: str, *, live_comments: bool = False) -> list[str]:
+        """Enable the app's configured comment and mention notifications for a Unified account."""
+        if not self.unified or not ig_user_id.isascii() or not ig_user_id.isdigit():
+            raise ProviderError("bad_response")
+        fields = ["comments", "mentions"]
+        if live_comments:
+            fields.append("live_comments")
+        result = self._request("POST", f"{FB_GRAPH_HOST}/{self._version}/{ig_user_id}/subscribed_apps",
+                               data={"subscribed_fields": ",".join(fields), "access_token": token}, retry=False)
+        if result.get("success") is not True:
+            raise ProviderError("bad_response")
+        return fields
+
+    def unsubscribe_webhooks(self, token: str, ig_user_id: str) -> None:
+        """Remove this app's webhook subscription for a Unified account (``DELETE /<IG_ID>/subscribed_apps``)."""
+        if not self.unified or not ig_user_id.isascii() or not ig_user_id.isdigit():
+            raise ProviderError("bad_response")
+        result = self._request("DELETE", f"{FB_GRAPH_HOST}/{self._version}/{ig_user_id}/subscribed_apps",
+                               params={"access_token": token}, retry=False)
+        if result.get("success") is not True:
+            raise ProviderError("bad_response")
 
     def exchange_long_lived(self, short_token: str) -> LongLivedToken:
         body = self._request("GET", f"{GRAPH_HOST}/access_token",

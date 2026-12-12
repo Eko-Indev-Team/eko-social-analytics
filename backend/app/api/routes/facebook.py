@@ -16,8 +16,18 @@ Authenticated (mounted with ``require_auth``; tenant-scoped):
     DELETE /facebook/comments/{id}                  facebook:publish
     PUT    /facebook/assets                         facebook:publish · raw JPEG body (≤ 8 MB) → { id, previewUrl, … }
 
+    PUT    /facebook/business/assets                accounts:manage  · { pageId, adAccountId? } (no ad account = Page only)
+    GET    /facebook/business/instagram-identities  accounts:manage  · Instagram account linked to the selected Page (live)
+    PUT    /facebook/business/instagram-identity    accounts:manage  · { instagramActorId | null } identity for Kiosk ads
+    POST   /facebook/business/subscribe             accounts:manage  · subscribe the selected Page (feed, leadgen)
+    DELETE /facebook/business/subscribe             accounts:manage  · remove the Page subscription
+
 Public (Facebook's redirect, validated by the single-use state + the initiating session cookie):
     GET    /integrations/facebook/callback
+Public (Meta, signed with the Facebook app secret):
+    POST   /integrations/facebook/deauthorize
+    POST   /integrations/facebook/data-deletion
+    GET    /integrations/facebook/data-deletion/{code}
 """
 
 from __future__ import annotations
@@ -26,20 +36,26 @@ from typing import Annotated, Literal
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Path, Query, Request, status
+from sqlalchemy import select
+from sqlalchemy.orm import object_session
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse
 
 from app.api.deps import DB, Ctx, commit, require
+from app.api.routes.integrations import SignedRequest
 from app.api.routes.publishing import PayloadTooLargeError
-from app.core.errors import ApiError
+from app.core.errors import ApiError, NotFoundError
+from app.models import InstagramDataDeletionRequest
 from app.schemas import facebook as s
 from app.services.auth import ensure_rate_limit_ok
-from app.services.facebook import actions
+from app.services.common import utcnow
+from app.services.facebook import actions, business, signed
 from app.services.facebook import connections as conn
 from app.services.facebook import queries as q
-from app.services.facebook.provider import FacebookClient
+from app.services.facebook.provider import FacebookClient, FacebookError
 from app.services.instagram import publishing as ig_publishing
-from app.services.instagram.crypto import TokenCipher
+from app.services.instagram.crypto import TokenCipher, TokenDecryptError
+from app.schemas.instagram import DataDeletionOut
 
 router = APIRouter(prefix="/facebook", tags=["facebook page"])
 public = APIRouter(prefix="/integrations/facebook", tags=["facebook page"])
@@ -94,10 +110,114 @@ def connect_url(request: Request, db: DB, ctx: Ctx, _perm=require("accounts:mana
     return commit(db, s.ConnectUrlOut(url=url, authorization_url=url, expires_in_seconds=conn.STATE_TTL_SECONDS))
 
 
+def _unsubscribe_quietly(request: Request, page) -> None:
+    """Best effort before a token is deleted: stop Meta's delivery. Disconnecting never depends on Meta answering."""
+    if page.webhook_status not in ("subscribed", "resubscribe_required") or not request.app.state.settings.facebook_configured:
+        return
+    if conn.shared_with_another_workspace(object_session(page), page):
+        return  # Meta's subscription is per Page: another workspace still relies on it
+    try:
+        with _Provider(request) as provider:
+            provider.client.unsubscribe_page(conn.page_token(provider.cipher, page), page.page_id)
+    except (FacebookError, TokenDecryptError):
+        return
+
+
 @router.delete("/pages/{page_id}", response_model=s.FacebookPageOut, summary="Disconnect a Page (deletes its token, posts, comments and insights)")
 def disconnect_page(request: Request, db: DB, ctx: Ctx, page_id: PageId, _perm=require("accounts:manage")):
+    _unsubscribe_quietly(request, conn.get_page(db, page_id, lock=True))
     page = conn.disconnect(db, ctx, page_id)
     return commit(db, q.page_out(request.app.state.settings, page))
+
+
+@router.put("/business/assets", response_model=s.FacebookBusinessOut)
+def select_business_assets(request: Request, db: DB, ctx: Ctx, body: s.FacebookBusinessAssetsIn,
+                           _perm=require("accounts:manage")):
+    settings = request.app.state.settings
+    try:
+        with _Provider(request) as provider:
+            business.select_assets(db, settings, provider.client, ctx, body.page_id, body.ad_account_id)
+    except FacebookError as exc:
+        raise business.BusinessAccessError(exc.safe_message) from None
+    return commit(db, q.business_out(business.connection(db, ctx.workspace_id)))
+
+
+@router.post("/business/validate", response_model=s.FacebookBusinessOut)
+def validate_business(request: Request, db: DB, ctx: Ctx, _perm=require("accounts:manage")):
+    try:
+        with _Provider(request) as provider:
+            business.revalidate(db, request.app.state.settings, provider.client, ctx.workspace_id)
+    except FacebookError as exc:
+        raise business.BusinessAccessError(exc.safe_message) from None
+    return commit(db, q.business_out(business.connection(db, ctx.workspace_id)))
+
+
+@router.get("/business/instagram-identities", response_model=list[s.InstagramIdentityOut])
+def instagram_identities(request: Request, db: DB, ctx: Ctx, _perm=require("accounts:manage")):
+    try:
+        with _Provider(request) as provider:
+            identities = business.instagram_actor_candidates(db, request.app.state.settings, provider.client, ctx.workspace_id)
+    except FacebookError as exc:
+        raise business.BusinessAccessError(exc.safe_message) from None
+    return commit(db, identities)
+
+
+@router.put("/business/instagram-identity", response_model=s.FacebookBusinessOut)
+def select_instagram_identity(request: Request, db: DB, ctx: Ctx, body: s.InstagramIdentityIn, _perm=require("accounts:manage")):
+    try:
+        with _Provider(request) as provider:
+            business.select_instagram_actor(db, request.app.state.settings, provider.client, ctx.workspace_id, body.instagram_actor_id)
+    except FacebookError as exc:
+        raise business.BusinessAccessError(exc.safe_message) from None
+    return commit(db, q.business_out(business.connection(db, ctx.workspace_id)))
+
+
+def _selected_page(request: Request, db, ctx):
+    row = business.connection(db, ctx.workspace_id, lock=True)
+    if row is None or not row.page_id:
+        raise business.BusinessAccessError("Select a Facebook Page before changing its subscription.")
+    business.credential(row, request.app.state.settings, "pages_manage_metadata")
+    page = q.connected_business_page(db, row.page_id)
+    if "pages_manage_metadata" not in page.granted_scopes:
+        raise business.BusinessAccessError("The selected Page lacks pages_manage_metadata.")
+    return row, page
+
+
+@router.post("/business/subscribe")
+def subscribe_business_page(request: Request, db: DB, ctx: Ctx, _perm=require("accounts:manage")):
+    row, page = _selected_page(request, db, ctx)
+    fields = ["feed", "leadgen"] if "leads_retrieval" in page.granted_scopes else ["feed"]
+    try:
+        with _Provider(request) as provider:
+            provider.client.subscribe_page(conn.page_token(provider.cipher, page), row.page_id,
+                                           include_leads="leads_retrieval" in page.granted_scopes)
+    except FacebookError as exc:
+        page.webhook_status, page.webhook_checked_at = "failed", utcnow()
+        db.commit()
+        raise business.BusinessAccessError(exc.safe_message) from None
+    page.webhook_status, page.webhook_fields, page.webhook_checked_at = "subscribed", fields, utcnow()
+    return commit(db, {"ok": True, "subscribedFields": fields, "webhookStatus": "subscribed"})
+
+
+@router.delete("/business/subscribe")
+def unsubscribe_business_page(request: Request, db: DB, ctx: Ctx, _perm=require("accounts:manage")):
+    row, page = _selected_page(request, db, ctx)
+    if conn.shared_with_another_workspace(db, page):
+        raise business.BusinessAccessError("Another workspace also receives this Page's webhooks, so NADIA leaves Meta's "
+                                           "subscription in place.")
+    try:
+        with _Provider(request) as provider:
+            provider.client.unsubscribe_page(conn.page_token(provider.cipher, page), row.page_id)
+    except FacebookError as exc:
+        raise business.BusinessAccessError(exc.safe_message) from None
+    page.webhook_status, page.webhook_fields, page.webhook_checked_at = "unsubscribed", [], utcnow()
+    return commit(db, {"ok": True, "subscribedFields": [], "webhookStatus": "unsubscribed"})
+
+
+@router.delete("/business")
+def disconnect_business(db: DB, ctx: Ctx, _perm=require("accounts:manage")):
+    business.disconnect_business(db, ctx.workspace_id)
+    return commit(db, {"ok": True})
 
 
 # ---------------------------------------------------------------------------- reads
@@ -233,3 +353,32 @@ def oauth_callback(request: Request, db: DB, state: str | None = Query(None, max
     response.headers["Cache-Control"] = "no-store"
     response.headers["Referrer-Policy"] = "no-referrer"
     return response
+
+
+@public.post("/deauthorize", summary="Meta deauthorization callback (the person removed the Facebook app)")
+def deauthorize(request: Request, db: DB, signed_request: str | None = SignedRequest):
+    conn.ensure_configured(request.app.state.settings)
+    affected = signed.handle_deauthorize(db, request.app.state.settings, signed_request)
+    return commit(db, {"ok": True, "connections": affected})
+
+
+@public.post("/data-deletion", response_model=DataDeletionOut, summary="Meta data-deletion callback (Facebook app)")
+def data_deletion(request: Request, db: DB, signed_request: str | None = SignedRequest):
+    settings = request.app.state.settings
+    conn.ensure_configured(settings)
+    receipt = signed.handle_data_deletion(db, settings, signed_request)
+    base = str(settings.facebook_redirect_uri).rsplit("/callback", 1)[0]
+    return commit(db, DataDeletionOut(url=f"{base}/data-deletion/{receipt.confirmation_code}", confirmation_code=receipt.confirmation_code))
+
+
+@public.get("/data-deletion/{code}", summary="Status of a Facebook data-deletion request")
+def data_deletion_status(db: DB, code: str = Path(min_length=8, max_length=64, pattern=r"^[a-f0-9]+$")):
+    receipt = db.scalar(select(InstagramDataDeletionRequest).where(InstagramDataDeletionRequest.confirmation_code == code,
+                                                                   InstagramDataDeletionRequest.provider == signed.PROVIDER))
+    if receipt is None:
+        raise NotFoundError("Data deletion request", code)
+    return {"confirmationCode": receipt.confirmation_code, "status": "completed" if receipt.completed_at else "pending",
+            "completedAt": receipt.completed_at.isoformat() if receipt.completed_at else None,
+            "detail": ("NADIA deleted the Facebook credentials connected through your account and the identifier linking them to you."
+                       if receipt.completed_at else
+                       "NADIA could not match this request to a stored Facebook connection. See the data deletion instructions.")}

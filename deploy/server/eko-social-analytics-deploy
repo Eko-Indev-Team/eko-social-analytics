@@ -156,6 +156,20 @@ location /eko-social-analytics/ {
     proxy_set_header X-Forwarded-Proto \$scheme;
     proxy_set_header X-Forwarded-Prefix /eko-social-analytics;
     proxy_read_timeout 60s;
+
+    # Meta verification and OAuth credentials can arrive in the query string.
+    location /eko-social-analytics/api/v1/webhooks/ {
+        access_log off;
+        proxy_pass http://127.0.0.1:${web_port}/api/v1/webhooks/;
+    }
+    location = /eko-social-analytics/api/v1/integrations/facebook/callback {
+        access_log off;
+        proxy_pass http://127.0.0.1:${web_port}/api/v1/integrations/facebook/callback;
+    }
+    location = /eko-social-analytics/api/v1/integrations/instagram/callback {
+        access_log off;
+        proxy_pass http://127.0.0.1:${web_port}/api/v1/integrations/instagram/callback;
+    }
 }
 EOF
 install -o root -g root -m 0644 "$tmp_nginx" "$NGINX_ROUTE"

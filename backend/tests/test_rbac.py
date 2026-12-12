@@ -21,6 +21,12 @@ PUBLIC_ROUTES = {
     ("GET", "/api/v1/integrations/instagram/callback"), ("POST", "/api/v1/integrations/instagram/deauthorize"),
     ("GET", "/api/v1/integrations/facebook/callback"),
     ("POST", "/api/v1/integrations/instagram/data-deletion"), ("GET", "/api/v1/integrations/instagram/data-deletion/{code}"),
+    # Facebook app signed callbacks: a valid signed_request (Facebook app secret) is required (tests/test_facebook.py).
+    ("POST", "/api/v1/integrations/facebook/deauthorize"), ("POST", "/api/v1/integrations/facebook/data-deletion"),
+    ("GET", "/api/v1/integrations/facebook/data-deletion/{code}"),
+    # Meta authenticates with the verify token on GET and a raw-body signature on POST (test_meta_webhooks.py).
+    ("GET", "/api/v1/webhooks/facebook"), ("POST", "/api/v1/webhooks/facebook"),
+    ("GET", "/api/v1/webhooks/instagram"), ("POST", "/api/v1/webhooks/instagram"),
 }
 
 

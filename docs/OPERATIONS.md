@@ -158,6 +158,40 @@ link an owner with `docker compose exec api python -m scripts.create_owner --ema
 
 Keep `.env` out of git (it is ignored) and readable only by the deploy user. Prefer your platform's secret store if it has one.
 
+## Meta release and app setup
+
+Public base URL for Eko is `https://indev.eko.in/eko-social-analytics`. Append the paths below, including the API prefix where shown.
+
+| Dashboard setting | Kiosk_ad_maker (Facebook) | SocialBoard (Instagram) |
+| --- | --- | --- |
+| App domain | `indev.eko.in` | `indev.eko.in` |
+| Website URL | Public base URL with trailing slash | Public base URL with trailing slash |
+| OAuth redirect | `/api/v1/integrations/facebook/callback` | `/api/v1/integrations/instagram/callback` |
+| Event webhook | `/api/v1/webhooks/facebook` | `/api/v1/webhooks/instagram` |
+| Deauthorize | `/api/v1/integrations/facebook/deauthorize` (register only after the identity check below) | `/api/v1/integrations/instagram/deauthorize` |
+| Data deletion | `/api/v1/integrations/facebook/data-deletion` (same condition) | `/api/v1/integrations/instagram/data-deletion` |
+| Public legal URLs | `/privacy-policy`, `/terms-of-service`, `/data-deletion` | Same paths |
+
+1. Refresh the installed Rainbow wrapper with the reviewed version in `deploy/server`. The wrapper runs from the host, outside the unpacked source release. Its generated Nginx locations suppress access logging for Meta verification and OAuth callback requests. Confirm effective access and error logs at every edge before sending real verification credentials.
+2. Configure each app using [the environment reference](ENVIRONMENT.md). Run the migrations up to head `c4f8a2d6e0b3` with the release and confirm API readiness, Redis, worker and beat. Both receivers remain disabled until their verify token and signing secret are set.
+3. Verify anonymous direct loads and reloads of the three legal pages. Use the exact redirect paths and the configuration ID for the respective app when its login mode uses a Dashboard configuration.
+4. In Facebook Webhooks, configure the Page object. Start with `leadgen` and `feed`, verify Page app installation, and confirm Page and Lead Access with Meta. In Instagram Webhooks, start with `comments`, verify the account subscription and add other fields only when they apply to the selected Instagram use case.
+5. Use each Dashboard's test delivery to verify challenge, signature, worker processing and duplicate handling. Confirm API and proxy logs omit verification credentials and OAuth query values. Leave additional fields and external AI processing disabled until their data handling has been reviewed.
+
+Signed Facebook callbacks match only identities NADIA recorded from Meta: the legacy login's app-scoped user ID, or the `user_id` debug_token reports for a Business Integration credential. Before registering the Facebook deauthorize and data-deletion URLs, send one Dashboard test request per flow and confirm its `user_id` matches the stored value; an unmatched request gets a pending receipt, never a guessed deletion. A deletion removes credentials and the identifier linking them to the person; Page, Ads and lead records stay with the workspace until Eko legal confirms the retention policy.
+
+### Facebook Business Integration System User rollout
+
+Create **NADIA - Facebook Business Integration** in **Kiosk_ad_maker**, using **General**, **System-user access token**, **Products: None**, and required **Pages** and **Ad accounts**. Select **ADVERTISE**, **ANALYZE**, and **DRAFT** for the ad account. A Page-only configuration (no ad account, no `ads_read`) is also accepted: posts, comments, insights and Page webhooks work, and Ads stay unavailable until an ad account is authorized. Kiosk Instagram ads run as the Instagram account linked to the selected Page, chosen in Settings and re-checked when a draft is published. Select `ads_management`, `ads_read`, `business_management`, `leads_retrieval`, `pages_manage_ads`, `pages_manage_engagement`, `pages_manage_metadata`, `pages_manage_posts`, `pages_read_engagement`, `pages_read_user_content`, `pages_show_list`, and `read_insights`.
+
+Register `https://indev.eko.in/eko-social-analytics/api/v1/integrations/facebook/callback` and set the same value in `FACEBOOK_REDIRECT_URI`. Configure `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`, `FACEBOOK_CONFIG_ID`, and `FACEBOOK_AUTH_TOKEN_TYPE=system_user`. Preserve the current `INSTAGRAM_TOKEN_ENCRYPTION_KEY` on upgrades. Keep the separate SocialBoard Instagram configuration. With the default `user` strategy, existing Facebook User-token installations retain their current path.
+
+Apply Alembic revision `d9c2f4e7a1b6` after the webhook migration, then start the API, worker and beat on that schema. In Accounts, connect as a workspace admin and select an authorized Page and ad account. The business owner must grant the required Page tasks and Lead Access. Share assets via Meta partner access when supported, then explicitly delegate those assets through login. NADIA supports one active Business Portfolio and one selected Page/ad account pair per workspace. It neither claims nor transfers assets.
+
+On staging, compare discoveries against the actual authorized assets, test a cross-portfolio grant with test assets, and verify missing/revoked permissions fail closed. Use the explicit **Subscribe Page to webhooks** action only after the app callback is configured. Verify Page publishing and comments with test assets, then check paused ad creation, campaign controls, analytics, synchronization, and synthetic lead retrieval. Confirm credential/session details do not reach frontend responses or logs.
+
+NADIA records available token expiry and data-access expiry. Use **Check Facebook authorization** to revalidate or **Reauthorize Facebook business** to replace the encrypted credential through Meta and rediscover assets. A disconnected OAuth record blocks the legacy server-token fallback for its workspace. Meta may revoke an authorization before expiry. Removing the connected app in Meta revokes the external grant. Disconnecting within NADIA clears local tokens and stops future use. Test token rotation and revocation on staging before enabling scheduled operations.
+
 ## Meta (Instagram) operations
 
 - **Setup and redirect URI:** setup is in `backend/README.md → Instagram integration`. In production the redirect URI is `https://<your-domain>/api/v1/integrations/instagram/callback`. The deauthorize and data-deletion callbacks are under the same prefix.

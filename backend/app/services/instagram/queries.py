@@ -36,6 +36,7 @@ def connection_out(c: InstagramConnection) -> s.InstagramConnectionOut:
         token_expires_at=c.token_expires_at, last_synced_at=c.last_synced_at, last_sync_attempt_at=c.last_sync_attempt_at,
         last_sync_status=c.last_sync_status, last_error_code=c.last_error_code, last_error_message=c.last_error_message,
         insights_available=has_insights_scope(scopes), comments_available=has_comments_scope(scopes),
+        auth_mode=c.auth_mode, webhook_status=c.webhook_status, webhook_fields=[str(f) for f in (c.webhook_fields or [])],
     )
 
 

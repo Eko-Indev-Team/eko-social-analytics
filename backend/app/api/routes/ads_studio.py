@@ -110,8 +110,16 @@ def _summary_fields(d: AdsStudioDraft, names: dict[str, str]) -> dict:
         meta_ids=s.MetaIdsOut(**{k: v for k, v in (d.meta_ids or {}).items() if k in s.MetaIdsOut.model_fields}), error=d.error)
 
 
-def _draft_out(request: Request, db, ctx, d: AdsStudioDraft) -> s.DraftOut:
+def _studio_settings(request: Request, db, ctx):
     settings = _settings(request)
+    try:
+        return service.ads_sync.credentials(db, settings, ctx.workspace_id, publish=True)
+    except service.business.BusinessAccessError:
+        return settings.model_copy(update={"meta_ads_access_token": None, "meta_ads_publish_account_id": None, "meta_ads_page_id": None})
+
+
+def _draft_out(request: Request, db, ctx, d: AdsStudioDraft) -> s.DraftOut:
+    settings = _studio_settings(request, db, ctx)
     names = service.member_names(db, {d.created_by_member_id} if d.created_by_member_id else set())
     live_ok = not service.publish_missing(settings) or bool(service.instagram_ad_accounts(db, settings))
     result = d.result or {}
@@ -154,7 +162,7 @@ def _draft_out(request: Request, db, ctx, d: AdsStudioDraft) -> s.DraftOut:
 # ------------------------------------------------------------------------------------------------ options
 @router.get("/options", response_model=s.StudioOptionsOut)
 def studio_options(request: Request, db: DB, ctx: Ctx):
-    settings = _settings(request)
+    settings = _studio_settings(request, db, ctx)
     datasets = service.load_datasets(db)
     missing = service.publish_missing(settings)
     ig_accounts = service.instagram_ad_accounts(db, settings)
@@ -296,6 +304,13 @@ def get_image(db: DB, draft_id: DraftId):
 def publish_draft(request: Request, db: DB, ctx: Ctx, draft_id: DraftId, body: Annotated[s.PublishIn | None, Body()] = None):
     draft = service.publish_live(db, _settings(request), draft_id, instagram_account_id=body.instagram_account_id if body else None,
                                  transport=_meta_transport(request))
+    return commit(db, _draft_out(request, db, ctx, draft))
+
+
+@router.patch("/drafts/{draft_id}/business-campaign", response_model=s.DraftOut, dependencies=[require("ads:manage")])
+def update_business_campaign(request: Request, db: DB, ctx: Ctx, draft_id: DraftId, body: s.BusinessDraftUpdateIn):
+    draft = service.update_business_draft(db, _settings(request), draft_id, name=body.name,
+                                          daily_budget=body.daily_budget, pause=body.pause, transport=_meta_transport(request))
     return commit(db, _draft_out(request, db, ctx, draft))
 
 

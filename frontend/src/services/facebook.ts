@@ -105,6 +105,17 @@ function findComment(id: string) {
 export const connectUrlOf = (r: FacebookConnectUrl) => r.authorizationUrl ?? r.url ?? '';
 
 export const facebookService = {
+  /** `adAccountId` null = Page only (organic features; Ads stay unavailable). */
+  selectBusinessAssets: (pageId: string, adAccountId: string | null) =>
+    apiClient.put('/facebook/business/assets', adAccountId ? { pageId, adAccountId } : { pageId }),
+  disconnectBusiness: () => apiClient.delete('/facebook/business'),
+  validateBusiness: () => apiClient.post('/facebook/business/validate'),
+  subscribeBusinessPage: () => apiClient.post('/facebook/business/subscribe'),
+  unsubscribeBusinessPage: () => apiClient.delete('/facebook/business/subscribe'),
+  /** Re-reads, live, the Instagram account linked to the selected Page. */
+  instagramIdentities: () => apiClient.get<{ id: string; username: string | null }[]>('/facebook/business/instagram-identities'),
+  selectInstagramIdentity: (instagramActorId: string | null) =>
+    apiClient.put('/facebook/business/instagram-identity', { instagramActorId }),
   status: () => fromSource<FacebookStatus>(() => ({ ...demoFacebookStatus, pages: demoPage ? [demoPage] : [] }), '/facebook/status'),
 
   /** Api mode only: the Facebook Login for Business URL to send the browser to. */
