@@ -3465,5 +3465,20 @@
   "No campaign linked": "கேம்பெயின் எதுவும் இணைக்கப்படவில்லை",
   "Request": "கோரிக்கை",
   "The compliance check could not run": "இணக்கச் சரிபார்ப்பை இயக்க முடியவில்லை",
-  "This text has not been checked. Review it yourself or try again. ({reason})": "இந்த உரை சரிபார்க்கப்படவில்லை. நீங்களே பாருங்கள் அல்லது மீண்டும் முயலவும். ({reason})"
+  "This text has not been checked. Review it yourself or try again. ({reason})": "இந்த உரை சரிபார்க்கப்படவில்லை. நீங்களே பாருங்கள் அல்லது மீண்டும் முயலவும். ({reason})",
+  "{count} of {total} connected accounts are syncing. {skipped} could not sync: {reason}": "{total} இல் {count} இணைக்கப்பட்ட கணக்குகள் ஒத்திசைகின்றன. {skipped} ஒத்திசைக்க முடியவில்லை: {reason}",
+  "{count} of {total} connected accounts are syncing. The numbers update when it finishes.": "{total} இல் {count} இணைக்கப்பட்ட கணக்குகள் ஒத்திசைகின்றன. முடிந்ததும் எண்கள் புதுப்பிக்கப்படும்.",
+  "{view} does not read synced data yet, and live workspaces never show sample numbers. Your synced posts, comments and insights are on the account pages.": "{view} இன்னும் ஒத்திசைக்கப்பட்ட தரவைப் படிப்பதில்லை, லைவ் வொர்க்ஸ்பேஸ்களில் மாதிரி எண்கள் ஒருபோதும் காட்டப்படாது. உங்கள் ஒத்திசைக்கப்பட்ட பதிவுகள், கருத்துகள் மற்றும் நுண்ணறிவுகள் கணக்கு பக்கங்களில் உள்ளன.",
+  "{view} needs a connected Instagram account or Facebook Page. Connect one to see live data.": "{view}க்கு இணைக்கப்பட்ட Instagram கணக்கு அல்லது Facebook பக்கம் தேவை. லைவ் தரவைப் பார்க்க ஒன்றை இணைக்கவும்.",
+  "{view}: your accounts are connected, but the first sync has not finished yet.": "{view}: உங்கள் கணக்குகள் இணைக்கப்பட்டுள்ளன, ஆனால் முதல் ஒத்திசைவு இன்னும் முடியவில்லை.",
+  "{view}: your role cannot see the connected accounts of this workspace.": "{view}: உங்கள் பங்கால் இந்த வொர்க்ஸ்பேஸின் இணைக்கப்பட்ட கணக்குகளைப் பார்க்க முடியாது.",
+  "Connect an Instagram account or Facebook Page first. Nothing was synced.": "முதலில் ஒரு Instagram கணக்கு அல்லது Facebook பக்கத்தை இணைக்கவும். எதுவும் ஒத்திசைக்கப்படவில்லை.",
+  "Could not check your connected accounts": "உங்கள் இணைக்கப்பட்ட கணக்குகளைச் சரிபார்க்க முடியவில்லை",
+  "No connected accounts": "இணைக்கப்பட்ட கணக்குகள் இல்லை",
+  "None of your connected accounts can sync right now.": "உங்கள் இணைக்கப்பட்ட கணக்குகள் எதுவும் இப்போது ஒத்திசைக்க முடியாது.",
+  "Nothing was synced": "எதுவும் ஒத்திசைக்கப்படவில்லை",
+  "Sample accounts cannot be synced or disconnected": "மாதிரி கணக்குகளை ஒத்திசைக்கவோ துண்டிக்கவோ முடியாது",
+  "Syncs, AI and scheduled jobs · no automated runs in this period": "ஒத்திசைவுகள், AI மற்றும் திட்டமிட்ட பணிகள் · இந்தக் காலத்தில் தானியங்கு இயக்கம் இல்லை",
+  "They are demonstration data with no Instagram login. Connect a real account to sync it.": "இவை டெமோ தரவு, இவற்றுக்கு Instagram உள்நுழைவு இல்லை. ஒத்திசைக்க ஒரு உண்மையான கணக்கை இணைக்கவும்.",
+  "Waiting for the first sync": "முதல் ஒத்திசைவுக்காகக் காத்திருக்கிறது"
 }

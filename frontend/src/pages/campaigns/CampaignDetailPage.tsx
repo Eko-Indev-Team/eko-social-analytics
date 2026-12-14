@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { SeededView } from '@/features/live/SeededView';
+import { useWorkspaceMode } from '@/features/live/workspaceMode';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { LinkButton } from '@/components/ui/Button';
 import { Tabs } from '@/components/ui/Controls';
@@ -89,7 +91,8 @@ function CampaignDetail({ campaign }: { campaign: Campaign }) {
   const contentQ = useQuery(`content:campaign:${id}`, () => contentService.listByCampaign(id));
   const leadsQ = useQuery(`leads:campaign:${id}`, () => leadService.listByCampaign(id));
   const funnelQ = useQuery(`leads:funnel:${id}`, () => leadService.campaignFunnel(id));
-  const audienceQ = useQuery('audience:summary', audienceService.summary);
+  const sampleViews = useWorkspaceMode() !== 'live';
+  const audienceQ = useQuery('audience:summary', audienceService.summary, { enabled: sampleViews });
   const accountsQ = useQuery('accounts:list', accountService.list);
 
   const schedule = useMutation(() => campaignService.setStatus(id, 'scheduled'), { invalidate: ['campaigns'] });
@@ -144,7 +147,11 @@ function CampaignDetail({ campaign }: { campaign: Campaign }) {
   const contentList = <CampaignContentList campaign={campaign} query={contentQ} />;
   const comments = <CommentsSnapshot campaign={campaign} snapshot={extras?.comments} />;
   const analysis = <AiCampaignAnalysis analysis={extras?.analysis} hasMetrics={hasMetrics} />;
-  const audience = <AudienceSnapshot query={audienceQ} hasMetrics={hasMetrics} accountLevelNote={accountLevelNote} />;
+  const audience = (
+    <SeededView view="Your audience">
+      <AudienceSnapshot query={audienceQ} hasMetrics={hasMetrics} accountLevelNote={accountLevelNote} />
+    </SeededView>
+  );
   const leadsSnapshot = <LeadsSnapshot campaign={campaign} query={funnelQ} />;
 
   return (

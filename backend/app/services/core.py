@@ -8,7 +8,7 @@ from datetime import date
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.core.errors import ConflictError, NotFoundError, NotImplementedInPhaseError, UnprocessableError
+from app.core.errors import ConflictError, NotFoundError, UnprocessableError
 from app.models import (
     AccountDailyMetric,
     AccountKpi,
@@ -34,7 +34,9 @@ from app.schemas.inputs import CampaignCreateIn, CampaignPatchIn, LeadCreateIn, 
 
 from .audit import diff_rows, record_user_change
 from .qualification import sbi_reasons
-from .common import current_workspace, day_label, get_account, iso_date, iso_ist, next_position_first, reference, session_member, workspace_doc
+from .common import (
+    current_workspace, day_label, get_account, iso_date, iso_ist, next_position_first, reference, require_demo_view, session_member, workspace_doc,
+)
 
 # ===================================================================================== workspace
 
@@ -45,7 +47,7 @@ def workspace_out(db: Session) -> s.WorkspaceOut:
         id=ws.id, name=ws.name, plan=ws.plan, timezone=ws.timezone, currency=ws.currency,
         reporting_period=s.Period(start=ws.reporting_start.isoformat(), end=ws.reporting_end.isoformat(), label=ws.reporting_label),
         baseline_period=s.Period(start=ws.baseline_start.isoformat(), end=ws.baseline_end.isoformat(), label=ws.baseline_label),
-        last_synced_label=ws.last_synced_label,
+        last_synced_label=ws.last_synced_label, is_demo=bool(ws.is_demo),
     )
 
 
@@ -109,27 +111,30 @@ def sync_logs(db: Session, account_id: str | None = None, *, limit: int | None =
 
 
 def accounts_summary(db: Session) -> dict:
+    require_demo_view(db, "The sample-accounts summary")
     return workspace_doc(db, "accounts_summary")
 
 
 def connect_reference(db: Session) -> dict:
+    require_demo_view(db, "The sample connect flow")  # live accounts connect through /integrations/* and /facebook/*
     return {**reference(db, "connect_reference"), "scopes": reference(db, "meta_scope_catalog")}
 
 
 def request_sync(db: Session, account_id: str) -> None:
+    """``/accounts/*`` lists sample accounts, which exist only in a demo workspace (a live workspace gets 404). Live
+    connections sync through ``POST /connections/sync-all`` or their own ``/integrations/instagram`` and ``/facebook``
+    routes."""
     get_account(db, account_id)
-    raise NotImplementedInPhaseError(
-        "Instagram sync is not available: this backend has no Meta / Instagram Graph API integration yet. Data shown is demonstration data.",
-        details={"accountId": account_id},
-    )
+    raise ConflictError("This is a sample account from the demonstration data: there is nothing to sync. Connect a real "
+                        "Instagram or Facebook account to sync live data.", details={"accountId": account_id, "reason": "sample_account"})
 
 
 def disconnect_account(db: Session, account_id: str) -> None:
+    """Sample accounts are demonstration data and are not connected to anything; live connections disconnect through
+    their own routes."""
     get_account(db, account_id)
-    raise NotImplementedInPhaseError(
-        "Disconnecting an Instagram account requires the Meta integration (token revocation), which is not part of this phase.",
-        details={"accountId": account_id},
-    )
+    raise ConflictError("This is a sample account from the demonstration data: it is not connected, so there is nothing to "
+                        "disconnect.", details={"accountId": account_id, "reason": "sample_account"})
 
 
 def _reporting_period(db: Session, account_id: str) -> AccountReportingPeriod:
@@ -519,6 +524,7 @@ def list_campaign_leads(db: Session, campaign_id: str) -> list[s.LeadOut]:
 
 
 def lead_summary(db: Session) -> s.LeadPipelineSummaryOut:
+    require_demo_view(db, "The comment-lead pipeline summary")
     account_id = _primary_account_id(db)
     period = _reporting_period(db, account_id)
     leads_kpi = db.get(AccountKpi, (account_id, period.period_start, "leads"))
@@ -655,6 +661,7 @@ def _audience_snapshot(db: Session) -> AudienceSnapshot:
 
 
 def audience_summary(db: Session) -> s.AudienceSummaryOut:
+    require_demo_view(db, "Audience analytics")
     snap = _audience_snapshot(db)
     account = get_account(db, snap.account_id)
     age = [b for b in snap.breakdowns if b.dimension == AudienceDimension.age]
@@ -669,6 +676,7 @@ def audience_summary(db: Session) -> s.AudienceSummaryOut:
 
 
 def audience_intelligence(db: Session) -> dict:
+    require_demo_view(db, "Audience intelligence")
     snap = _audience_snapshot(db)
     if snap.intelligence is None:
         raise NotFoundError("Audience intelligence", snap.account_id)

@@ -24,6 +24,7 @@ from app.models import (
     Insight,
     InstagramAccount,
     ReferenceDocument,
+    WorkspaceDocument,
     Lead,
     Notification,
     RecommendedAction,
@@ -40,7 +41,7 @@ from app.schemas.base import ev, num
 from app.schemas.core import TeamMemberOut
 from app.schemas.inputs import TeamAccessIn, TeamInviteIn, WorkspaceSettingsIn
 
-from .common import IST, current_workspace, day_label, iso_ist, ist_wallclock, session_member, utcnow, workspace_doc
+from .common import IST, current_workspace, day_label, iso_ist, ist_wallclock, require_demo_view, session_member, utcnow, workspace_doc
 from .audit import record_activity, record_user_change
 from .auth import ForbiddenError
 from .permissions import can_grant, can_manage_member
@@ -68,6 +69,7 @@ def _comment_summary_row(db: Session) -> CommentPeriodSummary:
 
 
 def comment_summary(db: Session) -> s.CommentSummaryOut:
+    require_demo_view(db, "The Instagram comments summary")
     row = _comment_summary_row(db)
     awaiting_now = db.scalar(
         select(func.count()).select_from(Comment).where(Comment.account_id == row.account_id, Comment.status == CommentStatus.needs_response)
@@ -307,10 +309,12 @@ def review_all_actions(db: Session) -> s.UpdatedCountOut:
 
 
 def insights_overview(db: Session) -> dict:
+    require_demo_view(db, "The AI insights overview")
     return workspace_doc(db, "insights_overview")
 
 
 def executive_brief(db: Session) -> dict:
+    require_demo_view(db, "The executive brief")
     return workspace_doc(db, "executive_brief")
 
 
@@ -367,6 +371,7 @@ def get_report(db: Session, report_id: str) -> s.ReportOut:
 
 
 def report_reference(db: Session) -> s.ReportReferenceOut:
+    require_demo_view(db, "Report figures")
     spend = {cid: amount for cid, amount in db.execute(select(Campaign.id, Campaign.boost_spend_inr).where(Campaign.boost_spend_inr.is_not(None)))}
     return s.ReportReferenceOut(boost_spend_inr=spend, cpl_benchmark_inr=workspace_doc(db, "report_reference")["cplBenchmarkInr"])
 
@@ -580,6 +585,17 @@ def list_activity(db: Session, *, category: str | None = None, outcome: str | No
     return [activity_out(e, include_client_details=include_client_details) for e in db.scalars(query)]
 
 
+def _previous_period_events(db: Session, start: datetime, end: datetime) -> int:
+    """The demo workspace keeps its documented comparison figure; any other workspace counts its real audit rows in the
+    period of equal length just before the reporting period (no stored constant)."""
+    doc = db.scalar(select(WorkspaceDocument.document).where(WorkspaceDocument.key == "activity_meta"))
+    if isinstance(doc, dict) and isinstance(doc.get("previousPeriodEventTotal"), int):
+        return doc["previousPeriodEventTotal"]
+    previous_start = start - (end - start)
+    return int(db.scalar(select(func.count()).select_from(ActivityEvent)
+                         .where(ActivityEvent.occurred_at >= previous_start, ActivityEvent.occurred_at < start)) or 0)
+
+
 def activity_summary(db: Session) -> s.ActivitySummaryOut:
     ws = current_workspace(db)
     start = datetime.combine(ws.reporting_start, time.min, IST)
@@ -600,9 +616,9 @@ def activity_summary(db: Session) -> s.ActivitySummaryOut:
     ).one()
     total, automated, automated_ok, issues, addressed, active_ops = (int(x or 0) for x in row)
     return s.ActivitySummaryOut(
-        total=total, previous_period_total=workspace_doc(db, "activity_meta")["previousPeriodEventTotal"], automated=automated,
+        total=total, previous_period_total=_previous_period_events(db, start, end), automated=automated,
         operator=total - automated, issues=issues, issues_addressed=addressed, active_operators=active_ops,
-        pipeline_health=num(automated_ok / automated * 100) if automated else 100,
+        pipeline_health=num(automated_ok / automated * 100) if automated else None,
     )
 
 
@@ -645,7 +661,12 @@ def settings_out(row: WorkspaceSettings) -> dict[str, Any]:
 
 
 def get_settings_doc(db: Session) -> dict[str, Any]:
-    return settings_out(_settings_row(db))
+    out = settings_out(_settings_row(db))
+    general = out["general"] if isinstance(out["general"], dict) else {}
+    account_id = general.get("defaultAccountId")
+    if account_id and db.get(InstagramAccount, account_id) is None:  # e.g. a sample account seen from a live workspace
+        out["general"] = {**general, "defaultAccountId": ""}
+    return out
 
 
 def save_settings(db: Session, body: WorkspaceSettingsIn) -> dict[str, Any]:

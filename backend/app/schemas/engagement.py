@@ -340,7 +340,7 @@ class ActivitySummaryOut(ApiModel):
     issues: int
     issues_addressed: int
     active_operators: int
-    pipeline_health: Number
+    pipeline_health: Number | None  # None when no automated event ran: no data, not "100% healthy"
 
 
 class TeamInviteOut(TeamMemberOut):

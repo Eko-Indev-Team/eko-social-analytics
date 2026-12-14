@@ -3465,5 +3465,20 @@
   "No campaign linked": "ಯಾವ ಕ್ಯಾಂಪೇನ್ ಲಿಂಕ್ ಆಗಿಲ್ಲ",
   "Request": "ವಿನಂತಿ",
   "The compliance check could not run": "ಕಂಪ್ಲೈಯನ್ಸ್ ಪರಿಶೀಲನೆ ನಡೆಯಲಿಲ್ಲ",
-  "This text has not been checked. Review it yourself or try again. ({reason})": "ಈ ಪಠ್ಯ ಪರಿಶೀಲಿಸಲಾಗಿಲ್ಲ. ನೀವೇ ನೋಡಿ ಅಥವಾ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ. ({reason})"
+  "This text has not been checked. Review it yourself or try again. ({reason})": "ಈ ಪಠ್ಯ ಪರಿಶೀಲಿಸಲಾಗಿಲ್ಲ. ನೀವೇ ನೋಡಿ ಅಥವಾ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ. ({reason})",
+  "{count} of {total} connected accounts are syncing. {skipped} could not sync: {reason}": "{total} ರಲ್ಲಿ {count} ಸಂಪರ್ಕಿತ ಖಾತೆಗಳು ಸಿಂಕ್ ಆಗುತ್ತಿವೆ. {skipped} ಸಿಂಕ್ ಆಗಲಿಲ್ಲ: {reason}",
+  "{count} of {total} connected accounts are syncing. The numbers update when it finishes.": "{total} ರಲ್ಲಿ {count} ಸಂಪರ್ಕಿತ ಖಾತೆಗಳು ಸಿಂಕ್ ಆಗುತ್ತಿವೆ. ಮುಗಿದ ನಂತರ ಸಂಖ್ಯೆಗಳು ಅಪ್‌ಡೇಟ್ ಆಗುತ್ತವೆ.",
+  "{view} does not read synced data yet, and live workspaces never show sample numbers. Your synced posts, comments and insights are on the account pages.": "{view} ಇನ್ನೂ ಸಿಂಕ್ ಮಾಡಿದ ಡೇಟಾವನ್ನು ಓದುವುದಿಲ್ಲ, ಮತ್ತು ಲೈವ್ ವರ್ಕ್‌ಸ್ಪೇಸ್‌ಗಳಲ್ಲಿ ಮಾದರಿ ಸಂಖ್ಯೆಗಳನ್ನು ಎಂದೂ ತೋರಿಸುವುದಿಲ್ಲ. ನಿಮ್ಮ ಸಿಂಕ್ ಮಾಡಿದ ಪೋಸ್ಟ್‌ಗಳು, ಕಾಮೆಂಟ್‌ಗಳು ಮತ್ತು ಒಳನೋಟಗಳು ಖಾತೆ ಪುಟಗಳಲ್ಲಿವೆ.",
+  "{view} needs a connected Instagram account or Facebook Page. Connect one to see live data.": "{view}ಗೆ ಸಂಪರ್ಕಿತ Instagram ಖಾತೆ ಅಥವಾ Facebook ಪೇಜ್ ಬೇಕು. ಲೈವ್ ಡೇಟಾ ನೋಡಲು ಒಂದನ್ನು ಸಂಪರ್ಕಿಸಿ.",
+  "{view}: your accounts are connected, but the first sync has not finished yet.": "{view}: ನಿಮ್ಮ ಖಾತೆಗಳು ಸಂಪರ್ಕಗೊಂಡಿವೆ, ಆದರೆ ಮೊದಲ ಸಿಂಕ್ ಇನ್ನೂ ಮುಗಿದಿಲ್ಲ.",
+  "{view}: your role cannot see the connected accounts of this workspace.": "{view}: ನಿಮ್ಮ ಪಾತ್ರಕ್ಕೆ ಈ ವರ್ಕ್‌ಸ್ಪೇಸ್‌ನ ಸಂಪರ್ಕಿತ ಖಾತೆಗಳನ್ನು ನೋಡಲು ಅನುಮತಿ ಇಲ್ಲ.",
+  "Connect an Instagram account or Facebook Page first. Nothing was synced.": "ಮೊದಲು ಒಂದು Instagram ಖಾತೆ ಅಥವಾ Facebook ಪೇಜ್ ಸಂಪರ್ಕಿಸಿ. ಏನೂ ಸಿಂಕ್ ಆಗಲಿಲ್ಲ.",
+  "Could not check your connected accounts": "ನಿಮ್ಮ ಸಂಪರ್ಕಿತ ಖಾತೆಗಳನ್ನು ಪರಿಶೀಲಿಸಲಾಗಲಿಲ್ಲ",
+  "No connected accounts": "ಯಾವುದೇ ಸಂಪರ್ಕಿತ ಖಾತೆ ಇಲ್ಲ",
+  "None of your connected accounts can sync right now.": "ನಿಮ್ಮ ಯಾವುದೇ ಸಂಪರ್ಕಿತ ಖಾತೆ ಈಗ ಸಿಂಕ್ ಆಗಲು ಸಾಧ್ಯವಿಲ್ಲ.",
+  "Nothing was synced": "ಏನೂ ಸಿಂಕ್ ಆಗಲಿಲ್ಲ",
+  "Sample accounts cannot be synced or disconnected": "ಮಾದರಿ ಖಾತೆಗಳನ್ನು ಸಿಂಕ್ ಅಥವಾ ಸಂಪರ್ಕ ಕಡಿತ ಮಾಡಲಾಗುವುದಿಲ್ಲ",
+  "Syncs, AI and scheduled jobs · no automated runs in this period": "ಸಿಂಕ್, AI ಮತ್ತು ನಿಗದಿತ ಕೆಲಸಗಳು · ಈ ಅವಧಿಯಲ್ಲಿ ಯಾವುದೇ ಸ್ವಯಂಚಾಲಿತ ರನ್ ಇಲ್ಲ",
+  "They are demonstration data with no Instagram login. Connect a real account to sync it.": "ಇವು ಡೆಮೊ ಡೇಟಾ, ಇವುಗಳಿಗೆ Instagram ಲಾಗಿನ್ ಇಲ್ಲ. ಸಿಂಕ್ ಮಾಡಲು ನಿಜವಾದ ಖಾತೆಯನ್ನು ಸಂಪರ್ಕಿಸಿ.",
+  "Waiting for the first sync": "ಮೊದಲ ಸಿಂಕ್‌ಗಾಗಿ ಕಾಯಲಾಗುತ್ತಿದೆ"
 }

@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { SeededView } from '@/features/live/SeededView';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { isDemoMode } from '@/lib/config';
 import { Drawer } from '@/components/ui/Overlay';
@@ -321,7 +322,14 @@ export default function CommentsPage() {
           { value: 'facebook', label: <span className="inline-flex items-center gap-1.5"><FacebookMark size={14} />{t('Facebook')}</span> },
         ]}
       />
-      {platform === 'facebook' ? <FacebookCommentsTab /> : <InstagramComments />}
+      {platform === 'facebook' ? (
+        <FacebookCommentsTab />
+      ) : (
+        // Instagram comments here are sample data; synced Instagram comments are on each live account's page.
+        <SeededView view="Comments">
+          <InstagramComments />
+        </SeededView>
+      )}
     </div>
   );
 }

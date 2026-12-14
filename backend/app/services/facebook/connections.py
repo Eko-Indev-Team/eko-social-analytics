@@ -265,10 +265,13 @@ def page_token(cipher: TokenCipher, page: FacebookPage) -> str:
 
 def shared_with_another_workspace(db: Session, page: FacebookPage) -> bool:
     """Whether another workspace still has this Page connected (Meta's Page webhook subscription is shared by all of them).
-    Reads the table directly (ids and status only) because the tenant filter hides other workspaces."""
+    Reads ids and status only, across workspaces: the one deliberate opt-out of the tenant filter (CROSS_WORKSPACE_OPTION)."""
+    from app.core.tenancy import CROSS_WORKSPACE_OPTION
+
     table = FacebookPage.__table__
     return bool(db.execute(select(func.count()).select_from(table).where(
-        table.c.page_id == page.page_id, table.c.workspace_id != page.workspace_id, table.c.status != "disconnected")).scalar())
+        table.c.page_id == page.page_id, table.c.workspace_id != page.workspace_id, table.c.status != "disconnected"),
+        execution_options={CROSS_WORKSPACE_OPTION: True}).scalar())
 
 
 def mark_expired(page: FacebookPage, message: str | None = None) -> None:

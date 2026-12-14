@@ -1,4 +1,5 @@
 import { lazy, Suspense } from 'react';
+import { SeededPage } from '@/features/live/SeededView';
 import { Navigate, useLocation, type RouteObject } from 'react-router-dom';
 import { AppShell } from '@/components/layout/AppShell';
 import { RequireAuth } from '@/components/layout/RequireAuth';
@@ -84,9 +85,9 @@ export const routes: RouteObject[] = [
       { path: 'campaigns', element: <CampaignsPage /> },
       { path: 'campaigns/new', element: <NewCampaignPage /> },
       { path: 'campaigns/:campaignId', element: <CampaignDetailPage /> },
-      { path: 'content', element: <ContentLibraryPage /> },
-      { path: 'content/:contentId', element: <ReelAnalyticsPage /> },
-      { path: 'audience', element: <AudiencePage /> },
+      { path: 'content', element: <SeededPage view="Content"><ContentLibraryPage /></SeededPage> },
+      { path: 'content/:contentId', element: <SeededPage view="Reel details"><ReelAnalyticsPage /></SeededPage> },
+      { path: 'audience', element: <SeededPage view="Audience"><AudiencePage /></SeededPage> },
       { path: 'comments', element: <CommentsPage /> },
       { path: 'leads', element: <LeadsPage /> },
       { path: 'ads', element: <AdsDashboardPage /> },
@@ -98,12 +99,12 @@ export const routes: RouteObject[] = [
       { path: 'ads/studio', element: <AdStudioRedirect /> },
       { path: 'ai-insights', element: <AiInsightsPage /> },
       { path: 'ai-insights/:insightId', element: <AiInsightDetailPage /> },
-      { path: 'reports', element: <ReportsPage /> },
-      { path: 'reports/:reportId', element: <ReportDetailPage /> },
+      { path: 'reports', element: <SeededPage view="Reports"><ReportsPage /></SeededPage> },
+      { path: 'reports/:reportId', element: <SeededPage view="Report"><ReportDetailPage /></SeededPage> },
       { path: 'accounts', element: <AccountsPage /> },
       { path: 'accounts/connect', element: <ConnectAccountPage /> },
       { path: 'accounts/live/:connectionId', element: <LiveAccountDetailPage /> },
-      { path: 'accounts/:accountId', element: <AccountDetailPage /> },
+      { path: 'accounts/:accountId', element: <SeededPage view="Instagram account"><AccountDetailPage /></SeededPage> },
       { path: 'instagram/publish', element: <PublishPage /> },
       { path: 'agents', element: <AgentsPage /> },
       { path: 'agents/inbox', element: <AgentsInboxPage /> },
