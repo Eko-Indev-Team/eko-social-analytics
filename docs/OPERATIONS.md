@@ -117,6 +117,43 @@ link an owner with `docker compose exec api python -m scripts.create_owner --ema
 - Targets of RPO ≤ 24 h and RTO ≤ 2 h for a single-host deployment. Use managed PostgreSQL with point-in-time recovery for a tighter RPO.
 - The dump contains encrypted Instagram tokens. Keep `INSTAGRAM_TOKEN_ENCRYPTION_KEY` (and previous keys) backed up **separately**. Without them, restored connections must be reauthorized; nothing else is lost.
 
+## Client IP behind the outer proxy
+
+The audit trail (P0-7) and login rate limits record the client IP. The chain is: client → Eko's outer reverse proxy /
+load balancer (TLS) → `web` (nginx) → `api` (uvicorn). Each hop trusts forwarded headers only from the hop before it:
+
+1. **Outer proxy → `web`.** nginx trusts `X-Forwarded-For` only from the addresses in `TRUSTED_PROXY_CIDRS`
+   (`frontend/deploy/15-nadia-real-ip.sh` writes the `realip` directives at start-up). With `real_ip_recursive on`,
+   `$remote_addr` becomes the right-most address in the header that is not trusted: the address the outer proxy saw,
+   even if the client sent its own `X-Forwarded-For`. Empty = nothing trusted; an invalid entry or `0.0.0.0/0` stops
+   the container.
+2. **`web` → `api`.** nginx **overwrites** `X-Forwarded-For` with `$remote_addr`; the API (`FORWARDED_ALLOW_IPS="*"`,
+   reachable only from `web` on the private network) uses it.
+
+Requirements on the outer proxy: it must add the address it received the connection from to `X-Forwarded-For`
+(nginx: `$proxy_add_x_forwarded_for`; most load balancers do this by default). `web` must be reachable only through it:
+keep `WEB_BIND=127.0.0.1` when the proxy runs on the same host, or firewall `WEB_PORT` to the proxy's addresses.
+
+Which value to set:
+
+* Proxy on the same host, connecting to the published port: the Docker gateway of the compose network, e.g.
+  `docker network inspect eko-social-analytics_private -f '{{(index .IPAM.Config 0).Gateway}}'` (often `172.18.0.1`).
+  Only safe with `WEB_BIND=127.0.0.1`, because with Docker's userland proxy every published-port connection appears
+  to come from that gateway.
+* Separate load balancer: its private address range (e.g. the VPC subnet of the balancer), never a public range.
+
+**Deployment verification (staging, then production; record the result in the tracker).**
+
+1. `docker compose logs web | grep nadia-real-ip` shows the trusted list (or "empty").
+2. From a machine with a known public IP, sign in and change a setting. In *Activity → entry → Request* (Owner/Admin),
+   the IP is that machine's public IP — not the proxy's, not the Docker gateway.
+3. Repeat with a forged header: `curl -H 'X-Forwarded-For: 198.51.100.66' …` (a signed-in write). The recorded IP is
+   still the real public IP; `198.51.100.66` appears nowhere.
+4. `curl http://<server>:<WEB_PORT>/healthz` from outside the proxy fails (port not reachable directly).
+
+If step 2 shows the proxy or gateway address, `TRUSTED_PROXY_CIDRS` is missing that address. If step 3 records the
+forged value, the outer proxy forwards client headers without appending, or a catch-all range is trusted: fix before go-live.
+
 ## Health, logs and metrics
 
 | Check | Meaning |
@@ -212,7 +249,7 @@ NADIA records available token expiry and data-access expiry. Use **Check Faceboo
 | API unhealthy, `/ready` 503 | Database down or credentials wrong. Check `db` logs and the `DATABASE_URL` composition. |
 | 403 `csrf_failed` after a deploy | `SECRET_KEY` changed. Reload the page. |
 | 403 "Request origin is not allowed" | `CORS_ORIGINS` doesn't contain the exact browser origin, including the scheme. |
-| Logins rate-limited for everyone | Behind another proxy, the client IP is the proxy's. Make sure only `web` reaches `api` (it sets `X-Forwarded-For`), and keep `FORWARDED_ALLOW_IPS` scoped. |
+| Logins rate-limited for everyone | Behind another proxy, the client IP is the proxy's. Make sure only `web` reaches `api` (it overwrites `X-Forwarded-For` with the address it sees), keep `FORWARDED_ALLOW_IPS` scoped, and behind an outer load balancer enable nginx `realip` trusting only that balancer (see `frontend/deploy/nginx.conf`). Audit-trail IPs follow the same rule. |
 | Jobs stay `queued` | The worker is down, or Redis is unreachable or has the wrong password. See `/ready` → `background.worker`. |
 | No scheduled syncs | `beat` isn't running, `SYNC_SCHEDULER_ENABLED=false`, the account *Needs reauthorization*, or a Meta app rate-limit pause is active (`/ops/status`). |
 | 413 `payload_too_large` | The request body is above `MAX_REQUEST_BYTES` (and nginx `client_max_body_size`). |

@@ -83,7 +83,7 @@ def classify(db: Session, settings: Settings, gateway: AIGateway, *, source: str
     for index, batch in enumerate(batches, 1):
         aliases = {f"c{n + 1}": item for n, item in enumerate(batch)}
         payload = [{"id": alias, "text": item[1]} for alias, item in aliases.items()]
-        gen = gateway.generate(task="comment_classification", prompt_version=COMMENTS_PROMPT_VERSION, schema=CommentLabelBatch, job_id=job_id,
+        gen = gateway.generate(task="comment_classification", prompt_version=COMMENTS_PROMPT_VERSION, schema=CommentLabelBatch, job_id=job_id, data_class="customer",
                                system=COMMENTS_SYSTEM, user=f"Classify each comment.\n{data_block('COMMENTS', payload)}")
         seen: set[str] = set()
         for label in gen.output.labels:  # type: ignore[attr-defined]

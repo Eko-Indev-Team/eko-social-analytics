@@ -3460,5 +3460,10 @@
   "Your team does these steps. NADIA does not post, change budgets or edit campaigns.": "ಈ ಹಂತಗಳನ್ನು ನಿಮ್ಮ ಟೀಮ್ ಮಾಡುತ್ತದೆ. NADIA ಪೋಸ್ಟ್ ಮಾಡುವುದಿಲ್ಲ, ಬಜೆಟ್ ಬದಲಾಯಿಸುವುದಿಲ್ಲ, ಕ್ಯಾಂಪೇನ್ ಎಡಿಟ್ ಮಾಡುವುದಿಲ್ಲ.",
   "Your whole account": "ನಿಮ್ಮ ಪೂರ್ಣ ಖಾತೆ",
   "Your workspace, team and account.": "ನಿಮ್ಮ ವರ್ಕ್‌ಸ್ಪೇಸ್, ಟೀಮ್ ಮತ್ತು ಖಾತೆ.",
-  "Zero-investment ESAF": "ಹೂಡಿಕೆ ಇಲ್ಲದ ESAF"
+  "Zero-investment ESAF": "ಹೂಡಿಕೆ ಇಲ್ಲದ ESAF",
+  "Link this post to a campaign before adding leads from its comments.": "ಈ ಪೋಸ್ಟ್‌ನ ಕಾಮೆಂಟ್‌ಗಳಿಂದ ಲೀಡ್‌ಗಳನ್ನು ಸೇರಿಸುವ ಮೊದಲು ಇದನ್ನು ಒಂದು ಕ್ಯಾಂಪೇನ್‌ಗೆ ಲಿಂಕ್ ಮಾಡಿ.",
+  "No campaign linked": "ಯಾವ ಕ್ಯಾಂಪೇನ್ ಲಿಂಕ್ ಆಗಿಲ್ಲ",
+  "Request": "ವಿನಂತಿ",
+  "The compliance check could not run": "ಕಂಪ್ಲೈಯನ್ಸ್ ಪರಿಶೀಲನೆ ನಡೆಯಲಿಲ್ಲ",
+  "This text has not been checked. Review it yourself or try again. ({reason})": "ಈ ಪಠ್ಯ ಪರಿಶೀಲಿಸಲಾಗಿಲ್ಲ. ನೀವೇ ನೋಡಿ ಅಥವಾ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ. ({reason})"
 }

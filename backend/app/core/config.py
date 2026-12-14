@@ -259,6 +259,10 @@ class Settings(BaseSettings):
     ai_analysis_max_days: int = Field(default=366, ge=7, le=3 * 366)
     # Daily scheduled insight generation per workspace (only when AI is enabled and the worker/beat run).
     ai_scheduled_insights_enabled: bool = False
+    # Customer data (comments, messages, lead data) is sent to an external AI provider only when Eko has explicitly
+    # approved the provider and the processing policy. Off by default. Even when approved, text is PII-masked first
+    # (app/ai/privacy.py). No provider is exempt: a localhost endpoint may forward to an external service.
+    ai_customer_data_approved: bool = False
     # --- claude_cli provider (one Claude subscription shared with other apps: NADIA must stay frugal) ---------
     # Explicit path to the `claude` executable. Empty = discover it (desktop app's bundled CLI on Windows, PATH, ~/.local/bin).
     ai_cli_path: str | None = None

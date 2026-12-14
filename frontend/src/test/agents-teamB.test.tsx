@@ -10,7 +10,7 @@ import { withProviders } from '@/App';
 import { AGENT_SETTINGS_PANELS } from '@/features/agents/settings';
 import { ComplianceGuardSettings } from '@/features/agents/settings/ComplianceGuardSettings';
 import { EngagementResponderSettings, mergeResponderTemplates } from '@/features/agents/settings/EngagementResponderSettings';
-import { ComplianceNotice } from '@/features/compliance/ComplianceFindings';
+import { ComplianceNotice, useComplianceCheck } from '@/features/compliance/ComplianceFindings';
 import { checkContent, detectLanguage, effectiveRules, summarize } from '@/features/compliance/complianceRules';
 import { clearQueryCache } from '@/hooks/useQuery';
 import AgentsInboxPage from '@/pages/agents/AgentsInboxPage';
@@ -148,5 +148,23 @@ describe('inline warning', () => {
     rerender(<div />);
     renderAt('/', <ComplianceNotice result={summarize([])} />);
     expect(screen.queryAllByTestId('compliance-notice')).toHaveLength(0);
+  });
+
+  it('says so when the check itself failed instead of showing nothing (P2-10)', () => {
+    renderAt('/', <ComplianceNotice result={{ error: 'Network error' }} />);
+    const notice = screen.getByTestId('compliance-error');
+    expect(notice.textContent).toContain('could not run');
+    expect(notice.textContent).toContain('Network error');
+    expect(screen.queryAllByTestId('compliance-notice')).toHaveLength(0);
+  });
+
+  it('turns a rejected check into a visible failure state (P2-10)', async () => {
+    const spy = vi.spyOn(complianceService, 'check').mockRejectedValue(new Error('Server unavailable'));
+    function Probe() {
+      return <ComplianceNotice result={useComplianceCheck('Some ad words', 'ad', null, 0)} />;
+    }
+    renderAt('/', <Probe />);
+    expect((await screen.findByTestId('compliance-error')).textContent).toContain('Server unavailable');
+    spy.mockRestore();
   });
 });

@@ -306,7 +306,7 @@ class ActivityActorOut(ApiModel):
 
 
 class ActivityEntryOut(ApiModel):
-    __omit_if_none__ = optional("kind_icon_class", "title_tag", "account_id", "outcome_label", "diff")
+    __omit_if_none__ = optional("kind_icon_class", "title_tag", "account_id", "outcome_label", "diff", "ip_address", "user_agent", "request_id")
     id: str
     timestamp: str
     category: str
@@ -325,6 +325,9 @@ class ActivityEntryOut(ApiModel):
     outcome_label: str | None = None
     response_status: str
     origin: str
+    ip_address: str | None = None
+    user_agent: str | None = None
+    request_id: str | None = None
     payload: JsonDoc
     diff: list[Any] | None = None
 

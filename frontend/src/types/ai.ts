@@ -71,6 +71,8 @@ export interface AIStatus {
   limits: Record<string, number | null>;
   limitsNote: string;
   scheduledInsights: boolean;
+  /** False until Eko approves sending (masked) customer comments, messages and lead data to the AI provider. */
+  customerDataAllowed?: boolean;
 }
 
 export type CommentIntentLabel = 'product_inquiry' | 'pricing_inquiry' | 'contact_request' | 'interest' | 'complaint_support' | 'spam_irrelevant' | 'other';

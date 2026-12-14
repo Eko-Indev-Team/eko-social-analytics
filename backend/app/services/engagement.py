@@ -555,17 +555,21 @@ def list_actors(db: Session) -> list[s.ActivityActorOut]:
     ]
 
 
-def activity_out(e: ActivityEvent) -> s.ActivityEntryOut:
+def activity_out(e: ActivityEvent, *, include_client_details: bool = False) -> s.ActivityEntryOut:
+    """``include_client_details``: the client IP address and user agent (personal data of the member who acted). Off
+    unless the caller manages the team; the request id, which identifies nobody, is always included."""
     return s.ActivityEntryOut(
         id=e.id, timestamp=ist_wallclock(e.occurred_at), category=ev(e.category), kind=e.kind, kind_icon=e.kind_icon, kind_tone=e.kind_tone,
         kind_icon_class=e.kind_icon_class, title=e.title, title_tag=e.title_tag, summary=e.summary, narrative=e.narrative, target=e.target,
         actor_id=e.actor_id, account_id=e.account_id, outcome=ev(e.outcome), outcome_label=e.outcome_label,
-        response_status=e.response_status, origin=e.origin, payload=e.payload, diff=e.diff,
+        response_status=e.response_status, origin=e.origin,
+        ip_address=e.ip_address if include_client_details else None, user_agent=e.user_agent if include_client_details else None,
+        request_id=e.request_id, payload=e.payload, diff=e.diff,
     )
 
 
 def list_activity(db: Session, *, category: str | None = None, outcome: str | None = None, actor_id: str | None = None,
-                  limit: int | None = None, offset: int = 0) -> list[s.ActivityEntryOut]:
+                  limit: int | None = None, offset: int = 0, include_client_details: bool = False) -> list[s.ActivityEntryOut]:
     query = select(ActivityEvent).order_by(ActivityEvent.occurred_at.desc(), ActivityEvent.created_at.desc(), ActivityEvent.id.desc())
     for column, value in ((ActivityEvent.category, category), (ActivityEvent.outcome, outcome), (ActivityEvent.actor_id, actor_id)):
         if value:
@@ -573,7 +577,7 @@ def list_activity(db: Session, *, category: str | None = None, outcome: str | No
     query = query.offset(offset)
     if limit is not None:
         query = query.limit(limit)
-    return [activity_out(e) for e in db.scalars(query)]
+    return [activity_out(e, include_client_details=include_client_details) for e in db.scalars(query)]
 
 
 def activity_summary(db: Session) -> s.ActivitySummaryOut:
