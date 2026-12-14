@@ -27,6 +27,7 @@ export const callbackReasons: Record<string, { title: string; detail: string }> 
   invalid_state: { title: msg('Connection link not recognised'), detail: msg('Please start again from this page.') },
   state_expired: { title: msg('Connection attempt expired'), detail: msg('It took longer than 10 minutes. Please start again.') },
   state_used: { title: msg('Already processed'), detail: msg('Refresh the page to see the account.') },
+  superseded: { title: msg('A newer connection was kept'), detail: msg('Another sign-in finished after this one started. Refresh the page to see the current connection.') },
   session_mismatch: { title: msg('Different session'), detail: msg('Finish the login in the same browser where you started it.') },
   forbidden: { title: msg('Permission required'), detail: msg('Only workspace owners and admins can connect Instagram accounts.') },
   invalid_callback: { title: msg('Incomplete response'), detail: msg('Instagram did not return an authorization code. Try again.') },

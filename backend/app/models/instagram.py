@@ -76,6 +76,8 @@ class InstagramConnection(WorkspaceOwned, TimestampMixin, Base):
     provider_user_id: Mapped[str | None] = mapped_column(String(64), index=True)
     # Incremented whenever the stored grant is replaced or revoked; in-flight jobs compare it before acting on a result.
     credential_generation: Mapped[int] = mapped_column(Integer, server_default="0")
+    # When the OAuth attempt that produced the stored token started (an older attempt finishing later is ignored).
+    credential_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Webhook subscription lifecycle (subscribed / resubscribe_required / unsubscribed / failed).
     webhook_status: Mapped[str | None] = mapped_column(String(24))
     webhook_fields: Mapped[list[Any] | None] = mapped_column()

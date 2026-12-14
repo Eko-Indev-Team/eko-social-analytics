@@ -29,7 +29,8 @@ from app.services.instagram.crypto import TokenCipher
 
 from .conftest import DEV_WORKSPACE, TEST_PASSWORD, UNREACHABLE_DB, alembic_config, api, make_settings, sign_in
 
-pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
+# Real Meta synchronization only happens in live workspaces (demo_policy): these tests run in a live dev workspace.
+pytestmark = [pytest.mark.filterwarnings("ignore::DeprecationWarning"), pytest.mark.usefixtures("live_dev_workspace")]
 
 APP_ID = "5550001"
 APP_SECRET = "test-facebook-app-secret-0001"
@@ -412,7 +413,10 @@ def test_not_configured_reports_no_pages_and_refuses_connect(client):
 def test_connect_stores_encrypted_page_tokens_and_never_the_user_token(owner, graph, connection):
     ids = connect(owner)
     assert len(ids) == 2 and all(i.startswith("fbpg_") for i in ids)
-    assert sorted(job for job, _ in owner.app.state.dispatched) == sorted(ids)  # first sync queued per Page
+    # First sync queued per Page as a durable job (SYNC-1): one job row per Page, and exactly those jobs dispatched.
+    jobs = dict(connection.execute(text("SELECT id, page_id FROM facebook_sync_jobs WHERE trigger = 'connect' AND status = 'queued'")).all())
+    assert sorted(jobs.values()) == sorted(ids)
+    assert sorted(job for job, _ in owner.app.state.dispatched) == sorted(jobs)
     query = parse_qs(urlparse(graph.last("oauth/access_token", "GET").url.__str__()).query)
     assert query["grant_type"] == ["fb_exchange_token"]
 
@@ -597,15 +601,22 @@ def test_rate_limit_raises_retry_later_and_keeps_the_page_connected(synced, grap
 def test_scheduler_dispatches_only_due_connected_pages(synced, fb_app, connection):
     owner, page_id = synced
     sent: list[str] = []
+    # The post-connect jobs ran (``synced`` runs the sync directly): close them so the Pages have no active job.
+    connection.execute(text("UPDATE facebook_sync_jobs SET status = 'succeeded', finished_at = now() WHERE status = 'queued'"))
+
+    def page_of(job_id: str) -> str:
+        return connection.execute(text("SELECT page_id FROM facebook_sync_jobs WHERE id = :id"), {"id": job_id}).scalar_one()
+
     with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
         assert fb_sync.schedule_due(s, owner.app.state.settings, lambda job, _c=0.0: sent.append(job)) == 1
-        assert page_id not in sent  # just synced; the second (never synced) Page is due
+        assert [page_of(j) for j in sent] != [page_id]  # just synced; the second (never synced) Page is due
+        assert fb_sync.schedule_due(s, owner.app.state.settings, lambda job, _c=0.0: sent.append(job)) == 0  # its job is active
         s.execute(text("UPDATE facebook_pages SET posts_synced_at = now() - interval '2 hours'"))
         sent.clear()
-        fb_sync.schedule_due(s, owner.app.state.settings, lambda job, _c=0.0: sent.append(job))
-        assert page_id in sent
+        assert fb_sync.schedule_due(s, owner.app.state.settings, lambda job, _c=0.0: sent.append(job)) == 1
+        assert [page_of(j) for j in sent] == [page_id]  # the other Page still has its queued job: never a duplicate
     from app.worker.queue import TASK_FB_SYNC_PAGE, task_for_job
-    assert task_for_job(page_id) == TASK_FB_SYNC_PAGE
+    assert all(j.startswith("fbj_") and task_for_job(j) == TASK_FB_SYNC_PAGE for j in sent)
 
 
 # --------------------------------------------------------------------------------------- posting

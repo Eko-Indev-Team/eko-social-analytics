@@ -52,11 +52,21 @@ def _matches(db: Session, user_id: str) -> tuple[list[FacebookBusinessConnection
 
 def _revoke_page(page: FacebookPage, code: str, message: str) -> None:
     page.token_ciphertext = page.token_key_version = None
+    page.credential_generation = (page.credential_generation or 0) + 1
     if page.status != "disconnected":
         page.status = "expired"
         page.last_error_code, page.last_error = code, message
     if page.webhook_status in ("subscribed", "resubscribe_required"):
         page.webhook_status = "resubscribe_required"
+
+
+def _retire_jobs(db: Session, pages: list[FacebookPage]) -> None:
+    """Queued syncs of revoked Page tokens end without running (a running one is fenced by the credential generation)."""
+    from . import jobs
+
+    if pages:
+        db.flush()
+        jobs.retire_stale(db, [page.id for page in pages])
 
 
 def handle_deauthorize(db: Session, settings: Settings, signed_request: str | None) -> int:
@@ -67,6 +77,7 @@ def handle_deauthorize(db: Session, settings: Settings, signed_request: str | No
         business.mark_expired(db, row)
     for page in pages:
         _revoke_page(page, "app_removed", "NADIA was removed from the Facebook account that connected this Page. Reconnect to resume.")
+    _retire_jobs(db, pages)
     return len(rows) + len(pages)
 
 
@@ -87,6 +98,7 @@ def handle_data_deletion(db: Session, settings: Settings, signed_request: str | 
     for page in pages:
         _revoke_page(page, "data_deleted", "The Facebook account that connected this Page asked Meta to delete its data.")
         page.provider_user_id = None
+    _retire_jobs(db, pages)
     now = utcnow()
     receipt = InstagramDataDeletionRequest(confirmation_code=secrets.token_hex(12), provider_user_hash=_digest(user_id),
                                            requested_at=now, completed_at=now if rows or pages else None,

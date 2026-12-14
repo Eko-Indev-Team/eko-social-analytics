@@ -258,6 +258,8 @@ class AdsSyncRun(WorkspaceOwned, Base):
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # X-5: the Facebook business credential generation the run was queued with (NULL = server-level legacy credential).
+    credential_generation: Mapped[int | None] = mapped_column(Integer)
     counts: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
     error_code: Mapped[str | None] = mapped_column(String(64))
     error_message: Mapped[str | None] = mapped_column(Text)
@@ -270,7 +272,8 @@ class AdsStudioDraft(WorkspaceOwned, TimestampMixin, Base):
     __tablename__ = "ads_studio_drafts"
     __table_args__ = (
         CheckConstraint("mode IN ('dry_run', 'live')", name="mode_values"),
-        CheckConstraint("status IN ('draft', 'built', 'active', 'failed')", name="status_values"),
+        # unresolved: Meta did not confirm a write (timeout / dropped connection after sending); never resent automatically.
+        CheckConstraint("status IN ('draft', 'built', 'active', 'failed', 'unresolved')", name="status_values"),
         CheckConstraint("platform IN ('facebook', 'instagram', 'both')", name="platform_values"),
         Index("ix_ads_studio_drafts_workspace_created", "workspace_id", "created_at"),
     )

@@ -2,7 +2,10 @@
 
 Every 15 minutes it reads NADIA's own tables and raises one ``notify`` action per problem:
 
-* Instagram tokens expiring within 7 days or already expired; Facebook Page connections that expired;
+* Instagram tokens expiring within the workspace's ``thresholds.tokenExpiryDays`` (default 7) or already expired;
+  Facebook Page connections that expired. The scheduled credential revalidation (``app.services.credentials.health``)
+  raises the same core events with the same keys (``reauth_key`` / ``token_expiring_key``, both carrying the
+  credential generation), so a member gets one notice whichever side notices first;
 * failed or stuck syncs (``instagram_sync_runs``, Facebook Page sync errors, Meta ``ads_sync_runs``);
 * permissions missing on a connection;
 * Meta ads spend spike: last 24 h above 1.5× the 7-day daily average — only with 7 days of its own spend observations;
@@ -29,7 +32,7 @@ from app.core.config import FACEBOOK_REQUIRED_SCOPES
 from app.models import AdsLead, AdsMetaAd, AdsSyncRun, AgentRun, FacebookPage, InstagramConnection, InstagramSyncRun, WorkerHeartbeat
 from app.models.enums import IgConnectionStatus
 from app.services.common import IST
-from app.services.notification_events import ads_sync_failed_key, reauth_key, sync_failed_key
+from app.services.notification_events import ads_sync_failed_key, reauth_key, sync_failed_key, token_expiring_key
 
 from .base import Agent, AgentContext, ProposedAction
 
@@ -115,6 +118,7 @@ class OpsWatchdog(Agent):
         ig_wanted = set(settings.instagram_requested_scopes)
         instagram = [{
             "id": c.id, "username": c.username, "status": _val(c.status), "tokenExpiresAt": _iso(c.token_expires_at),
+            "credentialGeneration": c.credential_generation or 0,
             "lastSyncStatus": c.last_sync_status, "lastSyncedAt": _iso(c.last_synced_at), "lastErrorCode": c.last_error_code,
             "missingScopes": sorted(ig_wanted - set(c.granted_scopes or [])),
         } for c in db.scalars(select(InstagramConnection).where(InstagramConnection.status != IgConnectionStatus.disconnected)
@@ -125,6 +129,7 @@ class OpsWatchdog(Agent):
         fb_wanted = FACEBOOK_REQUIRED_SCOPES if settings.facebook_config_id else tuple(settings.facebook_oauth_scopes)
         pages = [{
             "id": p.id, "name": p.name, "status": p.status, "lastSyncedAt": _iso(p.last_synced_at), "lastErrorCode": p.last_error_code,
+            "credentialGeneration": p.credential_generation or 0,
             "lastError": (p.last_error or "")[:300] or None,
             "missingScopes": [s for s in dict.fromkeys(fb_wanted) if s not in set(p.granted_scopes or [])],
         } for p in db.scalars(select(FacebookPage).where(FacebookPage.status != "disconnected").order_by(FacebookPage.id))]
@@ -185,7 +190,9 @@ class OpsWatchdog(Agent):
         if not settings.redis_url:
             notes.append("Background work (REDIS_URL) is not configured: heartbeat checks skipped.")
 
-        return {"observedAt": now.isoformat(), "instagram": instagram, "facebookPages": pages, "instagramSyncRuns": ig_runs,
+        from app.services.credentials.health import expiry_days
+
+        return {"observedAt": now.isoformat(), "tokenExpiryDays": expiry_days(db), "instagram": instagram, "facebookPages": pages, "instagramSyncRuns": ig_runs,
                 "adsSyncRuns": ads_runs, "metaAds": meta, "spendHistory": history, "heartbeats": heartbeats, "notes": notes}
 
     # --------------------------------------------------------------------------------------------------- plan
@@ -213,28 +220,31 @@ class OpsWatchdog(Agent):
             ))
 
         # 1. Instagram tokens, reconnect state and permissions.
+        warn_days = snapshot.get("tokenExpiryDays") if isinstance(snapshot.get("tokenExpiryDays"), int) else TOKEN_WARN_DAYS
         for c in snapshot.get("instagram") or []:
             handle = f"@{c.get('username') or c['id']}"
             expires = _dt(c.get("tokenExpiresAt"))
+            gen = c.get("credentialGeneration") if isinstance(c.get("credentialGeneration"), int) else None
             src = "instagram_connections"
             if expires and expires <= now:
                 alert(f"ig_token_expired:{c['id']}", f"Instagram token expired for {handle}",
                       f"The Instagram access token for {handle} expired on {_ist(expires)}. Syncing has stopped until the account is reconnected.",
                       severity="urgent", fix="instagram", target=("instagram_connection", c["id"]), confidence=0.99,
-                      rationale=f"token_expires_at ({_ist(expires)}) is in the past.", event_key=reauth_key("instagram", c["id"], now),
+                      rationale=f"token_expires_at ({_ist(expires)}) is in the past.", event_key=reauth_key("instagram", c["id"], now, gen),
                       evidence=[_ev("Account", handle, src), _ev("Token expired", expires.isoformat(), src), _ev("Status", c.get("status"), src)])
-            elif expires and expires <= now + timedelta(days=TOKEN_WARN_DAYS):
+            elif expires and expires <= now + timedelta(days=warn_days):
                 days = max(0, round((expires - now).total_seconds() / 86400))
                 alert(f"ig_token_expiring:{c['id']}", f"Instagram token for {handle} expires in {days} day(s)",
                       f"The Instagram access token for {handle} expires on {_ist(expires)}. Reconnect the account before then to keep syncing.",
                       severity="high", fix="instagram", target=("instagram_connection", c["id"]), confidence=0.97,
-                      rationale=f"token_expires_at ({_ist(expires)}) is within {TOKEN_WARN_DAYS} days.",
+                      rationale=f"token_expires_at ({_ist(expires)}) is within {warn_days} days.",
+                      event_key=token_expiring_key("instagram", c["id"], expires, gen),
                       evidence=[_ev("Account", handle, src), _ev("Token expires", expires.isoformat(), src), _ev("Days left", days, src)])
             elif c.get("status") == "needs_reauth":
                 alert(f"ig_needs_reauth:{c['id']}", f"Instagram {handle} needs to be reconnected",
                       f"Instagram rejected NADIA's access for {handle} (last error: {c.get('lastErrorCode') or 'not given'}). Reconnect the account.",
                       severity="urgent", fix="instagram", target=("instagram_connection", c["id"]),
-                      rationale="The connection status is needs_reauth.", event_key=reauth_key("instagram", c["id"], now),
+                      rationale="The connection status is needs_reauth.", event_key=reauth_key("instagram", c["id"], now, gen),
                       evidence=[_ev("Account", handle, src), _ev("Status", "needs_reauth", src), _ev("Last error", c.get("lastErrorCode") or "—", src)])
                 explain_unknown(c.get("lastErrorCode"))
             if c.get("missingScopes"):
@@ -252,7 +262,8 @@ class OpsWatchdog(Agent):
                 alert(f"fb_token_expired:{p['id']}", f"Facebook Page \"{p['name']}\" needs to be reconnected",
                       f"Meta no longer accepts NADIA's Page token for \"{p['name']}\". Reconnect the Page to resume syncing and posting.",
                       severity="urgent", fix="facebook", target=("facebook_page", p["id"]), confidence=0.98,
-                      rationale="The Page status is expired (token rejected by Meta).", event_key=reauth_key("facebook", p["id"], now),
+                      rationale="The Page status is expired (token rejected by Meta).",
+                      event_key=reauth_key("facebook", p["id"], now, p.get("credentialGeneration") if isinstance(p.get("credentialGeneration"), int) else None),
                       evidence=[_ev("Page", p["name"], src), _ev("Status", "expired", src), _ev("Last synced", p.get("lastSyncedAt") or "never", src)])
             elif p.get("lastErrorCode"):
                 alert(f"fb_sync_failed:{p['id']}", f"Facebook Page sync failed for \"{p['name']}\"",

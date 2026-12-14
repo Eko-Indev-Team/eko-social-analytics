@@ -24,6 +24,7 @@ TASK_AGENTS_RUN = "nadia.agents.run"
 TASK_AGENTS_EXECUTE = "nadia.agents.execute_action"
 TASK_WEBHOOK_EVENT = "nadia.meta.webhook_event"
 TASK_NOTIFY_EMAIL = "nadia.notifications.deliver_email"
+TASK_CREDENTIALS_CHECK = "nadia.credentials.check"
 AGENTS_TICK_SECONDS = 300.0
 
 
@@ -35,7 +36,7 @@ def task_for_job(job_id: str) -> str:
         return TASK_ADS_JOB
     if job_id.startswith("igp_"):
         return TASK_PUBLISH
-    if job_id.startswith("fbpg_"):  # a Facebook Page id: sync that Page
+    if job_id.startswith(("fbj_", "fbpg_")):  # a durable Facebook Page sync job (fbpg_: a message from before SYNC-1)
         return TASK_FB_SYNC_PAGE
     if job_id.startswith("agr_"):  # an agent run
         return TASK_AGENTS_RUN
@@ -47,7 +48,7 @@ def task_for_job(job_id: str) -> str:
 
 
 def build_celery(redis_url: str | None, *, tick_seconds: int = 300, concurrency: int = 2, ads_interval_minutes: int = 60,
-                 facebook_interval_minutes: int = 60) -> Celery:
+                 facebook_interval_minutes: int = 60, credential_check_minutes: int = 15) -> Celery:
     app = Celery("nadia", broker=redis_url or "memory://", include=["app.worker.tasks"])
     app.conf.update(
         task_ignore_result=True,          # results live in PostgreSQL job rows
@@ -76,6 +77,8 @@ def build_celery(redis_url: str | None, *, tick_seconds: int = 300, concurrency:
             "agents-tick": {"task": TASK_AGENTS_TICK, "schedule": AGENTS_TICK_SECONDS},
             # Notification e-mail: send due deliveries (closes them as failed with the reason while e-mail is off).
             "notifications-deliver-email": {"task": TASK_NOTIFY_EMAIL, "schedule": 60.0},
+            # P1-20: revalidate a bounded batch of stored Meta credentials whose check is due (CREDENTIAL_CHECK_*).
+            "credentials-check": {"task": TASK_CREDENTIALS_CHECK, "schedule": float(credential_check_minutes * 60)},
         },
     )
     return app

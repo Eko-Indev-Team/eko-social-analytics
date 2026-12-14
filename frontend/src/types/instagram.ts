@@ -1,4 +1,5 @@
 /** Live Instagram integration (backend /integrations/instagram/*). Never contains tokens or secrets. */
+import type { CredentialHealth } from './credentials';
 
 export interface IntegrationStatus {
   provider: 'instagram_login';
@@ -34,6 +35,8 @@ export interface InstagramConnection {
   lastErrorMessage: string | null;
   insightsAvailable: boolean;
   commentsAvailable: boolean;
+  /** Last scheduled check of the stored token (P1-20). */
+  credentialHealth?: CredentialHealth | null;
 }
 
 export interface MetricValue {

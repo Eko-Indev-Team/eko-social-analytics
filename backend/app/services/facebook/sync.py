@@ -6,7 +6,11 @@ All writes are upserts keyed by Meta's ids (``uq_facebook_posts_page_id_fb_post_
 run never creates duplicates. A metric Meta does not return stays NULL.
 
 Error handling (worker): token errors (code 190 / HTTP 401) → Page ``expired``; permission errors → ``action_required``;
-rate limits and outages → :class:`RetryLater` (the Celery task retries with backoff).
+rate limits and outages → :class:`RetryLater` (the durable job in ``jobs.py`` retries with bounded backoff).
+
+X-5: a run started for a credential generation does nothing if the Page's credential changed before it started, and
+neither its results nor its provider errors are recorded if the Page's credential changed (or its job claim was taken
+over) before they are committed: a stale token error can never expire a newer credential.
 """
 
 from __future__ import annotations
@@ -372,21 +376,30 @@ def handle_failure(page: FacebookPage, exc: FacebookError) -> None:
 
 def run_page_sync(session_factory, settings: Settings, *, client_factory: Callable[[], FacebookClient],
                   cipher_factory: Callable[[], TokenCipher], page_id: str, include_insights: bool | None = None,
-                  attempt: int = 0) -> str:
-    """Worker entry point. Returns an outcome string; raises :class:`RetryLater` for transient failures."""
+                  attempt: int = 0, generation: int | None = None, fence: Callable[[Session], bool] | None = None) -> str:
+    """Sync one Page (called by the durable job). Returns ok / failed / expired / skipped / missing / stale / fenced;
+    raises :class:`RetryLater` for transient failures.
+
+    ``generation`` is the Page credential generation the job was queued with; ``fence`` (job claim still current) is
+    checked, under the job row lock, immediately before anything is committed."""
     with session_factory() as db:
         page = db.get(FacebookPage, page_id, with_for_update=True)  # unbound worker session
         if page is None:
             return "missing"
         bind_workspace(db, page.workspace_id)
+        if generation is not None and (page.credential_generation or 0) != generation:
+            return "stale"  # replaced, revoked or disconnected since the job was queued: never call Meta with it
         if page.status not in conn.ACTIVE_STATUSES:
             return "skipped"
+        if fence is not None and not fence(db):
+            return "fenced"
         now = utcnow()
         try:
             token = conn.page_token(cipher_factory(), page)
         except TokenDecryptError:
             conn.mark_expired(page, "The stored Page token can no longer be decrypted (encryption key changed). Reconnect the Page.")
-            notification_events.reauth_required(db, platform="facebook", connection_id=page.id, name=page.name)
+            notification_events.reauth_required(db, platform="facebook", connection_id=page.id, name=page.name,
+                                                   generation=page.credential_generation)
             db.commit()
             return "expired"
         client = client_factory()
@@ -397,11 +410,18 @@ def run_page_sync(session_factory, settings: Settings, *, client_factory: Callab
             page = db.get(FacebookPage, page_id, with_for_update=True, populate_existing=True)
             if page is None:
                 return "missing"
+            if generation is not None and (page.credential_generation or 0) != generation:
+                db.rollback()
+                return "stale"  # the error belongs to the old credential: it must not expire or flag the new one
             if page.status not in conn.ACTIVE_STATUSES:
                 return "skipped"
+            if fence is not None and not fence(db):
+                db.rollback()
+                return "fenced"
             handle_failure(page, exc)
             if exc.kind in ("token_invalid", "permission_denied"):
-                notification_events.reauth_required(db, platform="facebook", connection_id=page.id, name=page.name)
+                notification_events.reauth_required(db, platform="facebook", connection_id=page.id, name=page.name,
+                                                   generation=page.credential_generation)
             elif exc.kind not in ("rate_limited", "unavailable"):  # transient failures are retried, not announced
                 notification_events.sync_failed(db, platform="facebook", connection_id=page.id, name=page.name, reason=exc.kind)
             db.commit()
@@ -412,6 +432,12 @@ def run_page_sync(session_factory, settings: Settings, *, client_factory: Callab
             return "expired" if exc.kind == "token_invalid" else "failed"
         finally:
             client.close()
+        if generation is not None and not conn.still_current(db, page, generation):
+            db.rollback()
+            return "stale"  # results fetched with a credential that is no longer the stored one are discarded
+        if fence is not None and not fence(db):
+            db.rollback()
+            return "fenced"  # the job was taken over (lease expired): the newer claim owns the Page's results
         _finish_ok(settings, page, result, now)
         db.commit()
         return "ok"
@@ -428,13 +454,11 @@ def due_pages(db: Session, settings: Settings, *, now: datetime | None = None, l
     return list(rows)
 
 
-def schedule_due(db: Session, settings: Settings, dispatcher: Callable[[str, float], None]) -> int:
-    if not settings.facebook_configured:
-        return 0
-    ids = due_pages(db, settings)
-    for index, page_id in enumerate(ids):
-        dispatcher(page_id, float(index * 2))  # spread the calls a little
-    return len(ids)
+def schedule_due(db: Session, settings: Settings, dispatcher: Callable[[str, float], None] | None) -> int:
+    """Queue durable jobs for due Pages (see ``jobs.schedule_due``); returns how many were created."""
+    from . import jobs
+
+    return jobs.schedule_due(db, settings, dispatcher)
 
 
 def purge_post(db: Session, post: FacebookPost) -> None:

@@ -8,7 +8,8 @@ import type { Platform } from './platform';
 export type StudioAngle = 'general_opportunity' | 'women_first' | 'shop_owner';
 export type StudioObjective = 'leads' | 'sales' | 'traffic' | 'awareness' | 'engagement';
 export type CopySource = 'locked_caption' | 'ai' | 'locked_caption_fallback' | 'custom';
-export type DraftStatus = 'draft' | 'built' | 'active' | 'failed';
+/** unresolved: Meta never confirmed a write (it may or may not have been applied); never resent automatically. */
+export type DraftStatus = 'draft' | 'built' | 'active' | 'failed' | 'unresolved';
 export type DraftMode = 'dry_run' | 'live';
 export type StudioGender = 'all' | 'male' | 'female';
 export type StudioPlacements = 'advantage' | 'manual';

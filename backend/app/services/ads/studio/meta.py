@@ -24,11 +24,16 @@ LEAD_ACTION_TYPES = ("lead", "onsite_conversion.lead_grouped")
 
 
 class MetaPublishError(Exception):
-    def __init__(self, message: str, *, code: int | None = None, token_expired: bool = False) -> None:
+    """``ambiguous``: a write was sent but Meta's answer never arrived (timeout, dropped connection, server error), so
+    it may or may not have been applied. Such an outcome is recorded as unresolved: never resent automatically and never
+    reported as success or failure (it is reconciled in Ads Manager; see the ads safety unit)."""
+
+    def __init__(self, message: str, *, code: int | None = None, token_expired: bool = False, ambiguous: bool = False) -> None:
         super().__init__(message)
         self.safe_message = message
         self.code = code
         self.token_expired = token_expired
+        self.ambiguous = ambiguous
 
 
 def clean_error(msg: object) -> str:
@@ -77,13 +82,16 @@ class MetaStudioClient:
             kwargs["params"] = {**kwargs.get("params", {}), "appsecret_proof": proof}
         if token:
             kwargs["headers"] = {"Authorization": f"Bearer {token}"}
+        write = method.upper() != "GET"
         try:
             response = self._http.request(method, path, **kwargs)
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            raise MetaPublishError("Could not reach Meta.") from None  # never sent: a definite failure
         except httpx.TimeoutException:
-            raise MetaPublishError("Meta did not respond in time.") from None
+            raise MetaPublishError("Meta did not respond in time.", ambiguous=write) from None
         except httpx.HTTPError as exc:
             logger.warning("meta studio network error %s", exc.__class__.__name__)
-            raise MetaPublishError("Could not reach Meta.") from None
+            raise MetaPublishError("The connection to Meta dropped before it answered.", ambiguous=write) from None
         try:
             body = response.json()
         except ValueError:
@@ -98,7 +106,8 @@ class MetaStudioClient:
             if expired:
                 raise MetaPublishError("The Meta access token has expired or is invalid (TOKEN_EXPIRED). Create a new token.", code=code,
                                        token_expired=True)
-            raise MetaPublishError(f"Meta API error ({response.status_code}): {message}", code=code)
+            raise MetaPublishError(f"Meta API error ({response.status_code}): {message}", code=code,
+                                   ambiguous=write and response.status_code >= 500)
         return body if isinstance(body, dict) else {}
 
     # ------------------------------------------------------------------ publishing

@@ -7,6 +7,7 @@ from datetime import date, datetime
 from pydantic import Field
 
 from .base import ApiModel
+from .credentials import CredentialHealthOut, PageSyncOut
 
 
 class FacebookPageOut(ApiModel):
@@ -24,6 +25,8 @@ class FacebookPageOut(ApiModel):
     last_synced_at: datetime | None
     last_error_code: str | None
     last_error: str | None
+    credential_health: CredentialHealthOut | None = None
+    sync: PageSyncOut | None = None
 
 
 class FacebookBusinessAssetOut(ApiModel):
@@ -65,6 +68,7 @@ class FacebookBusinessOut(ApiModel):
     instagram_identities: list[InstagramIdentityOut] = []
     instagram_actor_id: str | None = None
     page_webhook_status: str | None = None
+    credential_health: CredentialHealthOut | None = None
 
 
 class FacebookStatusOut(ApiModel):
@@ -180,8 +184,12 @@ class OkOut(ApiModel):
 
 
 class SyncQueuedOut(ApiModel):
+    """``queued`` means a job exists (queued or running): it never means the sync completed."""
     queued: bool
     page_id: str
+    job_id: str | None = None
+    status: str | None = None  # queued / running / retrying
+    deduplicated: bool = False  # the Page already had an active job; that job is returned
 
 
 class AssetOut(ApiModel):

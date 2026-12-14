@@ -16,7 +16,7 @@ import pytest
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.tenancy import bind_workspace
@@ -34,7 +34,8 @@ from app.services.webhooks.security import sign, signature_valid, verified_chall
 
 from .conftest import DEV_WORKSPACE, UNREACHABLE_DB, make_app, make_settings
 
-pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
+# Real Meta synchronization only happens in live workspaces (demo_policy): these tests run in a live dev workspace.
+pytestmark = [pytest.mark.filterwarnings("ignore::DeprecationWarning"), pytest.mark.usefixtures("live_dev_workspace")]
 
 FB_SECRET = "test-facebook-app-secret-kiosk-0001"
 IG_SECRET = "test-instagram-app-secret-social-0001"
@@ -620,7 +621,7 @@ def test_permission_and_ad_account_events_are_recorded(factory, db_url):
 def page(factory):
     with factory() as db:
         db.add(FacebookPage(id="fbpg_feed01", workspace_id=DEV_WORKSPACE, page_id=PAGE_ID, name="Bank Sakhi (test)", status="connected",
-                            connected_at=utcnow()))
+                            connected_at=utcnow(), token_ciphertext="synthetic-ciphertext-not-a-token", token_key_version=1))
         db.flush()
         db.add(FacebookPost(id="fbpo_feed01", workspace_id=DEV_WORKSPACE, page_id="fbpg_feed01", fb_post_id=f"{PAGE_ID}_42", status="published"))
         db.commit()
@@ -671,7 +672,12 @@ def test_comment_on_an_unsynced_post_requests_one_page_sync(factory, db_url, pag
     sent = Dispatched()
     [first] = accept(factory, "facebook", feed_body("add", post_id=f"{PAGE_ID}_999"))
     run(factory, db_url, first, dispatcher=sent, facebook_redirect_uri="http://localhost:8100/api/v1/integrations/facebook/callback")
-    assert event(factory, first).result_code == "page_sync_requested" and sent == [("fbpg_feed01", 30.0)]
+    assert event(factory, first).result_code == "page_sync_requested"
+    [(job_id, countdown)] = sent  # a durable job (SYNC-1), sent after its row was committed
+    assert job_id.startswith("fbj_") and countdown == 30.0
+    with factory() as db:
+        assert db.execute(text("SELECT page_id, trigger, status FROM facebook_sync_jobs WHERE id = :id"), {"id": job_id}).one() == \
+            ("fbpg_feed01", "webhook", "queued")
     [second] = accept(factory, "facebook", feed_body("add", comment_id="c-fb-9", post_id=f"{PAGE_ID}_999"))
     run(factory, db_url, second, dispatcher=sent, facebook_redirect_uri="http://localhost:8100/api/v1/integrations/facebook/callback")
     assert event(factory, second).result_code == "page_sync_pending" and len(sent) == 1  # debounced

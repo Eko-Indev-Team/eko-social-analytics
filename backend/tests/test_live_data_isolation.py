@@ -14,7 +14,7 @@ import re
 from collections.abc import Iterator
 
 import pytest
-from sqlalchemy import String, select, update
+from sqlalchemy import String, select, text, update
 from sqlalchemy.orm import Session
 
 from app.models import Base, TeamMember, Workspace, WorkspaceSettings
@@ -529,13 +529,24 @@ def test_sync_all_never_widens_access_or_duplicates_work(connection, db_url):
     dispatcher = lambda job_id, countdown=0.0: dispatched.append(job_id)  # noqa: E731
     with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
         bind_workspace(s, DEV_WORKSPACE)
+        page = s.get(FacebookPage, fb_id)
+        page.token_ciphertext, page.token_key_version = "synthetic-ciphertext-not-a-token", 1  # a stored credential (never decrypted here)
+        s.flush()
         denied = sync_all(s, settings, member_id=OWNER_MEMBER, dispatcher=dispatcher, can_sync_facebook=False).out()
         assert [i["reason"] for i in denied["skipped"] if i["platform"] == "facebook"] == ["forbidden"]
         first_job = denied["queued"][0]["jobId"]
 
         again = sync_all(s, settings, member_id=OWNER_MEMBER, dispatcher=dispatcher, can_sync_facebook=True).out()
         assert again["queued"][0] == {"platform": "instagram", "id": ig_id, "name": "@real_brand", "jobId": first_job, "deduplicated": True}
-        assert {"platform": "facebook", "id": fb_id, "name": "Real Page", "jobId": fb_id, "deduplicated": False} in again["queued"]
+        fb_item = next(i for i in again["queued"] if i["platform"] == "facebook")
+        fb_job = fb_item["jobId"]
+        assert fb_job.startswith("fbj_")  # a durable job row (SYNC-1), not the Page id
+        assert fb_item == {"platform": "facebook", "id": fb_id, "name": "Real Page", "jobId": fb_job, "status": "queued", "deduplicated": False}
+        dup = sync_all(s, settings, member_id=OWNER_MEMBER, dispatcher=dispatcher, can_sync_facebook=True).out()
+        assert next(i for i in dup["queued"] if i["platform"] == "facebook")["jobId"] == fb_job  # still queued: the same job back
+        assert next(i for i in dup["queued"] if i["platform"] == "facebook")["deduplicated"] is True
+        assert dispatched.count(fb_job) == 1
+        s.execute(text("UPDATE facebook_sync_jobs SET status = 'succeeded', finished_at = now() WHERE id = :id"), {"id": fb_job})
         s.get(FacebookPage, fb_id).last_synced_at = utcnow() - timedelta(seconds=5)
         s.flush()
         recent = sync_all(s, settings, member_id=OWNER_MEMBER, dispatcher=dispatcher, can_sync_facebook=True).out()
