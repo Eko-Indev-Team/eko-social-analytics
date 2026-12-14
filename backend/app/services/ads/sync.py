@@ -227,6 +227,10 @@ def execute_run(session_factory, settings: Settings, run_id: str, *, client_fact
             db.rollback()
             logger.error("ads sync crashed %s error=%s", log, exc.__class__.__name__)
             _finish(run, "failed", code="internal_error", message=MESSAGES["internal_error"])
+        if run.status == "failed" and run.error_code != "not_configured":  # "not configured" is a setup state, not an incident
+            from app.services import notification_events
+
+            notification_events.ads_sync_failed(db, run_id=run.id, code=run.error_code)
         db.commit()
         logger.info("ads sync finished %s status=%s code=%s", log, run.status, run.error_code)
         status, workspace_id = run.status, run.workspace_id

@@ -26,7 +26,7 @@ from sqlalchemy import delete, func, select
 
 from app.core.config import Settings
 from app.core.errors import ApiError
-from app.models import AgentAction, Comment, FacebookComment, FacebookPage, InstagramComment, InstagramConnection, InstagramToken, Notification
+from app.models import AgentAction, Comment, FacebookComment, FacebookPage, InstagramComment, InstagramConnection, InstagramToken
 from app.models.enums import IgConnectionStatus
 from app.services.instagram.connections import client_for
 from app.services.common import IST, utcnow
@@ -34,7 +34,7 @@ from app.services.instagram.crypto import TokenCipher, TokenDecryptError
 from app.services.instagram.provider import ProviderError
 
 from .base import AgentContext
-from .tools import Tool, ToolError, has_tool, register
+from .tools import Tool, ToolError, agent_notify, has_tool, register, remove_notifications
 
 IG_COMMENT_SCOPES = frozenset({"instagram_business_manage_comments", "instagram_manage_comments"})
 FB_ENGAGEMENT_SCOPE = "pages_manage_engagement"
@@ -354,27 +354,21 @@ def task_dry_run(ctx: AgentContext, payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def task_run(ctx: AgentContext, payload: dict[str, Any]) -> dict[str, Any]:
+    """An internal team task: an in-app notification (never e-mail) through the core notification service, for the
+    members who can act on it (``write``)."""
     fields = _task_fields(payload)
+    category = fields["category"] if fields["category"] in ("campaigns", "leads", "content", "account", "ai", "reports") else "leads"
     agent_title = str(payload.get("agentTitle") or "NADIA agent")
-    local = ctx.now.astimezone(IST)
-    note = Notification(
-        id=f"ntf_task_{secrets.token_hex(8)}", workspace_id=ctx.workspace_id, category=fields["category"], priority="standard",
-        title=f"Task: {fields['title']}"[:300], body=fields["body"], time_label="Just now", timestamp_label=local.strftime("%b %d, %Y • %H:%M IST"),
-        group="today", read=False, href=fields["href"], icon="task_alt", tone="slate",
-        badge={"label": agent_title, "tone": "slate", "dot": False}, tags=[{"label": "Team task"}, {"label": f"Agent: {agent_title}"}],
-        primary_action={"label": "Open", "href": fields["href"]}, secondary_action={"label": "Dismiss", "kind": "dismiss"},
-        meta=[{"label": str(m.get("label")), "value": str(m.get("value", ""))} for m in payload.get("meta") or [] if isinstance(m, dict)][:8],
-        position=-(int(ctx.now.timestamp()) % 2_000_000_000),
-    )
-    ctx.db.add(note)
-    ctx.db.flush()
-    return {"taskId": note.id, "notificationId": note.id, "undo": {"notificationId": note.id}}
+    result = agent_notify(ctx, event_type="agent.task", category=category, title=f"Task: {fields['title']}", body=fields["body"],
+                          href=fields["href"], action_label="Open", icon="task_alt", source=agent_title,
+                          meta=[m for m in payload.get("meta") or [] if isinstance(m, dict)][:8], permission="write", email=False)
+    ids = list(result.created)
+    return {"taskId": ids[0] if ids else None, "notificationId": ids[0] if ids else None, "notificationIds": ids,
+            "undo": {"notificationIds": ids}}
 
 
 def task_undo(ctx: AgentContext, payload: dict[str, Any], undo: dict[str, Any]) -> dict[str, Any]:
-    notification_id = (undo or {}).get("notificationId")
-    removed = ctx.db.execute(delete(Notification).where(Notification.id == notification_id)).rowcount if notification_id else 0
-    return {"taskRemoved": bool(removed)}
+    return {"taskRemoved": bool(remove_notifications(ctx, undo))}
 
 
 # --------------------------------------------------------------------------------------------- register

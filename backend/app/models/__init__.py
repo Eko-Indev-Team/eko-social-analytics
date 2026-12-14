@@ -19,7 +19,7 @@ from .instagram import (
 from .publishing import InstagramPublication, InstagramPublishAsset
 from .facebook import FacebookComment, FacebookPage, FacebookPageDaily, FacebookPost
 from .facebook_business import FacebookBusinessConnection
-from .intelligence import ActivityActor, ActivityEvent, Insight, Notification, RecommendedAction, Report, ReportCampaign, ReportContentItem
+from .intelligence import ActivityActor, ActivityEvent, Insight, Notification, NotificationDelivery, NotificationPreference, RecommendedAction, Report, ReportCampaign, ReportContentItem
 from .webhooks import MetaWebhookEvent
 from .workspace import ReferenceDocument, TeamMember, Workspace, WorkspaceDocument, WorkspaceSettings
 
@@ -36,7 +36,7 @@ __all__ = [
     "AccountDailyMetric", "AccountKpi", "AccountReportingPeriod", "AccountTelemetry", "ActivityActor", "ActivityEvent",
     "AudienceBreakdown", "AudienceSnapshot", "Base", "Campaign", "CampaignDetailExtras", "CampaignLeadChannel",
     "CampaignLeadFunnelStage", "CampaignMetrics", "Comment", "CommentPeriodSummary", "CommentSentimentDaily",
-    "ContentAnalytics", "ContentItem", "Insight", "InstagramAccount", "Lead", "Notification", "RecommendedAction",
+    "ContentAnalytics", "ContentItem", "Insight", "InstagramAccount", "Lead", "Notification", "NotificationDelivery", "NotificationPreference", "RecommendedAction",
     "ReferenceDocument", "Report", "ReportCampaign", "ReportContentItem", "SyncLog", "TeamMember", "Workspace",
     "WorkspaceSettings",
 ]

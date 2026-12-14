@@ -65,7 +65,7 @@ const demoFeedback: { agentKey: string; signal: 'accept' | 'modify' | 'reject' |
 function execute(action: AgentAction) {
   action.status = 'done';
   action.executedAt = new Date().toISOString();
-  action.result = { notificationId: `ntf_agent_demo${nextId++}`, emailed: 0, emailSkipped: 'demo' };
+  action.result = { notificationId: `ntf_agent_demo${nextId++}`, emailsQueued: 0, emailSkipped: 'demo' };
   action.canUndo = true;
 }
 

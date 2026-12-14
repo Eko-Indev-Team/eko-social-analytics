@@ -158,6 +158,53 @@ class Notification(WorkspaceOwned, TimestampMixin, DemoMixin, Base):
     meta: Mapped[list[Any]] = mapped_column()
     report_id: Mapped[str | None] = mapped_column(ForeignKey("reports.id", ondelete="SET NULL"))
     position: Mapped[int] = mapped_column(Integer, server_default="0")
+    # Core notification service (P2-2). A row with a recipient is that member's own; a row without one (seed data and
+    # notifications written before P2-2) is shared by the workspace, as before.
+    recipient_member_id: Mapped[str | None] = mapped_column(ForeignKey("team_members.id", ondelete="CASCADE"))
+    event_type: Mapped[str | None] = mapped_column(String(80))  # e.g. "sync.failed"; NULL for legacy rows
+    event_key: Mapped[str | None] = mapped_column(String(200))  # idempotency key: one row per (workspace, recipient, key)
+    entity_type: Mapped[str | None] = mapped_column(String(40))
+    entity_id: Mapped[str | None] = mapped_column(String(120))
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        Index("uq_notifications_event", "workspace_id", "recipient_member_id", "event_key", unique=True,
+              postgresql_where=text("event_key IS NOT NULL AND recipient_member_id IS NOT NULL")),
+        Index("ix_notifications_inbox", "workspace_id", "recipient_member_id", "read"),
+    )
+
+
+class NotificationPreference(WorkspaceOwned, Base):
+    """One member's own notification choices (P2-2). No row = the defaults: every category in-app, no e-mail."""
+
+    __tablename__ = "notification_preferences"
+
+    member_id: Mapped[str] = mapped_column(ForeignKey("team_members.id", ondelete="CASCADE"), primary_key=True)
+    categories: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))  # category -> bool; missing = on
+    email_enabled: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class NotificationDelivery(WorkspaceOwned, TimestampMixin, Base):
+    """An optional external delivery (e-mail) of one notification. The notification itself never depends on it."""
+
+    __tablename__ = "notification_deliveries"
+    __table_args__ = (
+        UniqueConstraint("notification_id", "channel"),
+        CheckConstraint("channel IN ('email')", name="channel"),
+        CheckConstraint("status IN ('pending', 'sending', 'sent', 'failed')", name="status"),
+        Index("ix_notification_deliveries_due", "status", "next_attempt_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    notification_id: Mapped[str] = mapped_column(ForeignKey("notifications.id", ondelete="CASCADE"))
+    channel: Mapped[str] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(20), server_default="pending")
+    attempts: Mapped[int] = mapped_column(Integer, server_default="0")
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    claimed_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(String(120))  # an error class or reason code, never message content
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class ActivityActor(DemoMixin, Base):

@@ -23,7 +23,7 @@ This document describes the security controls that exist and how they were verif
 ## Known limitations and residual risks
 
 - **react-router 6 open-redirect advisory (moderate).** The only user-controlled redirect, `?next=`, is validated by `safeNext`. The real fix is upgrading to react-router 7, which is a breaking upgrade and is not done.
-- **List endpoints return whole result sets** (campaigns, content, leads, comments, insights, reports, notifications). They are workspace-scoped, and the current datasets are small. Add pagination before workspaces grow to many thousands of rows.
+- **List endpoints return whole result sets** (campaigns, content, leads, comments, insights, reports). Notifications are paged (`page`, `pageSize` ≤ 100) and per member (P2-2). They are workspace-scoped, and the current datasets are small. Add pagination before workspaces grow to many thousands of rows.
 - **Rate limiting** is per IP (and per email+IP for failed logins), shared through Redis. If Redis is down it degrades to per-process limits. There is no CAPTCHA, account lockout or MFA.
 - **No email-based password reset or verification.** Admins re-invite users instead.
 - **HTTPS is not terminated by the stack itself.** TLS must be provided in front of `web`. HSTS for the whole site should be set at the TLS terminator.

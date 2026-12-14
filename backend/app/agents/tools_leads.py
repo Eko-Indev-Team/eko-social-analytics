@@ -15,21 +15,19 @@ number (actions are readable by every Member; ad-lead PII needs ``ads:leads``), 
 
 from __future__ import annotations
 
-import html
 import json
 import logging
-import secrets
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import select
 
-from app.models import AdsLead, InstagramConnection, Lead, Notification, TeamMember
+from app.models import AdsLead, InstagramConnection, Lead, TeamMember
 from app.models.enums import IgConnectionStatus, LeadStatus
 from app.services.common import IST
 
 from .base import AgentContext
 from .sources import IG_DM_SCOPES
-from .tools import Tool, ToolError, in_quiet_hours, register
+from .tools import Tool, ToolError, agent_notify, email_skip_reason, in_quiet_hours, register, remove_notifications
 
 logger = logging.getLogger("nadia.agents.tools_leads")
 
@@ -85,39 +83,19 @@ def _member(ctx: AgentContext, member_id: str | None) -> TeamMember | None:
     return member if member is not None and getattr(member.status, "value", member.status) == "active" else None
 
 
-def _notify(ctx: AgentContext, *, title: str, body: str, href: str, assignee: TeamMember | None, label: str) -> tuple[str, int, str | None]:
-    """In-app notification (+ email to the assignee). Returns (notification id, emailed, skipped reason)."""
-    from app.services.mailer import send_email
-
-    local = ctx.now.astimezone(IST)
-    notification = Notification(
-        id=f"ntf_agent_{secrets.token_hex(8)}", workspace_id=ctx.workspace_id, category="leads", priority="standard",
-        title=title[:300], body=body[:4000], time_label="Just now", timestamp_label=local.strftime("%b %d, %Y • %H:%M IST"),
-        group="today", read=False, href=href, icon="call", tone="slate",
-        badge={"label": "Lead follow-up", "tone": "slate", "dot": False}, tags=[{"label": "Agent: Lead follow-up"}],
-        primary_action={"label": label, "href": href}, secondary_action={"label": "Dismiss", "kind": "dismiss"},
-        meta=[{"label": "Assigned to", "value": assignee.name}] if assignee else [],
-        position=-(int(ctx.now.timestamp()) % 2_000_000_000),
-    )
-    ctx.db.add(notification)
-    ctx.db.flush()
-    if assignee is None or not assignee.email:
-        return notification.id, 0, "no_assignee"
-    if not ctx.settings.smtp_configured:
-        return notification.id, 0, "smtp_not_configured"
-    if in_quiet_hours(ctx.limits, ctx.now):
-        return notification.id, 0, "quiet_hours"
-    link = f"{ctx.settings.frontend_url.rstrip('/')}{href}"
-    sent = send_email(ctx.settings, to=assignee.email, subject=f"[NADIA] {title}", text=f"{body}\n\n{label}: {link}",
-                      html_body=f'<p style="font-family:Arial,sans-serif;font-size:14px;white-space:pre-line">{html.escape(body)}</p>'
-                                f'<p><a href="{html.escape(link, quote=True)}">{html.escape(label)}</a></p>')
-    return notification.id, int(bool(sent)), None if sent else "send_failed"
+def _notify(ctx: AgentContext, *, title: str, body: str, href: str, assignee: TeamMember | None, label: str) -> tuple[list[str], int, str | None]:
+    """In-app notification for the assignee (or, with no assignee, the members with lead access) through the core
+    notification service; e-mail only if the recipient switched it on, never during quiet hours.
+    Returns (notification ids, e-mails queued, why no e-mail was queued)."""
+    quiet = in_quiet_hours(ctx.limits, ctx.now)
+    result = agent_notify(ctx, event_type="agent.lead_task", category="leads", title=title, body=body, href=href, action_label=label,
+                          icon="call", source="Lead follow-up", meta=[{"label": "Assigned to", "value": assignee.name}] if assignee else None,
+                          member_ids=[assignee.id] if assignee else None, email=not quiet)
+    return list(result.created), result.emails_queued, email_skip_reason(ctx, result, quiet=quiet)
 
 
-def _drop_notification(ctx: AgentContext, notification_id: str | None) -> bool:
-    if not notification_id:
-        return False
-    return bool(ctx.db.execute(delete(Notification).where(Notification.id == notification_id)).rowcount)
+def _drop_notification(ctx: AgentContext, undo: dict[str, Any]) -> bool:
+    return bool(remove_notifications(ctx, undo))
 
 
 def _text(payload: dict[str, Any], field: str, *, required: bool = True, limit: int = 2000) -> str:
@@ -142,17 +120,16 @@ def call_task_run(ctx: AgentContext, payload: dict[str, Any]) -> dict[str, Any]:
     assignee = _member(ctx, payload.get("assigneeId"))
     line = _note_line(ctx, f"Call task: {title} — {body}".replace("\n", " "))
     noted = _append_note(row, line)
-    notification_id, emailed, skipped = _notify(ctx, title=f"Call task: {title}", body=body, href=lead_href(key), assignee=assignee,
-                                                label="Open lead")
+    ids, queued, skipped = _notify(ctx, title=f"Call task: {title}", body=body, href=lead_href(key), assignee=assignee, label="Open lead")
     ctx.db.flush()
-    return {"leadKey": key, "noted": noted, "notificationId": notification_id, "assigneeId": assignee.id if assignee else None,
-            "emailed": emailed, "emailSkipped": skipped,
-            "undo": {"notificationId": notification_id, "noteLine": line if noted else None, "leadKey": key}}
+    return {"leadKey": key, "noted": noted, "notificationId": ids[0] if ids else None, "notificationIds": ids,
+            "assigneeId": assignee.id if assignee else None, "emailsQueued": queued, "emailSkipped": skipped,
+            "undo": {"notificationIds": ids, "noteLine": line if noted else None, "leadKey": key}}
 
 
 def call_task_undo(ctx: AgentContext, payload: dict[str, Any], undo: dict[str, Any]) -> dict[str, Any]:
     undo = undo or {}
-    return {"notificationRemoved": _drop_notification(ctx, undo.get("notificationId")),
+    return {"notificationRemoved": _drop_notification(ctx, undo),
             "noteRemoved": _remove_note(ctx, undo.get("leadKey") or payload.get("leadKey"), undo.get("noteLine")),
             "note": "Emails already sent cannot be recalled."}
 
@@ -240,17 +217,17 @@ def assign_run(ctx: AgentContext, payload: dict[str, Any]) -> dict[str, Any]:
     line = _note_line(ctx, f"Assigned to {member.name} for the hand-over call.")
     noted = _append_note(row, line)
     body = str(payload.get("body") or f"A qualified lead was assigned to you ({member.name}). Call them and complete the hand-over.")
-    notification_id, emailed, skipped = _notify(ctx, title=str(payload.get("title") or "Lead assigned to you"), body=body,
-                                                href=lead_href(key), assignee=member, label="Open lead")
+    ids, queued, skipped = _notify(ctx, title=str(payload.get("title") or "Lead assigned to you"), body=body, href=lead_href(key),
+                                   assignee=member, label="Open lead")
     ctx.db.flush()
-    return {"leadKey": key, "assigneeId": member.id, "assigneeName": member.name, "noted": noted, "notificationId": notification_id,
-            "emailed": emailed, "emailSkipped": skipped,
-            "undo": {"notificationId": notification_id, "noteLine": line if noted else None, "leadKey": key}}
+    return {"leadKey": key, "assigneeId": member.id, "assigneeName": member.name, "noted": noted, "notificationId": ids[0] if ids else None,
+            "notificationIds": ids, "emailsQueued": queued, "emailSkipped": skipped,
+            "undo": {"notificationIds": ids, "noteLine": line if noted else None, "leadKey": key}}
 
 
 def assign_undo(ctx: AgentContext, payload: dict[str, Any], undo: dict[str, Any]) -> dict[str, Any]:
     undo = undo or {}
-    return {"notificationRemoved": _drop_notification(ctx, undo.get("notificationId")),
+    return {"notificationRemoved": _drop_notification(ctx, undo),
             "noteRemoved": _remove_note(ctx, undo.get("leadKey") or payload.get("leadKey"), undo.get("noteLine")),
             "note": "The lead is no longer assigned (the agent may propose a new caller on its next run)."}
 

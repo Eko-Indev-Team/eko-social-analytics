@@ -239,6 +239,8 @@ class NotificationCategory(StrEnum):
     account = "account"
     ai = "ai"
     reports = "reports"
+    security = "security"  # account security and compliance (always delivered in-app: cannot be switched off)
+    system = "system"  # general system notices
 
 
 class NotificationPriority(StrEnum):

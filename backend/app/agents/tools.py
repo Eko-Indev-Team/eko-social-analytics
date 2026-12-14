@@ -10,18 +10,19 @@ Phase 0 registers ``notify`` (in-app notification + email to Owners/Admins when 
 
 from __future__ import annotations
 
-import html
 import logging
+import re
 import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete
 
-from app.models import Notification, TeamMember
+from app.models import Notification
 from app.services.common import IST
+from app.services.notifications import NotifyResult
 
 from .base import AgentContext
 
@@ -105,85 +106,115 @@ def in_quiet_hours(limits: dict[str, Any] | None, now: datetime) -> bool:
 # -------------------------------------------------------------------------------------------------- notify
 SEVERITY_TONE = {"urgent": ("amber", "error"), "high": ("amber", "warning"), "standard": ("slate", "info")}
 NOTIFY_CATEGORIES = ("campaigns", "leads", "content", "account", "ai", "reports")
+# Who receives an agent notification is decided here, from the category, never by the agent's payload (or AI text).
+CATEGORY_AUDIENCE = {"account": "accounts:manage", "campaigns": "ads:manage", "leads": "ads:leads", "content": "write", "ai": "write",
+                     "reports": "read"}
+# An agent alert about the same problem as a core event uses the core event's key, so a member gets it once (see
+# ops_watchdog). Any other key is the agent's own: ``agent:<action id>:<event type>``.
+_SHARED_KEY = re.compile(r"^(reauth|sync-failed|ads-sync-failed):[A-Za-z0-9_.:\-]{1,180}$")
+
+
+def agent_notify(ctx: AgentContext, *, event_type: str, category: str, title: str, body: str, severity: str = "standard",
+                 href: str | None = None, action_label: str | None = None, icon: str | None = None, source: str = "NADIA agent",
+                 meta: list[dict[str, Any]] | None = None, event_key: str | None = None, member_ids: list[str] | None = None,
+                 permission: str | None = None, email: bool = True) -> NotifyResult:
+    """Every agent notification goes through the core service (P2-2): per-member rows, the members' preferences, the
+    e-mail switch + SMTP + each member's own opt-in, sanitised text, internal links, the action's workspace only."""
+    from app.core.tenancy import active_workspace, bind_workspace
+    from app.services.notifications import Event, notify
+
+    bound = active_workspace(ctx.db)
+    if bound is None:
+        bind_workspace(ctx.db, ctx.workspace_id)
+    elif bound != ctx.workspace_id:
+        raise ToolError("This action belongs to another workspace.")
+    key = event_key if event_key and _SHARED_KEY.match(event_key) else f"agent:{ctx.action_id or secrets.token_hex(8)}:{event_type}"
+    event = Event(event_type=event_type, key=key, category=category, title=title, body=body, severity=severity, href=href,
+                  action_label=action_label, icon=icon, source=source,
+                  meta=tuple((str(m.get("label", "")), str(m.get("value", ""))) for m in (meta or []) if isinstance(m, dict)))
+    if member_ids is not None:
+        result = notify(ctx.db, event, member_ids=member_ids, settings=ctx.settings, now=ctx.now, email=email)
+    else:
+        audience = permission or CATEGORY_AUDIENCE.get(category, "settings:manage")  # set by tool code, never by payload
+        result = notify(ctx.db, event, permission=audience, settings=ctx.settings, now=ctx.now, email=email)
+    if result.error:
+        raise ToolError(f"The notification could not be written ({result.error}).")
+    return result
+
+
+def email_skip_reason(ctx: AgentContext, result: NotifyResult | None, *, quiet: bool) -> str | None:
+    """Why no e-mail was queued (None when at least one was). Nothing is ever reported as e-mailed here: e-mails are
+    queued and the worker records whether each was really sent."""
+    from app.services.notifications import email_status
+
+    if result is not None and result.emails_queued:
+        return None
+    available, reason = email_status(ctx.settings)
+    if not available:
+        return reason
+    if quiet:
+        return "quiet_hours"
+    return "no_opted_in_recipients"
+
+
+def remove_notifications(ctx: AgentContext, undo: dict[str, Any] | None) -> int:
+    """Undo: delete the notifications an action wrote (its queued e-mails go with them; sent ones cannot be recalled)."""
+    undo = undo or {}
+    ids = [str(i) for i in (undo.get("notificationIds") or []) if i] or ([str(undo["notificationId"])] if undo.get("notificationId") else [])
+    if not ids:
+        return 0
+    return ctx.db.execute(delete(Notification).where(Notification.id.in_(ids))).rowcount or 0
 
 
 def _notify_fields(payload: dict[str, Any]) -> dict[str, Any]:
-    title = str(payload.get("title") or "").strip()
-    body = str(payload.get("body") or "").strip()
+    # Agent (and AI-assisted) text goes through the core notification sanitiser: bounded, secrets masked, internal links only.
+    from app.services.notifications import clean, safe_href
+
+    title = clean(payload.get("title"), 300)
+    body = clean(payload.get("body"), 4000)
     if not title or not body:
         raise ToolError("A notification needs a title and a message.")
     severity = payload.get("severity") if payload.get("severity") in SEVERITY_TONE else "standard"
     category = payload.get("category") if payload.get("category") in NOTIFY_CATEGORIES else "account"
-    return {"title": title[:300], "body": body[:4000], "severity": severity, "category": category,
-            "href": payload.get("href") or None, "fixLabel": payload.get("fixLabel") or None,
-            "meta": [m for m in payload.get("meta") or [] if isinstance(m, dict) and m.get("label")][:8]}
-
-
-def _recipients(ctx: AgentContext) -> list[str]:
-    rows = ctx.db.scalars(select(TeamMember).where(TeamMember.access.in_(("Owner", "Admin")), TeamMember.status == "active"))
-    return sorted({m.email for m in rows if m.email})
+    meta = [{"label": clean(m["label"], 60), "value": clean(m.get("value", ""), 200)}
+            for m in payload.get("meta") or [] if isinstance(m, dict) and m.get("label")][:8]
+    return {"title": title, "body": body, "severity": severity, "category": category,
+            "href": safe_href(payload.get("href")), "fixLabel": clean(payload.get("fixLabel"), 60) or None, "meta": meta}
 
 
 def notify_dry_run(ctx: AgentContext, payload: dict[str, Any]) -> dict[str, Any]:
+    from app.services.notifications import email_status
+
     fields = _notify_fields(payload)
     quiet = in_quiet_hours(ctx.limits, ctx.now)
-    emails = _recipients(ctx) if ctx.settings.smtp_configured and not quiet else []
-    return {"inApp": True, "title": fields["title"], "emailRecipients": len(emails),
-            "emailSkipped": None if emails else ("quiet_hours" if quiet else "smtp_not_configured" if not ctx.settings.smtp_configured else "no_recipients")}
+    available, reason = email_status(ctx.settings)
+    return {"inApp": True, "title": fields["title"], "audience": CATEGORY_AUDIENCE.get(fields["category"], "settings:manage"),
+            "emailSkipped": reason if not available else "quiet_hours" if quiet else None,
+            "emailNote": "E-mail goes only to recipients who switched it on in their notification settings."}
 
 
 def notify_run(ctx: AgentContext, payload: dict[str, Any]) -> dict[str, Any]:
-    from app.services.mailer import send_email
-
     fields = _notify_fields(payload)
-    tone, icon = SEVERITY_TONE[fields["severity"]]
-    local = ctx.now.astimezone(IST)
-    agent_title = payload.get("agentTitle") or "NADIA agent"
-    notification = Notification(
-        id=f"ntf_agent_{secrets.token_hex(8)}", workspace_id=ctx.workspace_id, category=fields["category"], priority=fields["severity"],
-        title=fields["title"], body=fields["body"], time_label="Just now", timestamp_label=local.strftime("%b %d, %Y • %H:%M IST"),
-        group="today", read=False, href=fields["href"], icon=icon, tone=tone,
-        badge={"label": agent_title, "tone": tone, "dot": fields["severity"] != "standard"},
-        tags=[{"label": f"Agent: {agent_title}"}],
-        primary_action={"label": fields["fixLabel"] or "Open", "href": fields["href"] or "/agents/inbox"},
-        secondary_action={"label": "Dismiss", "kind": "dismiss"},
-        meta=[{"label": str(m["label"]), "value": str(m.get("value", ""))} for m in fields["meta"]],
-        # Newest first among notifications ordered by position.
-        position=-(int(ctx.now.timestamp()) % 2_000_000_000),
-    )
-    ctx.db.add(notification)
-    ctx.db.flush()
-
-    emailed, skipped = 0, None
-    if not ctx.settings.smtp_configured:
-        skipped = "smtp_not_configured"
-    elif in_quiet_hours(ctx.limits, ctx.now):
-        skipped = "quiet_hours"
-    else:
-        recipients = _recipients(ctx)
-        link = f"{ctx.settings.frontend_url.rstrip('/')}{fields['href'] or '/agents/inbox'}"
-        text = f"{fields['body']}\n\n{fields['fixLabel'] or 'Open NADIA'}: {link}\n\nSent by the NADIA {agent_title} agent."
-        body = (f'<p style="font-family:Arial,sans-serif;font-size:14px">{html.escape(fields["body"])}</p>'
-                f'<p><a href="{html.escape(link, quote=True)}">{html.escape(fields["fixLabel"] or "Open NADIA")}</a></p>')
-        for to in recipients:
-            if send_email(ctx.settings, to=to, subject=f"[NADIA] {fields['title']}", text=text, html_body=body):
-                emailed += 1
-        if not recipients:
-            skipped = "no_recipients"
-    return {"notificationId": notification.id, "emailed": emailed, "emailSkipped": skipped,
-            "undo": {"notificationId": notification.id}}
+    _tone, icon = SEVERITY_TONE[fields["severity"]]
+    quiet = in_quiet_hours(ctx.limits, ctx.now)
+    result = agent_notify(ctx, event_type="agent.alert", category=fields["category"], title=fields["title"], body=fields["body"],
+                          severity=fields["severity"], href=fields["href"] or "/agents/inbox", action_label=fields["fixLabel"] or "Open",
+                          icon=icon, source=str(payload.get("agentTitle") or "NADIA agent"), meta=fields["meta"],
+                          event_key=payload.get("eventKey"), email=not quiet)
+    ids = list(result.created)
+    return {"notificationId": ids[0] if ids else None, "notificationIds": ids, "recipients": len(ids), "alreadyNotified": result.duplicates,
+            "skipped": dict(result.skipped), "emailsQueued": result.emails_queued, "emailSkipped": email_skip_reason(ctx, result, quiet=quiet),
+            "undo": {"notificationIds": ids}}
 
 
 def notify_undo(ctx: AgentContext, payload: dict[str, Any], undo: dict[str, Any]) -> dict[str, Any]:
-    notification_id = (undo or {}).get("notificationId")
-    removed = 0
-    if notification_id:
-        removed = ctx.db.execute(delete(Notification).where(Notification.id == notification_id)).rowcount or 0
-    return {"notificationRemoved": bool(removed), "note": "Emails already sent cannot be recalled."}
+    removed = remove_notifications(ctx, undo)
+    return {"notificationRemoved": bool(removed), "removed": removed, "note": "Emails already sent cannot be recalled."}
 
 
 register(Tool(
     name="notify", risk="low", permission="write", requires_approval=False,
-    description="In-app notification, plus an email to Owners and Admins when SMTP is configured (not during quiet hours).",
+    description=("In-app notification for the members the category concerns, through NADIA's notification service; e-mail only "
+                 "to members who switched it on (and never during quiet hours)."),
     run=notify_run, dry_run=notify_dry_run, undo=notify_undo, editable_fields=("title", "body"),
 ))

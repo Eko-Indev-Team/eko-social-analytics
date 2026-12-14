@@ -95,6 +95,17 @@ Frontend build-time variables: `VITE_DATA_SOURCE` (`demo` | `api`) and `VITE_API
 | `INSTAGRAM_INSIGHTS_MAX_AGE_DAYS` | `730` |  |
 | `INSTAGRAM_COMMENT_PAGES_PER_MEDIA` | `2` |  |
 
+## Notifications (P2-2)
+
+In-app notifications always work and need no configuration. E-mail is an optional second channel.
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `NOTIFICATIONS_EMAIL_ENABLED` | `False` | E-mail a notification only when this is true, SMTP is configured (`SMTP_HOST` + `SMTP_FROM` or `SMTP_USER`) and the member switched e-mail on in their own notification settings. The worker's beat task sends due e-mails once a minute; while this is false, queued e-mails are closed as `failed` with reason `disabled` (never sent, never reported as sent). |
+| `NOTIFICATIONS_EMAIL_MAX_ATTEMPTS` | `5` | Failed sends are retried with backoff (1, 2, 4 … min, at most 1 h) until this many attempts, then marked `failed` with the error class. |
+
+The same switch governs every notification-style e-mail NADIA sends: core notifications, agent alerts and lead hand-overs (queued through the core service), and the reporter agent's report e-mails (sent only to active members of the workspace who switched e-mail on, and never from a demo workspace). Delivery is at-least-once: if a worker dies after the SMTP server accepted a message but before it recorded `sent`, that member can get the e-mail twice. The password-reset e-mail is a transactional message to the person who asked for it, so it does not depend on this switch.
+
 ## AI
 
 | Variable | Default | Notes |

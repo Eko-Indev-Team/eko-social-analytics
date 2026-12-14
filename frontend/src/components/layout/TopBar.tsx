@@ -15,6 +15,7 @@ import { connectionsService } from '@/services/connections';
 import { formatDateTime } from '@/features/instagram/liveMeta';
 import { useSyncAllConnections } from '@/features/live/useSyncAllConnections';
 import { useWorkspaceMode } from '@/features/live/workspaceMode';
+import { useUnreadPolling } from '@/features/notifications/useUnreadPolling';
 import { isDemoMode } from '@/lib/config';
 import type { LiveConnections } from '@/types/connections';
 import { Dropdown, MenuItem } from '@/components/ui/Controls';
@@ -60,6 +61,7 @@ export function TopBar() {
   const connections = useQuery('connections:status', connectionsService.list, { enabled: !isDemoMode, isEmpty: () => false });
   const liveInstagram = mode === 'live' ? (Array.isArray(connections.data?.connections) ? connections.data.connections : []).filter((c) => c.platform === 'instagram') : [];
   const unread = useQuery('notifications:unread', notificationService.unreadCount);
+  useUnreadPolling();
   const [preset, setPreset] = useState<(typeof DATE_PRESETS)[number]['id']>('last30');
   const primary = mode === 'live' ? undefined : accounts.data?.find((a) => a.isPrimary);
   const pillName = primary?.displayName ?? liveInstagram[0]?.name ?? auth.workspaceName;
@@ -240,7 +242,7 @@ export function TopBar() {
         <button type="button" className="relative p-1 text-text-secondary hover:text-text-primary" onClick={() => navigate('/notifications')} aria-label={t('Notifications ({count} unread)', { count: unread.data ?? 0 })}>
           <Icon name="notifications" className="text-[1.375rem]" />
           {(unread.data ?? 0) > 0 && (
-            <span className="absolute top-0 right-0 w-4 h-4 rounded-full bg-gold text-[0.625rem] font-bold text-navy flex items-center justify-center tnum">{unread.data}</span>
+            <span className="absolute top-0 right-0 w-4 h-4 rounded-full bg-gold text-[0.625rem] font-bold text-navy flex items-center justify-center tnum">{(unread.data ?? 0) > 99 ? '99+' : unread.data}</span>
           )}
         </button>
         <Dropdown

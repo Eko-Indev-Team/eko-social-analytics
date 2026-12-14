@@ -54,6 +54,20 @@ def allowed_recipients(settings: Settings, emails: list[str]) -> tuple[list[str]
     return ok[:MAX_RECIPIENTS], refused
 
 
+def opted_in(ctx: AgentContext, recipients: list[str]) -> tuple[list[str], list[str]]:
+    """(send to, left out): reports go only to active members of this workspace who switched e-mail on in their own
+    notification settings (and did not switch reports off), and only while NOTIFICATIONS_EMAIL_ENABLED and SMTP are on."""
+    from app.core.tenancy import active_workspace, bind_workspace
+    from app.services.notifications import opted_in_addresses
+
+    bound = active_workspace(ctx.db)
+    if bound is None:
+        bind_workspace(ctx.db, ctx.workspace_id)
+    elif bound != ctx.workspace_id:
+        raise ToolError("This action belongs to another workspace.")
+    return opted_in_addresses(ctx.db, ctx.settings, recipients, category="reports")
+
+
 def _email_parts(ctx: AgentContext, payload: dict[str, Any]) -> tuple[str, str, str | None, list[str]]:
     import html as html_lib
 
@@ -78,7 +92,9 @@ def _email_parts(ctx: AgentContext, payload: dict[str, Any]) -> tuple[str, str, 
 
 def email_dry_run(ctx: AgentContext, payload: dict[str, Any]) -> dict[str, Any]:
     subject, _text, html_body, recipients = _email_parts(ctx, payload)
-    return {"subject": subject, "recipients": recipients, "html": bool(html_body), "smtpConfigured": ctx.settings.smtp_configured}
+    allowed, left_out = opted_in(ctx, recipients)
+    return {"subject": subject, "recipients": allowed, "notOptedIn": left_out, "html": bool(html_body),
+            "smtpConfigured": ctx.settings.smtp_configured, "emailEnabled": ctx.settings.notification_email_available}
 
 
 def email_run(ctx: AgentContext, payload: dict[str, Any]) -> dict[str, Any]:
@@ -86,18 +102,24 @@ def email_run(ctx: AgentContext, payload: dict[str, Any]) -> dict[str, Any]:
 
     if not ctx.settings.smtp_configured:
         raise ToolError("not_configured: SMTP is not configured (SMTP_HOST / SMTP_FROM).")
+    if not ctx.settings.notification_email_available:
+        raise ToolError("not_configured: e-mail is switched off (NOTIFICATIONS_EMAIL_ENABLED=false).")
     subject, text, html_body, recipients = _email_parts(ctx, payload)
+    allowed, left_out = opted_in(ctx, recipients)
+    if not allowed:
+        raise ToolError("No recipient has switched on e-mail in their NADIA notification settings; nothing was sent.")
     sent, failed = [], []
-    for to in recipients:
+    for to in allowed:
         (sent if mailer.send_email(ctx.settings, to=to, subject=subject, text=text, html_body=html_body) else failed).append(to)
     if not sent:
         raise ToolError("The report email could not be sent (SMTP refused or unreachable).")
-    return {"sent": len(sent), "recipients": sent, "failed": failed, "subject": subject}
+    return {"sent": len(sent), "recipients": sent, "failed": failed, "notOptedIn": left_out, "subject": subject}
 
 
 register(Tool(
     name="send_email_report", risk="low", permission="write", requires_approval=False,
-    description="Emails the report (HTML + plain text) over SMTP to internal team addresses in the allowed email domain.",
+    description=("Emails the report (HTML + plain text) over SMTP to team members in the allowed email domain who switched e-mail "
+                 "on in their own notification settings (needs NOTIFICATIONS_EMAIL_ENABLED)."),
     run=email_run, dry_run=email_dry_run, undo=None, editable_fields=("subject", "note"),
 ))
 

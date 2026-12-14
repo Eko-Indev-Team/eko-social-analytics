@@ -13,21 +13,19 @@ A tool refuses with ``not_configured: …`` when its account or Page is not conn
 
 from __future__ import annotations
 
-import secrets
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import delete
 
 from app.core.config import Settings
 from app.core.errors import ApiError
-from app.models import FacebookPage, FacebookPost, InstagramConnection, Notification
+from app.models import FacebookPage, FacebookPost, InstagramConnection
 from app.models.enums import IgConnectionStatus
 from app.services.common import IST
 
 from .base import AgentContext
-from .tools import Tool, ToolError, get_tool, has_tool, register
+from .tools import Tool, ToolError, agent_notify, get_tool, has_tool, register, remove_notifications
 
 # Schedules closer than this are refused at execution time: an approval that arrives after the slot must not turn into an
 # immediate post (Instagram publishes "now" for a time in the past; Facebook needs at least 10 minutes).
@@ -232,28 +230,21 @@ def task_dry_run(ctx: AgentContext, payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def task_run(ctx: AgentContext, payload: dict[str, Any]) -> dict[str, Any]:
+    """An internal team task: an in-app notification (never e-mail) through the core notification service, for the
+    members who can act on it (``write``)."""
     fields = _task_fields(payload)
     category = fields["category"] if fields["category"] in ("campaigns", "leads", "content", "account", "ai", "reports") else "content"
     agent_title = str(payload.get("agentTitle") or "NADIA agent")
-    local = ctx.now.astimezone(IST)
-    note = Notification(
-        id=f"ntf_task_{secrets.token_hex(8)}", workspace_id=ctx.workspace_id, category=category, priority="standard",
-        title=f"Task: {fields['title']}"[:300], body=fields["body"], time_label="Just now", timestamp_label=local.strftime("%b %d, %Y • %H:%M IST"),
-        group="today", read=False, href=fields["href"], icon="task_alt", tone="slate",
-        badge={"label": agent_title, "tone": "slate", "dot": False}, tags=[{"label": "Team task"}, {"label": f"Agent: {agent_title}"}],
-        primary_action={"label": "Open", "href": fields["href"]}, secondary_action={"label": "Dismiss", "kind": "dismiss"},
-        meta=[{"label": str(m.get("label")), "value": str(m.get("value", ""))} for m in payload.get("meta") or [] if isinstance(m, dict)][:8],
-        position=-(int(ctx.now.timestamp()) % 2_000_000_000),
-    )
-    ctx.db.add(note)
-    ctx.db.flush()
-    return {"taskId": note.id, "notificationId": note.id, "undo": {"notificationId": note.id}}
+    result = agent_notify(ctx, event_type="agent.task", category=category, title=f"Task: {fields['title']}", body=fields["body"],
+                          href=fields["href"], action_label="Open", icon="task_alt", source=agent_title,
+                          meta=[m for m in payload.get("meta") or [] if isinstance(m, dict)][:8], permission="write", email=False)
+    ids = list(result.created)
+    return {"taskId": ids[0] if ids else None, "notificationId": ids[0] if ids else None, "notificationIds": ids,
+            "undo": {"notificationIds": ids}}
 
 
 def task_undo(ctx: AgentContext, payload: dict[str, Any], undo: dict[str, Any]) -> dict[str, Any]:
-    notification_id = (undo or {}).get("notificationId")
-    removed = ctx.db.execute(delete(Notification).where(Notification.id == notification_id)).rowcount if notification_id else 0
-    return {"taskRemoved": bool(removed)}
+    return {"taskRemoved": bool(remove_notifications(ctx, undo))}
 
 
 register(Tool(

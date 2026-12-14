@@ -322,7 +322,8 @@ def tool_context(db: Session, settings: Settings, action: AgentAction, *, member
     agent = get_agent(action.agent_key)
     row = db.scalar(select(AgentRow).where(AgentRow.workspace_id == action.workspace_id, AgentRow.key == action.agent_key))
     limits = effective_limits(agent, row) if agent else {}
-    return AgentContext(db=db, settings=settings, workspace_id=action.workspace_id, now=now, agent=row, member_id=member_id, limits=limits)
+    return AgentContext(db=db, settings=settings, workspace_id=action.workspace_id, now=now, agent=row, member_id=member_id, limits=limits,
+                        action_id=action.id)
 
 
 def execute_action(db: Session, settings: Settings, action_id: str, *, member_id: str | None = None, now: datetime | None = None) -> AgentAction | None:

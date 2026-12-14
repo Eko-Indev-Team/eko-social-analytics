@@ -75,6 +75,7 @@ class AgentContext:
     agent: AgentRow | None = None
     run: AgentRun | None = None
     member_id: str | None = None     # the human who triggered or decided, when there is one
+    action_id: str | None = None     # the action being executed (its notifications are keyed by it: retries never duplicate)
     limits: dict[str, Any] = field(default_factory=dict)
     sources: dict[str, dict[str, Any]] = field(default_factory=dict)
 

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/Button';
@@ -10,11 +10,11 @@ import { useMutation } from '@/hooks/useMutation';
 import { useQuery } from '@/hooks/useQuery';
 import { msg, useT } from '@/i18n/I18nContext';
 import { modeText } from '@/lib/config';
-import { notificationService } from '@/services/notifications';
+import { NOTIFICATIONS_PAGE_SIZE, notificationService } from '@/services/notifications';
 import { reportService } from '@/services/reports';
 import { NotificationCard } from '@/features/notifications/NotificationCard';
 import { NotificationDetailModal } from '@/features/notifications/NotificationDetailModal';
-import { categoryLabels, categoryOrder, groupLabels, groupOrder, priorityLabels } from '@/features/notifications/notificationMeta';
+import { categoryLabels, categoryOrder, groupLabels, groupOrder, priorityLabels, safeHref } from '@/features/notifications/notificationMeta';
 import { PreferencesDrawer } from '@/features/notifications/PreferencesDrawer';
 import { downloadReportCsv } from '@/features/reports/reportCsv';
 import type { NotificationAction, NotificationCategory, NotificationItem, NotificationPriority } from '@/types/notifications';
@@ -67,8 +67,24 @@ export default function NotificationsPage() {
   const [search, setSearch] = useState('');
   const [inspect, setInspect] = useState<NotificationItem | null>(null);
   const [prefsOpen, setPrefsOpen] = useState(false);
+  // Older pages fetched with "Load more"; dropped whenever the first page changes (a refresh, a workspace change).
+  const [older, setOlder] = useState<{ pages: NotificationItem[][]; loading: boolean; error: boolean; done: boolean }>({ pages: [], loading: false, error: false, done: false });
+  useEffect(() => setOlder({ pages: [], loading: false, error: false, done: false }), [query.data]);
+  const firstPageFull = (query.data?.length ?? 0) >= NOTIFICATIONS_PAGE_SIZE;
+  const loadMore = async () => {
+    setOlder((o) => ({ ...o, loading: true, error: false }));
+    try {
+      const next = await notificationService.list(older.pages.length + 2);
+      setOlder((o) => ({ pages: [...o.pages, next], loading: false, error: false, done: next.length < NOTIFICATIONS_PAGE_SIZE }));
+    } catch {
+      setOlder((o) => ({ ...o, loading: false, error: true }));
+    }
+  };
 
-  const items = useMemo(() => query.data ?? [], [query.data]);
+  const items = useMemo(() => {
+    const seen = new Set<string>();
+    return [...(query.data ?? []), ...older.pages.flat()].filter((n) => (seen.has(n.id) ? false : (seen.add(n.id), true)));
+  }, [query.data, older.pages]);
   const unread = items.filter((n) => !n.read).length;
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -95,7 +111,8 @@ export default function NotificationsPage() {
   const open = (n: NotificationItem, href = n.href) => {
     if (!n.read) void setRead.mutate(n.id, true);
     setInspect(null);
-    if (href) navigate(href);
+    const target = safeHref(href);
+    if (target) navigate(target);
   };
 
   const runAction = async (n: NotificationItem, a: NotificationAction) => {
@@ -222,6 +239,14 @@ export default function NotificationsPage() {
                   </section>
                 );
               })}
+              {firstPageFull && !older.done && (
+                <div className="flex flex-col items-center gap-1.5">
+                  <Button className="h-9" icon="expand_more" onClick={() => void loadMore()} loading={older.loading}>
+                    {t('Load older notifications')}
+                  </Button>
+                  {older.error && <p className="text-body-sm text-error">{t('Older notifications could not be loaded. Try again.')}</p>}
+                </div>
+              )}
             </div>
           )
         }
