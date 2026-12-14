@@ -29,6 +29,7 @@ from app.core.config import FACEBOOK_REQUIRED_SCOPES
 from app.models import AdsLead, AdsMetaAd, AdsSyncRun, AgentRun, FacebookPage, InstagramConnection, InstagramSyncRun, WorkerHeartbeat
 from app.models.enums import IgConnectionStatus
 from app.services.common import IST
+from app.services.notification_events import ads_sync_failed_key, reauth_key, sync_failed_key
 
 from .base import Agent, AgentContext, ProposedAction
 
@@ -199,13 +200,16 @@ class OpsWatchdog(Agent):
                 out[-1].ai_request = {"reason": f"unknown error code ({text[:60]})", "code": text[:80], "detail": str(detail or "")[:300]}
 
         def alert(fp: str, title: str, body: str, *, severity: str, fix: str, evidence: list[dict], rationale: str,
-                  target: tuple[str, str] | None = None, confidence: float = 0.95, meta: list[dict] | None = None) -> None:
+                  target: tuple[str, str] | None = None, confidence: float = 0.95, meta: list[dict] | None = None,
+                  event_key: str | None = None) -> None:
             href, label = FIX_LINKS[fix]
+            extra = {"eventKey": event_key} if event_key else {}  # the core event's key: one notice per member, not two
             out.append(ProposedAction(
                 kind="notify", fingerprint=fp, rationale=rationale, evidence=evidence, confidence=confidence, risk="low",
                 target_type=target[0] if target else None, target_id=target[1] if target else None,
                 payload={"title": title, "body": body, "severity": severity, "category": "account", "href": href, "fixLabel": label,
-                         "meta": meta or [{"label": e["label"], "value": str(e["value"])} for e in evidence[:4]], "agentTitle": self.title},
+                         "meta": meta or [{"label": e["label"], "value": str(e["value"])} for e in evidence[:4]], "agentTitle": self.title,
+                         **extra},
             ))
 
         # 1. Instagram tokens, reconnect state and permissions.
@@ -217,7 +221,7 @@ class OpsWatchdog(Agent):
                 alert(f"ig_token_expired:{c['id']}", f"Instagram token expired for {handle}",
                       f"The Instagram access token for {handle} expired on {_ist(expires)}. Syncing has stopped until the account is reconnected.",
                       severity="urgent", fix="instagram", target=("instagram_connection", c["id"]), confidence=0.99,
-                      rationale=f"token_expires_at ({_ist(expires)}) is in the past.",
+                      rationale=f"token_expires_at ({_ist(expires)}) is in the past.", event_key=reauth_key("instagram", c["id"], now),
                       evidence=[_ev("Account", handle, src), _ev("Token expired", expires.isoformat(), src), _ev("Status", c.get("status"), src)])
             elif expires and expires <= now + timedelta(days=TOKEN_WARN_DAYS):
                 days = max(0, round((expires - now).total_seconds() / 86400))
@@ -230,7 +234,7 @@ class OpsWatchdog(Agent):
                 alert(f"ig_needs_reauth:{c['id']}", f"Instagram {handle} needs to be reconnected",
                       f"Instagram rejected NADIA's access for {handle} (last error: {c.get('lastErrorCode') or 'not given'}). Reconnect the account.",
                       severity="urgent", fix="instagram", target=("instagram_connection", c["id"]),
-                      rationale="The connection status is needs_reauth.",
+                      rationale="The connection status is needs_reauth.", event_key=reauth_key("instagram", c["id"], now),
                       evidence=[_ev("Account", handle, src), _ev("Status", "needs_reauth", src), _ev("Last error", c.get("lastErrorCode") or "—", src)])
                 explain_unknown(c.get("lastErrorCode"))
             if c.get("missingScopes"):
@@ -248,13 +252,14 @@ class OpsWatchdog(Agent):
                 alert(f"fb_token_expired:{p['id']}", f"Facebook Page \"{p['name']}\" needs to be reconnected",
                       f"Meta no longer accepts NADIA's Page token for \"{p['name']}\". Reconnect the Page to resume syncing and posting.",
                       severity="urgent", fix="facebook", target=("facebook_page", p["id"]), confidence=0.98,
-                      rationale="The Page status is expired (token rejected by Meta).",
+                      rationale="The Page status is expired (token rejected by Meta).", event_key=reauth_key("facebook", p["id"], now),
                       evidence=[_ev("Page", p["name"], src), _ev("Status", "expired", src), _ev("Last synced", p.get("lastSyncedAt") or "never", src)])
             elif p.get("lastErrorCode"):
                 alert(f"fb_sync_failed:{p['id']}", f"Facebook Page sync failed for \"{p['name']}\"",
                       f"The last sync of \"{p['name']}\" failed ({p['lastErrorCode']}). {p.get('lastError') or ''}".strip(),
                       severity="high", fix="facebook", target=("facebook_page", p["id"]),
                       rationale="facebook_pages.last_error_code is set after the last sync.",
+                      event_key=sync_failed_key("facebook", p["id"], now),
                       evidence=[_ev("Page", p["name"], src), _ev("Error", p["lastErrorCode"], src), _ev("Last synced", p.get("lastSyncedAt") or "never", src)])
                 explain_unknown(p.get("lastErrorCode"), p.get("lastError"))
             if p.get("missingScopes") and p.get("status") != "expired":
@@ -275,6 +280,7 @@ class OpsWatchdog(Agent):
                       f"The last Instagram sync for {handle} failed ({r.get('errorCategory') or 'no reason recorded'}).",
                       severity="high", fix="instagram", target=("instagram_connection", r["connectionId"]),
                       rationale="The most recent instagram_sync_runs row has status failed.",
+                      event_key=sync_failed_key("instagram", r["connectionId"], now),
                       evidence=[_ev("Account", handle, src), _ev("Run", r["id"], src), _ev("Error", r.get("errorCategory") or "—", src),
                                 _ev("Finished", r.get("finishedAt") or "—", src)])
                 explain_unknown(r.get("errorCategory"))
@@ -297,6 +303,7 @@ class OpsWatchdog(Agent):
                       f"The last {label} sync failed ({r.get('errorCode') or 'no reason recorded'}). Numbers on the Ads pages are from the previous successful sync.",
                       severity="high", fix="ads", target=("ads_sync_run", r["id"]),
                       rationale="The most recent ads_sync_runs row has status failed.",
+                      event_key=ads_sync_failed_key(r.get("errorCode"), now),
                       evidence=[_ev("Sync", label, src), _ev("Run", r["id"], src), _ev("Error", r.get("errorCode") or "—", src),
                                 _ev("Finished", r.get("finishedAt") or "—", src)])
                 explain_unknown(r.get("errorCode"))

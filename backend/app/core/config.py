@@ -122,6 +122,10 @@ class Settings(BaseSettings):
     smtp_from: str | None = None  # e.g. "NADIA <no-reply@eko.co.in>"; defaults to SMTP_USER
     smtp_starttls: bool | None = None  # unset = STARTTLS on every port except 465 (implicit TLS)
     smtp_timeout_seconds: float = Field(default=15.0, gt=0, le=120)
+    # Notification e-mail (P2-2). Off by default: in-app notifications never depend on it. When on, a member gets an
+    # e-mail only if SMTP is configured AND they switched e-mail on in their own notification preferences.
+    notifications_email_enabled: bool = False
+    notifications_email_max_attempts: int = Field(default=5, ge=1, le=20)
 
     # --- Reporter agent: team tracker Google Sheet (optional) ---------------------------------
     # Path to a Google service-account key file (JSON) and the tracker sheet id. Both optional; without them the
@@ -620,6 +624,10 @@ class Settings(BaseSettings):
     @property
     def google_configured(self) -> bool:
         return bool(self.google_client_id and self.google_client_secret)
+
+    @property
+    def notification_email_available(self) -> bool:
+        return self.notifications_email_enabled and self.smtp_configured
 
     @property
     def smtp_use_starttls(self) -> bool:

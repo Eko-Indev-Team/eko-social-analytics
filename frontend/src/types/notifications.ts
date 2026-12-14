@@ -1,5 +1,5 @@
 /** Notifications Inbox entities. (Owned by the Notifications screen.) */
-export type NotificationCategory = 'campaigns' | 'leads' | 'content' | 'account' | 'ai' | 'reports';
+export type NotificationCategory = 'campaigns' | 'leads' | 'content' | 'account' | 'ai' | 'reports' | 'security' | 'system';
 export type NotificationPriority = 'urgent' | 'high' | 'standard';
 export type NotificationGroup = 'today' | 'earlier' | 'yesterday' | 'week';
 export type NotificationTone = 'amber' | 'emerald' | 'ai' | 'sky' | 'slate';
@@ -45,10 +45,27 @@ export interface NotificationItem {
   meta: Array<{ label: string; value: string; tone?: NotificationTone }>;
   /** Related report id for `download-report` actions. */
   reportId?: string;
+  /** Real (server-created) notifications only: creation time (IST ISO), whose it is and what produced it. */
+  createdAt?: string;
+  scope?: 'personal' | 'workspace';
+  eventType?: string;
+  entityType?: string;
+  entityId?: string;
+}
+
+/** The signed-in member's own notification choices (GET/PUT /notifications/preferences/me). */
+export interface MemberNotificationPreferences {
+  categories: Record<NotificationCategory, boolean>;
+  /** Categories that cannot be switched off (security). */
+  mandatory: NotificationCategory[];
+  /** Categories switched off for the whole workspace in Settings. */
+  workspaceOff: NotificationCategory[];
+  email: { enabled: boolean; available: boolean; unavailableReason?: 'disabled' | 'smtp_not_configured' | null };
 }
 
 export interface NotificationPreferences {
   channels: { inApp: boolean; emailDigest: boolean };
   thresholds: { tokenExpiryDays: number; leadScore: 'high' | 'medium' | 'any'; sentimentSpikePct: number };
-  categories: Record<NotificationCategory, boolean>;
+  /** Workspace switches; `security` / `system` are optional (missing = on; security is always on). */
+  categories: Record<Exclude<NotificationCategory, 'security' | 'system'>, boolean> & Partial<Record<'security' | 'system', boolean>>;
 }

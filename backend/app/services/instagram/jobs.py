@@ -26,7 +26,7 @@ from datetime import datetime, timedelta
 
 from sqlalchemy import and_, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from app.core.config import Settings
 from app.core.errors import ApiError, ConflictError, NotFoundError
@@ -34,6 +34,7 @@ from app.core.tenancy import bind_workspace
 from app.models import InstagramConnection, InstagramSyncRun, WorkerHeartbeat
 from app.models.enums import ACTIVE_JOB_STATES, IgConnectionStatus, IgSyncStatus
 from app.services.auth import RateLimitedError
+from app.services import notification_events
 from app.services.common import utcnow
 
 from .connections import client_for, mark_needs_reauth, purge_provider_data, still_current
@@ -267,11 +268,18 @@ def _fail(job: InstagramSyncRun, connection: InstagramConnection, category: str,
         return delay
     _finish(job, IgSyncStatus.failed, category=category, message=message)
     connection.last_sync_status = IgSyncStatus.failed.value
+    db = object_session(job)
     if category in REAUTH:
+        was_reauth = connection.status == IgConnectionStatus.needs_reauth
         mark_needs_reauth(connection, category, message)
+        if db is not None and not was_reauth:
+            notification_events.reauth_required(db, platform="instagram", connection_id=connection.id, name=f"@{connection.username}")
     else:
         connection.status = IgConnectionStatus.error
         connection.last_error_code, connection.last_error_message = category, message
+        if db is not None and category != "cancelled":
+            notification_events.sync_failed(db, platform="instagram", connection_id=connection.id, name=f"@{connection.username}",
+                                            reason=category)
     return None
 
 

@@ -24,6 +24,10 @@ export interface ReporterPreview {
   recipients: string[];
   refusedRecipients: string[];
   smtpConfigured: boolean;
+  /** Recipients left out because they have not switched on email in their own notification settings (P2-2). */
+  notOptedIn?: string[];
+  /** False when NOTIFICATIONS_EMAIL_ENABLED is off (absent in demo mode). */
+  emailEnabled?: boolean;
   sheet: { configured: boolean; detail: string };
   notes: string[];
   period: { kind: ReportKind; start: string; end: string; label: string; key: string };

@@ -82,6 +82,14 @@ export function ReportPreviewPanel() {
               : t('No recipients: add team emails above (default: active Owners and Admins).')}
           </p>
           {!preview.smtpConfigured && <Notice tone="warning">{t('SMTP is not configured, so the report cannot be emailed.')}</Notice>}
+          {preview.smtpConfigured && preview.emailEnabled === false && (
+            <Notice tone="warning">{t('Email is switched off for NADIA, so the report cannot be emailed.')}</Notice>
+          )}
+          {!!preview.notOptedIn?.length && (
+            <p className="text-[0.75rem] text-text-tertiary">
+              {t('Left out: {list}. They have not switched on email in their notification settings.', { list: preview.notOptedIn.join(', ') })}
+            </p>
+          )}
           {preview.notes.map((n) => (
             <p key={n} className="text-[0.75rem] text-text-tertiary">
               {n}

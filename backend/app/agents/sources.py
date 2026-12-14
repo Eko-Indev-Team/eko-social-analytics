@@ -73,8 +73,11 @@ def _whatsapp(db: Session, settings: Settings) -> dict[str, Any]:
 
 
 def _smtp(db: Session, settings: Settings) -> dict[str, Any]:
-    ok = settings.smtp_configured
-    return {"ok": ok, "detail": "SMTP configured" if ok else "SMTP_HOST / SMTP_FROM are not set", "freshAt": None}
+    # Agent e-mail is notification e-mail: it needs SMTP *and* the NOTIFICATIONS_EMAIL_ENABLED switch (P2-2).
+    ok = settings.notification_email_available
+    detail = ("SMTP configured and e-mail switched on" if ok else "SMTP_HOST / SMTP_FROM are not set" if not settings.smtp_configured
+              else "NOTIFICATIONS_EMAIL_ENABLED is false (SMTP is configured)")
+    return {"ok": ok, "detail": detail, "freshAt": None}
 
 
 CHECKS: dict[str, Callable[[Session, Settings], dict[str, Any]]] = {

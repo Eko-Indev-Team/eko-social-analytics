@@ -170,39 +170,54 @@ def duplicate_report(db: DB, report_id: str = IdPath(), _perm=require("write")):
 
 
 # --- notifications ---------------------------------------------------------------------------
-@notifications.get("", response_model=list[s.NotificationOut])
-def list_notifications(db: DB, unread: bool | None = None, category: s.NotificationCategoryLiteral | None = None):
-    return svc.list_notifications(db, unread=unread, category=category)
+@notifications.get("", response_model=list[s.NotificationOut],
+                   summary="The signed-in member's notifications and the workspace's shared ones, newest first (pageSize ≤ 100)")
+def list_notifications(db: DB, ctx: Ctx, unread: bool | None = None, category: s.NotificationCategoryLiteral | None = None,
+                       page: int = Query(default=1, ge=1, le=10_000), page_size: int = Query(default=50, alias="pageSize", ge=1, le=100)):
+    return svc.list_notifications(db, ctx.member_id, unread=unread, category=category, page=page, page_size=page_size)
 
 
 @notifications.get("/unread-count", response_model=int)
-def unread_count(db: DB):
-    return svc.unread_count(db)
+def unread_count(db: DB, ctx: Ctx):
+    return svc.unread_count(db, ctx.member_id)
 
 
-@notifications.post("/mark-all-read", response_model=int, summary="Marks every notification read; returns the notification count")
-def mark_all_read(db: DB, _perm=require("notifications:read_state")):
-    return commit(db, svc.mark_all_read(db))
+@notifications.post("/mark-all-read", response_model=int, summary="Marks the member's visible notifications read; returns how many they can see")
+def mark_all_read(db: DB, ctx: Ctx, _perm=require("notifications:read_state")):
+    return commit(db, svc.mark_all_read(db, ctx.member_id))
 
 
-@notifications.get("/preferences", response_model=JsonDoc)
+@notifications.get("/preferences", response_model=JsonDoc, summary="Workspace notification settings (in-app channel and categories)")
 def get_preferences(db: DB):
     return svc.notification_preferences(db)
 
 
-@notifications.put("/preferences", response_model=JsonDoc, summary="Save preferences (no email/SMS/WhatsApp delivery exists yet)")
+@notifications.put("/preferences", response_model=JsonDoc, summary="Save workspace notification settings (settings:manage)")
 def save_preferences(db: DB, body: s.NotificationPreferencesIn, _perm=require("settings:manage")):
     return commit(db, svc.save_notification_preferences(db, body))
 
 
+@notifications.get("/preferences/me", response_model=s.MemberNotificationPreferencesOut, summary="The signed-in member's own choices")
+def get_my_preferences(db: DB, ctx: Ctx, request: Request):
+    return svc.member_notification_preferences(db, ctx.member_id, request.app.state.settings)
+
+
+@notifications.put("/preferences/me", response_model=s.MemberNotificationPreferencesOut,
+                   summary="Save the signed-in member's own choices (categories they receive; e-mail on or off)")
+def save_my_preferences(db: DB, ctx: Ctx, request: Request, body: s.MemberNotificationPreferencesIn,
+                        _perm=require("notifications:read_state")):
+    return commit(db, svc.save_member_notification_preferences(db, ctx.member_id, body, request.app.state.settings))
+
+
 @notifications.patch("/{notification_id}", response_model=s.NotificationOut)
-def set_read(db: DB, body: s.NotificationReadIn, notification_id: str = IdPath(), _perm=require("notifications:read_state")):
-    return commit(db, svc.set_notification_read(db, notification_id, body.read))
+def set_read(db: DB, ctx: Ctx, body: s.NotificationReadIn, notification_id: str = IdPath(), _perm=require("notifications:read_state")):
+    return commit(db, svc.set_notification_read(db, ctx.member_id, notification_id, body.read))
 
 
-@notifications.delete("/{notification_id}", response_model=dict[str, str])
-def dismiss(db: DB, notification_id: str = IdPath(), _perm=require("write")):
-    return commit(db, svc.dismiss_notification(db, notification_id))
+@notifications.delete("/{notification_id}", response_model=dict[str, str],
+                      summary="Dismiss: your own notification, or (write access) one shared by the workspace")
+def dismiss(db: DB, ctx: Ctx, notification_id: str = IdPath(), _perm=require("notifications:read_state")):
+    return commit(db, svc.dismiss_notification(db, ctx.member_id, notification_id, can_write=ctx.can("write")))
 
 
 # --- activity --------------------------------------------------------------------------------

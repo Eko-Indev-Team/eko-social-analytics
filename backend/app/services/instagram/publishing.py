@@ -373,6 +373,11 @@ def _finish(db: Session, pub: InstagramPublication, connection: InstagramConnect
         target={"label": who, "to": "/instagram/publish", "module": "Publishing"}, actor_id=pub.created_by_member_id,
         payload={"type": "INSTAGRAM_POST_" + status.upper(), "publication_id": pub.id, "ig_media_id": pub.ig_media_id},
     )
+    if status in ("published", "failed"):
+        from app.services import notification_events
+
+        notification_events.publish_result(db, publication_id=pub.id, status=status, kind=pub.kind, account=who,
+                                           author_member_id=pub.created_by_member_id, reason=code)
 
 
 def execute_publication(session_factory, settings: Settings, *, client_factory: Callable[[], InstagramClient],

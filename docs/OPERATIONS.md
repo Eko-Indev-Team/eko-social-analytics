@@ -93,6 +93,12 @@ link an owner with `docker compose exec api python -m scripts.create_owner --ema
 4. **Roll back:**
    - **If the new release added no migration:** redeploy the previous image tags (`BACKEND_IMAGE`, `WEB_IMAGE`).
    - **If it added migrations:** run `docker compose … run --rm api alembic downgrade <previous_revision>` *before* starting the old image, or restore the pre-deploy backup. Every migration in this repository ships a tested downgrade, but downgrades can drop columns added by the newer release.
+   - **Notifications (`f3b8d1a6c2e4`, P2-2) need an approved backup before any downgrade past it.** The old schema cannot hold personal notifications, so the downgrade never leaves them in the shared `notifications` table (that would show them to the whole workspace) and never deletes them. It moves personal notifications, member notification preferences and e-mail delivery records into three holding tables that the old release never reads: `notification_rollback_personal`, `notification_rollback_preferences` and `notification_rollback_deliveries`.
+     - Upgrading again restores them and drops the holding tables.
+     - Rows whose member or workspace was deleted in the meantime are discarded, as `ON DELETE CASCADE` would have done.
+     - E-mails that were still queued are closed as `failed` (`rolled_back`) and never sent late.
+     - Shared rows in the new `security`/`system` categories become `account`. This is the only lossy change.
+     - If the rollback becomes permanent, keep the backup and then drop the three holding tables explicitly: they contain private notification text.
 
 ## Backups and restore
 

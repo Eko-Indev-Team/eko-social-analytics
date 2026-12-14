@@ -65,7 +65,7 @@ def test_expired_token_alerts_once_and_writes_a_notification(ws, settings):
     assert any(e["label"] == "Token expired" for e in action.evidence)
     notification = ws.get(Notification, action.result["notificationId"])
     assert notification is not None and "expired" in notification.title and notification.primary_action["href"] == "/settings?tab=instagram"
-    assert action.result["emailSkipped"] == "smtp_not_configured"
+    assert action.result["emailSkipped"] == "disabled"  # NOTIFICATIONS_EMAIL_ENABLED is off
     _run2, again = _run(ws, settings)
     assert again == {} and _run2.counts["deduplicated"] == 1
 
