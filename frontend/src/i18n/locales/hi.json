@@ -3465,5 +3465,20 @@
   "No campaign linked": "कोई कैंपेन जुड़ा नहीं",
   "Request": "अनुरोध",
   "The compliance check could not run": "कंप्लायंस जाँच नहीं चल सकी",
-  "This text has not been checked. Review it yourself or try again. ({reason})": "यह टेक्स्ट जाँचा नहीं गया है। इसे ख़ुद देखें या फिर से कोशिश करें। ({reason})"
+  "This text has not been checked. Review it yourself or try again. ({reason})": "यह टेक्स्ट जाँचा नहीं गया है। इसे ख़ुद देखें या फिर से कोशिश करें। ({reason})",
+  "{count} of {total} connected accounts are syncing. {skipped} could not sync: {reason}": "{total} में से {count} कनेक्टेड अकाउंट सिंक हो रहे हैं। {skipped} सिंक नहीं हो सके: {reason}",
+  "{count} of {total} connected accounts are syncing. The numbers update when it finishes.": "{total} में से {count} कनेक्टेड अकाउंट सिंक हो रहे हैं। पूरा होने पर नंबर अपडेट होंगे।",
+  "{view} does not read synced data yet, and live workspaces never show sample numbers. Your synced posts, comments and insights are on the account pages.": "{view} अभी सिंक किया गया डेटा नहीं पढ़ता, और लाइव वर्कस्पेस में कभी सैंपल नंबर नहीं दिखाए जाते। आपकी सिंक की गई पोस्ट, कमेंट और इनसाइट अकाउंट पेज पर हैं।",
+  "{view} needs a connected Instagram account or Facebook Page. Connect one to see live data.": "{view} के लिए कनेक्टेड Instagram अकाउंट या Facebook पेज चाहिए। लाइव डेटा देखने के लिए एक कनेक्ट करें।",
+  "{view}: your accounts are connected, but the first sync has not finished yet.": "{view}: आपके अकाउंट कनेक्ट हैं, लेकिन पहला सिंक अभी पूरा नहीं हुआ है।",
+  "{view}: your role cannot see the connected accounts of this workspace.": "{view}: आपकी भूमिका इस वर्कस्पेस के कनेक्टेड अकाउंट नहीं देख सकती।",
+  "Connect an Instagram account or Facebook Page first. Nothing was synced.": "पहले एक Instagram अकाउंट या Facebook पेज कनेक्ट करें। कुछ भी सिंक नहीं हुआ।",
+  "Could not check your connected accounts": "आपके कनेक्टेड अकाउंट जाँचे नहीं जा सके",
+  "No connected accounts": "कोई कनेक्टेड अकाउंट नहीं",
+  "None of your connected accounts can sync right now.": "आपका कोई भी कनेक्टेड अकाउंट अभी सिंक नहीं हो सकता।",
+  "Nothing was synced": "कुछ भी सिंक नहीं हुआ",
+  "Sample accounts cannot be synced or disconnected": "सैंपल अकाउंट सिंक या डिस्कनेक्ट नहीं किए जा सकते",
+  "Syncs, AI and scheduled jobs · no automated runs in this period": "सिंक, AI और शेड्यूल्ड जॉब · इस अवधि में कोई ऑटोमैटिक रन नहीं",
+  "They are demonstration data with no Instagram login. Connect a real account to sync it.": "ये डेमो डेटा हैं, इनका कोई Instagram लॉगिन नहीं है। सिंक करने के लिए असली अकाउंट कनेक्ट करें।",
+  "Waiting for the first sync": "पहले सिंक का इंतज़ार"
 }

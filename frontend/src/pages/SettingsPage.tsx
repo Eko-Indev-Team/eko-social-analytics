@@ -1,4 +1,5 @@
 import { useSearchParams } from 'react-router-dom';
+import { SeededView } from '@/features/live/SeededView';
 import { useAuth } from '@/app/AuthContext';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/Button';
@@ -155,7 +156,12 @@ export default function SettingsPage() {
                   />
                 )}
                 {tab === 'workspace' && <TeamTab />}
-                {tab === 'instagram' && <InstagramTab />}
+                {tab === 'instagram' && (
+                  // The account cards on this tab are sample data; live connections are on the Instagram accounts page.
+                  <SeededView view="Instagram accounts">
+                    <InstagramTab />
+                  </SeededView>
+                )}
                 {tab === 'data-sync' && <DataSyncTab s={form.draft} update={form.update} errors={form.errors} primary={primary} />}
                 {tab === 'ai' && <AiTab s={form.draft} update={form.update} errors={form.errors} />}
                 {tab === 'notifications' && <NotificationsTab s={form.draft} update={form.update} errors={form.errors} />}

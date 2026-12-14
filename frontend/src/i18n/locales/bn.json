@@ -3465,5 +3465,20 @@
   "No campaign linked": "কোনো ক্যাম্পেইন যুক্ত নেই",
   "Request": "অনুরোধ",
   "The compliance check could not run": "কমপ্লায়েন্স যাচাই চালানো যায়নি",
-  "This text has not been checked. Review it yourself or try again. ({reason})": "এই লেখাটি যাচাই করা হয়নি। নিজে দেখে নিন বা আবার চেষ্টা করুন। ({reason})"
+  "This text has not been checked. Review it yourself or try again. ({reason})": "এই লেখাটি যাচাই করা হয়নি। নিজে দেখে নিন বা আবার চেষ্টা করুন। ({reason})",
+  "{count} of {total} connected accounts are syncing. {skipped} could not sync: {reason}": "{total}টির মধ্যে {count}টি কানেক্টেড অ্যাকাউন্ট সিঙ্ক হচ্ছে। {skipped}টি সিঙ্ক করা যায়নি: {reason}",
+  "{count} of {total} connected accounts are syncing. The numbers update when it finishes.": "{total}টির মধ্যে {count}টি কানেক্টেড অ্যাকাউন্ট সিঙ্ক হচ্ছে। শেষ হলে সংখ্যাগুলো আপডেট হবে।",
+  "{view} does not read synced data yet, and live workspaces never show sample numbers. Your synced posts, comments and insights are on the account pages.": "{view} এখনও সিঙ্ক করা তথ্য পড়ে না, আর লাইভ ওয়ার্কস্পেসে কখনও নমুনা সংখ্যা দেখানো হয় না। আপনার সিঙ্ক করা পোস্ট, কমেন্ট ও ইনসাইট অ্যাকাউন্ট পেজে আছে।",
+  "{view} needs a connected Instagram account or Facebook Page. Connect one to see live data.": "{view}-এর জন্য একটা কানেক্টেড Instagram অ্যাকাউন্ট বা Facebook পেজ দরকার। লাইভ তথ্য দেখতে একটা কানেক্ট করুন।",
+  "{view}: your accounts are connected, but the first sync has not finished yet.": "{view}: আপনার অ্যাকাউন্ট কানেক্ট করা আছে, কিন্তু প্রথম সিঙ্ক এখনও শেষ হয়নি।",
+  "{view}: your role cannot see the connected accounts of this workspace.": "{view}: আপনার ভূমিকায় এই ওয়ার্কস্পেসের কানেক্টেড অ্যাকাউন্ট দেখা যায় না।",
+  "Connect an Instagram account or Facebook Page first. Nothing was synced.": "আগে একটা Instagram অ্যাকাউন্ট বা Facebook পেজ কানেক্ট করুন। কিছুই সিঙ্ক হয়নি।",
+  "Could not check your connected accounts": "আপনার কানেক্টেড অ্যাকাউন্ট যাচাই করা যায়নি",
+  "No connected accounts": "কোনো কানেক্টেড অ্যাকাউন্ট নেই",
+  "None of your connected accounts can sync right now.": "আপনার কোনো কানেক্টেড অ্যাকাউন্ট এখন সিঙ্ক হতে পারছে না।",
+  "Nothing was synced": "কিছুই সিঙ্ক হয়নি",
+  "Sample accounts cannot be synced or disconnected": "নমুনা অ্যাকাউন্ট সিঙ্ক বা ডিসকানেক্ট করা যায় না",
+  "Syncs, AI and scheduled jobs · no automated runs in this period": "সিঙ্ক, AI ও নির্ধারিত কাজ · এই সময়ে কোনো স্বয়ংক্রিয় রান হয়নি",
+  "They are demonstration data with no Instagram login. Connect a real account to sync it.": "এগুলো ডেমো তথ্য, এদের কোনো Instagram লগইন নেই। সিঙ্ক করতে একটা আসল অ্যাকাউন্ট কানেক্ট করুন।",
+  "Waiting for the first sync": "প্রথম সিঙ্কের অপেক্ষায়"
 }

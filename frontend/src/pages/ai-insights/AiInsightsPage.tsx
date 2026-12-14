@@ -18,14 +18,18 @@ import { AiJobProgress, AiStatusNotice } from '@/features/ai/AiWidgets';
 import { CampaignAnalyticsPanel } from '@/features/ai/CampaignAnalyticsPanel';
 import { useAiJob } from '@/features/ai/useAiJob';
 import { isDemoMode } from '@/lib/config';
+import { LiveDataUnavailable } from '@/features/live/SeededView';
+import { useWorkspaceMode } from '@/features/live/workspaceMode';
 import { aiService } from '@/services/ai';
 
 /** AI Insights: four numbers, the AI summary, insight cards and suggested actions (plus AI status and source numbers in api mode). */
 export default function AiInsightsPage() {
+  // The KPI tiles and the AI summary come from sample data; a live workspace shows only its own (real) insights.
+  const sampleViews = useWorkspaceMode() !== 'live';
   const t = useT();
   useDocumentTitle(t('AI Insights'));
   const toast = useToast();
-  const overviewQ = useQuery('insights:overview', insightsService.overview);
+  const overviewQ = useQuery('insights:overview', insightsService.overview, { enabled: sampleViews });
   const listQ = useQuery('insights:list', insightsService.list);
   const actionsQ = useQuery('insights:actions', insightsService.actions);
   const [filters, setFilters] = useState<InsightFilterState>(defaultInsightFilters);
@@ -95,16 +99,17 @@ export default function AiInsightsPage() {
 
   const body = () => {
     if (processing) return <ProcessingAnalysis onComplete={() => regenerate.mutate()} onCancel={() => setProcessing(false)} />;
-    if (overviewQ.status === 'loading' || listQ.status === 'loading') return <InsightsSkeleton />;
-    if (overviewQ.status === 'error' || listQ.status === 'error') return <InsightsError error={overviewQ.error ?? listQ.error} onRetry={() => (overviewQ.refetch(), listQ.refetch(), actionsQ.refetch())} />;
-    if (!overviewQ.data || !listQ.data) return <InsightsEmpty onRun={startGeneration} />;
+    if ((sampleViews && overviewQ.status === 'loading') || listQ.status === 'loading') return <InsightsSkeleton />;
+    if ((sampleViews && overviewQ.status === 'error') || listQ.status === 'error')
+      return <InsightsError error={(sampleViews ? overviewQ.error : undefined) ?? listQ.error} onRetry={() => (overviewQ.refetch(), listQ.refetch(), actionsQ.refetch())} />;
+    if ((sampleViews && !overviewQ.data) || !listQ.data || listQ.data.length === 0) return <InsightsEmpty onRun={startGeneration} />;
 
     const overview = overviewQ.data;
     const actions = actionsQ.data ?? [];
     const top = listQ.data.find((i) => i.priority === 'high' && i.status !== 'dismissed') ?? listQ.data[0];
     return (
       <>
-        {!isDemoMode && (
+        {!isDemoMode && sampleViews && (
           <p className="flex items-center gap-1.5 text-body-sm text-text-secondary">
             <Icon name="science" className="text-[1rem] text-text-tertiary" />
             {t('Insights without an “AI-generated” label are sample content, not live AI.')}
@@ -113,8 +118,14 @@ export default function AiInsightsPage() {
             />
           </p>
         )}
-        <InsightKpiTiles overview={overview} actions={actions} />
-        <ExecutiveSynthesis overview={overview} onRegenerate={startGeneration} topInsightId={top.id} />
+        {overview ? (
+          <>
+            <InsightKpiTiles overview={overview} actions={actions} />
+            <ExecutiveSynthesis overview={overview} onRegenerate={startGeneration} topInsightId={top.id} />
+          </>
+        ) : (
+          <LiveDataUnavailable view="AI summary" />
+        )}
         <InsightFilterBar insights={listQ.data} filters={filters} onChange={setFilters} />
         {visible.length === 0 ? (
           <EmptyState

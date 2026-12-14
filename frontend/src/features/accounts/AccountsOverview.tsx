@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useWorkspaceMode } from '@/features/live/workspaceMode';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Button, LinkButton } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
@@ -60,8 +61,10 @@ function CardsSkeleton() {
  */
 export function AccountsOverview({ background = false }: { background?: boolean }) {
   const t = useT();
-  const accounts = useQuery('accounts:list', accountService.list);
-  const summary = useQuery('accounts:summary', accountDetailService.summary);
+  // Live workspace: no sample accounts exist, so the sample section (and its sample summary) is not shown at all.
+  const sampleViews = useWorkspaceMode() !== 'live';
+  const accounts = useQuery('accounts:list', accountService.list, { enabled: sampleViews });
+  const summary = useQuery('accounts:summary', accountDetailService.summary, { enabled: sampleViews });
   const [filters, setFilters] = useState<AccountFilters>(defaultAccountFilters);
   const [logsOpen, setLogsOpen] = useState(false);
   const actions = useAccountActions();
@@ -73,7 +76,8 @@ export function AccountsOverview({ background = false }: { background?: boolean 
     <div className="space-y-6">
       {!isDemoMode && !background && <LiveConnectionsSection />}
       {!isDemoMode && !background && <FacebookConnectSection />}
-
+      {sampleViews && (
+        <>
       <PageHeader
         title={isDemoMode ? t('Instagram accounts') : t('Sample accounts')}
         description={<MetaIntegrationBanner version={summary.data?.meta.graphApiVersion} />}
@@ -145,6 +149,8 @@ export function AccountsOverview({ background = false }: { background?: boolean 
       </QueryState>
 
       {summary.data && <ScopesPolicySection scopes={grantedScopes} rateLimitNotes={summary.data.rateLimitNotes} retention={summary.data.retentionPolicy} />}
+        </>
+      )}
 
       {!background && (
         <>

@@ -381,11 +381,14 @@ def shared_with_another_workspace(db: Session, connection: InstagramConnection) 
     """Whether another workspace still has this Instagram account connected.
 
     Meta's webhook subscription belongs to the account, not to a workspace: unsubscribing it would also stop delivery for
-    that other workspace. Reads the table directly (ids and status only) because the tenant filter hides other workspaces."""
+    that other workspace. Reads ids and status only, across workspaces: the one deliberate opt-out of the tenant filter
+    (CROSS_WORKSPACE_OPTION)."""
+    from app.core.tenancy import CROSS_WORKSPACE_OPTION
+
     table = InstagramConnection.__table__
     return bool(db.execute(select(func.count()).select_from(table).where(
         table.c.ig_user_id == connection.ig_user_id, table.c.workspace_id != connection.workspace_id,
-        table.c.status != IgConnectionStatus.disconnected.value)).scalar())
+        table.c.status != IgConnectionStatus.disconnected.value), execution_options={CROSS_WORKSPACE_OPTION: True}).scalar())
 
 
 def client_for(client, connection: InstagramConnection):

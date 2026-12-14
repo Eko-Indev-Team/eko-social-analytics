@@ -79,5 +79,6 @@ export interface ActivitySummary {
   issues: number;
   issuesAddressed: number;
   activeOperators: number;
-  pipelineHealth: number;
+  /** null when no automated event ran in the period (no data — never shown as 100%). */
+  pipelineHealth: number | null;
 }

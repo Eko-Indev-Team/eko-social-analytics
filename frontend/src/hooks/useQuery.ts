@@ -26,15 +26,29 @@ export class DemoPreviewError extends Error {
 
 const cache = new Map<string, unknown>();
 const listeners = new Map<string, Set<() => void>>();
+/**
+ * Bumped by `clearQueryCache` (sign-in, sign-out, workspace change). A response to a request started before the bump
+ * belongs to the previous identity or workspace: it is dropped, never cached or shown (P0-4 cache isolation).
+ */
+let generation = 0;
+/** Mounted queries: wiped (and asked again, once) when the cache is cleared, so nothing on screen outlives the identity. */
+const resetters = new Set<() => void>();
 
 export function invalidateQueries(prefix: string) {
   for (const key of [...cache.keys()]) if (key.startsWith(prefix)) cache.delete(key);
   for (const [key, set] of listeners) if (key.startsWith(prefix)) set.forEach((fn) => fn());
 }
 
-/** Test helper. */
+/** Drops every cached result and orphans requests in flight. Called whenever the identity or workspace changes. */
 export function clearQueryCache() {
+  generation += 1;
   cache.clear();
+  resetters.forEach((reset) => reset());
+}
+
+/** Test helper: the current cache generation. */
+export function queryCacheGeneration() {
+  return generation;
 }
 
 export function useQuery<T>(
@@ -50,27 +64,54 @@ export function useQuery<T>(
   const fetcherRef = useRef(fetcher);
   fetcherRef.current = fetcher;
   const requestId = useRef(0);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
-  const run = useCallback(() => {
+  // `again`: the previous answer was dropped because the identity or workspace changed while it was in flight; ask
+  // once more, now for the new identity (never more than once, so a signed-out screen cannot loop).
+  const run = useCallback((again = false) => {
     if (!enabled) return;
     const id = ++requestId.current;
+    const startedIn = generation;
+    const stale = () => {
+      if (startedIn === generation) return false;
+      if (!again && mounted.current && id === requestId.current) run(true);
+      return true;
+    };
     setIsFetching(true);
     setError(undefined);
     fetcherRef
       .current()
       .then((result) => {
-        if (id !== requestId.current) return;
+        if (id !== requestId.current || stale()) return;
         cache.set(key, result);
         setData(result);
       })
       .catch((err: unknown) => {
-        if (id !== requestId.current) return;
+        if (id !== requestId.current || stale()) return;
         setError(err instanceof Error ? err : new Error(String(err)));
       })
       .finally(() => {
-        if (id === requestId.current) setIsFetching(false);
+        if (id === requestId.current) setIsFetching(false); // a re-run took a new id and owns the flag
       });
   }, [key, enabled]);
+
+  useEffect(() => {
+    const reset = () => {
+      setData(undefined);
+      setError(undefined);
+      if (mounted.current) run(true);
+    };
+    resetters.add(reset);
+    return () => {
+      resetters.delete(reset);
+    };
+  }, [run]);
 
   useEffect(() => {
     const cached = cache.get(key) as T | undefined;
@@ -98,6 +139,6 @@ export function useQuery<T>(
     status,
     error: preview === 'error' ? new DemoPreviewError() : error,
     isFetching,
-    refetch: run,
+    refetch: () => run(),
   };
 }

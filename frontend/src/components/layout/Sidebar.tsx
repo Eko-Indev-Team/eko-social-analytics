@@ -1,4 +1,5 @@
 import { NavLink } from 'react-router-dom';
+import { useWorkspaceMode } from '@/features/live/workspaceMode';
 import { asset } from '@/lib/asset';
 import { useAppUi } from '@/app/AppUiContext';
 import { useQuery } from '@/hooks/useQuery';
@@ -57,8 +58,10 @@ export function Sidebar() {
   const t = useT();
   const { openCreateCampaign, mobileNavOpen, setMobileNavOpen } = useAppUi();
   // Badge counts come from the same services as the Comments / Leads screens (demo store or API).
-  const commentSummary = useQuery('comments:summary', commentsService.summary);
-  const leadSummary = useQuery('leads:summary', leadService.summary);
+  // These summaries are sample data, so a live workspace shows no badge rather than a sample count (P0-4).
+  const sampleViews = useWorkspaceMode() !== 'live';
+  const commentSummary = useQuery('comments:summary', commentsService.summary, { enabled: sampleViews });
+  const leadSummary = useQuery('leads:summary', leadService.summary, { enabled: sampleViews });
   const counts: NavCounts = { comments: commentSummary.data?.needsResponse, leads: leadSummary.data?.qualifiedLeads };
   const close = () => setMobileNavOpen(false);
 

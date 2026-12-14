@@ -14,6 +14,8 @@ import { activeCampaigns } from '@/features/dashboard/selectors';
 import { TopContent } from '@/features/dashboard/TopContent';
 import { FacebookPageCard } from '@/features/facebook/FacebookPageCard';
 import { LiveInstagramCard } from '@/features/instagram/LiveInstagramCard';
+import { SeededView } from '@/features/live/SeededView';
+import { useWorkspaceMode } from '@/features/live/workspaceMode';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useT } from '@/i18n/I18nContext';
 import { isDemoMode } from '@/lib/config';
@@ -36,8 +38,11 @@ export default function DashboardPage() {
   const fromUrl = params.get('platform');
   const platform: PlatformFilter = isPlatformFilter(fromUrl) ? fromUrl : 'all';
   const showInstagram = platform !== 'facebook';
+  // The growth chart, AI summary, best posts and audience come from sample data until their real-data version ships:
+  // a live workspace never requests them (P0-4).
+  const sampleViews = useWorkspaceMode() !== 'live';
 
-  const overview = useQuery('accounts:overview', accountService.overview, { enabled: showInstagram });
+  const overview = useQuery('accounts:overview', accountService.overview, { enabled: showInstagram && sampleViews });
   const summary = useQuery(`dashboard:summary:${platform}`, () => dashboardService.summary(platform), { isEmpty: () => false });
   const campaigns = useQuery(platform === 'all' ? 'campaigns:list' : `campaigns:list:${platform}`, () => campaignService.list(platform));
 
@@ -54,7 +59,10 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      <DashboardHeader activeCount={campaigns.data ? activeCampaigns(campaigns.data).length : undefined} healthScore={showInstagram ? overview.data?.aiHealthScore : undefined} />
+      <DashboardHeader
+        activeCount={campaigns.data ? activeCampaigns(campaigns.data).length : undefined}
+        healthScore={showInstagram && sampleViews ? overview.data?.aiHealthScore : undefined}
+      />
 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 -mt-2">
         <PlatformFilterChips value={platform} onChange={setPlatform} ariaLabel={t('Show numbers for')} />
@@ -74,7 +82,8 @@ export default function DashboardPage() {
         {(s) => <PlatformKpis summary={s} platform={platform} />}
       </QueryState>
 
-      {showInstagram && (
+      {showInstagram && !sampleViews && <SeededView view="Growth this month">{null}</SeededView>}
+      {showInstagram && sampleViews && (
         <QueryState
           query={overview}
           loading={<Skeleton className="h-80" />}
@@ -109,7 +118,9 @@ export default function DashboardPage() {
           {(list) => <CampaignPerformanceTable campaigns={list} seeAllTo={platform === 'all' ? '/campaigns' : `/campaigns?platform=${platform}`} />}
         </QueryState>
         {showInstagram ? (
-          <ExecutiveBrief />
+          <SeededView view="AI summary">
+            <ExecutiveBrief />
+          </SeededView>
         ) : (
           <InstagramOnlyNote className="h-full" text={t('The AI summary reads Instagram posts and comments, so it is not shown for Facebook yet.')} />
         )}
@@ -117,8 +128,12 @@ export default function DashboardPage() {
 
       {showInstagram ? (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <TopContent />
-          <AudienceSnapshot />
+          <SeededView view="Best posts" className="lg:col-span-2">
+            <TopContent />
+          </SeededView>
+          <SeededView view="Your audience">
+            <AudienceSnapshot />
+          </SeededView>
         </div>
       ) : (
         <InstagramOnlyNote text={t('Best posts and the audience breakdown come from Instagram only. Facebook Page posts are on the Facebook Page screens.')} />
