@@ -80,6 +80,14 @@ export function ActivityDetailModal({ entry, actor, onClose }: { entry: Activity
           <Meta label={t('Source')}>
             <span className="font-mono text-[0.6875rem] text-text-secondary font-normal">{entry.origin}</span>
           </Meta>
+          {(entry.ipAddress || entry.userAgent || entry.requestId) && (
+            <Meta label={t('Request')}>
+              <span className="font-mono text-[0.6875rem] text-text-secondary font-normal break-all" data-testid="activity-request">
+                {[entry.ipAddress, entry.requestId && `#${entry.requestId}`].filter(Boolean).join(' · ')}
+                {entry.userAgent && <span className="block text-text-tertiary">{entry.userAgent}</span>}
+              </span>
+            </Meta>
+          )}
         </div>
 
         <div>

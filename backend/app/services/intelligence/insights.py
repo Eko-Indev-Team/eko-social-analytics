@@ -94,7 +94,7 @@ def generate_insights(db: Session, settings: Settings, gateway: AIGateway, *, wo
 
     progress("model", 30)
     gen = gateway.generate(
-        task="insights", prompt_version=INSIGHTS_PROMPT_VERSION, schema=InsightBatch, job_id=job_id,
+        task="insights", prompt_version=INSIGHTS_PROMPT_VERSION, schema=InsightBatch, job_id=job_id, data_class="business",  # aggregates only
         system=INSIGHTS_SYSTEM.format(max_insights=settings.ai_max_insights_per_run),
         user=f"Period analysed: {start}..{end} (previous period for comparisons: {report.previous_start}..{report.previous_end}).\n"
              f"Data sources: {', '.join(report.sources)}.\n" + data_block("EVIDENCE", _evidence_payload(report)),

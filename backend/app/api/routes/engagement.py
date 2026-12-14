@@ -210,11 +210,14 @@ ActivityCategory = Literal["data_sync", "campaigns", "content", "ai", "reports",
 ActivityOutcome = Literal["success", "in_progress", "warning", "failed", "resolved"]
 
 
-@activity.get("", response_model=list[s.ActivityEntryOut], summary="Audit trail, newest first")
-def list_activity(db: DB, category: ActivityCategory | None = None, outcome: ActivityOutcome | None = None,
+@activity.get("", response_model=list[s.ActivityEntryOut],
+              summary="Audit trail, newest first (client IP and user agent only for members who manage the team)")
+def list_activity(db: DB, ctx: Ctx, category: ActivityCategory | None = None, outcome: ActivityOutcome | None = None,
                   actor_id: str | None = Query(default=None, alias="actorId", max_length=80),
                   limit: int | None = Query(default=None, ge=1, le=1000), offset: int = Query(default=0, ge=0)):
-    return svc.list_activity(db, category=category, outcome=outcome, actor_id=actor_id, limit=limit, offset=offset)
+    # A member's IP address and device are personal data: only Owners and Admins (team:manage) see them.
+    return svc.list_activity(db, category=category, outcome=outcome, actor_id=actor_id, limit=limit, offset=offset,
+                             include_client_details=ctx.can("team:manage"))
 
 
 @activity.get("/actors", response_model=list[s.ActivityActorOut])
@@ -248,7 +251,7 @@ def notification_triggers(db: DB):
     return svc.notification_trigger_meta(db)
 
 
-@settings.get("/me/session", response_model=JsonDoc, summary="Demo session details (there is no real authentication yet)")
+@settings.get("/me/session", response_model=JsonDoc, summary="This sign-in session: device, IP address, sign-in time and expiry")
 def session_info(db: DB):
     return svc.settings_session(db)
 

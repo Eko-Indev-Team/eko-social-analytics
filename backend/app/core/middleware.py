@@ -2,7 +2,9 @@
 
 * ``RequestContextMiddleware`` — assigns/propagates ``X-Request-ID`` (accepts a safe incoming value, else generates
   one), exposes it on the response and logs one structured line per request (method, path without query string,
-  status, duration). Query strings are never logged.
+  status, duration). Query strings are never logged. It also sets the audit request context (client IP, user agent,
+  request id; ``app/core/request_context.py``). After the response, it stores the real HTTP status on the audit rows
+  the request wrote.
 * ``BodySizeLimitMiddleware`` — rejects request bodies over ``MAX_REQUEST_BYTES`` with 413, both when
   ``Content-Length`` is declared and when a chunked body grows past the limit.
 * ``SecurityHeadersMiddleware`` — conservative headers for a JSON API: no sniffing, no framing, no referrer,
@@ -12,15 +14,20 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import re
 import secrets
 import time
+from http import HTTPStatus
 
+import anyio
+from sqlalchemy import text
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .logging import request_id_var
+from .request_context import PENDING_RESPONSE, AuditRequestContext, audit_context_var
 
 logger = logging.getLogger("nadia.request")
 _SAFE_ID = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
@@ -34,9 +41,12 @@ class RequestContextMiddleware:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        incoming = dict(scope.get("headers") or []).get(b"x-request-id", b"").decode("latin-1")
+        headers_map = dict(scope.get("headers") or [])
+        incoming = headers_map.get(b"x-request-id", b"").decode("latin-1")
         request_id = incoming if _SAFE_ID.match(incoming) else secrets.token_hex(8)
         token = request_id_var.set(request_id)
+        audit_ctx = _audit_context(scope, headers_map, request_id)
+        audit_token = audit_context_var.set(audit_ctx)
         started = time.perf_counter()
         status_holder = {"status": 500}
 
@@ -57,7 +67,65 @@ class RequestContextMiddleware:
                 level = logging.WARNING if status_holder["status"] >= 500 else logging.INFO
                 logger.log(level, "%s %s %s %sms", scope.get("method"), path, status_holder["status"], duration,
                            extra={"method": scope.get("method"), "path": path, "status": status_holder["status"], "duration_ms": duration})
+            if audit_ctx.event_ids:
+                await _finalize_audit_status(scope, list(audit_ctx.event_ids), status_holder["status"])
+            audit_context_var.reset(audit_token)
             request_id_var.reset(token)
+
+
+_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f-\x9f]+")
+
+
+def _client_ip(scope: Scope) -> str | None:
+    """The TCP peer address. Behind the reverse proxy, uvicorn ``--proxy-headers`` replaces it with the client address
+    from ``X-Forwarded-For``; the proxy (frontend/deploy/nginx.conf) *overwrites* that header with the address it
+    sees, so a client cannot inject its own value. Anything that is not an IP address is not stored."""
+    client = scope.get("client")
+    host = str(client[0]).strip() if client and client[0] else ""
+    try:
+        return str(ipaddress.ip_address(host))
+    except ValueError:
+        return None
+
+
+def _clean_user_agent(raw: bytes) -> str | None:
+    """Untrusted header text: control characters (newlines, escapes) become one space; length is bounded."""
+    text_value = _CONTROL_CHARS.sub(" ", raw.decode("latin-1")).strip()
+    return text_value[:300] or None
+
+
+def _audit_context(scope: Scope, headers: dict[bytes, bytes], request_id: str) -> AuditRequestContext:
+    app = scope.get("app")
+    settings = getattr(getattr(app, "state", None), "settings", None)
+    return AuditRequestContext(ip_address=_client_ip(scope), user_agent=_clean_user_agent(headers.get(b"user-agent", b"")),
+                               request_id=request_id, app_env=getattr(settings, "app_env", None))
+
+
+async def _finalize_audit_status(scope: Scope, event_ids: list[str], status: int) -> None:
+    """Store the real HTTP status on the audit rows this request wrote. Rows of a rolled-back transaction do not
+    exist, so they are simply not updated. A failure here never affects the response, which was already sent."""
+    app = scope.get("app")
+    factory = getattr(getattr(app, "state", None), "session_factory", None)
+    if factory is None:
+        return
+    try:
+        phrase = HTTPStatus(status).phrase
+    except ValueError:
+        phrase = ""
+    label = f"{status} {phrase}".strip()
+
+    def _update() -> None:
+        with factory() as session:
+            session.execute(
+                text("UPDATE activity_events SET response_status = :label WHERE id = ANY(:ids) AND response_status = :pending"),
+                {"label": label, "ids": event_ids, "pending": PENDING_RESPONSE},
+            )
+            session.commit()
+
+    try:
+        await anyio.to_thread.run_sync(_update)
+    except Exception:  # noqa: BLE001 - the audit row keeps "Pending response"; never break the request pipeline
+        logger.warning("could not store the response status on %d audit row(s)", len(event_ids), exc_info=True)
 
 
 # Raw picture uploads (PUT with a binary body) may be larger than MAX_REQUEST_BYTES; their handlers enforce their own

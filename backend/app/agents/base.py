@@ -91,7 +91,7 @@ class Agent:
     default_autonomy: ClassVar[int] = 1
     default_enabled: ClassVar[bool] = False
     default_settings: ClassVar[dict[str, Any]] = {}
-    # Phase 0 only builds ops_watchdog; the others are listed but cannot be enabled until implemented.
+    # An agent class that is listed but not built yet keeps False: it cannot be enabled until implemented.
     implemented: ClassVar[bool] = False
     trigger_label: ClassVar[str] = ""
     prompt_version: ClassVar[str | None] = None

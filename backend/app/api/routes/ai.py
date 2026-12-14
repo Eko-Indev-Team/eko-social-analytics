@@ -19,6 +19,7 @@ from datetime import date
 from fastapi import APIRouter, Path, Query, Request
 from sqlalchemy import select
 
+from app.ai.privacy import customer_data_allowed
 from app.ai.service import usage_this_period
 from app.api.deps import DB, Ctx, commit, require
 from app.models import AIJob
@@ -86,6 +87,7 @@ def ai_status(request: Request, db: DB, ctx: Ctx):
                 "commentBatchSize": st.ai_comment_batch_size, "commentsPerJob": st.ai_comment_job_limit, "maxPeriodDays": st.ai_analysis_max_days},
         limits_note="Limits are enforced by NADIA on provider-reported token usage before each request; they are not a provider-side spending cap.",
         scheduled_insights=st.ai_enabled and st.ai_scheduled_insights_enabled,
+        customer_data_allowed=st.ai_enabled and customer_data_allowed(st),
     )
 
 

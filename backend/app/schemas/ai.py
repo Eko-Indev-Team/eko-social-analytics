@@ -23,6 +23,8 @@ class AIStatusOut(ApiModel):
     limits: dict[str, Any]
     limits_note: str
     scheduled_insights: bool
+    # Customer comments, messages and lead data may reach the provider (only with Eko's explicit approval).
+    customer_data_allowed: bool = False
 
 
 class AIJobOut(ApiModel):

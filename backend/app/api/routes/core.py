@@ -38,7 +38,7 @@ meta = APIRouter(prefix="/meta", tags=["instagram accounts"])
 
 
 # --- workspace ------------------------------------------------------------------------------
-@workspace.get("/workspace", response_model=s.WorkspaceOut, summary="Current workspace (demo session)")
+@workspace.get("/workspace", response_model=s.WorkspaceOut, summary="The signed-in member's current workspace")
 def get_workspace(db: DB):
     return svc.workspace_out(db)
 
@@ -48,7 +48,7 @@ def list_members(db: DB):
     return svc.list_members(db)
 
 
-@workspace.get("/me", response_model=s.TeamMemberOut, summary="Demo session user (no authentication in this phase)")
+@workspace.get("/me", response_model=s.TeamMemberOut, summary="The signed-in workspace member")
 def me(db: DB):
     return svc.current_member(db)
 
@@ -197,7 +197,7 @@ def create_lead(db: DB, body: LeadCreateIn, response: Response, _perm=require("w
            summary="Instagram and Meta lead-form leads in one list, with per-platform counts (ad-lead names need ads:leads)")
 def unified_leads(db: DB, ctx: Ctx, platform: Literal["all", "facebook", "instagram"] = "all", q: str | None = Search(),
                   status_: LeadStatus | None = Query(default=None, alias="status"),
-                  qualification: Literal["qualified", "sbi_strong", "esaf_strong", "esaf_pitch", "needs_info", "not_qualified"] | None = None,
+                  qualification: Literal["qualified", "sbi_strong", "esaf_strong", "esaf_pitch", "needs_info", "not_qualified", "unchecked"] | None = None,
                   page: int = Query(default=1, ge=1, le=10_000), page_size: int = Query(default=50, alias="pageSize", ge=1, le=200)):
     return uni.unified_leads(db, ctx, platform=platform, q=q, status=status_, qualification=qualification, page=page, page_size=page_size)
 

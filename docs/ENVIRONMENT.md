@@ -1,7 +1,7 @@
 # Environment variable reference
 
 Generated from `backend/app/core/config.py` (2026-10-11). Variables are case-insensitive. **Secret** = server-side only, never commit or log.
-Production startup refuses unsafe values (see docs/OPERATIONS.md). Compose-only variables: `POSTGRES_USER/PASSWORD/DB`, `REDIS_PASSWORD`, `WEB_PORT`, `WEB_BIND`, `BACKEND_IMAGE`, `WEB_IMAGE`, `WEB_CONCURRENCY`, `FORWARDED_ALLOW_IPS`.
+Production startup refuses unsafe values (see docs/OPERATIONS.md). Compose-only variables: `POSTGRES_USER/PASSWORD/DB`, `REDIS_PASSWORD`, `WEB_PORT`, `WEB_BIND`, `BACKEND_IMAGE`, `WEB_IMAGE`, `WEB_CONCURRENCY`, `FORWARDED_ALLOW_IPS`, `TRUSTED_PROXY_CIDRS` (addresses of the outer reverse proxy whose `X-Forwarded-For` nginx trusts; empty = none, see docs/OPERATIONS.md "Client IP behind the outer proxy").
 
 Frontend build-time variables: `VITE_DATA_SOURCE` (`demo` | `api`) and `VITE_API_BASE_URL` (`/api/v1` in the Docker image). Neither is secret.
 
@@ -117,4 +117,5 @@ Frontend build-time variables: `VITE_DATA_SOURCE` (`demo` | `api`) and `VITE_API
 | `AI_MAX_INSIGHTS_PER_RUN` | `6` |  |
 | `AI_ANALYSIS_MAX_DAYS` | `366` |  |
 | `AI_SCHEDULED_INSIGHTS_ENABLED` | `False` |  |
+| `AI_CUSTOMER_DATA_APPROVED` | `False` | Customer comments, messages and lead data reach an external AI provider only when Eko has approved it. Text is always PII-masked (`app/ai/privacy.py`). No provider is exempt, a localhost endpoint included. |
 

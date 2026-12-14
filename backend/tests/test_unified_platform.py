@@ -373,6 +373,19 @@ def test_unified_leads_counts_masking_and_filters(client, viewer_client, ad_lead
     assert client.get(api("/leads/unified?pageSize=500")).status_code == 422
 
 
+def test_unified_leads_unchecked_filter_returns_only_unassessed_leads(client, ad_leads):
+    """P0-8: the Leads page's "Not checked" filter sends qualification=unchecked; it used to be rejected with 422."""
+    body = client.get(api("/leads/unified?pageSize=200")).json()
+    expected = {i["id"] for i in body["items"] if not i["qualificationStatus"]}
+    response = client.get(api("/leads/unified?qualification=unchecked&pageSize=200"))
+    assert response.status_code == 200
+    unchecked = response.json()
+    assert {i["id"] for i in unchecked["items"]} == expected and unchecked["total"] == len(expected)
+    assert all(not i["qualificationStatus"] for i in unchecked["items"])
+    assert expected and len(expected) < body["total"]  # the fixture has both assessed and unassessed leads
+    assert client.get(api("/leads/unified?qualification=bogus")).status_code == 422
+
+
 def test_unified_ad_lead_links_to_its_nadia_campaign(client, ad_leads, connection):
     with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
         bind_workspace(s, DEV_WORKSPACE)

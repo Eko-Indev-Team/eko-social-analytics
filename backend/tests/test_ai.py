@@ -25,7 +25,9 @@ from app.services.intelligence.jobs import execute_ai_job
 from .conftest import DEV_WORKSPACE, UNREACHABLE_DB, api, make_settings, sign_in
 
 pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
-AI = dict(ai_provider="anthropic", ai_model="test-model-1", ai_api_key="test-ai-key-not-real", ai_retry_backoff_seconds=0)
+# Synthetic test data only, so external processing of "customer" text is approved here (AI_CUSTOMER_DATA_APPROVED).
+AI = dict(ai_provider="anthropic", ai_model="test-model-1", ai_api_key="test-ai-key-not-real", ai_retry_backoff_seconds=0,
+          ai_customer_data_approved=True)
 
 
 class FakeProvider:
@@ -271,6 +273,110 @@ def test_gateway_does_not_retry_auth_errors_and_gives_up_on_persistent_garbage(o
             AIGateway(owner.app.state.settings, db, DEV_WORKSPACE, provider=garbage, sleep=lambda _s: None).generate(
                 task="t", prompt_version="v", system="s", user="u", schema=InsightBatch)
         assert len(garbage.calls) == 3  # 1 + AI_MAX_RETRIES (2)
+
+
+PII_TEXT = "Call 9876543210 or +91 98765 43210, mail asha@example.com, aadhaar 2345 6789 0123, ping @asha.k_99"
+
+
+def _pii_left(sent: str) -> list[str]:
+    return [p for p in ("9876543210", "98765 43210", "asha@example.com", "2345 6789 0123", "asha.k_99") if p in sent]
+
+
+def test_gateway_masks_pii_for_every_data_class(owner):
+    """X-1: masking is central (AIGateway.generate), so no task can send phones, e-mails or ID numbers to a provider."""
+    with owner.app.state.session_factory() as db:
+        provider = FakeProvider([{"insights": [], "insufficient_data_note": None}] * 2)
+        gw = AIGateway(owner.app.state.settings, db, DEV_WORKSPACE, provider=provider, sleep=lambda _s: None)
+        gw.generate(task="t", prompt_version="v", system="s", user=PII_TEXT, schema=InsightBatch, data_class="customer")
+        gw.generate(task="t", prompt_version="v", system="s", user=PII_TEXT, schema=InsightBatch, data_class="business")
+    customer, business = provider.calls[0]["user"], provider.calls[1]["user"]
+    assert _pii_left(customer) == [] and "[phone]" in customer and "[email]" in customer and "[handle]" in customer
+    # Business data (aggregates, own briefs) keeps @handles such as the brand's own account, but never phones or e-mails.
+    assert _pii_left(business) == ["asha.k_99"] and "[email]" in business
+
+
+def test_customer_data_is_refused_without_approval_before_any_provider_call(ai_client):
+    """D-2: real customer comments, messages and lead data stay inside NADIA until Eko approves external processing."""
+    from app.ai.errors import AIProcessingNotApprovedError
+
+    blocked = ai_client(ai_customer_data_approved=False)
+    with blocked.app.state.session_factory() as db:
+        provider = FakeProvider([{"insights": [], "insufficient_data_note": None}])
+        gw = AIGateway(blocked.app.state.settings, db, DEV_WORKSPACE, provider=provider, sleep=lambda _s: None)
+        with pytest.raises(AIProcessingNotApprovedError):
+            gw.generate(task="t", prompt_version="v", system="s", user="a comment", schema=InsightBatch)  # default class: customer
+        assert provider.calls == []
+        gw.generate(task="t", prompt_version="v", system="s", user="aggregates", schema=InsightBatch, data_class="business")
+        assert len(provider.calls) == 1
+    assert blocked.get(api("/ai/status")).json()["customerDataAllowed"] is False
+    refused = blocked.post(api("/ai/comments/classify"), json={"source": "workspace"})
+    assert refused.status_code == 503 and refused.json()["error"]["code"] == "ai_customer_data_not_approved"
+    assert "AI_CUSTOMER_DATA_APPROVED" in refused.json()["error"]["message"]
+    assert blocked.post(api("/insights/regenerate")).status_code == 202  # aggregates only: still allowed
+
+
+@pytest.mark.parametrize("base_url", [
+    "http://localhost:11434/v1", "http://127.0.0.1:8080/v1", "https://localhost/v1",
+    "http://localhost.attacker.example/v1", "http://localhost@attacker.example/v1", "http://127.0.0.1.nip.io/v1",
+])
+def test_a_local_looking_endpoint_is_not_exempt_from_customer_data_approval(base_url):
+    """A localhost URL may be a proxy that forwards to an external provider: only Eko's explicit approval counts."""
+    from app.ai.errors import AIProcessingNotApprovedError
+    from app.ai.privacy import customer_data_allowed, prepare_user_text
+
+    local = _settings(ai_provider="openai_compatible", ai_base_url=base_url, ai_customer_data_approved=False)
+    assert not customer_data_allowed(local)
+    with pytest.raises(AIProcessingNotApprovedError):
+        prepare_user_text(local, "Call me on 9876543210", data_class="customer")
+    approved = _settings(ai_provider="openai_compatible", ai_base_url=base_url, ai_customer_data_approved=True)
+    assert customer_data_allowed(approved)
+    assert "9876543210" not in prepare_user_text(approved, "Call me on 9876543210", data_class="customer")  # still masked
+
+
+def test_customer_data_approval_is_off_by_default_for_every_provider():
+    from app.ai.privacy import customer_data_allowed
+    from app.core.config import Settings
+
+    assert Settings.model_fields["ai_customer_data_approved"].default is False
+    assert not customer_data_allowed(_settings(ai_customer_data_approved=False))  # anthropic is external
+    assert customer_data_allowed(_settings())  # explicitly approved in this test module
+
+
+def test_every_gateway_call_states_its_data_class_and_only_aggregates_or_briefs_say_business():
+    """Customer data must not slip through as 'business'. Each AIGateway.generate call in app/ names its class; the only
+    'business' calls are the aggregate-only insights and the workspace's own ad brief."""
+    import ast
+    import pathlib
+
+    root = pathlib.Path(__file__).resolve().parent.parent / "app"
+    found: dict[str, list[str]] = {}
+    for path in root.rglob("*.py"):
+        rel = str(path.relative_to(root)).replace("\\", "/")
+        if rel.startswith("ai/"):
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "generate" and \
+                    any(k.arg == "prompt_version" for k in node.keywords):
+                kw = {k.arg: k.value for k in node.keywords}
+                assert "data_class" in kw, f"{rel}:{node.lineno} must pass data_class explicitly"
+                assert isinstance(kw["data_class"], ast.Constant), f"{rel}:{node.lineno} data_class must be a literal"
+                found.setdefault(kw["data_class"].value, []).append(rel)
+    assert sorted(found.get("business", [])) == ["services/ads/studio/adcopy.py", "services/intelligence/insights.py"]
+    assert sorted(found.get("customer", [])) == ["services/intelligence/comments.py", "services/intelligence/leads.py"]
+    assert set(found) <= {"business", "customer"}
+
+
+def test_only_the_privacy_gated_entry_points_call_a_provider():
+    """Every model call must pass app.ai.privacy: only AIGateway and AgentAI may call complete_structured."""
+    import pathlib
+    import re
+
+    root = pathlib.Path(__file__).resolve().parent.parent / "app"
+    callers = sorted(str(p.relative_to(root)).replace("\\", "/") for p in root.rglob("*.py")
+                     if re.search(r"\.complete_structured\(", p.read_text(encoding="utf-8")))
+    assert callers == ["ai/agent_ai.py", "ai/service.py"]
+    for name in callers:
+        assert "prepare_user_text(" in (root / name).read_text(encoding="utf-8")
 
 
 def test_budget_is_enforced_before_calling_the_provider(ai_client, connection):
