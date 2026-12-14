@@ -95,7 +95,7 @@ class CallbackResult:
 CALLBACK_REASONS = {
     "connected", "access_denied", "authorization_failed", "invalid_state", "state_expired", "state_used",
     "session_mismatch", "forbidden", "invalid_callback", "exchange_failed", "permission_missing",
-    "not_professional", "account_mismatch", "rate_limited", "provider_unavailable", "integration_disabled", "no_instagram_account",
+    "not_professional", "account_mismatch", "rate_limited", "provider_unavailable", "integration_disabled", "no_instagram_account", "superseded",
 }
 
 
@@ -114,7 +114,7 @@ def complete_callback(db: Session, settings: Settings, client_factory, cipher_fa
                InstagramOAuthState.id.startswith(STATE_PREFIX, autoescape=True))
         .values(consumed_at=now)
         .returning(InstagramOAuthState.workspace_id, InstagramOAuthState.user_id, InstagramOAuthState.member_id,
-                   InstagramOAuthState.session_id, InstagramOAuthState.expires_at)
+                   InstagramOAuthState.session_id, InstagramOAuthState.expires_at, InstagramOAuthState.created_at)
         .execution_options(synchronize_session=False)
     ).first()
     db.commit()
@@ -124,7 +124,7 @@ def complete_callback(db: Session, settings: Settings, client_factory, cipher_fa
             InstagramOAuthState.id.startswith(STATE_PREFIX, autoescape=True),
         ))
         return CallbackResult("state_used" if used else "invalid_state")
-    workspace_id, user_id, member_id, session_id, expires_at = row
+    workspace_id, user_id, member_id, session_id, expires_at, attempt_at = row
     if expires_at <= now:
         return CallbackResult("state_expired")
 
@@ -151,7 +151,7 @@ def complete_callback(db: Session, settings: Settings, client_factory, cipher_fa
     try:
         if client.unified:
             return _complete_unified(db, client, cipher_factory, workspace_id=workspace_id, member_id=member_id, now=now, code=code,
-                                     config_id=settings.instagram_config_id)
+                                     config_id=settings.instagram_config_id, attempt_at=attempt_at)
         short = client.exchange_code(code)
         if "instagram_business_basic" not in short.permissions:
             return CallbackResult("permission_missing")
@@ -177,7 +177,10 @@ def complete_callback(db: Session, settings: Settings, client_factory, cipher_fa
     expires = now + timedelta(seconds=long.expires_in) if long.expires_in else None
     connection = _save_connection(db, cipher_factory(), workspace_id=workspace_id, member_id=member_id, now=now, ig_user_id=ig_user_id,
                                   profile=profile, scoped_id=scoped_id or None, scopes=short.permissions, token=long.access_token,
-                                  expires=expires, via="Instagram Login", provenance=Provenance("instagram_login"))
+                                  expires=expires, via="Instagram Login", provenance=Provenance("instagram_login"), attempt_at=attempt_at)
+    if connection is None:
+        db.rollback()
+        return CallbackResult("superseded")  # a newer authorization of this account finished first: nothing was replaced
     db.commit()
     return CallbackResult("connected", connection.id)
 
@@ -187,7 +190,7 @@ def _provider_failure(exc: ProviderError) -> CallbackResult:
 
 
 def _complete_unified(db: Session, client: InstagramClient, cipher_factory, *, workspace_id: str, member_id: str, now: datetime,
-                      code: str, config_id: str | None = None) -> CallbackResult:
+                      code: str, config_id: str | None = None, attempt_at: datetime | None = None) -> CallbackResult:
     """Unified login: one Business Integration System User token covers every Instagram account the client picked;
     each becomes (or updates) its own connection holding an encrypted copy of that token."""
     try:
@@ -231,10 +234,11 @@ def _complete_unified(db: Session, client: InstagramClient, cipher_factory, *, w
         connection = _save_connection(db, cipher, workspace_id=workspace_id, member_id=member_id, now=now, ig_user_id=ig_user_id,
                                       profile=profile, scoped_id=None, scopes=info.scopes, token=token, expires=expires,
                                       via="Meta Unified login", provenance=Provenance(
-                                          "unified", config_id, client_business_id, info.user_id))
+                                          "unified", config_id, client_business_id, info.user_id), attempt_at=attempt_at)
         first = first or connection
     db.commit()
-    assert first is not None
+    if first is None:
+        return CallbackResult("superseded")  # every account was re-authorized by a newer attempt meanwhile
     return CallbackResult("connected", first.id)
 
 
@@ -249,9 +253,15 @@ class Provenance:
 
 def _save_connection(db: Session, cipher: TokenCipher, *, workspace_id: str, member_id: str, now: datetime, ig_user_id: str,
                      profile: dict, scoped_id: str | None, scopes: list[str], token: str, expires: datetime | None,
-                     via: str, provenance: Provenance) -> InstagramConnection:
-    connection = db.scalar(select(InstagramConnection).where(InstagramConnection.ig_user_id == ig_user_id))
+                     via: str, provenance: Provenance, attempt_at: datetime | None = None) -> InstagramConnection | None:
+    """Store a new grant. Returns None (nothing changed) when a newer OAuth attempt already stored this account's
+    credential: an older attempt finishing later never overwrites it (X-5)."""
+    connection = db.scalar(select(InstagramConnection).where(InstagramConnection.ig_user_id == ig_user_id).with_for_update())
     reconnect = connection is not None
+    attempt_at = attempt_at or now
+    if (connection is not None and connection.status != IgConnectionStatus.disconnected
+            and connection.credential_attempt_at is not None and connection.credential_attempt_at > attempt_at):
+        return None
     if connection is None:
         connection = InstagramConnection(id=f"igc_{secrets.token_hex(8)}", workspace_id=workspace_id, ig_user_id=ig_user_id,
                                          connected_at=now, granted_scopes=[], status=IgConnectionStatus.connected, username="")
@@ -271,6 +281,7 @@ def _save_connection(db: Session, cipher: TokenCipher, *, workspace_id: str, mem
         # A new grant may cover different assets: the subscription must be confirmed again with the new credential.
         connection.webhook_status = "resubscribe_required"
     store_token(db, cipher, connection, token, issued_at=now, expires_at=expires)
+    connection.credential_attempt_at = attempt_at
     db.flush()
     record_activity(
         db, workspace_id=workspace_id, category="data_sync", kind="Integration", kind_icon="link", kind_tone="neutral",

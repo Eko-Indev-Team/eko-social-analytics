@@ -21,6 +21,7 @@ import secrets
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
+from app.services.demo_policy import DemoWorkspaceRefused
 from app.agents import events as agent_events
 from app.core.errors import ConflictError
 from app.core.tenancy import bind_workspace
@@ -44,6 +45,8 @@ def _request_sync(ctx: Context, connection: InstagramConnection) -> str:
         return "sync_on_schedule"
     try:
         result = ig_jobs.enqueue(ctx.db, ctx.settings, connection, trigger="webhook", member_id=None)
+    except DemoWorkspaceRefused:
+        return "demo_workspace"  # recorded; no Meta call for a demonstration workspace
     except ConflictError:
         return "connection_needs_reauth"
     ctx.db.flush()

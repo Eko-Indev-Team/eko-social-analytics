@@ -99,6 +99,26 @@ link an owner with `docker compose exec api python -m scripts.create_owner --ema
      - E-mails that were still queued are closed as `failed` (`rolled_back`) and never sent late.
      - Shared rows in the new `security`/`system` categories become `account`. This is the only lossy change.
      - If the rollback becomes permanent, keep the backup and then drop the three holding tables explicitly: they contain private notification text.
+   - **Credential lifecycle (`a7c3e9d1f5b2`, P1-20 / X-5 / SYNC-1).** Additive; existing connections keep their encrypted tokens and need no reconnect. **The downgrade refuses to run while any Ad Studio draft is `unresolved`** (Meta never confirmed a write, so the change may have been applied and the ad may be running): it raises before changing anything. Follow "Rolling back past the credential lifecycle migration" below. Otherwise the downgrade drops `facebook_sync_jobs` (queued Facebook syncs are forgotten; the old release's scheduler queues Page syncs again), `credential_health` (re-checked after the next upgrade) and the credential generation / attempt columns; notification tables and the `f3b8d1a6c2e4` holding tables are untouched.
+
+### Rolling back past the credential lifecycle migration
+
+`alembic downgrade` below `a7c3e9d1f5b2` stops with `UnresolvedAdOperations` and lists the drafts while any Ad Studio draft has status `unresolved`. The older release cannot represent an unknown Meta outcome: it would show it as an ordinary failure or as a finished, activatable draft. NADIA never resends, pauses or activates such a draft by itself, and this procedure doesn't either.
+
+1. **Stay on the current release** and take a backup (`deploy/backup.sh`).
+2. List the drafts: `SELECT id, workspace_id, status, meta_ids, result->'unresolved' FROM ads_studio_drafts WHERE status = 'unresolved';`
+3. For each draft, **a person checks Meta Ads Manager** (the campaign / ad set / ad named in `meta_ids`, or the ad account's recent objects) and decides what actually exists and whether it is paused or running. If something is running and should not be, pause it in Ads Manager: NADIA makes no Meta call here.
+4. Record the verified outcome, keeping the evidence (`result.unresolved` stays; the person's statement is added). `<status>` is `built` (objects exist and are paused), `active` (the ad is running) or `failed` (nothing was created):
+   ```sql
+   UPDATE ads_studio_drafts
+      SET status = '<status>',
+          result = result || jsonb_build_object('manual_resolution', jsonb_build_object(
+                     'outcome', '<status>', 'verified_in', 'Meta Ads Manager', 'verified_by', '<operator>',
+                     'verified_at', now()::text, 'statement', '<what was seen>'))
+    WHERE id = '<draft id>' AND status = 'unresolved';
+   ```
+   This records what a person saw; it is not a confirmation from Meta. The full reconciliation journal (lookups by idempotency token, "resolved by person" in the interface) is task P0-2.
+5. Retry the downgrade. A draft resolved as `built` can only be activated by an Owner or Admin who confirms the daily budget, as before: nothing is activated automatically.
 
 ## Backups and restore
 
@@ -187,6 +207,8 @@ forged value, the outer proxy forwards client headers without appending, or a ca
   - Run exactly **one** `beat`. A second one would only cause redundant ticks, because scheduling is protected by an advisory lock and a unique index.
 - **Schedule:** periodic syncs every `INSTAGRAM_SYNC_INTERVAL_MINUTES` (default 360). Maintenance runs every 60 s: lease recovery, re-sending lost or due jobs, and housekeeping of expired sessions, OAuth states and the AI cache.
 - **Stuck jobs:** a job cannot stay `running` past its lease (15 min for sync, 10 min for AI). Look at `/api/v1/ops/status` and the job's `errorCategory`.
+- **Facebook Page syncs (SYNC-1)** are durable jobs (`facebook_sync_jobs`) like Instagram's: one active job per Page (the per-Page button, Sync all, the hourly scheduler, webhooks and the post-connect sync reuse it), retries with backoff, lease recovery, and a fencing token so a lost worker can never write. A job whose Page was disconnected or re-authorized before it ran ends `cancelled` / `stale` without calling Meta, and results fetched with a credential that changed meanwhile are discarded. A sync holds the Page row lock while it runs (CL-1): a member's disconnect of that Page waits at most 10 s, then answers `409 connection_busy` with nothing changed ("try again in a minute"); reconnects, Meta's signed callbacks and credential checks wait for the sync to end (bounded by the HTTP timeouts and Celery's 30-minute task limit). A disconnect never undoes anything Meta already accepted.
+- **Credential revalidation (P1-20):** `nadia.credentials.check` every `CREDENTIAL_CHECK_TICK_MINUTES`. Results are in `credential_health` (no tokens) and on each connection in the interface. A confirmed invalid or revoked credential marks the connection for reconnection and notifies Owners/Admins once per credential; an expiring one notifies once per expiry date.
 
 ## Secrets and rotation
 

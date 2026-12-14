@@ -32,7 +32,9 @@ from app.services.instagram.crypto import TokenCipher, TokenDecryptError
 
 from .conftest import DEV_WORKSPACE, UNREACHABLE_DB, api, make_settings, sign_in
 
-pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
+# Real Meta synchronization only happens in live workspaces (demo_policy): these tests run in a live dev workspace
+# that holds the seeded data as its own (live) data.
+pytestmark = [pytest.mark.filterwarnings("ignore::DeprecationWarning"), pytest.mark.usefixtures("live_dev_workspace_with_data")]
 
 APP_SECRET = "test-instagram-app-secret-0001"
 SHORT = "SHORT-LIVED-TEST-TOKEN-aaaa"

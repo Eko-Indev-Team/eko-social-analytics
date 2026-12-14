@@ -9,6 +9,7 @@ import { useToast } from '@/components/ui/Toast';
 import { invalidateQueries, useQuery } from '@/hooks/useQuery';
 import { useT } from '@/i18n/I18nContext';
 import { formatNumber } from '@/lib/format';
+import { CredentialHealthLine } from '@/features/connections/CredentialHealthLine';
 import { instagramService } from '@/services/instagram';
 import type { InstagramConnection, IntegrationStatus } from '@/types/instagram';
 import { callbackReasons, connectionUiState, daysUntil, liveStateMeta, type LiveUiState } from './liveMeta';
@@ -93,6 +94,7 @@ function LiveAccountRow({ c, actions, canManage }: { c: InstagramConnection; act
             <span>{t('Posts: {count}', { count: c.mediaCount === null ? t('not returned') : formatNumber(c.mediaCount) })}</span>
             {expiresIn !== null && <span className={expiresIn < 7 ? 'text-error font-medium' : undefined}>{t('Login expires in {days} days', { days: Math.max(expiresIn, 0) })}</span>}
           </div>
+          <CredentialHealthLine health={c.credentialHealth} />
           <div className="mt-1.5 max-w-xl"><SyncSummary sync={sync} /></div>
           {c.lastErrorMessage && !sync.active && <p className="text-[0.75rem] text-error mt-1">{c.lastErrorMessage}</p>}
         </div>

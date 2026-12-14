@@ -60,6 +60,8 @@ MESSAGES = {
     "empty_pull": "Meta returned no ads. The data already stored was kept.",
     "worker_lost": "The worker stopped while syncing. The data already stored was kept.",
     "internal_error": "An internal error interrupted the sync. The data already stored was kept.",
+    "demo_workspace": "The demonstration workspace is never synced with Meta; nothing was fetched.",
+    "credential_changed": "The Facebook connection changed after this sync was queued; nothing was fetched with the old credential.",
 }
 
 
@@ -112,6 +114,22 @@ def credentials(db: Session, settings: Settings, workspace_id: str, *, lock: boo
                                        "meta_ads_publish_account_id": None, "meta_ads_page_id": None})
 
 
+class DemoRun(Exception):
+    """The run belongs to a demonstration workspace: it never calls Meta (demo_policy)."""
+
+
+class CredentialChanged(Exception):
+    """The workspace's Ads credential was replaced, revoked or disconnected after this run was queued."""
+
+
+def credential_unchanged(db: Session, run: AdsSyncRun) -> bool:
+    """X-5: a run queued with one Ads credential never runs with another (a reconnected business, a disconnected one,
+    or a switch between the server-level and the business credential)."""
+    row = business.connection(db, run.workspace_id)
+    current = (row.credential_generation or 0) if row is not None else None
+    return current == run.credential_generation
+
+
 def owns_ads(db: Session, settings: Settings, workspace_id: str) -> bool:
     try:
         return resolve_workspace_id(db, settings) == workspace_id
@@ -142,15 +160,21 @@ def check_configured(settings: Settings, kind: str) -> None:
 
 def enqueue(db: Session, settings: Settings, workspace_id: str, *, kind: str = "meta", trigger: str = "manual",
             member_id: str | None = None) -> EnqueueResult:
-    """Queue a run (deduplicated: an already queued/running run of that kind is returned instead)."""
+    """Queue a run (deduplicated: an already queued/running run of that kind is returned instead). A Meta run is refused
+    for a demonstration workspace (``demo_workspace``)."""
+    if kind == "meta":
+        from app.services.demo_policy import ensure_live
+
+        ensure_live(db, workspace_id)
     check_configured(credentials(db, settings, workspace_id) if kind == "meta" else settings, kind)
     existing = active_run(db, workspace_id, kind)
     if existing is not None:
         return EnqueueResult(existing, False)
     run_id = f"{RUN_PREFIX}{secrets.token_hex(8)}"
+    row = business.connection(db, workspace_id) if kind == "meta" else None
     created = db.execute(insert(AdsSyncRun).values(
         id=run_id, workspace_id=workspace_id, kind=kind, trigger=trigger, status="queued", triggered_by_member_id=member_id,
-        queued_at=utcnow(), counts={},
+        queued_at=utcnow(), counts={}, credential_generation=(row.credential_generation or 0) if row is not None else None,
     ).on_conflict_do_nothing(index_elements=["workspace_id", "kind"], index_where=ACTIVE_WHERE).returning(AdsSyncRun.id)).scalar()
     db.flush()
     run = db.get(AdsSyncRun, created) if created else active_run(db, workspace_id, kind)
@@ -197,7 +221,13 @@ def execute_run(session_factory, settings: Settings, run_id: str, *, client_fact
         scoped = settings
         try:
             if run.kind == "meta":
+                from app.services.demo_policy import is_demo_workspace
+
+                if is_demo_workspace(db, run.workspace_id):
+                    raise DemoRun()
                 scoped = credentials(db, settings, run.workspace_id, lock=True)
+                if not credential_unchanged(db, run):
+                    raise CredentialChanged()
                 check_configured(scoped, "meta")
                 app_secret = None
                 if scoped is not settings and scoped.facebook_app_secret:
@@ -215,19 +245,27 @@ def execute_run(session_factory, settings: Settings, run_id: str, *, client_fact
                 check_configured(settings, "signups")
                 counts = {"signups": run_signup_sync(db, settings, signup_fetcher=signup_fetcher)}
             _finish(run, "succeeded", counts=counts)
+        except DemoRun:
+            db.rollback()
+            _finish(run, "failed", code="demo_workspace", message=MESSAGES["demo_workspace"])
+        except CredentialChanged:
+            db.rollback()
+            _finish(run, "failed", code="credential_changed", message=MESSAGES["credential_changed"])
         except (AdsNotConfiguredError, business.BusinessAccessError) as exc:
             db.rollback()
             _finish(run, "failed", code="not_configured", message=exc.message)
         except SyncFailed as exc:
             db.rollback()
             if exc.code == TOKEN_EXPIRED and scoped is not settings and scoped.meta_ads_access_token:
-                business.expire_if_current(db, settings, run.workspace_id, scoped.meta_ads_access_token.get_secret_value())
+                # Only the credential this run used, and only while it is still the stored one (X-5).
+                business.expire_if_current(db, settings, run.workspace_id, scoped.meta_ads_access_token.get_secret_value(),
+                                           generation=run.credential_generation)
             _finish(run, "failed", code=exc.code, message=exc.message)
         except Exception as exc:  # noqa: BLE001 — never leave a run running; log the class only (no payloads/PII)
             db.rollback()
             logger.error("ads sync crashed %s error=%s", log, exc.__class__.__name__)
             _finish(run, "failed", code="internal_error", message=MESSAGES["internal_error"])
-        if run.status == "failed" and run.error_code != "not_configured":  # "not configured" is a setup state, not an incident
+        if run.status == "failed" and run.error_code not in ("not_configured", "credential_changed", "demo_workspace"):  # "not configured" is a setup state, not an incident
             from app.services import notification_events
 
             notification_events.ads_sync_failed(db, run_id=run.id, code=run.error_code)
@@ -555,6 +593,10 @@ def schedule_due(db: Session, settings: Settings, dispatcher: Dispatcher | None)
         ))
         if last is not None and last > cutoff:
             continue
+        from app.services.demo_policy import is_demo_workspace
+
+        if is_demo_workspace(db, workspace_id):
+            continue  # never a scheduled Meta sync for a demonstration workspace
         try:
             result = enqueue(db, settings, workspace_id, kind="meta", trigger="scheduled")
         except (AdsNotConfiguredError, business.BusinessAccessError):

@@ -18,7 +18,9 @@ from app.models import ActivityEvent, AdsReferenceDataset, AdsTargetingRecord
 from .conftest import DEV_WORKSPACE, TEST_PASSWORD, api, sign_in
 from .test_ads_core_sync import FakeMeta, ads_settings, run_sync
 
-pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
+# Real Meta synchronization only happens in live workspaces (demo_policy): these tests run in a live dev workspace
+# that holds the seeded data as its own (live) data.
+pytestmark = [pytest.mark.filterwarnings("ignore::DeprecationWarning"), pytest.mark.usefixtures("live_dev_workspace_with_data")]
 
 
 @pytest.fixture

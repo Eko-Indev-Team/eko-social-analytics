@@ -37,7 +37,17 @@ def connection_out(c: InstagramConnection) -> s.InstagramConnectionOut:
         last_sync_status=c.last_sync_status, last_error_code=c.last_error_code, last_error_message=c.last_error_message,
         insights_available=has_insights_scope(scopes), comments_available=has_comments_scope(scopes),
         auth_mode=c.auth_mode, webhook_status=c.webhook_status, webhook_fields=[str(f) for f in (c.webhook_fields or [])],
+        credential_health=_health(c),
     )
+
+
+def _health(c: InstagramConnection):
+    from sqlalchemy.orm import object_session
+
+    from app.services.credentials.health import health_for
+
+    db = object_session(c)
+    return health_for(db, "instagram", {c.id: c.credential_generation or 0})[c.id] if db is not None else None
 
 
 def list_connections(db: Session) -> list[s.InstagramConnectionOut]:

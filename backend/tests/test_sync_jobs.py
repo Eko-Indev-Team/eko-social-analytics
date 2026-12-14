@@ -27,7 +27,8 @@ from .test_instagram import (  # noqa: F401 — fixtures
     FERNET_KEY, IG_ID, FakeMeta, connect, ig_app, ig_client_as, make_due, meta, owner, run_job,
 )
 
-pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
+# Real Meta synchronization only happens in live workspaces (demo_policy): these tests run in a live dev workspace.
+pytestmark = [pytest.mark.filterwarnings("ignore::DeprecationWarning"), pytest.mark.usefixtures("live_dev_workspace")]
 
 
 def enqueue(client: TestClient, account: str) -> dict:

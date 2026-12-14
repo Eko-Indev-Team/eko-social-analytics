@@ -229,7 +229,20 @@ def _request_page_sync(ctx: Context, page: FacebookPage) -> str:
         MetaWebhookEvent.result_code == "page_sync_requested", MetaWebhookEvent.processed_at > utcnow() - PAGE_SYNC_DEBOUNCE).limit(1))
     if recent is not None:
         return "page_sync_pending"
-    ctx.after_commit.append((page.id, 30.0))  # fbpg_… ids are routed to the Facebook Page sync task
+    from app.core.errors import ConflictError
+    from app.services.demo_policy import DemoWorkspaceRefused
+    from app.services.facebook import jobs as fb_jobs
+
+    try:  # a durable job (SYNC-1): a Page with a queued or running sync gets no second one
+        result = fb_jobs.enqueue(ctx.db, ctx.settings, page, trigger="webhook", member_id=None)
+    except DemoWorkspaceRefused:
+        return "demo_workspace"  # the event is recorded; no Meta call is made for a demonstration workspace
+    except ConflictError:
+        return "connection_needs_reauth"  # no usable stored credential: the event itself is still recorded
+    ctx.db.flush()
+    if not result.created:
+        return "page_sync_pending"
+    ctx.after_commit.append((result.job.id, 30.0))  # sent once the job row is committed
     return "page_sync_requested"
 
 

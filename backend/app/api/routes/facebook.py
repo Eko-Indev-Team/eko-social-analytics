@@ -32,6 +32,7 @@ Public (Meta, signed with the Facebook app secret):
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from typing import Annotated, Literal
 from urllib.parse import urlencode
 
@@ -110,6 +111,33 @@ def connect_url(request: Request, db: DB, ctx: Ctx, _perm=require("accounts:mana
     return commit(db, s.ConnectUrlOut(url=url, authorization_url=url, expires_in_seconds=conn.STATE_TTL_SECONDS))
 
 
+DISCONNECT_LOCK_WAIT = "10s"
+
+
+class ConnectionBusyError(ApiError):
+    status_code = 409
+    code = "connection_busy"
+
+
+@contextmanager
+def bounded_lock_wait(db):
+    """Row locks taken inside wait at most DISCONNECT_LOCK_WAIT (a sync in progress holds the Page row for its duration).
+    On timeout the transaction is rolled back and nothing has changed; Meta is never asked to undo anything."""
+    from sqlalchemy import text
+    from sqlalchemy.exc import OperationalError
+
+    db.execute(text(f"SET LOCAL lock_timeout = '{DISCONNECT_LOCK_WAIT}'"))
+    try:
+        yield
+    except OperationalError as exc:
+        if getattr(getattr(exc, "orig", None), "sqlstate", None) != "55P03":  # lock_not_available
+            raise
+        db.rollback()
+        raise ConnectionBusyError("A sync of this Facebook connection is running right now. Nothing was changed: try again in a "
+                                  "minute.") from None
+    db.execute(text("SET LOCAL lock_timeout = DEFAULT"))
+
+
 def _unsubscribe_quietly(request: Request, page) -> None:
     """Best effort before a token is deleted: stop Meta's delivery. Disconnecting never depends on Meta answering."""
     if page.webhook_status not in ("subscribed", "resubscribe_required") or not request.app.state.settings.facebook_configured:
@@ -125,7 +153,12 @@ def _unsubscribe_quietly(request: Request, page) -> None:
 
 @router.delete("/pages/{page_id}", response_model=s.FacebookPageOut, summary="Disconnect a Page (deletes its token, posts, comments and insights)")
 def disconnect_page(request: Request, db: DB, ctx: Ctx, page_id: PageId, _perm=require("accounts:manage")):
-    _unsubscribe_quietly(request, conn.get_page(db, page_id, lock=True))
+    """Waits at most DISCONNECT_LOCK_WAIT for a running sync of the Page (which holds its row), else 409 ``connection_busy``
+    with nothing changed. Locks the business row before the Page, like every other credential path (no lock inversion)."""
+    with bounded_lock_wait(db):
+        business.connection(db, ctx.workspace_id, lock=True)
+        page = conn.get_page(db, page_id, lock=True)
+    _unsubscribe_quietly(request, page)
     page = conn.disconnect(db, ctx, page_id)
     return commit(db, q.page_out(request.app.state.settings, page))
 
@@ -216,7 +249,8 @@ def unsubscribe_business_page(request: Request, db: DB, ctx: Ctx, _perm=require(
 
 @router.delete("/business")
 def disconnect_business(db: DB, ctx: Ctx, _perm=require("accounts:manage")):
-    business.disconnect_business(db, ctx.workspace_id)
+    with bounded_lock_wait(db):  # the business row, then its Page (a running sync of that Page holds the Page row)
+        business.disconnect_business(db, ctx.workspace_id)
     return commit(db, {"ok": True})
 
 
@@ -274,14 +308,21 @@ class SyncUnavailableError(ApiError):
 
 @router.post("/pages/{page_id}/sync", response_model=s.SyncQueuedOut, status_code=status.HTTP_202_ACCEPTED,
              summary="Queue a background sync of the Page (posts, comments and insights)")
-def sync_page(request: Request, db: DB, page_id: PageId, _perm=require("facebook:publish")):
-    conn.ensure_configured(request.app.state.settings)
+def sync_page(request: Request, db: DB, ctx: Ctx, page_id: PageId, _perm=require("facebook:publish")):
+    """A durable job (SYNC-1): a Page that already has a queued or running sync returns that job (``deduplicated``)."""
+    from app.services.facebook import jobs as fb_jobs
+
+    settings = request.app.state.settings
+    conn.ensure_configured(settings)
     page = conn.usable_page(db, page_id)
     dispatcher = getattr(request.app.state, "job_dispatcher", None)
     if dispatcher is None:
         raise SyncUnavailableError("Background jobs are not configured (REDIS_URL), so a sync cannot be queued.")
-    dispatcher(page.id, 0.0)
-    return s.SyncQueuedOut(queued=True, page_id=page.id)
+    result = fb_jobs.enqueue(db, settings, page, trigger="manual", member_id=ctx.member_id)
+    db.commit()  # the job row exists before any worker can pick it up
+    if result.created:
+        fb_jobs.dispatch(db, dispatcher, [result.job.id])
+    return s.SyncQueuedOut(queued=True, page_id=page.id, job_id=result.job.id, status=result.job.status, deduplicated=not result.created)
 
 
 @router.put("/assets", response_model=s.AssetOut, status_code=status.HTTP_201_CREATED,
@@ -342,8 +383,9 @@ def oauth_callback(request: Request, db: DB, state: str | None = Query(None, max
         state=state, code=code, error=error, session_token=request.cookies.get(settings.session_cookie_name),
     )
     if result.page_ids and (dispatcher := getattr(request.app.state, "job_dispatcher", None)):
-        for page_id in result.page_ids:  # first sync right away, in the background
-            dispatcher(page_id, 0.0)
+        from app.services.facebook import jobs as fb_jobs
+
+        fb_jobs.queue_first_syncs(db, settings, dispatcher, result.page_ids)  # first sync right away, in the background
     params = {"facebook": "connected" if result.outcome == "connected" else "error"}
     if result.outcome != "connected":
         params["reason"] = result.outcome if result.outcome in conn.CALLBACK_REASONS else "authorization_failed"

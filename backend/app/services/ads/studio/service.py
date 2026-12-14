@@ -112,6 +112,12 @@ def instagram_meta_config(db: Session, settings: Settings, connection_id: str, *
     if connection is None:
         raise StudioNotConfiguredError("This Instagram account cannot create ads: connect it with Meta Unified login and the "
                                        "ads_management permission (and select an ad account when connecting).")
+    # X-5: hold the connection FOR SHARE for the rest of the request, before its token is read. A disconnect, reconnect
+    # or revocation (which update the row) waits until these Meta calls finish, so no write is sent with a credential
+    # that is no longer the stored one (the business credential path holds FOR UPDATE the same way).
+    db.refresh(connection, with_for_update={"read": True})
+    if connection.status != IgConnectionStatus.connected:
+        raise StudioNotConfiguredError(f"@{connection.username} is no longer connected. Reconnect the Instagram account to use it for ads.")
     token = _instagram_token(db, settings, connection)
     account = (ad_account_id or "").removeprefix("act_")
     if not account:
@@ -437,6 +443,7 @@ def publish_live(db: Session, settings: Settings, draft_id: str, *, instagram_ac
         cfg_client.close()
         raise
     _rebuild_payload(draft, settings)
+    generation = connection.credential_generation if connection is not None else None
     with cfg_client as client:
         outcome = publisher.publish(client, draft.payload, image=draft.image, image_content_type=draft.image_content_type,
                                     unresolved=draft.targeting.get("unresolved_districts") or [],
@@ -445,9 +452,16 @@ def publish_live(db: Session, settings: Settings, draft_id: str, *, instagram_ac
     draft.mode = "live"
     draft.meta_ids = outcome.meta_ids
     draft.payload = outcome.sent
-    draft.result = {**(draft.result or {}), "published_at": _now(), "token_expired": outcome.token_expired}
+    result = {**(draft.result or {}), "published_at": _now(), "token_expired": outcome.token_expired}
     if connection is not None:
-        draft.result["publish_via"] = {"instagram_account_id": connection.id, "username": connection.username, "ad_account_id": ad_account}
+        # Re-read the credential before recording (the refresh may autoflush: the draft's result is assigned whole below,
+        # never mutated in place, so nothing is lost).
+        db.refresh(connection, ["credential_generation", "status"])
+        if connection.credential_generation != generation or connection.status == IgConnectionStatus.disconnected:
+            # The objects exist on Meta (paused); they are recorded, flagged, and never claimed to be undone (X-5).
+            result["completed_after_revocation"] = True
+        result["publish_via"] = {"instagram_account_id": connection.id, "username": connection.username, "ad_account_id": ad_account}
+    draft.result = result
     if facebook_business is not None:
         form_id = outcome.meta_ids.get("lead_form_id")
         if form_id and form_id not in {form["id"] for form in facebook_business.forms}:
@@ -456,7 +470,9 @@ def publish_live(db: Session, settings: Settings, draft_id: str, *, instagram_ac
             "business_id": facebook_business.business_id, "page_id": facebook_business.page_id,
             "ad_account_id": facebook_business.ad_account_id,
         }, "instagram_actor_id": instagram_user_id}
-    if outcome.error:
+    if outcome.ambiguous:
+        _mark_unresolved(draft, "publish", outcome.error or "")
+    elif outcome.error:
         draft.status = "failed"
         left = ", ".join(k.replace("_id", "").replace("_", " ") for k in outcome.meta_ids if k != "image_hash")
         draft.error = outcome.error + (f" Already created (paused, no spend) and left in Ads Manager: {left}." if left else "")
@@ -464,14 +480,36 @@ def publish_live(db: Session, settings: Settings, draft_id: str, *, instagram_ac
         draft.status = "built"
         draft.error = None
     record_user_change(
-        db, category="campaigns", kind="Ad Published", icon="campaign", title="Ad Studio: published to Meta (paused)" if not outcome.error else "Ad Studio: publish failed",
-        summary=f"Ad Studio draft {draft.id} {'created paused on Meta' if not outcome.error else 'failed to publish'}.",
+        db, category="campaigns", kind="Ad Published", icon="campaign",
+        title=("Ad Studio: publish outcome unconfirmed" if outcome.ambiguous else
+               "Ad Studio: published to Meta (paused)" if not outcome.error else "Ad Studio: publish failed"),
+        summary=(f"Ad Studio draft {draft.id}: Meta did not confirm the last step; check Ads Manager." if outcome.ambiguous else
+                 f"Ad Studio draft {draft.id} {'created paused on Meta' if not outcome.error else 'failed to publish'}."),
         target_label=draft.copy.get("headline") or draft.id, target_to="/ads/studio", module="Ads",
         payload={"draftId": draft.id, "metaIds": draft.meta_ids, "status": draft.status, "platform": draft.platform,
                  "destination": destination_of(draft).get("type"), "via": f"@{connection.username}" if connection else "server token"},
         narrative_suffix="Created PAUSED on Meta: nothing spends until someone activates it.")
     db.flush()
     return draft
+
+
+UNRESOLVED_MESSAGE = ("Meta did not confirm this change ({operation}): it may or may not have been applied. NADIA will not resend it. "
+                      "Check the campaign in Meta Ads Manager.")
+
+
+def _mark_unresolved(draft: AdsStudioDraft, operation: str, detail: str) -> None:
+    """An ambiguous Meta write: neither success nor failure. Reconciled by a person (ads safety unit tracks it)."""
+    draft.status = "unresolved"
+    draft.error = UNRESOLVED_MESSAGE.format(operation=operation)
+    draft.result = {**(draft.result or {}), "unresolved": {"operation": operation, "at": _now(), "detail": detail[:200]}}
+
+
+def _record_unresolved(db: Session, draft: AdsStudioDraft, operation: str) -> None:
+    record_user_change(db, category="campaigns", kind="Ad Updated", icon="campaign", title="Ad Studio: Meta change unconfirmed",
+                       summary=f"Meta did not confirm the {operation} of Ad Studio draft {draft.id}; check Ads Manager.",
+                       target_label=draft.copy.get("headline") or draft.id, target_to="/ads/studio", module="Ads",
+                       payload={"draftId": draft.id, "metaIds": draft.meta_ids, "unresolved": operation},
+                       narrative_suffix="NADIA will not resend it automatically; check the campaign in Meta Ads Manager.")
 
 
 def activate(db: Session, settings: Settings, draft_id: str, *, confirm_daily_budget: float, transport=None) -> AdsStudioDraft:
@@ -491,6 +529,11 @@ def activate(db: Session, settings: Settings, draft_id: str, *, confirm_daily_bu
         try:
             publisher.activate(client, draft.meta_ids)
         except MetaPublishError as exc:
+            if exc.ambiguous:  # the ad may be running: recorded as unresolved, never resent, never reported as failed
+                _mark_unresolved(draft, "activate", exc.safe_message)
+                _record_unresolved(db, draft, "activate")
+                db.flush()
+                return draft
             draft.error = exc.safe_message
             db.flush()
             raise StudioMetaError(exc.safe_message, details={"tokenExpired": exc.token_expired}) from None
@@ -534,6 +577,11 @@ def update_business_draft(db: Session, settings: Settings, draft_id: str, *, nam
                 client.update_object(draft.meta_ids["ad_set_id"], {"daily_budget": round(daily_budget * 100)})
                 draft.targeting = {**draft.targeting, "daily_budget": daily_budget}
     except MetaPublishError as exc:
+        if exc.ambiguous:
+            _mark_unresolved(draft, "pause" if pause else "rename" if name else "budget", exc.safe_message)
+            _record_unresolved(db, draft, "pause" if pause else "rename" if name else "budget")
+            db.flush()
+            return draft
         raise StudioMetaError(exc.safe_message, details={"tokenExpired": exc.token_expired}) from None
     record_user_change(db, category="campaigns", kind="Ad Updated", icon="campaign", title="Ad Studio: Meta campaign updated",
                        summary=f"Updated Meta draft {draft.id}.", target_label=draft.id, target_to="/ads/studio",

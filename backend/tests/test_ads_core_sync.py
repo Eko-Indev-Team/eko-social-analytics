@@ -22,6 +22,9 @@ from app.services.ads.meta.client import MetaAdsClient, MetaNotConfiguredError
 
 from .conftest import DEV_WORKSPACE, UNREACHABLE_DB, make_settings
 
+# Real Meta Ads synchronization only happens in live workspaces (demo_policy): these tests run in a live dev workspace.
+pytestmark = pytest.mark.usefixtures("live_dev_workspace")
+
 JPEG = b"\xff\xd8\xff\xe0" + b"0" * 64
 INV = "Can you invest minimum Rs 5,00,000?"
 EDU = "Highest education qualification"

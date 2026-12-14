@@ -21,4 +21,5 @@ _settings = get_settings()
 celery_app = build_celery(_settings.redis_url, tick_seconds=_settings.instagram_scheduler_tick_seconds,
                           concurrency=_settings.instagram_worker_concurrency,
                           ads_interval_minutes=_settings.meta_ads_sync_interval_minutes,
-                          facebook_interval_minutes=_settings.facebook_sync_interval_minutes)
+                          facebook_interval_minutes=_settings.facebook_sync_interval_minutes,
+                          credential_check_minutes=_settings.credential_check_tick_minutes)
