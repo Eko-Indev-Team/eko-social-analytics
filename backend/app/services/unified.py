@@ -78,7 +78,7 @@ def _instagram_items(db: Session) -> list[tuple[dict[str, Any], list[str]]]:
             "location": lead.location or None, "pincode": lead.pincode, "source_label": IG_SOURCE_LABELS.get(ev(lead.source), "Instagram"),
             "campaign_id": lead.campaign_id, "campaign_name": campaigns.get(lead.campaign_id), "ad_name": None,
             "created_at": _iso(lead.created_at), "status": ev(lead.status), "qualification_status": lead.qualification_status,
-            "_sort": lead.created_at,
+            "esaf_response": lead.esaf_response, "_sort": lead.created_at,
         }
         search = [lead.name, lead.handle, lead.location, lead.pincode, campaigns.get(lead.campaign_id)]
         out.append((item, search))
@@ -103,7 +103,7 @@ def _ad_items(db: Session, reveal: bool) -> list[tuple[dict[str, Any], list[str]
             "source_label": AD_SOURCE_LABELS.get(lead.platform, AD_SOURCE_LABELS[None]),
             "campaign_id": campaign.id if campaign else None, "campaign_name": campaign.name if campaign else ad.campaign_name,
             "ad_name": ad.ad_name or ad.campaign_name, "created_at": _iso(created) or lead.created_time, "status": None,
-            "qualification_status": lead.qualification_status, "_sort": created,
+            "qualification_status": lead.qualification_status, "esaf_response": lead.esaf_response, "_sort": created,
         }
         search = [lead.submitted_pincode, ad.ad_name, ad.campaign_name, campaign.name if campaign else None, lead.meta_lead_id]
         if reveal:  # searching PII would otherwise let a masked role probe names / phones

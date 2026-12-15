@@ -13,7 +13,14 @@
     "export:demo-data": "vite-node --mode test scripts/export-demo-data.ts",
     "i18n:extract": "node scripts/i18n-extract.mjs",
     "dev:api": "vite --mode api",
-    "build:api": "tsc -b && vite build --mode api"
+    "build:api": "tsc -b && vite build --mode api",
+    "e2e": "playwright test",
+    "e2e:api": "playwright test --project=api",
+    "e2e:demo": "playwright test --project=demo",
+    "e2e:report": "playwright show-report e2e/.out/report",
+    "e2e:cleanup": "node e2e/support/cleanup.mjs",
+    "e2e:install": "playwright install --only-shell chromium",
+    "typecheck:e2e": "tsc -p e2e/tsconfig.json"
   },
   "dependencies": {
     "react": "^18.3.1",
@@ -22,6 +29,7 @@
     "recharts": "^2.13.3"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.2",
     "@tailwindcss/container-queries": "^0.1.1",
     "@tailwindcss/forms": "^0.5.9",
     "@testing-library/jest-dom": "^6.6.3",

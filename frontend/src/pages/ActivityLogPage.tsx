@@ -11,6 +11,7 @@ import { ActivityDetailModal } from '@/features/activity/ActivityDetailModal';
 import { ActivityFilters } from '@/features/activity/ActivityFilters';
 import { ActivityKpiSkeleton, ActivityKpiStrip, type KpiQuickFilter } from '@/features/activity/ActivityKpiStrip';
 import { ActivityTable } from '@/features/activity/ActivityTable';
+import { isSampleMode, useWorkspaceMode } from '@/features/live/workspaceMode';
 import { dateScopes, defaultFilters, downloadActivityCsv, type ActivityFilterState } from '@/features/activity/activityUi';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useQuery } from '@/hooks/useQuery';
@@ -58,6 +59,7 @@ function TableSkeleton() {
 /** Activity: four numbers, a simple filter bar and the event list. */
 export default function ActivityLogPage() {
   const t = useT();
+  const sample = isSampleMode(useWorkspaceMode()); // real audit events in a live workspace are never labelled as sample data
   useDocumentTitle(t('Activity'));
   const toast = useToast();
   const entriesQ = useQuery('activity:list', activityService.list);
@@ -107,7 +109,7 @@ export default function ActivityLogPage() {
     <div className="space-y-6">
       <PageHeader
         title={t('Activity')}
-        titleAddon={<DemoBadge />}
+        titleAddon={sample ? <DemoBadge /> : undefined}
         description={t('Everything that happened in your workspace.')}
         actions={
           <>
