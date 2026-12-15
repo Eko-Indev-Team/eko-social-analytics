@@ -27,5 +27,5 @@ export const instagramService = {
   sync: (id: string) => apiClient.post<EnqueuedJob>(`${acc(id)}/sync`),
   job: (jobId: string) => apiClient.get<SyncJob>(`/sync-jobs/${encodeURIComponent(jobId)}`),
   cancelJob: (jobId: string) => apiClient.post<SyncJob>(`/sync-jobs/${encodeURIComponent(jobId)}/cancel`),
-  disconnect: (id: string) => apiClient.post<InstagramConnection>(`${acc(id)}/disconnect`),
+  disconnect: (id: string, suffix = "") => apiClient.post<InstagramConnection>(`${acc(id)}/disconnect` + suffix),
 };

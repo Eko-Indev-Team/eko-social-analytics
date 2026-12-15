@@ -34,6 +34,7 @@ from fastapi import APIRouter, Depends, Path, Query, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 
+from app.api.routes import revocations as grants
 from app.api.deps import DB, Ctx, commit, require
 from app.core.errors import ConflictError, NotFoundError
 from app.models import InstagramDataDeletionRequest, InstagramToken
@@ -238,8 +239,9 @@ def cancel_sync_job(db: DB, job_id: str = Path(min_length=4, max_length=64, patt
 
 @router.post("/accounts/{account_id}/disconnect", response_model=s.InstagramConnectionOut,
              summary="Disconnect: deletes the token and the data fetched for this account")
-def disconnect(request: Request, db: DB, ctx: Ctx, account_id: str = AccountId(), _perm=require("accounts:manage")):
+def disconnect(request: Request, db: DB, ctx: Ctx, account_id: str = AccountId(), acknowledge_ads: bool = False, _perm=require("accounts:manage")):
     account = conn.get_connection(db, account_id, lock=True)
+    journal = grants.prepare(request, db, ctx, "instagram", account, None, False, acknowledge_ads)
     if (account.webhook_status in ("subscribed", "resubscribe_required") and request.app.state.settings.instagram_enabled
             and not conn.shared_with_another_workspace(db, account)
             and provider_writes_allowed(db, ctx.workspace_id)):  # DEMO-2: a demo workspace never changes Meta (documented)
@@ -255,7 +257,9 @@ def disconnect(request: Request, db: DB, ctx: Ctx, account_id: str = AccountId()
         except (ConflictError, ProviderError):
             pass
     connection = conn.disconnect(db, ctx, account_id)
-    return commit(db, q.connection_out(connection))
+    out = q.connection_out(connection)
+    out.revocation = grants.finish(request, db, journal)
+    return out
 
 
 # ----------------------------------------------------------------------------------- public

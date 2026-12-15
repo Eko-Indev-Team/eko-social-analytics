@@ -71,19 +71,27 @@ def _retire_jobs(db: Session, pages: list[FacebookPage]) -> None:
 
 def handle_deauthorize(db: Session, settings: Settings, signed_request: str | None) -> int:
     """The person removed the app: every credential issued through them stops working now; data is kept."""
+    from app.services.credentials import revocation
+
     user_id = _verified_user(settings, signed_request)
+    revocation.lock_grant(db, revocation.grant_hash(settings.facebook_app_id, user_id))
     rows, pages = _matches(db, user_id)
     for row in rows:
         business.mark_expired(db, row)
+        revocation.deauthorized(db, settings, user_id, "facebook_business", row)
     for page in pages:
         _revoke_page(page, "app_removed", "NADIA was removed from the Facebook account that connected this Page. Reconnect to resume.")
+        revocation.deauthorized(db, settings, user_id, "facebook_page", page)
     _retire_jobs(db, pages)
     return len(rows) + len(pages)
 
 
 def handle_data_deletion(db: Session, settings: Settings, signed_request: str | None) -> InstagramDataDeletionRequest:
     """Delete the credentials and identifiers linked to the person; return a receipt (pending when nothing matched)."""
+    from app.services.credentials import revocation
+
     user_id = _verified_user(settings, signed_request)
+    revocation.lock_grant(db, revocation.grant_hash(settings.facebook_app_id, user_id))
     rows, pages = _matches(db, user_id)
     if not rows and not pages:
         previous = db.scalar(select(InstagramDataDeletionRequest).where(

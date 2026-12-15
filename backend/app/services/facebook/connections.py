@@ -42,7 +42,7 @@ ACTIVE_STATUSES = ("connected", "action_required")
 CALLBACK_REASONS = {
     "connected", "access_denied", "authorization_failed", "invalid_state", "state_expired", "state_used", "session_mismatch",
     "forbidden", "invalid_callback", "exchange_failed", "permission_missing", "no_pages", "rate_limited", "provider_unavailable",
-    "integration_disabled", "superseded",
+    "integration_disabled", "superseded", "grant_revocation_unresolved", "grant_revoked",
 }
 
 
@@ -180,6 +180,19 @@ def complete_callback(db: Session, settings: Settings, client_factory, cipher_fa
 
     # 5. Store in the state's workspace.
     bind_workspace(db, workspace_id)
+    # P1-19: serialize with disconnects and removals of the same grant (always the first lock taken), and never store a
+    # token that a removal at Meta may already have invalidated or may still invalidate.
+    from app.services.credentials import revocation
+
+    if not provider_user_id and settings.meta_grant_revocation_enabled:
+        db.rollback()
+        return CallbackResult("grant_revocation_unresolved")
+    ghash = revocation.grant_hash(settings.facebook_app_id, provider_user_id)
+    revocation.lock_grant(db, ghash)
+    blocked = revocation.blocks_reconnect(db, ghash, attempt_at)
+    if blocked:
+        db.rollback()
+        return CallbackResult(blocked)
     cipher = cipher_factory()
     saved = [save_page(db, settings, cipher, workspace_id=workspace_id, member_id=member_id, now=now, data=p, scopes=granted,
                        provider_user_id=provider_user_id, attempt_at=attempt_at) for p in usable]
@@ -214,6 +227,8 @@ def save_page(db: Session, settings: Settings, cipher: TokenCipher, *, workspace
     page = db.scalar(select(FacebookPage).where(FacebookPage.page_id == page_id).with_for_update())
     reconnect = page is not None
     attempt_at = attempt_at or now
+    if page is not None and page.disconnected_at and page.disconnected_at >= attempt_at:
+        return page, False
     if page is not None and page.status != "disconnected" and page.credential_attempt_at is not None and page.credential_attempt_at > attempt_at:
         return page, False
     if page is None:

@@ -153,6 +153,13 @@ def configured_exposure(db: Session, *, exclude_draft_id: str | None = None) -> 
 
     Not included, by design: ads NADIA did not publish (synced from Ads Manager; their budgets are not managed here) and
     **actual spend** — Meta's reported spend and the account spend cap are separate checks (see ``account_checks``)."""
+    total = sum(budget for draft_id, budget in exposure_by_draft(db).items() if draft_id != exclude_draft_id)
+    return round(total, 2)
+
+
+def exposure_by_draft(db: Session) -> dict[str, float]:
+    """The NADIA-managed live drafts that are, or may be, running, with their configured daily budget (the conservative
+    rules of :func:`configured_exposure`). Also used to warn that ads may keep running after a disconnect (P1-19)."""
     from app.models import AdsOperation
     from app.models.ads import ADS_OPERATION_OPEN_STATES
 
@@ -164,10 +171,8 @@ def configured_exposure(db: Session, *, exclude_draft_id: str | None = None) -> 
         latest[op.draft_id] = op
         if op.state in ADS_OPERATION_OPEN_STATES:
             open_ops.setdefault(op.draft_id, []).append(op)
-    total = 0.0
+    out: dict[str, float] = {}
     for draft in db.scalars(select(AdsStudioDraft).where(AdsStudioDraft.mode == "live")):
-        if draft.id == exclude_draft_id:
-            continue
         budget = float((draft.targeting or {}).get("daily_budget") or 0)
         ops = open_ops.get(draft.id, [])
         last = latest.get(draft.id)
@@ -176,11 +181,10 @@ def configured_exposure(db: Session, *, exclude_draft_id: str | None = None) -> 
                    or any((o.request or {}).get("previous_draft_status") == "active" for o in ops)
                    or (last is not None and last.operation in ("activate", "resume") and last.state == "rejected"
                        and last.error_class == "partial"))
-        if not running:
-            continue
-        requested = [float((o.request or {}).get("daily_budget") or 0) for o in ops if o.operation == "budget"]
-        total += max([budget, *requested])
-    return round(total, 2)
+        if running:
+            requested = [float((o.request or {}).get("daily_budget") or 0) for o in ops if o.operation == "budget"]
+            out[draft.id] = max([budget, *requested])
+    return out
 
 
 def aggregate_check(db: Session, draft: AdsStudioDraft, daily_budget: float) -> Check:

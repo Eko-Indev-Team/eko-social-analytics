@@ -162,10 +162,13 @@ def schedule_syncs() -> int:
 
 @celery_app.task(name=TASK_MAINTENANCE, ignore_result=True)
 def maintenance() -> dict:
+    from app.services.credentials.revocation import reap_expired
+
+    recovered = reap_expired(_session_factory())
     with _session_factory()() as db:
         from app.services.facebook import jobs as fb_jobs
 
-        reaped = (jobs.reap_stale_jobs(db) + ai_jobs.reap_stale_ai_jobs(db) + ads_sync.reap_stale_runs(db) + webhooks.reap_stale(db)
+        reaped = (recovered + jobs.reap_stale_jobs(db) + ai_jobs.reap_stale_ai_jobs(db) + ads_sync.reap_stale_runs(db) + webhooks.reap_stale(db)
                   + fb_jobs.reap_stale_jobs(db))
         dispatched = (jobs.dispatch_due_jobs(db, celery_dispatcher) + ai_jobs.dispatch_due_ai_jobs(db, celery_dispatcher)
                       + ads_sync.dispatch_due_runs(db, celery_dispatcher) + webhooks.dispatch_due(db, celery_dispatcher))
