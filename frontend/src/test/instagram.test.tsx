@@ -297,12 +297,17 @@ describe('live Instagram integration (api mode)', () => {
   });
 
   it('disconnect asks for confirmation, then posts and returns to accounts', async () => {
-    const fetchMock = stubApi({ 'POST /integrations/instagram/accounts/igc_abc123/disconnect': () => json(200, { ...CONNECTION, status: 'disconnected' }) });
+    const fetchMock = stubApi({
+      'GET /revocations/preview/instagram/igc_abc123': () => json(200, {
+        revocation: { contract: 'instagram_login', canRevoke: false }, ads: { openOperations: [], adsMayContinue: false },
+      }),
+      'POST /integrations/instagram/accounts/igc_abc123/disconnect': () => json(200, { ...CONNECTION, status: 'disconnected' }) });
     const router = renderAt(`/accounts/live/${CONNECTION.id}`);
     fireEvent.click(await screen.findByRole('button', { name: /^disconnect$/i }));
+    expect(await screen.findByText(/Remove NADIA manually/i)).toBeInTheDocument();
     expect(await screen.findByText(/will delete the encrypted access token/i)).toBeInTheDocument();
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /disconnect account/i }));
+      fireEvent.click(await screen.findByRole('button', { name: /disconnect account/i }));
     });
     await waitFor(() => expect(router.state.location.pathname).toBe('/accounts'));
     expect(fetchMock.mock.calls.some(([u, i]) => String(u).endsWith('/disconnect') && i.method === 'POST')).toBe(true);

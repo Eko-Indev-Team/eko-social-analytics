@@ -5,7 +5,7 @@ import { Badge, DemoBadge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { Avatar, Notice } from '@/components/ui/Misc';
-import { Modal } from '@/components/ui/Overlay';
+import { DisconnectDialog, GrantHistory, refreshGrants } from '@/features/accounts/GrantRemoval';
 import { ErrorState, Skeleton } from '@/components/ui/States';
 import { useToast } from '@/components/ui/Toast';
 import { invalidateQueries } from '@/hooks/useQuery';
@@ -151,10 +151,11 @@ export function FacebookConnectSection() {
   const [toDisconnect, setToDisconnect] = useState<FacebookPage | null>(null);
   const pages = (status.data?.pages ?? []).filter((p) => p.status !== 'disconnected');
 
-  const disconnect = useMutation((id: string) => facebookService.disconnect(id), {
+  const disconnect = useMutation((id: string, suffix: string) => facebookService.disconnect(id, suffix), {
     invalidate: [FACEBOOK_QUERY_PREFIX],
     onSuccess: () => {
       setToDisconnect(null);
+      refreshGrants();
       toast({
         tone: isDemoMode ? 'demo' : 'success',
         title: t('Facebook Page disconnected'),
@@ -163,6 +164,7 @@ export function FacebookConnectSection() {
     },
     onError: (e) => {
       setToDisconnect(null);
+      refreshGrants();
       toast({
         tone: 'error',
         title: t('Could not disconnect the Page'),
@@ -196,8 +198,8 @@ export function FacebookConnectSection() {
     invalidate: [FACEBOOK_QUERY_PREFIX],
     onSuccess: () => toast({ tone: 'success', title: t('Facebook webhook subscription removed') }), onError: onBusinessError,
   });
-  const disconnectBusiness = useMutation(() => facebookService.disconnectBusiness(), {
-    invalidate: [FACEBOOK_QUERY_PREFIX], onSuccess: () => setConfirmBusinessDisconnect(false), onError: onBusinessError,
+  const disconnectBusiness = useMutation((suffix: string) => facebookService.disconnectBusiness(suffix), {
+    invalidate: [FACEBOOK_QUERY_PREFIX], onSuccess: () => { setConfirmBusinessDisconnect(false); refreshGrants(); }, onError: onBusinessError,
   });
   const validateBusiness = useMutation(() => facebookService.validateBusiness(), {
     invalidate: [FACEBOOK_QUERY_PREFIX], onError: onBusinessError,
@@ -314,13 +316,10 @@ export function FacebookConnectSection() {
             )}
             {business.forms.length > 0 && <p className="text-body-sm text-text-secondary">{t('Instant Forms')}: {business.forms.map((form) => form.name).join(', ')}</p>}
             {canManage && business.status !== 'disconnected' && (
-              confirmBusinessDisconnect ? (
-                <div className="flex flex-wrap gap-2">
-                  <Button variant="ghost" onClick={() => setConfirmBusinessDisconnect(false)}>{t('Cancel')}</Button>
-                  <Button variant="danger" loading={disconnectBusiness.isPending}
-                    onClick={() => void disconnectBusiness.mutate()}>{t('Yes, disconnect')}</Button>
-                </div>
-              ) : <Button variant="ghost" onClick={() => setConfirmBusinessDisconnect(true)}>{t('Disconnect Facebook business')}</Button>
+              confirmBusinessDisconnect ? <DisconnectDialog kind="facebook_business" id="current"
+                title={t('Disconnect Facebook business')} close={() => setConfirmBusinessDisconnect(false)}
+                busy={disconnectBusiness.isPending} confirm={suffix => void disconnectBusiness.mutate(suffix)} />
+              : <Button variant="ghost" onClick={() => setConfirmBusinessDisconnect(true)}>{t('Disconnect Facebook business')}</Button>
             )}
           </section>
         )}
@@ -380,25 +379,10 @@ export function FacebookConnectSection() {
         )}
       </div>
 
-      <Modal
-        open={!!toDisconnect}
-        onClose={() => setToDisconnect(null)}
-        icon="link_off"
-        size="sm"
-        title={t('Disconnect {name}?', { name: toDisconnect?.name ?? '' })}
-        footer={
-          <>
-            <Button onClick={() => setToDisconnect(null)}>{t('Cancel')}</Button>
-            <Button variant="danger" icon="link_off" loading={disconnect.isPending} onClick={() => toDisconnect && void disconnect.mutate(toDisconnect.id)}>
-              {t('Yes, disconnect')}
-            </Button>
-          </>
-        }
-      >
-        <p className="text-body-sm text-text-secondary">
-          {t('NADIA stops reading this Page and deletes its saved login. Nothing changes on Facebook. You can connect it again later.')}
-        </p>
-      </Modal>
+      {canManage && <GrantHistory />}
+      {toDisconnect && <DisconnectDialog kind="facebook_page" id={toDisconnect.id}
+        title={t('Disconnect {name}?', { name: toDisconnect.name })} close={() => setToDisconnect(null)}
+        busy={disconnect.isPending} confirm={suffix => void disconnect.mutate(toDisconnect.id, suffix)} />}
     </section>
   );
 }

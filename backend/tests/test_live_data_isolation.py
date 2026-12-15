@@ -499,12 +499,13 @@ def test_the_cross_workspace_opt_out_is_confined_to_the_shared_meta_asset_checks
             option_users.append(rel)
         if "__table__" in text:
             table_users.append(rel)
-    assert sorted(option_users) == ["core/tenancy.py", "services/facebook/connections.py", "services/instagram/connections.py"]
+    assert (root / "services/credentials/revocation.py").read_text(encoding="utf-8").count("CROSS_WORKSPACE_OPTION: True") == 4
+    assert sorted(option_users) == ["core/tenancy.py", "services/credentials/revocation.py", "services/facebook/connections.py", "services/instagram/connections.py"]
     for rel in ("services/facebook/connections.py", "services/instagram/connections.py"):
         source = (root / rel).read_text(encoding="utf-8")
         assert source.count("CROSS_WORKSPACE_OPTION: True") == 1  # one call site each, inside shared_with_another_workspace
     # tenancy (docstring), seed loader (inserts, unbound), the two checks above, unified.py (column introspection only).
-    assert sorted(table_users) == ["core/tenancy.py", "seed/loader.py", "services/facebook/connections.py", "services/instagram/connections.py",
+    assert sorted(table_users) == ["core/tenancy.py", "seed/loader.py", "services/credentials/revocation.py", "services/facebook/connections.py", "services/instagram/connections.py",
                                    "services/unified.py"]
 
 

@@ -288,10 +288,41 @@ describe('Facebook connect section (api mode)', () => {
     expect(screen.getByRole('button', { name: 'Reconnect' })).toBeInTheDocument();
   });
 
+
+  it('requires acknowledgement and binds provider removal to the preview generation', async () => {
+    const calls = mockFetch((url, init) => {
+      if (url.endsWith('/facebook/status')) return { body: status({ pages: [fbPage()] }) };
+      if (url.endsWith('/revocations')) return { body: [] };
+      if (url.endsWith('/revocations/preview/facebook_page/fbp_1')) return { body: {
+        revocation: { canRevoke: true, generation: 4 },
+        ads: { openOperations: [{ id: 'aop_demo' }], adsMayContinue: true, runningAds: 1, runningDailyBudget: 250 },
+      } };
+      if (init?.method === 'DELETE') return { status: 204 };
+      return undefined;
+    });
+    renderAt('/accounts', <FacebookConnectSection />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const submit = await dialog.findByRole('button', { name: 'Yes, disconnect' });
+    expect(submit).toBeDisabled();
+    expect(dialog.getByText(/aop_demo/)).toBeInTheDocument();
+    fireEvent.click(dialog.getByLabelText('Also remove all permissions at Meta'));
+    expect(submit).toBeDisabled();
+    fireEvent.click(dialog.getByLabelText('I understand the risk'));
+    fireEvent.click(submit);
+    expect(await screen.findByText('Facebook Page disconnected')).toBeInTheDocument();
+    expect(calls.some(c => c.init?.method === 'DELETE' &&
+      c.url.endsWith('/facebook/pages/fbp_1?acknowledge_ads=true&revoke=true&generation=4'))).toBe(true);
+  });
+
   it('disconnect asks first and sends DELETE /facebook/pages/{id}', async () => {
     let pages = [fbPage()];
     const calls = mockFetch((url, init) => {
       if (url.endsWith('/facebook/status')) return { body: status({ pages }) };
+      if (url.endsWith('/revocations')) return { body: [] };
+      if (url.endsWith('/revocations/preview/facebook_page/fbp_1')) return {
+        body: { revocation: { shared: true, canRevoke: false }, ads: { openOperations: [], adsMayContinue: false } },
+      };
       if (url.endsWith('/facebook/pages/fbp_1') && init?.method === 'DELETE') {
         pages = [];
         return { status: 204 };
@@ -304,6 +335,7 @@ describe('Facebook connect section (api mode)', () => {
     const dialog = await screen.findByRole('dialog', {
       name: 'Disconnect Eko India?',
     });
+    expect(await within(dialog).findByText('Another connection uses this login')).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, disconnect' }));
     expect(await screen.findByText('Facebook Page disconnected')).toBeInTheDocument();
     expect(calls.some((c) => c.init?.method === 'DELETE' && c.url.endsWith('/facebook/pages/fbp_1'))).toBe(true);

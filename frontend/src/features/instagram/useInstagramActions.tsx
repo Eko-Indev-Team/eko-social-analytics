@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useToast } from '@/components/ui/Toast';
-import { ConfirmModal } from '@/features/settings/settingsUi';
+import { DisconnectDialog, refreshGrants } from '@/features/accounts/GrantRemoval';
 import { useMutation } from '@/hooks/useMutation';
 import { useT, type Translate } from '@/i18n/I18nContext';
 import { ApiError } from '@/lib/api/client';
@@ -45,26 +45,17 @@ export function useInstagramActions(opts: { onDisconnected?: () => void } = {}) 
     invalidate: INSTAGRAM_QUERY_KEYS,
     onSuccess: (c) => {
       setDisconnecting(null);
+      refreshGrants();
       toast({ title: t('@{handle} disconnected', { handle: c.username }), description: t('Its login and fetched data were deleted from NADIA.') });
       opts.onDisconnected?.();
     },
     onError: (err) => toast({ tone: 'error', ...describeError(err, t) }),
   });
 
-  const overlays = (
-    <ConfirmModal
-      open={!!disconnecting}
-      onClose={() => setDisconnecting(null)}
-      onConfirm={() => disconnecting && void disconnect.mutate(disconnecting.id)}
-      loading={disconnect.isPending}
-      title={t('Disconnect @{handle}?', { handle: disconnecting?.username ?? '' })}
-      confirmLabel={t('Disconnect account')}
-      icon="link_off"
-    >
-      <p>{t('NADIA will delete the encrypted access token and all posts, numbers and comments it fetched for this account.')}</p>
-      <p>{t('Campaigns and leads are not affected. To remove access on Instagram too, go to Settings → Apps and websites.')}</p>
-    </ConfirmModal>
-  );
+  const overlays = disconnecting && <DisconnectDialog kind="instagram" id={disconnecting.id}
+    close={() => setDisconnecting(null)} busy={disconnect.isPending}
+    title={t('Disconnect @{handle}?', { handle: disconnecting.username })}
+    confirm={suffix => void disconnect.mutate(disconnecting.id, suffix)} />;
 
   return { connect, connecting, requestDisconnect: setDisconnecting, overlays };
 }

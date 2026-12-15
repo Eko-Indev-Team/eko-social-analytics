@@ -42,6 +42,7 @@ from sqlalchemy.orm import object_session
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse
 
+from app.api.routes import revocations as grants
 from app.api.deps import DB, Ctx, commit, require
 from app.api.routes.integrations import SignedRequest
 from app.api.routes.publishing import PayloadTooLargeError
@@ -156,15 +157,22 @@ def _unsubscribe_quietly(request: Request, page) -> None:
 
 
 @router.delete("/pages/{page_id}", response_model=s.FacebookPageOut, summary="Disconnect a Page (deletes its token, posts, comments and insights)")
-def disconnect_page(request: Request, db: DB, ctx: Ctx, page_id: PageId, _perm=require("accounts:manage")):
+def disconnect_page(request: Request, db: DB, ctx: Ctx, page_id: PageId, revoke: bool = False, generation: int | None = None, acknowledge_ads: bool = False, _perm=require("accounts:manage")):
     """Waits at most DISCONNECT_LOCK_WAIT for a running sync of the Page (which holds its row), else 409 ``connection_busy``
     with nothing changed. Locks the business row before the Page, like every other credential path (no lock inversion)."""
     with bounded_lock_wait(db):
+        grant = grants.service.lock_for_disconnect(db, request.app.state.settings, "facebook_page", page_id)
         business.connection(db, ctx.workspace_id, lock=True)
         page = conn.get_page(db, page_id, lock=True)
+        if revoke and generation != page.credential_generation:
+            raise grants.service.RevocationNotAllowed("Preview this connection again.", details={"reason": "credential_changed"})
+        journal = grants.prepare(request, db, ctx, "facebook_page", page, grant, revoke, acknowledge_ads)
     _unsubscribe_quietly(request, page)
     page = conn.disconnect(db, ctx, page_id)
-    return commit(db, q.page_out(request.app.state.settings, page))
+    journal.credential_generation = page.credential_generation
+    out = q.page_out(request.app.state.settings, page)
+    out.revocation = grants.finish(request, db, journal)
+    return out
 
 
 @router.put("/business/assets", response_model=s.FacebookBusinessOut)
@@ -254,10 +262,14 @@ def unsubscribe_business_page(request: Request, db: DB, ctx: Ctx, _perm=require(
 
 
 @router.delete("/business")
-def disconnect_business(db: DB, ctx: Ctx, _perm=require("accounts:manage")):
+def disconnect_business(request: Request, db: DB, ctx: Ctx, acknowledge_ads: bool = False, _perm=require("accounts:manage")):
     with bounded_lock_wait(db):  # the business row, then its Page (a running sync of that Page holds the Page row)
+        row = business.connection(db, ctx.workspace_id, lock=True)
+        if row is None or row.status == "disconnected":
+            return {"ok": True}
+        journal = grants.prepare(request, db, ctx, "facebook_business", row, None, False, acknowledge_ads)
         business.disconnect_business(db, ctx.workspace_id)
-    return commit(db, {"ok": True})
+    return {"ok": True, "revocation": grants.finish(request, db, journal)}
 
 
 # ---------------------------------------------------------------------------- reads

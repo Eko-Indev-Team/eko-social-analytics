@@ -7,7 +7,7 @@ from datetime import date, datetime
 from pydantic import Field
 
 from .base import ApiModel
-from .credentials import CredentialHealthOut, PageSyncOut
+from .credentials import RevocationOut, CredentialHealthOut, PageSyncOut
 
 
 class FacebookPageOut(ApiModel):
@@ -27,6 +27,7 @@ class FacebookPageOut(ApiModel):
     last_error: str | None
     credential_health: CredentialHealthOut | None = None
     sync: PageSyncOut | None = None
+    revocation: RevocationOut | None = None  # P1-19: set on the disconnect response only
 
 
 class FacebookBusinessAssetOut(ApiModel):

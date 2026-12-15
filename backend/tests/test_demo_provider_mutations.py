@@ -217,7 +217,7 @@ def test_the_provider_boundary_refuses_any_mutation_outside_a_live_scope():
     assert hits == []  # nothing was sent
 
 
-GUARDED = {"subscribe_page", "unsubscribe_page", "create_feed_post", "create_photo_post", "delete_object", "reply_to_comment",
+GUARDED = {"revoke", "subscribe_page", "unsubscribe_page", "create_feed_post", "create_photo_post", "delete_object", "reply_to_comment",
            "set_comment_hidden", "subscribe_webhooks", "unsubscribe_webhooks", "create_container", "publish_container", "set_status",
            "update_object", "create", "create_lead_form", "upload_image"}
 RUNNER_SCOPED = {"app/agents/tools_engagement.py", "app/agents/tools_content.py", "app/agents/tools_ads.py", "app/agents/tools_leads.py"}

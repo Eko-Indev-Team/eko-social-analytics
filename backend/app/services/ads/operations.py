@@ -282,6 +282,9 @@ def reap_expired(db: Session, *, now: datetime | None = None, limit: int = 100) 
         op.lease_expires_at = None
         op.next_reconcile_at = now + RECONCILE_MIN_AGE
         add_evidence(op, "lease_reaper", "unknown", {"reason": "lease_expired"}, now=now)
+        if any(e.get("source") == "disconnect" for e in op.reconciliation or []):
+            _needs_person(op, "credential_disconnected", now)
+            op.error_class = "credential_disconnected"
         if op.draft_id:
             draft = db.get(AdsStudioDraft, op.draft_id)
             if draft is not None:

@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends
 
 from app.api.deps import require_auth
-from app.api.routes import agents, agents_funnel, ai, auth, connections, core, engagement, facebook, integrations, ops, publishing, webhooks
+from app.api.routes import agents, agents_funnel, ai, auth, connections, core, engagement, facebook, integrations, ops, publishing, revocations, webhooks
 
 api_router = APIRouter()
 
@@ -23,6 +23,7 @@ for router in [*core.routers, *engagement.routers, integrations.router, integrat
 # ``/ads/{adId}`` route, or that path parameter would capture these fixed paths.
 from app.api.routes import ads_reports  # noqa: E402
 
+api_router.include_router(revocations.router, dependencies=[Depends(require_auth)])
 api_router.include_router(ads_reports.router, dependencies=[Depends(require_auth)])
 
 # Ad Studio (/ads/studio/...). Also before any ``/ads/{adId}`` router.

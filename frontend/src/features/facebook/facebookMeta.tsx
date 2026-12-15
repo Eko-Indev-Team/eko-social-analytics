@@ -104,6 +104,8 @@ export const facebookCallbackReasons: Record<string, { title: string; detail: st
     detail: msg('Only workspace owners and admins can connect a Facebook Page.'),
   },
   state_used: { title: msg('Already processed'), detail: msg('Refresh the page to see the Facebook Page.') },
+  grant_revocation_unresolved: { title: msg('Removal unconfirmed. Reconnect blocked.'), detail: msg('Check the original login') },
+  grant_revoked: { title: msg('Check the original login'), detail: msg('Connect again and allow every Page permission NADIA asks for.') },
   superseded: { title: msg('A newer connection was kept'), detail: msg('Another sign-in finished after this one started. Refresh the page to see the current connection.') },
   session_mismatch: { title: msg('Different session'), detail: msg('Finish the login in the same browser where you started it.') },
   invalid_callback: { title: msg('Incomplete response'), detail: msg('Facebook did not return an authorization code. Try again.') },
