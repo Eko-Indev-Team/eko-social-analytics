@@ -28,10 +28,15 @@ backend/.mypy_cache/
 backend/.ruff_cache/
 backend/evaluation/results/
 backend/tests/
+backend/e2e/
 
 # frontend
 frontend/node_modules/
 frontend/dist/
 frontend/coverage/
+frontend/e2e/
+frontend/playwright.config.ts
+frontend/playwright-report/
+frontend/test-results/
 **/*.local
 **/*.tsbuildinfo
