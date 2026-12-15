@@ -101,6 +101,27 @@ link an owner with `docker compose exec api python -m scripts.create_owner --ema
      - If the rollback becomes permanent, keep the backup and then drop the three holding tables explicitly: they contain private notification text.
    - **Credential lifecycle (`a7c3e9d1f5b2`, P1-20 / X-5 / SYNC-1).** Additive; existing connections keep their encrypted tokens and need no reconnect. **The downgrade refuses to run while any Ad Studio draft is `unresolved`** (Meta never confirmed a write, so the change may have been applied and the ad may be running): it raises before changing anything. Follow "Rolling back past the credential lifecycle migration" below. Otherwise the downgrade drops `facebook_sync_jobs` (queued Facebook syncs are forgotten; the old release's scheduler queues Page syncs again), `credential_health` (re-checked after the next upgrade) and the credential generation / attempt columns; notification tables and the `f3b8d1a6c2e4` holding tables are untouched.
 
+   - **Advertising safety (`b5d2f8a4c6e1`, Unit 5: P0-1 / P0-2 / P0-3 / ADS-R).** Additive: adds the advertising operation journal (`ads_operations`) and the workspace spending limit (`ads_spending_policies`). The upgrade carries every Unit 4 `unresolved` draft into a `reconciliation_required` operation (evidence copied, the draft unchanged) and every Unit 4 manual resolution into a `manually_resolved` one. **The downgrade refuses to run while any advertising operation is open** (`pending`, `in_progress`, `unknown`, `reconciliation_required`) and changes nothing. Otherwise it renames the two tables to holding tables (`ads_operations_rollback_hold`, `ads_spending_policies_rollback_hold`) instead of dropping them; a later upgrade restores them. Follow "Rolling back past the advertising safety migration" below.
+
+### Rolling back past the advertising safety migration
+
+**A schema rollback is not an operational rollback.** The release before Unit 5 has none of the Unit 5 safeguards: no operation journal (a timed-out write can be retried by hand and sent twice), no workspace spending limit or aggregate check, no account-health eligibility, no execution-time re-checks, no demo-workspace provider gate for agent ad tools, and its ads agent may use the server credential. Its code also has no single switch that turns advertising writes off. So, **before** deploying the older application version:
+
+1. **Freeze advertising mutations and keep them frozen** until a release with the Unit 5 safeguards is back:
+   - Deny, at the reverse proxy, every advertising write of the older release: `POST {API_PREFIX}/ads/studio/drafts/*/publish`, `POST {API_PREFIX}/ads/studio/drafts/*/activate` and `PATCH {API_PREFIX}/ads/studio/drafts/*/business-campaign` (`API_PREFIX` is `/api/v1` by default).
+   - Disable the `ads_watchdog` agent (Agents settings, or `PATCH {API_PREFIX}/agents/ads_watchdog` with `enabled: false`) and reject its pending proposals, so no `pause_ad` / `resume_ad` / `change_budget` action can be approved or run.
+   - Tell every Owner and Admin that changes to NADIA's ads are made only in Meta Ads Manager while the freeze lasts.
+2. Record what is running: the list of NADIA ads with their Meta status and daily budget (Ad Studio, or Meta Ads Manager). Lowering or removing the NADIA spending limit never stops an ad that is already running on Meta; if spend must stop, pause the ads in Ads Manager.
+3. Then follow the steps below for the schema. Lift the freeze only after a release with the Unit 5 safeguards is deployed again and `alembic current` shows `b5d2f8a4c6e1` (or later).
+
+`alembic downgrade` below `b5d2f8a4c6e1` stops with `OpenAdOperations` and lists the operations while any is open. No SQL is needed to resolve them:
+
+1. **Stay on the current release** and take a backup (`deploy/backup.sh`).
+2. In NADIA, open each listed ad (Ad Studio, the draft named by the operation) and press **Check with Meta**: a read-only lookup (status read-back of the objects NADIA knows, or, for an interrupted publish, the object carrying the operation's reference `[N…]` in its name). It never creates, activates, pauses or resends anything.
+3. If Meta's answer does not settle it, an **Owner or Admin** checks Meta Ads Manager and uses **Record what Ads Manager shows**: an outcome, a statement of what they saw and an explicit confirmation. It is audited and always shown as "resolved by a person", never as a Meta confirmation.
+4. Retry the downgrade. The journal and the spending limit are kept in the holding tables; if the rollback becomes permanent, drop them only after an approved backup.
+5. Downgrading further (below `a7c3e9d1f5b2`) still refuses while any draft is `unresolved` (Unit 4 guard). A draft resolved in step 2 or 3 is no longer `unresolved`.
+
 ### Rolling back past the credential lifecycle migration
 
 `alembic downgrade` below `a7c3e9d1f5b2` stops with `UnresolvedAdOperations` and lists the drafts while any Ad Studio draft has status `unresolved`. The older release cannot represent an unknown Meta outcome: it would show it as an ordinary failure or as a finished, activatable draft. NADIA never resends, pauses or activates such a draft by itself, and this procedure doesn't either.
@@ -117,7 +138,7 @@ link an owner with `docker compose exec api python -m scripts.create_owner --ema
                      'verified_at', now()::text, 'statement', '<what was seen>'))
     WHERE id = '<draft id>' AND status = 'unresolved';
    ```
-   This records what a person saw; it is not a confirmation from Meta. The full reconciliation journal (lookups by idempotency token, "resolved by person" in the interface) is task P0-2.
+   This records what a person saw; it is not a confirmation from Meta. From `b5d2f8a4c6e1` on, use the interface instead (see the previous section): this SQL is only for a database already rolled back to `a7c3e9d1f5b2`.
 5. Retry the downgrade. A draft resolved as `built` can only be activated by an Owner or Admin who confirms the daily budget, as before: nothing is activated automatically.
 
 ## Backups and restore
@@ -208,6 +229,7 @@ forged value, the outer proxy forwards client headers without appending, or a ca
 - **Schedule:** periodic syncs every `INSTAGRAM_SYNC_INTERVAL_MINUTES` (default 360). Maintenance runs every 60 s: lease recovery, re-sending lost or due jobs, and housekeeping of expired sessions, OAuth states and the AI cache.
 - **Stuck jobs:** a job cannot stay `running` past its lease (15 min for sync, 10 min for AI). Look at `/api/v1/ops/status` and the job's `errorCategory`.
 - **Facebook Page syncs (SYNC-1)** are durable jobs (`facebook_sync_jobs`) like Instagram's: one active job per Page (the per-Page button, Sync all, the hourly scheduler, webhooks and the post-connect sync reuse it), retries with backoff, lease recovery, and a fencing token so a lost worker can never write. A job whose Page was disconnected or re-authorized before it ran ends `cancelled` / `stale` without calling Meta, and results fetched with a credential that changed meanwhile are discarded. A sync holds the Page row lock while it runs (CL-1): a member's disconnect of that Page waits at most 10 s, then answers `409 connection_busy` with nothing changed ("try again in a minute"); reconnects, Meta's signed callbacks and credential checks wait for the sync to end (bounded by the HTTP timeouts and Celery's 30-minute task limit). A disconnect never undoes anything Meta already accepted.
+- **Advertising operations (P0-2):** `nadia.ads.operations.maintain` every 2 minutes. An operation still `pending` after its 10-minute lease belonged to a request or worker that died: it becomes `unknown` (never a retry), its draft `unresolved`, and Owners/Admins get one `ads.operation_unresolved` notice. Then due `unknown` operations of live workspaces are reconciled read-only (after 60 s, with backoff 2 / 5 / 15 / 30 / 60 min); "the previous value is still there" counts as evidence only 10 minutes after the attempt; after 5 inconclusive checks the operation becomes `reconciliation_required` for a person. Nothing is ever resent.
 - **Credential revalidation (P1-20):** `nadia.credentials.check` every `CREDENTIAL_CHECK_TICK_MINUTES`. Results are in `credential_health` (no tokens) and on each connection in the interface. A confirmed invalid or revoked credential marks the connection for reconnection and notifies Owners/Admins once per credential; an expiring one notifies once per expiry date.
 
 ## Secrets and rotation

@@ -276,7 +276,7 @@ register(Tool(
     run=call_task_run, dry_run=call_task_dry_run, undo=call_task_undo, editable_fields=("title", "body"),
 ))
 register(Tool(
-    name="send_instagram_dm", risk="medium", permission="write", requires_approval=True,
+    name="send_instagram_dm", provider_mutation=True, risk="medium", permission="write", requires_approval=True,
     description="Instagram DM to the lead (needs instagram_manage_messages; always needs approval; not in quiet hours).",
     run=dm_run, dry_run=dm_dry_run, undo=None, editable_fields=("body",),
 ))

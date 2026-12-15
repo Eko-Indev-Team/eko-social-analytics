@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import logging
 import secrets
+from contextlib import nullcontext
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -34,6 +35,7 @@ from app.ai.agent_ai import AgentAI
 from app.models import ActivityActor, Agent as AgentRow, AgentAction, AgentRun, Workspace
 from app.services.audit import record_activity
 from app.services.common import IST, utcnow
+from app.services.demo_policy import DemoProviderWriteRefused, provider_writes
 
 from . import schedule as schedules
 from .base import Agent, AgentContext, NotImplementedYet, ProposedAction
@@ -326,6 +328,14 @@ def tool_context(db: Session, settings: Settings, action: AgentAction, *, member
                         action_id=action.id)
 
 
+def _provider_scope(db: Session, action, tool):
+    """DEMO-2: a Meta-changing tool runs only inside a live workspace's provider-write scope (refused for a demo one,
+    whatever triggered it: approval, autonomous mode, a worker retry or a webhook-started run)."""
+    if tool is not None and tool.provider_mutation:
+        return provider_writes(db, action.workspace_id, f"agent.{action.kind}")
+    return nullcontext()
+
+
 def execute_action(db: Session, settings: Settings, action_id: str, *, member_id: str | None = None, now: datetime | None = None) -> AgentAction | None:
     """Idempotent: only an ``approved``/``modified`` action is claimed (→ ``executing``) and run, exactly once."""
     now = now or utcnow()
@@ -342,8 +352,9 @@ def execute_action(db: Session, settings: Settings, action_id: str, *, member_id
     ctx = tool_context(db, settings, action, member_id=member_id, now=now)
     try:
         from .compliance_rules import compliance_gate  # compliance_guard: a block finding stops the action here
-        compliance_gate(db, action, get_tool(action.kind) if has_tool(action.kind) else None, payload)
-        with db.begin_nested():
+        tool = get_tool(action.kind) if has_tool(action.kind) else None
+        compliance_gate(db, action, tool, payload)
+        with (nullcontext() if tool is not None and tool.manages_transaction else db.begin_nested()), _provider_scope(db, action, tool):
             result = agent.execute(ctx, action.kind, payload) if agent else get_tool(action.kind).run(ctx, payload)
         action.undo = result.pop("undo", None) if isinstance(result, dict) else None
         action.result, action.status, action.executed_at = result, "done", now
@@ -351,6 +362,8 @@ def execute_action(db: Session, settings: Settings, action_id: str, *, member_id
         action.result, action.status = {"error": str(exc)}, "failed"
         if getattr(exc, "findings", None):
             action.result["compliance"] = exc.findings
+    except DemoProviderWriteRefused as exc:  # DEMO-2: nothing was sent to Meta
+        action.result, action.status = {"error": exc.message, "reason": "demo_workspace", "simulated": False}, "failed"
     except Exception as exc:  # noqa: BLE001
         logger.exception("Agent action %s failed", action_id)
         action.result, action.status = {"error": f"{exc.__class__.__name__}"}, "failed"

@@ -1,6 +1,8 @@
 import { campaignDetailExtras } from '@/data/campaignDetail';
 import { campaigns } from '@/data/campaigns';
 import { fromSource, mutateSource, NotFoundError } from '@/lib/api/source';
+import { ApiError, apiClient } from '@/lib/api/client';
+import { config } from '@/lib/config';
 import type { Campaign, CampaignObjective, CampaignStatus } from '@/types/domain';
 import { matchesPlatform, type Platform, type PlatformFilter } from '@/types/platform';
 
@@ -113,6 +115,34 @@ export const campaignService = {
 
   /** Campaign-specific detail extras (progression series, AI analysis, comments snapshot); null when not in the dataset. */
   detail: (id: string) => fromSource(() => campaignDetailExtras.find((d) => d.campaignId === id) ?? null, `/campaigns/${id}/detail`),
+
+  /** Unit 5: pause / resume a campaign whose ad is on Meta, through Meta (the status follows Meta's confirmation). */
+  metaStatus: (id: string, status: 'active' | 'paused', idempotencyKey: string, confirmDailyBudget?: number) => {
+    if (config.dataSource !== 'api')
+      return Promise.reject(new ApiError('Sample data: nothing is sent to Meta.', 409, 'demo_workspace'));
+    return apiClient.post<Campaign>(`/campaigns/${encodeURIComponent(id)}/meta-status`, { status, ...(confirmDailyBudget ? { confirmDailyBudget } : {}) }, {
+      headers: { 'Idempotency-Key': idempotencyKey },
+    });
+  },
+
+  /** A local draft copy; its ad (if any) is copied as a dry run. Nothing is created on Meta, no Meta ids are copied. */
+  duplicate: (c: Campaign) =>
+    config.dataSource === 'api'
+      ? apiClient.post<Campaign>(`/campaigns/${encodeURIComponent(c.id)}/duplicate`)
+      : campaignService.create({
+          name: `${c.name} (Copy)`,
+          objective: c.objective,
+          startDate: c.startDate ?? '',
+          endDate: c.endDate ?? '',
+          platform: c.platform,
+          accountId: c.accountId,
+          targetRegions: c.targetRegions,
+          hashtags: c.hashtags,
+          budgetInr: c.budgetInr,
+          leadGoal: c.leadGoal,
+          primaryAgeGroup: c.primaryAgeGroup,
+          status: 'draft',
+        }),
 
   setStatus: (id: string, status: CampaignStatus) =>
     mutateSource(

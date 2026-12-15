@@ -106,6 +106,14 @@ In-app notifications always work and need no configuration. E-mail is an optiona
 
 The same switch governs every notification-style e-mail NADIA sends: core notifications, agent alerts and lead hand-overs (queued through the core service), and the reporter agent's report e-mails (sent only to active members of the workspace who switched e-mail on, and never from a demo workspace). Delivery is at-least-once: if a worker dies after the SMTP server accepted a message but before it recorded `sent`, that member can get the e-mail twice. The password-reset e-mail is a transactional message to the person who asked for it, so it does not depend on this switch.
 
+## Advertising safety (Unit 5)
+
+No new environment variable. New beat entry `nadia.ads.operations.maintain` (every 120 s): operation lease recovery and read-only reconciliation. Run exactly one beat (unchanged).
+
+- **Spending limit (D-11)** is a per-workspace setting, not an environment variable: an Owner or Admin sets the daily limit in Ad Studio (`PUT /api/v1/ads/studio/spending-policy`). **Unset ⇒ nothing can start spending.** No amount is chosen by NADIA.
+- `META_ADS_PIXEL_ID` now also decides whether a Leads campaign can send people to a website: Leads → website is offered only with a pixel (OUTCOME_LEADS + OFFSITE_CONVERSIONS on the Lead event). Without one, use a Meta lead form or the Traffic objective (see docs/ADS.md).
+- The legacy server credential (`META_ADS_ACCESS_TOKEN` …) is used only by the workspace it is bound to (`META_ADS_WORKSPACE_ID`, or the only workspace); agents use exactly the same credential as the interface (P1-16), never another workspace's.
+
 ## Credential lifecycle and Facebook sync jobs (P1-20, SYNC-1)
 
 | Variable | Default | Notes |

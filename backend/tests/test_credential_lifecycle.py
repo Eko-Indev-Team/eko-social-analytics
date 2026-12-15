@@ -866,8 +866,8 @@ def test_an_older_instagram_authorization_finishing_later_is_ignored(owner, ig_l
 
 
 # ===================================================================== ambiguous Ad Studio outcomes
-def test_an_unconfirmed_meta_write_is_recorded_as_unresolved_and_never_resent(connection, db_url):
-    from .test_ads_studio_api import LIVE, make_draft
+def test_an_unconfirmed_meta_write_is_recorded_as_unresolved_and_never_resent(connection, db_url, live_dev_workspace):
+    from .test_ads_studio_api import LIVE, declare, make_draft
     from .test_ads_studio_rules import PNG, FakeMeta
 
     class TimeoutOnAds(FakeMeta):
@@ -891,6 +891,7 @@ def test_an_unconfirmed_meta_write_is_recorded_as_unresolved_and_never_resent(co
         admin = sign_in(app, raw, connection, user_id="usr_test_usr-rahul")
         d = make_draft(admin, targeting={"districts": [], "villageCodes": []})
         admin.put(api(f"/ads/studio/drafts/{d['id']}/image"), content=PNG, headers={"content-type": "image/png"})
+        declare(admin, d["id"])
         out = admin.post(api(f"/ads/studio/drafts/{d['id']}/publish")).json()
         assert out["status"] == "unresolved" and out["mode"] == "live" and out["canActivate"] is False
         assert "may or may not have been applied" in out["error"] and "will not resend" in out["error"]
@@ -901,7 +902,7 @@ def test_an_unconfirmed_meta_write_is_recorded_as_unresolved_and_never_resent(co
         assert len(meta.requests) == sent
 
 
-def test_a_connection_error_before_sending_is_a_definite_failure_not_unresolved():
+def test_a_connection_error_before_sending_is_a_definite_failure_not_unresolved(provider_write_scope):
     from app.services.ads.studio.meta import MetaConfig, MetaPublishError, MetaStudioClient
 
     def refuse(request):
@@ -947,7 +948,7 @@ def test_migration_keeps_credentials_and_refuses_to_downgrade_over_unresolved_ad
             c.execute(text("INSERT INTO facebook_pages (id, workspace_id, page_id, name, status, connected_at, granted_scopes, token_ciphertext, "
                            "token_key_version) VALUES (:p, :w, '808080', 'Kept Page', 'connected', now(), '[]', 'kept-ciphertext', 1)"),
                       {"p": page, "w": DEV_WORKSPACE})
-        command.upgrade(cfg, "head")
+        command.upgrade(cfg, "a7c3e9d1f5b2")  # this test covers the Unit 4 guard; Unit 5's is in tests/test_ads_safety.py
         with engine.begin() as c:
             kept = c.execute(text("SELECT status, token_ciphertext, credential_generation, credential_attempt_at FROM facebook_pages "
                                   "WHERE id = :p"), {"p": page}).one()
@@ -989,8 +990,12 @@ def test_migration_keeps_credentials_and_refuses_to_downgrade_over_unresolved_ad
         # 4. Re-upgrade, and the models match the schema (no drift).
         command.upgrade(cfg, "head")
         with engine.begin() as c:
+            # The Unit 5 upgrade carried the recorded resolution into the operation journal (manually_resolved): evidence kept.
+            carried = c.execute(text("SELECT state, resolution->>'kind' FROM ads_operations WHERE draft_id = :d"), {"d": draft}).all()
+            assert [tuple(r) for r in carried] in ([], [("manually_resolved", "human")])
+            c.execute(text("DELETE FROM ads_operations WHERE draft_id = :d"), {"d": draft})
             c.execute(text("DELETE FROM facebook_pages WHERE id = :p"), {"p": page})
             c.execute(text("DELETE FROM ads_studio_drafts WHERE id = :d"), {"d": draft})
     command.check(cfg)
     with engine.connect() as c:
-        assert c.execute(text("SELECT version_num FROM alembic_version")).scalar() == "a7c3e9d1f5b2"
+        assert c.execute(text("SELECT version_num FROM alembic_version")).scalar() == "b5d2f8a4c6e1"

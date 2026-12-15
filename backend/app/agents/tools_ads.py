@@ -1,11 +1,21 @@
 """Ads tools for the Phase 1 ads agents (``ads_watchdog``, ``campaign_planner``, ``creative_studio``).
 
-* ``pause_ad`` / ``resume_ad`` / ``change_budget`` — Meta Marketing API writes through Ad Studio's ``MetaStudioClient``
-  (token in the ``Authorization`` header, errors cleaned of tokens). All three move money, so ``requires_approval=True``
-  at every autonomy level. Without ``META_ADS_ACCESS_TOKEN``, or when the token was not granted ``ads_management``
-  (checked live with ``GET /me/permissions`` before any write), they refuse with a ``not_configured`` message.
-  Undo: ``pause_ad`` ↔ ``resume_ad``; ``change_budget`` restores the previous daily budget stored in the action's undo
-  record (and refuses if someone changed the budget in between).
+* ``pause_ad`` / ``resume_ad`` / ``change_budget`` — Meta writes that obey **exactly the same rules as the user-facing
+  API** (Unit 5): they go through ``app.services.ads.controls`` (operation journal, idempotency, demo-workspace refusal,
+  credential-generation fencing, spending eligibility), with **the workspace's own credential only** (the business
+  connection, or the legacy server credential bound to this workspace by META_ADS_WORKSPACE_ID — never another
+  workspace's, never a silent fallback; P1-16), and only for Meta objects this workspace owns:
+
+  * ``pause_ad``: an ad this workspace published through Ad Studio (pauses its campaign), or an ad the workspace's own
+    Meta sync found under its selected ad account (pauses that ad). Pausing is a safety action: no spending check.
+  * ``resume_ad``: only an ad this workspace published through Ad Studio, with full spending eligibility and the
+    workspace spending limit; the approving Owner/Admin's approval is the explicit confirmation of its daily budget.
+    An arbitrary Meta ad is never resumed.
+  * ``change_budget``: only an Ad Studio ad, within ±20 % a day and the workspace limit; an increase needs eligibility.
+
+  All three move money or delivery, so ``requires_approval=True`` at every autonomy level. The action's id is the
+  idempotency key: a retried or duplicated execution never sends a second change. An unconfirmed Meta answer is
+  reported as such (the action fails with ``unconfirmed``) and is never resent.
 * ``create_campaign_draft`` — a NADIA campaign in ``draft`` status plus an Ad Studio **dry-run** draft linked to it
   (``platform``, ``campaignId``). Nothing is sent to Meta. Undo deletes both while they are still drafts.
 * ``add_draft_variant`` — appends an ad-copy variant to an Ad Studio draft (``copy["variants"]``, an A/B candidate; the
@@ -25,16 +35,14 @@ import httpx
 from sqlalchemy import select
 
 from app.core.errors import ApiError, ConflictError
-from app.models import AdsOptimization, AdsStudioDraft, Campaign, InstagramAccount, TeamMember
+from app.models import AdsMetaAd, AdsStudioDraft, Campaign, InstagramAccount, TeamMember
 from app.services.ads.studio import rules
-from app.services.ads.studio.meta import MetaConfig, MetaPublishError, MetaStudioClient
 
 from .base import AgentContext
 from .tools import Tool, ToolError, register
 
 # Tests replace this with an httpx.MockTransport (never real Meta).
 META_TRANSPORT: httpx.BaseTransport | None = None
-ADS_SCOPE = "ads_management"
 MAX_BUDGET_CHANGE_PCT = 20.0  # hard ceiling, whatever the limits say (plan: ±20% a day)
 PLATFORMS = ("facebook", "instagram", "both")
 
@@ -47,34 +55,6 @@ def _num(value: Any, field: str) -> float:
         raise ToolError(f"{field} must be a number.") from None
 
 
-def _missing_meta(ctx: AgentContext) -> str | None:
-    return None if ctx.settings.meta_ads_access_token is not None else "META_ADS_ACCESS_TOKEN is not set"
-
-
-def _client(ctx: AgentContext) -> MetaStudioClient:
-    if (missing := _missing_meta(ctx)) is not None:
-        raise ToolError(f"not_configured: {missing}. Add a Meta token with the ads_management permission to backend/.env.")
-    cfg = MetaConfig(token=ctx.settings.meta_ads_access_token.get_secret_value(), api_version=ctx.settings.meta_ads_api_version,  # type: ignore[union-attr]
-                     account_id=ctx.settings.meta_ads_publish_account_id or "0", page_id=ctx.settings.meta_ads_page_id or "",
-                     timeout=ctx.settings.meta_ads_http_timeout_seconds)
-    return MetaStudioClient(cfg, transport=META_TRANSPORT)
-
-
-def _meta(call):
-    try:
-        return call()
-    except MetaPublishError as exc:
-        raise ToolError(exc.safe_message) from None
-
-
-def _require_ads_management(client: MetaStudioClient) -> None:
-    data = _meta(lambda: client._request("GET", "/me/permissions"))
-    granted = {str(p.get("permission")) for p in data.get("data") or [] if isinstance(p, dict) and p.get("status") == "granted"}
-    if ADS_SCOPE not in granted:
-        raise ToolError("not_configured: the Meta token was not granted the ads_management permission, so NADIA cannot pause ads or "
-                        "change budgets. Create a token with ads_management (System User) and update backend/.env.")
-
-
 def _ad_id(payload: dict[str, Any]) -> str:
     ad_id = str(payload.get("adId") or "").strip()
     if not ad_id or not ad_id.replace("_", "").isalnum():
@@ -82,29 +62,100 @@ def _ad_id(payload: dict[str, Any]) -> str:
     return ad_id
 
 
-def _set_ad_status(ctx: AgentContext, ad_id: str, status: str) -> None:
-    with _client(ctx) as client:
-        _require_ads_management(client)
-        _meta(lambda: client.set_status(ad_id, status))
+def _actor(ctx: AgentContext):
+    from app.services.ads import controls
+
+    return controls.Actor(ctx.member_id, initiated_by=f"agent:{ctx.agent.key if ctx.agent is not None else 'agent'}"[:64],
+                          agent_action_id=ctx.action_id)
 
 
-def _meta_dry_run(ctx: AgentContext, what: str) -> dict[str, Any]:
-    missing = _missing_meta(ctx)
-    return {"wouldCall": what, "configured": missing is None, "notConfigured": missing,
-            "note": "Needs a Meta token with ads_management; checked with GET /me/permissions before the change."}
+def _key(ctx: AgentContext, verb: str) -> str | None:
+    """The action id makes the operation idempotent: a retried / duplicated execution never sends twice."""
+    return f"agent:{ctx.action_id}:{verb}" if ctx.action_id else None
+
+
+def _owned(ctx: AgentContext, ad_id: str) -> tuple[AdsStudioDraft | None, bool]:
+    from app.services.ads import controls
+
+    draft = controls.draft_for_meta_object(ctx.db, ad_id=ad_id)
+    synced = ctx.db.scalar(select(AdsMetaAd.id).where(AdsMetaAd.ad_id == ad_id)) is not None
+    return draft, synced
+
+
+def _outcome(op) -> dict[str, Any]:
+    if op is None:
+        return {}
+    if op.state in ("unknown", "reconciliation_required"):
+        raise ToolError(f"unconfirmed: Meta did not confirm this change (operation {op.id}). NADIA will not resend it; check it with "
+                        "Meta in Ad Studio, or record what Meta Ads Manager shows.")
+    if op.state == "rejected":
+        raise ToolError(f"Meta did not apply this change ({op.error_class}): {op.error_message or ''}".strip())
+    return {"operationId": op.id, "operationState": op.state}
+
+
+def _call(fn):
+    try:
+        return fn()
+    except ToolError:
+        raise
+    except ApiError as exc:
+        raise ToolError(exc.message) from None
+
+
+def _meta_dry_run(ctx: AgentContext, what: str, ad_id: str | None = None) -> dict[str, Any]:
+    from app.services.ads import controls
+
+    snapshot = controls.credential_snapshot(ctx.db, ctx.settings, None, workspace_id=ctx.workspace_id)
+    out: dict[str, Any] = {"wouldCall": what, "configured": snapshot.get("kind") is not None, "credential": snapshot.get("kind"),
+                           "note": "Uses this workspace's own Meta credential; journalled, eligibility-checked and never resent."}
+    if ad_id:
+        draft, synced = _owned(ctx, ad_id)
+        out["owned"] = draft is not None or synced
+        out["publishedByAdStudio"] = draft is not None
+    return out
 
 
 # ------------------------------------------------------------------------------------- pause / resume
+def _pause(ctx: AgentContext, ad_id: str, verb: str = "pause") -> dict[str, Any]:
+    from app.services.ads import controls
+
+    draft, synced = _owned(ctx, ad_id)
+    if draft is not None:
+        result = _call(lambda: controls.set_delivery(ctx.db, ctx.settings, draft.id, status="paused", transport=META_TRANSPORT,
+                                                     idempotency_key=_key(ctx, verb), actor=_actor(ctx)))
+        return {"adId": ad_id, "draftId": draft.id, "status": "PAUSED", **_outcome(result.operation)}
+    if synced:
+        op = _call(lambda: controls.pause_synced_ad(ctx.db, ctx.settings, ctx.workspace_id, ad_id, transport=META_TRANSPORT,
+                                                    idempotency_key=_key(ctx, verb), actor=_actor(ctx)))
+        return {"adId": ad_id, "status": "PAUSED", **_outcome(op)}
+    raise ToolError("This Meta ad does not belong to this workspace (not published by its Ad Studio and not in its own ads sync), "
+                    "so NADIA will not change it.")
+
+
+def _resume(ctx: AgentContext, ad_id: str, verb: str = "resume") -> dict[str, Any]:
+    from app.services.ads import controls
+
+    draft, _synced = _owned(ctx, ad_id)
+    if draft is None:
+        raise ToolError("NADIA resumes only ads this workspace published through Ad Studio (with spending checks). Resume this ad "
+                        "in Meta Ads Manager if it should run.")
+    budget = float((draft.targeting or {}).get("daily_budget") or 0)
+    # The Owner/Admin approval of this action is the explicit confirmation of the daily budget shown in the inbox.
+    result = _call(lambda: controls.set_delivery(ctx.db, ctx.settings, draft.id, status="active", confirm_daily_budget=budget,
+                                                 transport=META_TRANSPORT, idempotency_key=_key(ctx, verb), actor=_actor(ctx)))
+    return {"adId": ad_id, "draftId": draft.id, "status": "ACTIVE", "dailyBudget": budget, **_outcome(result.operation)}
+
+
 def pause_ad_run(ctx: AgentContext, payload: dict[str, Any]) -> dict[str, Any]:
     ad_id = _ad_id(payload)
-    _set_ad_status(ctx, ad_id, "PAUSED")
-    return {"adId": ad_id, "status": "PAUSED", "undo": {"adId": ad_id, "restoreStatus": "ACTIVE"}}
+    out = _pause(ctx, ad_id)
+    return {**out, "undo": {"adId": ad_id, "restoreStatus": "ACTIVE"}}
 
 
 def resume_ad_run(ctx: AgentContext, payload: dict[str, Any]) -> dict[str, Any]:
     ad_id = _ad_id(payload)
-    _set_ad_status(ctx, ad_id, "ACTIVE")
-    return {"adId": ad_id, "status": "ACTIVE", "undo": {"adId": ad_id, "restoreStatus": "PAUSED"}}
+    out = _resume(ctx, ad_id)
+    return {**out, "undo": {"adId": ad_id, "restoreStatus": "PAUSED"}}
 
 
 def _undo_status(ctx: AgentContext, payload: dict[str, Any], undo: dict[str, Any]) -> dict[str, Any]:
@@ -113,10 +164,10 @@ def _undo_status(ctx: AgentContext, payload: dict[str, Any], undo: dict[str, Any
     if not ad_id or status not in ("ACTIVE", "PAUSED"):
         raise ConflictError("This action has no undo record.")
     try:
-        _set_ad_status(ctx, ad_id, status)
+        out = _resume(ctx, ad_id, "undo-resume") if status == "ACTIVE" else _pause(ctx, ad_id, "undo-pause")
     except ToolError as exc:
         raise ConflictError(str(exc)) from None
-    return {"adId": ad_id, "status": status}
+    return {"adId": ad_id, "status": status, **{k: v for k, v in out.items() if k.startswith("operation")}}
 
 
 # ------------------------------------------------------------------------------------------- budget
@@ -143,35 +194,27 @@ def _budget_fields(ctx: AgentContext, payload: dict[str, Any]) -> tuple[str, flo
     return campaign_id, round(previous, 2), round(new, 2)
 
 
-def _adset(client: MetaStudioClient, campaign_id: str) -> dict[str, Any]:
-    data = _meta(lambda: client._request("GET", f"/{campaign_id}/adsets", params={"fields": "id,daily_budget", "limit": 1}))
-    rows = [r for r in data.get("data") or [] if isinstance(r, dict) and r.get("id")]
-    if not rows:
-        raise ToolError("Meta returned no ad set for this campaign.")
-    if not rows[0].get("daily_budget"):
-        raise ToolError("This ad set has no daily budget on Meta (lifetime or campaign budget); change it in Ads Manager.")
-    return rows[0]
+def _apply_budget(ctx: AgentContext, campaign_id: str, expected: float, new: float, verb: str) -> dict[str, Any]:
+    from app.services.ads import controls
 
-
-def _apply_budget(ctx: AgentContext, campaign_id: str, expected: float, new: float) -> dict[str, Any]:
-    with _client(ctx) as client:
-        _require_ads_management(client)
-        adset = _adset(client, campaign_id)
-        current = int(adset["daily_budget"]) / 100
-        if abs(current - expected) > 0.5:
-            raise ToolError(f"The daily budget on Meta is now ₹{current:,.2f}, not ₹{expected:,.2f} as when this was proposed. "
-                            "Nothing was changed; the next run will propose again from the new budget.")
-        _meta(lambda: client._request("POST", f"/{adset['id']}", json={"daily_budget": int(round(new * 100))}))
-    row = ctx.db.scalar(select(AdsOptimization).where(AdsOptimization.campaign_id == campaign_id))
-    if row is not None:
-        row.daily_budget = str(int(round(new * 100)))  # minor units, as Meta returns them
-    return {"adSetId": str(adset["id"]), "before": current}
+    draft = controls.draft_for_meta_object(ctx.db, campaign_id=campaign_id)
+    if draft is None:
+        raise ToolError("NADIA changes budgets only for ads this workspace published through Ad Studio (with spending checks). "
+                        "Change this campaign's budget in Meta Ads Manager.")
+    current = float((draft.targeting or {}).get("daily_budget") or 0)
+    if abs(current - expected) > 0.5:
+        raise ToolError(f"The daily budget is now ₹{current:,.2f}, not ₹{expected:,.2f} as when this was proposed. "
+                        "Nothing was changed; the next run will propose again from the new budget.")
+    result = _call(lambda: controls.change_field(ctx.db, ctx.settings, draft.id, daily_budget=new, transport=META_TRANSPORT,
+                                                 idempotency_key=_key(ctx, verb), actor=_actor(ctx)))
+    return {"adSetId": str((draft.meta_ids or {}).get("ad_set_id")), "before": current, "draftId": draft.id, **_outcome(result.operation)}
 
 
 def change_budget_run(ctx: AgentContext, payload: dict[str, Any]) -> dict[str, Any]:
     campaign_id, previous, new = _budget_fields(ctx, payload)
-    out = _apply_budget(ctx, campaign_id, previous, new)
+    out = _apply_budget(ctx, campaign_id, previous, new, "budget")
     return {"campaignId": campaign_id, "adSetId": out["adSetId"], "previousDailyBudget": previous, "newDailyBudget": new,
+            "operationId": out.get("operationId"),
             "undo": {"campaignId": campaign_id, "adSetId": out["adSetId"], "previousDailyBudget": previous, "appliedDailyBudget": new}}
 
 
@@ -187,7 +230,7 @@ def change_budget_undo(ctx: AgentContext, payload: dict[str, Any], undo: dict[st
         raise ConflictError("This budget change has no stored previous budget, so it cannot be undone here.")
     try:
         # Restoring is not limited by the ±20% cap: it puts back exactly what was there before.
-        _apply_budget(ctx, str(undo["campaignId"]), float(undo["appliedDailyBudget"]), float(undo["previousDailyBudget"]))
+        _apply_budget(ctx, str(undo["campaignId"]), float(undo["appliedDailyBudget"]), float(undo["previousDailyBudget"]), "budget-undo")
     except ToolError as exc:
         raise ConflictError(str(exc)) from None
     return {"campaignId": undo["campaignId"], "restoredDailyBudget": undo["previousDailyBudget"]}
@@ -377,19 +420,22 @@ def add_draft_variant_undo(ctx: AgentContext, payload: dict[str, Any], undo: dic
 
 # ---------------------------------------------------------------------------------------- register
 register(Tool(
-    name="pause_ad", risk="medium", permission="ads:manage", requires_approval=True,
-    description="Pause one Meta ad (Marketing API). Needs a token with ads_management. Undo resumes it.",
-    run=pause_ad_run, dry_run=lambda ctx, p: {**_meta_dry_run(ctx, f"POST /{_ad_id(p)} status=PAUSED")}, undo=_undo_status,
+    name="pause_ad", provider_mutation=True, risk="medium", permission="ads:manage", requires_approval=True,
+    description="Pause one Meta ad this workspace owns (workspace credential, journalled). Undo resumes it (with spending checks).",
+    run=pause_ad_run, dry_run=lambda ctx, p: {**_meta_dry_run(ctx, f"POST /{_ad_id(p)} status=PAUSED", _ad_id(p))}, undo=_undo_status,
+    manages_transaction=True,
 ))
 register(Tool(
-    name="resume_ad", risk="medium", permission="ads:manage", requires_approval=True,
-    description="Resume (set ACTIVE) one Meta ad. Needs a token with ads_management. Undo pauses it again.",
-    run=resume_ad_run, dry_run=lambda ctx, p: {**_meta_dry_run(ctx, f"POST /{_ad_id(p)} status=ACTIVE")}, undo=_undo_status,
+    name="resume_ad", provider_mutation=True, risk="medium", permission="ads:manage", requires_approval=True,
+    description="Resume an ad this workspace published through Ad Studio (spending checks, workspace limit). Undo pauses it.",
+    run=resume_ad_run, dry_run=lambda ctx, p: {**_meta_dry_run(ctx, f"POST /{_ad_id(p)} status=ACTIVE", _ad_id(p))}, undo=_undo_status,
+    manages_transaction=True,
 ))
 register(Tool(
-    name="change_budget", risk="high", permission="ads:manage", requires_approval=True,
+    name="change_budget", provider_mutation=True, risk="high", permission="ads:manage", requires_approval=True,
     description="Change an ad set's daily budget by at most ±20% a day. Needs ads_management. Undo restores the previous budget.",
     run=change_budget_run, dry_run=change_budget_dry_run, undo=change_budget_undo, editable_fields=("newDailyBudget",),
+    manages_transaction=True,
 ))
 register(Tool(
     name="create_campaign_draft", risk="low", permission="write", requires_approval=False,

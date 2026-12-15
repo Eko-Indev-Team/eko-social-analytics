@@ -1,0 +1,426 @@
+/**
+ * Unit 5 (P0-1, P0-2, P0-3, X-13, DEMO-2) in the interface, api mode with a mocked fetch (synthetic data only):
+ * success is shown only after Meta confirmed it, an unconfirmed change is shown as such (with "Check with Meta" and
+ * a person's resolution), spending needs eligibility + an explicit budget confirmation, repeated clicks never send a
+ * change twice (idempotency key kept across a network retry), Meta-managed campaigns pause through Meta, the
+ * special ad category stays visibly undeclared until declared, and switching workspace wipes the previous data.
+ */
+vi.mock('@/lib/config', () => ({
+  config: { dataSource: 'api', apiBaseUrl: 'http://api.test/api/v1', demoLatencyMs: 0, allowedEmailDomains: ['example.test'] },
+  isDemoMode: false,
+  modeText: (_demo: string, api: string) => api,
+}));
+
+import { act, configure, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { withProviders } from '@/App';
+import { categoryConflicts } from '@/features/ad-studio/specialCategory';
+import { StudioTargetingStep, useStudioForm } from '@/features/ad-studio/StudioBuilder';
+import { demoStudioOptions } from '@/data/adStudio';
+import { useCampaignActions } from '@/features/campaigns/useCampaignActions';
+import { clearQueryCache } from '@/hooks/useQuery';
+import { setCsrfToken } from '@/lib/api/client';
+import NewCampaignPage from '@/pages/campaigns/NewCampaignPage';
+import type { AdsOperation, Draft, Eligibility, StudioOptions } from '@/types/adStudio';
+import type { Campaign } from '@/types/domain';
+
+configure({ asyncUtilTimeout: 8000 });
+
+const me = (permissions: string[]) => ({
+  user: { id: 'usr_1', name: 'Test Owner', email: 'owner@example.test', isPlatformAdmin: false },
+  member: { id: 'm1', name: 'Test Owner', email: 'owner@example.test', role: 'Owner', access: 'Owner', status: 'active', lastActive: 'now' },
+  workspace: { id: 'ws-1', name: 'Test Workspace' },
+  role: 'Owner',
+  permissions,
+  csrfToken: 'csrf-test-token',
+  session: { id: 's1', createdAt: '2026-11-01T00:00:00Z', lastSeenAt: '2026-11-01T00:00:00Z', idleExpiresAt: '2026-11-01T02:00:00Z', absoluteExpiresAt: '2026-11-02T00:00:00Z', current: true },
+});
+const OWNER = ['read', 'write', 'accounts:manage', 'ads:manage'];
+const EDITOR = ['read', 'write'];
+
+type Handler = (url: string, init?: RequestInit) => { status?: number; body: unknown } | 'network' | undefined;
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+function mockFetch(handler: Handler, permissions = OWNER) {
+  const calls: { url: string; init?: RequestInit }[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      calls.push({ url, init });
+      if (url.endsWith('/auth/me')) return json(200, me(permissions));
+      const r = handler(url, init);
+      if (r === 'network') throw new TypeError('Failed to fetch');
+      return r ? json(r.status ?? 200, r.body) : json(404, { error: { code: 'not_found', message: 'Not found' } });
+    }),
+  );
+  return calls;
+}
+
+const posts = (calls: { url: string; init?: RequestInit }[], suffix: string) => calls.filter((c) => c.init?.method === 'POST' && c.url.endsWith(suffix));
+const header = (init: RequestInit | undefined, name: string) => (init?.headers as Record<string, string> | undefined)?.[name];
+
+function renderAt(path: string, element: JSX.Element) {
+  const router = createMemoryRouter(withProviders([{ path: path.split('?')[0], element }]), { initialEntries: [path] });
+  return render(<RouterProvider router={router} />);
+}
+
+beforeEach(() => {
+  clearQueryCache();
+  setCsrfToken(null);
+});
+afterEach(() => vi.unstubAllGlobals());
+
+const options: StudioOptions = {
+  ...demoStudioOptions,
+  notes: [],
+  capabilities: { ...demoStudioOptions.capabilities, livePublish: true, livePublishMissing: [] },
+  specialAdCategories: ['NONE', 'FINANCIAL_PRODUCTS_SERVICES', 'EMPLOYMENT', 'HOUSING'],
+  spendingPolicy: { maxDailyBudget: 800, currency: 'INR', configured: true, note: null, updatedAt: null, updatedBy: 'Test Owner', message: null },
+};
+
+const op = (over: Partial<AdsOperation> = {}): AdsOperation => ({
+  id: 'aop_1', draftId: 'ads_abc', operation: 'activate', state: 'confirmed', initiatedBy: 'member', initiatedByName: 'Test Owner', errorClass: null,
+  errorMessage: null, providerIds: {}, evidence: [], reconcileAttempts: 0, lastReconciledAt: null, nextReconcileAt: null, attemptStartedAt: '2026-12-10T05:00:00Z',
+  resolution: null, evidenceKind: 'provider', allowedOutcomes: [], ...over,
+});
+
+const draft = (over: Partial<Draft> = {}): Draft => ({
+  id: 'ads_abc', platform: 'facebook', campaignId: null, status: 'active', mode: 'live', createdAt: '2026-11-20T10:00:00Z', updatedAt: '2026-11-20T10:00:00Z',
+  createdByName: 'Test Owner', headline: 'Open a CSP', angle: 'general_opportunity', objective: 'traffic', copySource: 'locked_caption', districts: [], pincodeCount: 0,
+  dailyBudget: 500, hasImage: true, imageUrl: 'https://cdn.example.com/ad.jpg',
+  metaIds: { campaignId: '111', adSetId: '222', imageHash: 'h', creativeId: '333', adId: '444' }, error: null,
+  brief: { product: 'CSP', description: '', objective: 'traffic', tone: '', visual_style: '', language: 'hindi', angle: 'general_opportunity' },
+  copy: {
+    headlineLine1: 'Open a CSP', headlineLine2: '', subheading: '', primaryText: 'Open a CSP', description: '', bullets: [], ctaText: demoStudioOptions.ctas[0].text,
+    cta: demoStudioOptions.ctas[0].metaType, headline: 'Open a CSP', angle: 'general_opportunity', source: 'locked_caption', captionIndex: 1, aiModel: null, note: null,
+    guardrails: { ok: true, violations: [], removedPhrases: [], ctaReplaced: false },
+  },
+  targeting: {
+    districts: [], removed: [], anchors: [], villages: [], pincodes: [], unresolvedDistricts: [], ageMin: 21, ageMax: 45, gender: 'all', dailyBudget: 500, scheduleDays: 7,
+    placements: 'advantage', metaTargeting: {}, notes: [],
+  },
+  destination: { type: 'website', url: 'https://example.com', number: null },
+  guardrails: { maxDailySpend: 500, targetCpa: null },
+  imageSource: 'upload',
+  payload: {
+    campaign: { name: 'CSP', objective: 'OUTCOME_TRAFFIC', status: 'PAUSED' }, ad_set: {}, ad_creative: {}, ad: {}, ad_image: { upload: 'picture' },
+    review: { unresolved_districts: [], placements: 'advantage', schedule_days: 7, schedule_note: '', call_whatsapp_number: null },
+  },
+  canPublish: false, canActivate: false, publishedAt: '2026-12-01T00:00:00Z', activatedAt: '2026-12-02T00:00:00Z', publishedWith: 'server', notes: [],
+  operation: op(), providerState: { objects: { campaign: { id: '111', status: 'ACTIVE', effective_status: 'ACTIVE' } }, source: 'read_back', read_at: '2026-12-10T05:00:00Z' },
+  specialAdCategory: { status: 'declared', categories: ['NONE'], declared_by: 'Test Owner' },
+  compatibility: { objective: 'traffic', destination: 'website', status: 'supported', reason: null },
+  canPause: true, canResume: false, canDeclareCategory: false, canResolve: false, workspaceDemo: false, ...over,
+});
+
+const eligibility = (eligible: boolean): Eligibility => ({
+  action: 'resume', eligible, account: null, evaluatedAt: '2026-12-10T05:00:00Z', blocking: eligible ? [] : ['account_status'],
+  checks: [
+    { key: 'credential', status: 'ok', message: 'Facebook business connection (workspace credential).', required: true },
+    eligible
+      ? { key: 'account_status', status: 'ok', message: 'The ad account is active.', required: true }
+      : { key: 'account_status', status: 'unknown', message: 'The ad account status could not be read from Meta. Spending stays blocked.', required: true },
+  ],
+});
+
+function studioApi(state: { draft: Draft }, extra: Handler = () => undefined): Handler {
+  return (url, init) => {
+    const r = extra(url, init);
+    if (r) return r;
+    if (url.endsWith('/ads/studio/options')) return { body: options };
+    if (url.includes('/ads/studio/drafts?')) return { body: [] };
+    if (url.endsWith('/ads/studio/drafts/ads_abc/insights'))
+      return { body: { draftId: 'ads_abc', mode: 'live', available: false, source: 'none', metrics: null, advice: [], guardrails: { maxDailySpend: 500, targetCpa: null }, fetchedAt: null, note: 'No results.' } };
+    if (url.endsWith('/ads/studio/drafts/ads_abc')) return { body: state.draft };
+    return undefined;
+  };
+}
+
+const open = () => renderAt('/campaigns/new?draft=ads_abc', <NewCampaignPage />);
+
+describe('provider-backed pause / resume (P0-1)', () => {
+  it('shows Meta’s statuses, and says "paused" only after Meta confirmed it, with an idempotency key', async () => {
+    const state = { draft: draft() };
+    const calls = mockFetch(
+      studioApi(state, (url, init) => {
+        if (url.endsWith('/delivery') && init?.method === 'POST') {
+          state.draft = draft({ status: 'built', canPause: false, canResume: true, operation: op({ operation: 'pause' }),
+            providerState: { objects: { campaign: { id: '111', status: 'PAUSED', effective_status: 'CAMPAIGN_PAUSED' } }, source: 'read_back', read_at: '2026-12-10T06:00:00Z' } });
+          return { body: state.draft };
+        }
+        return undefined;
+      }),
+    );
+    open();
+    expect(await screen.findByText('On Meta (set)')).toBeInTheDocument();
+    expect(screen.getAllByText('ACTIVE').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Pause on Meta' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Pause on Meta' }));
+    expect(await screen.findByText('Meta confirmed: the ad is paused')).toBeInTheDocument();
+    const sent = posts(calls, '/ads/studio/drafts/ads_abc/delivery');
+    expect(sent).toHaveLength(1);
+    expect(JSON.parse(String(sent[0].init?.body))).toEqual({ status: 'paused' });
+    expect(header(sent[0].init, 'Idempotency-Key')).toMatch(/.{8,}/);
+    expect(await screen.findByText('CAMPAIGN_PAUSED')).toBeInTheDocument();
+  });
+
+  it('never claims a status Meta did not confirm', async () => {
+    mockFetch(studioApi({ draft: draft({ providerState: null }) }));
+    open();
+    expect((await screen.findAllByText('Not confirmed')).length).toBe(2);
+  });
+
+  const resumable = () => draft({ status: 'built', canPause: false, canResume: true });
+  const resumeApi = (eligible: boolean) => (state: { draft: Draft }) =>
+    studioApi(state, (url, init) => {
+      if (url.includes('/eligibility?action=resume')) return { body: eligibility(eligible) };
+      if (url.endsWith('/delivery') && init?.method === 'POST') return { body: draft({ operation: op({ operation: 'resume' }) }) };
+      return undefined;
+    });
+
+  it('resuming with unknown eligibility information is blocked (the confirmation stays disabled)', async () => {
+    const calls = mockFetch(resumeApi(false)({ draft: resumable() }));
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Resume on Meta' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText(/could not be read from Meta/)).toBeInTheDocument();
+    expect(within(dialog).getByText('Spending is blocked')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: /Yes, spend up to/ })).toBeDisabled();
+    expect(posts(calls, '/delivery')).toHaveLength(0);
+  });
+
+  it('resuming when eligible sends the confirmed daily budget', async () => {
+    const calls = mockFetch(resumeApi(true)({ draft: resumable() }));
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Resume on Meta' }));
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: /Yes, spend up to/ })).toBeEnabled());
+    fireEvent.click(within(dialog).getByRole('button', { name: /Yes, spend up to/ }));
+    await waitFor(() => expect(posts(calls, '/delivery')).toHaveLength(1));
+    expect(JSON.parse(String(posts(calls, '/delivery')[0].init?.body))).toEqual({ status: 'active', confirmDailyBudget: 500 });
+  });
+
+  it('a retry after a network error replays the same intent (same idempotency key); double clicks send once', async () => {
+    const state = { draft: draft() };
+    let fail = true;
+    const calls = mockFetch(
+      studioApi(state, (url, init) => {
+        if (url.endsWith('/delivery') && init?.method === 'POST') {
+          if (fail) {
+            fail = false;
+            return 'network';
+          }
+          return { body: draft({ status: 'built', canPause: false, operation: op({ operation: 'pause' }) }) };
+        }
+        return undefined;
+      }),
+    );
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Pause on Meta' }));
+    const dialog = await screen.findByRole('dialog');
+    const confirmButton = within(dialog).getByRole('button', { name: 'Pause on Meta' });
+    fireEvent.click(confirmButton);
+    fireEvent.click(confirmButton); // a double click while the first request is in flight
+    await waitFor(() => expect(posts(calls, '/delivery')).toHaveLength(1));
+    expect(await screen.findByText('Could not change the ad')).toBeInTheDocument();
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Pause on Meta' }));
+    await waitFor(() => expect(posts(calls, '/delivery')).toHaveLength(2));
+    const [first, second] = posts(calls, '/delivery');
+    expect(header(second.init, 'Idempotency-Key')).toBe(header(first.init, 'Idempotency-Key'));
+  });
+});
+
+describe('unresolved operations (P0-2 / ADS-R)', () => {
+  const unresolved = () =>
+    draft({
+      status: 'unresolved', canPause: false, canResolve: true, error: 'Meta did not confirm this change (activate).',
+      operation: op({ state: 'unknown', allowedOutcomes: ['applied', 'not_applied'], evidenceKind: null }),
+    });
+
+  it('shows the unconfirmed change, blocks every action, and offers "Check with Meta" (read-only)', async () => {
+    const calls = mockFetch(
+      studioApi({ draft: unresolved() }, (url, init) => {
+        if (url.endsWith('/operations/aop_1/reconcile') && init?.method === 'POST')
+          return { body: { decided: false, message: 'no_match_found', operation: op({ state: 'unknown' }) } };
+        return undefined;
+      }),
+    );
+    open();
+    expect(await screen.findByText('Not confirmed by Meta')).toBeInTheDocument();
+    expect(screen.getAllByText(/NADIA will not resend it/).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Start the ad' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Check with Meta' }));
+    expect(await screen.findByText('Still not confirmed')).toBeInTheDocument();
+    expect(posts(calls, '/reconcile')).toHaveLength(1);
+    expect(calls.filter((c) => c.url.endsWith('/delivery'))).toHaveLength(0);
+  });
+
+  it('an Owner records what Ads Manager shows (explicit confirmation); it is shown as a person’s, not Meta’s', async () => {
+    const state = { draft: unresolved() };
+    const calls = mockFetch(
+      studioApi(state, (url, init) => {
+        if (url.endsWith('/operations/aop_1/resolve') && init?.method === 'POST') {
+          state.draft = draft({ status: 'built', operation: op({ state: 'manually_resolved', evidenceKind: 'human',
+            resolution: { kind: 'human', outcome: 'not_applied', statement: 'Checked: still paused (synthetic).', by: 'Test Owner', at: '2026-12-10T07:00:00Z' } }) });
+          return { body: state.draft.operation };
+        }
+        return undefined;
+      }),
+    );
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Record what Ads Manager shows' }));
+    const dialog = await screen.findByRole('dialog');
+    const record = within(dialog).getByRole('button', { name: 'Record outcome' });
+    expect(record).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText('What did you find?'), { target: { value: 'not_applied' } });
+    fireEvent.change(within(dialog).getByLabelText('What you checked'), { target: { value: 'Checked: still paused (synthetic).' } });
+    expect(record).toBeDisabled(); // not confirmed yet
+    fireEvent.click(within(dialog).getByLabelText('I checked this in Meta Ads Manager myself'));
+    fireEvent.click(record);
+    await waitFor(() => expect(posts(calls, '/resolve')).toHaveLength(1));
+    expect(JSON.parse(String(posts(calls, '/resolve')[0].init?.body))).toMatchObject({ outcome: 'not_applied', confirm: true });
+    expect(await screen.findByText('Resolved by a person, not confirmed by Meta')).toBeInTheDocument();
+  });
+
+  it('members without ads:manage see the state but no action', async () => {
+    mockFetch(studioApi({ draft: unresolved() }), EDITOR);
+    open();
+    expect(await screen.findByText('Not confirmed by Meta')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Check with Meta' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Record what Ads Manager shows' })).not.toBeInTheDocument();
+  });
+});
+
+describe('compliance (X-13 / D-12) and demo workspaces (DEMO-2)', () => {
+  it('an undeclared category is visible and blocks publishing; declaring needs a basis and a confirmation', async () => {
+    const state = {
+      draft: draft({ mode: 'dry_run', status: 'built', canPublish: false, canDeclareCategory: true, operation: null, providerState: null, activatedAt: null,
+        specialAdCategory: { status: 'undeclared', note: 'D-12' } }),
+    };
+    const calls = mockFetch(
+      studioApi(state, (url, init) => {
+        if (url.endsWith('/special-ad-category') && init?.method === 'POST') {
+          state.draft = { ...state.draft, specialAdCategory: { status: 'declared', categories: ['NONE'], declared_by: 'Test Owner' }, canPublish: true };
+          return { body: state.draft };
+        }
+        return undefined;
+      }),
+    );
+    open();
+    expect(await screen.findByText('Not declared yet')).toBeInTheDocument();
+    expect(screen.getByText('Declare the special ad category first.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Publish (paused)' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Declare category' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByLabelText('NONE'));
+    fireEvent.change(within(dialog).getByLabelText('Basis for this declaration'), { target: { value: 'Per Eko compliance guidance (synthetic).' } });
+    expect(within(dialog).getByRole('button', { name: 'Record declaration' })).toBeDisabled();
+    fireEvent.click(within(dialog).getByLabelText('I confirm this follows Eko’s compliance decision'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Record declaration' }));
+    await waitFor(() => expect(posts(calls, '/special-ad-category')).toHaveLength(1));
+    expect(JSON.parse(String(posts(calls, '/special-ad-category')[0].init?.body))).toEqual({ categories: ['NONE'], statement: 'Per Eko compliance guidance (synthetic).', confirm: true });
+  });
+
+  it('a demonstration workspace says nothing is sent to Meta and offers no live action', async () => {
+    mockFetch(studioApi({ draft: draft({ workspaceDemo: true, canPause: false }) }));
+    open();
+    expect(await screen.findByText('Demonstration workspace: nothing is sent to Meta from here.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pause on Meta' })).toBeDisabled();
+  });
+});
+
+describe('campaigns managed by Meta and workspace isolation', () => {
+  const managed = (over: Partial<Campaign> = {}) =>
+    ({
+      id: 'cmp-1', code: '#CAM-1', name: 'Synthetic', objective: 'Lead Generation', focus: 'Lead Generation', status: 'active', startDate: null, endDate: null,
+      platform: 'facebook', accountId: null, creativesCount: 0, owner: 'Test Owner', targetRegions: [], hashtags: [], metrics: null, health: null,
+      meta: { managedByMeta: true, draftId: 'ads_abc', desiredStatus: 'active', configuredStatus: 'ACTIVE', effectiveStatus: 'ACTIVE', statusSource: 'read_back',
+        statusReadAt: null, operation: null, dailyBudget: 500, draftStatus: 'active' },
+      ...over,
+    }) as unknown as Campaign;
+
+  function wrapper({ children }: { children: React.ReactNode }) {
+    const router = createMemoryRouter(withProviders([{ path: '/', element: <>{children}</> }]), { initialEntries: ['/'] });
+    return <RouterProvider router={router} />;
+  }
+
+  it('pauses through Meta (never a local status change) and refuses an in-bulk resume', async () => {
+    const calls = mockFetch((url, init) => {
+      if (url.endsWith('/campaigns/cmp-1/meta-status') && init?.method === 'POST') return { body: managed({ status: 'paused' }) };
+      return undefined;
+    });
+    const { result } = renderHook(() => useCampaignActions(), { wrapper });
+    await waitFor(() => expect(result.current).toBeTruthy());
+    await act(async () => {
+      expect(await result.current.setStatus([managed()], 'paused')).toBe(true);
+    });
+    expect(posts(calls, '/campaigns/cmp-1/meta-status')).toHaveLength(1);
+    expect(calls.some((c) => c.init?.method === 'PATCH')).toBe(false);
+    await act(async () => {
+      expect(await result.current.setStatus([managed({ status: 'paused' })], 'active')).toBe(false);
+    });
+    expect(posts(calls, '/meta-status')).toHaveLength(1); // resuming spends money: confirmed on the ad, never in bulk
+  });
+
+  it('switching workspace wipes the previous workspace’s ad data', async () => {
+    let workspace = 'ws-1';
+    mockFetch((url) => (workspace === 'ws-1' ? studioApi({ draft: draft() })(url) : undefined));
+    open();
+    expect(await screen.findByText('Pause on Meta')).toBeInTheDocument();
+    workspace = 'ws-2';
+    act(() => clearQueryCache()); // what the auth context does on a workspace change or sign-out
+    await waitFor(() => expect(screen.queryByText('Pause on Meta')).not.toBeInTheDocument());
+    expect(screen.queryByText('111')).not.toBeInTheDocument();
+  });
+});
+
+describe('special ad category restrictions in the interface (X-13)', () => {
+  const rules = { restricted: ['FINANCIAL_PRODUCTS_SERVICES', 'EMPLOYMENT', 'HOUSING'], notSupported: [], ageMin: 18, ageMax: 65, gender: 'all' as const,
+    postalCodes: false, minRadiusKm: 24.2, docs: '', verifiedLive: false };
+
+  it('lists every conflict for a restricted category and none for NONE / undecided', () => {
+    const targeting = { ageMin: 21, ageMax: 45, gender: 'female', pincodeCount: 2, radiiKm: [12, 25] };
+    expect(categoryConflicts(rules, 'EMPLOYMENT', targeting).map((c) => c.rule)).toEqual(['age', 'gender', 'postal_code', 'radius']);
+    expect(categoryConflicts(rules, 'NONE', targeting)).toEqual([]);
+    expect(categoryConflicts(rules, '', targeting)).toEqual([]);
+    expect(categoryConflicts(undefined, 'EMPLOYMENT', targeting)).toEqual([]);
+  });
+
+  it('the builder locks restricted controls, explains why, and changes the choices only when asked', async () => {
+    mockFetch(() => undefined);
+    const opts: StudioOptions = { ...options, specialAdCategoryRules: rules };
+    function Harness() {
+      const form = useStudioForm(opts);
+      return <StudioTargetingStep form={form} />;
+    }
+    renderAt('/', <Harness />);
+    const age = (await screen.findByLabelText('Min age')) as HTMLInputElement;
+    fireEvent.change(age, { target: { value: '25' } });
+    fireEvent.change(screen.getByLabelText('Gender'), { target: { value: 'female' } });
+    fireEvent.change(screen.getByLabelText('Special ad category (intended)'), { target: { value: 'FINANCIAL_PRODUCTS_SERVICES' } });
+    expect(await screen.findByText('Restricted category: Meta limits the targeting')).toBeInTheDocument();
+    expect(screen.getByLabelText('Min age')).toBeDisabled();
+    expect(screen.getByLabelText('Gender')).toBeDisabled();
+    // Existing choices are not modified silently: they are listed, and kept until the person applies the restrictions.
+    expect(screen.getByText(/Ages must be 18–65\+ for this category \(now 25–45\)/)).toBeInTheDocument();
+    expect(screen.getByText('This category cannot target one gender.')).toBeInTheDocument();
+    expect((screen.getByLabelText('Min age') as HTMLInputElement).value).toBe('25');
+    fireEvent.click(screen.getByRole('button', { name: 'Apply restrictions to my choices' }));
+    await waitFor(() => expect((screen.getByLabelText('Min age') as HTMLInputElement).value).toBe('18'));
+    expect((screen.getByLabelText('Gender') as HTMLSelectElement).value).toBe('all');
+    expect(screen.queryByText('This category cannot target one gender.')).not.toBeInTheDocument();
+  });
+
+  it('a declared category whose restrictions the targeting breaks shows the server’s violations and keeps publishing blocked', async () => {
+    const d = draft({ mode: 'dry_run', status: 'built', canPublish: false, canDeclareCategory: true, operation: null, providerState: null, activatedAt: null,
+      specialAdCategory: { status: 'declared', categories: ['EMPLOYMENT'], declared_by: 'Test Owner' } });
+    d.payload.review.special_ad_category_violations = [{ rule: 'gender', message: 'A special ad category ad cannot target one gender.' }];
+    mockFetch(studioApi({ draft: d }));
+    open();
+    expect(await screen.findByText('This ad’s targeting breaks the declared category’s restrictions')).toBeInTheDocument();
+    expect(screen.getByText('A special ad category ad cannot target one gender.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Publish (paused)' })).toBeDisabled();
+  });
+});

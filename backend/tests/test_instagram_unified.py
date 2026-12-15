@@ -144,7 +144,7 @@ def test_unified_token_inspection_requires_the_configured_app_and_uses_earliest_
 
 
 @pytest.mark.parametrize("live_comments", [False, True])
-def test_unified_subscription_uses_the_professional_account(live_comments):
+def test_unified_subscription_uses_the_professional_account(live_comments, provider_write_scope):
     expected = ["comments", "mentions"] + (["live_comments"] if live_comments else [])
 
     def subscribe(request: httpx.Request) -> httpx.Response:

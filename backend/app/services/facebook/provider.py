@@ -34,6 +34,14 @@ import httpx
 from app.core.config import Settings
 from app.services.instagram.provider import ProviderError, _classify
 
+
+def _guard_write(operation: str) -> None:
+    """DEMO-2 provider boundary: a mutation runs only inside a live workspace's ``demo_policy.provider_writes`` scope."""
+    from app.services.demo_policy import assert_provider_write
+
+    assert_provider_write(operation)
+
+
 GRAPH_HOST = "https://graph.facebook.com"
 DIALOG_HOST = "https://www.facebook.com"
 MAX_PAGES = 100
@@ -122,11 +130,13 @@ class FacebookClient:
         return self._business_assets("me/adaccounts", token, "id,account_id,name,user_tasks")
 
     def subscribe_page(self, page_token: str, page_id: str, *, include_leads: bool) -> None:
+        _guard_write("facebook.subscribe_page")
         fields = "feed,leadgen" if include_leads else "feed"
         self._ok(self._post(f"{page_id}/subscribed_apps", page_token, {"subscribed_fields": fields}))
 
     def unsubscribe_page(self, page_token: str, page_id: str) -> None:
         """Remove this app's webhook subscription for the Page (``DELETE /<PAGE_ID>/subscribed_apps``)."""
+        _guard_write("facebook.unsubscribe_page")
         self._ok(self._request("DELETE", self._url(f"{page_id}/subscribed_apps"), params=self._auth(page_token), retry=False))
 
     def user_id(self, user_token: str) -> str | None:
@@ -216,21 +226,26 @@ class FacebookClient:
 
     # ------------------------------------------------------------------ writes (never retried in-request)
     def create_feed_post(self, token: str, page_id: str, data: dict[str, str]) -> str:
+        _guard_write("facebook.create_post")
         body = self._post(f"{page_id}/feed", token, data)
         return self._id(body)
 
     def create_photo_post(self, token: str, page_id: str, data: dict[str, str], image: bytes, content_type: str = "image/jpeg") -> str:
+        _guard_write("facebook.create_post")
         body = self._post(f"{page_id}/photos", token, data, files={"source": ("photo.jpg", image, content_type)})
         post_id = body.get("post_id")
         return str(post_id) if isinstance(post_id, str | int) and str(post_id) else self._id(body)
 
     def delete_object(self, token: str, object_id: str) -> None:
+        _guard_write("facebook.delete_object")
         self._ok(self._request("DELETE", self._url(object_id), params=self._auth(token), retry=False))
 
     def reply_to_comment(self, token: str, comment_id: str, message: str) -> str:
+        _guard_write("facebook.reply_to_comment")
         return self._id(self._post(f"{comment_id}/comments", token, {"message": message}))
 
     def set_comment_hidden(self, token: str, comment_id: str, hidden: bool) -> None:
+        _guard_write("facebook.set_comment_hidden")
         self._ok(self._post(comment_id, token, {"is_hidden": "true" if hidden else "false"}))
 
     # ------------------------------------------------------------------ plumbing
@@ -285,6 +300,10 @@ class FacebookClient:
 
     def _request(self, method: str, url: str, *, params: dict | None = None, data: dict | None = None, files: dict | None = None,
                  retry: bool = True) -> dict:
+        if method.upper() != "GET":
+            # DEMO-2, central provider boundary: every non-GET Graph request of this client is a mutation (posts, comments,
+            # webhook subscriptions, deletions), whichever method or caller reaches it.
+            _guard_write(f"facebook.{method.lower()}")
         attempts = 1 + (self._settings.facebook_http_max_retries if retry else 0)
         endpoint = _shape(url.split("?")[0].replace(GRAPH_HOST, "").replace(f"/{self._version}/", "/"))
         last: FacebookError | None = None

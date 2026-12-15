@@ -180,7 +180,7 @@ def test_instagram_comments_get_reply_hide_and_task(ws, settings):
     assert not any(a.target_id == "igcm_own" for a in actions.values())
 
 
-def test_approve_reply_posts_once_and_never_twice(ws, settings):
+def test_approve_reply_posts_once_and_never_twice(live_dev_workspace, ws, settings):
     _enable(ws, autonomy=3)  # even at L3 a public reply waits for approval
     _ig(ws)
     _ig_comment(ws, "igcm_q2", "What is the commission?")
@@ -212,7 +212,7 @@ def test_missing_comment_scope_turns_reply_into_task(ws, settings):
     assert "comments permission" in task.payload["body"] and task.payload["draftReply"]
 
 
-def test_reply_tool_not_configured_without_scope(ws, settings):
+def test_reply_tool_not_configured_without_scope(live_dev_workspace, ws, settings):
     _enable(ws)
     conn = _ig(ws)
     _ig_comment(ws, "igcm_q4", "Commission kitna milega?")
@@ -239,7 +239,7 @@ def test_daily_reply_cap(ws, settings):
     assert len(replies) == 1 and len(tasks) == 1 and "daily reply cap" in tasks[0].payload["body"]
 
 
-def test_facebook_reply_hide_and_undo(ws, settings):
+def test_facebook_reply_hide_and_undo(live_dev_workspace, ws, settings):
     _enable(ws)
     _fb(ws)
     _fb_comment(ws, "fbcm_e1", "Is this available in my district?")

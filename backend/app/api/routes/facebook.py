@@ -50,6 +50,7 @@ from app.models import InstagramDataDeletionRequest
 from app.schemas import facebook as s
 from app.services.auth import ensure_rate_limit_ok
 from app.services.common import utcnow
+from app.services.demo_policy import ensure_provider_writes_allowed, provider_writes, provider_writes_allowed
 from app.services.facebook import actions, business, signed
 from app.services.facebook import connections as conn
 from app.services.facebook import queries as q
@@ -144,8 +145,11 @@ def _unsubscribe_quietly(request: Request, page) -> None:
         return
     if conn.shared_with_another_workspace(object_session(page), page):
         return  # Meta's subscription is per Page: another workspace still relies on it
+    session = object_session(page)
+    if not provider_writes_allowed(session, page.workspace_id):
+        return  # DEMO-2: a demonstration workspace never changes Meta, not even to unsubscribe (documented)
     try:
-        with _Provider(request) as provider:
+        with _Provider(request) as provider, provider_writes(session, page.workspace_id, "facebook.unsubscribe_page"):
             provider.client.unsubscribe_page(conn.page_token(provider.cipher, page), page.page_id)
     except (FacebookError, TokenDecryptError):
         return
@@ -218,10 +222,11 @@ def _selected_page(request: Request, db, ctx):
 
 @router.post("/business/subscribe")
 def subscribe_business_page(request: Request, db: DB, ctx: Ctx, _perm=require("accounts:manage")):
+    ensure_provider_writes_allowed(db, ctx.workspace_id, "facebook.subscribe_page")
     row, page = _selected_page(request, db, ctx)
     fields = ["feed", "leadgen"] if "leads_retrieval" in page.granted_scopes else ["feed"]
     try:
-        with _Provider(request) as provider:
+        with _Provider(request) as provider, provider_writes(db, ctx.workspace_id, "facebook.subscribe_page"):
             provider.client.subscribe_page(conn.page_token(provider.cipher, page), row.page_id,
                                            include_leads="leads_retrieval" in page.granted_scopes)
     except FacebookError as exc:
@@ -234,12 +239,13 @@ def subscribe_business_page(request: Request, db: DB, ctx: Ctx, _perm=require("a
 
 @router.delete("/business/subscribe")
 def unsubscribe_business_page(request: Request, db: DB, ctx: Ctx, _perm=require("accounts:manage")):
+    ensure_provider_writes_allowed(db, ctx.workspace_id, "facebook.unsubscribe_page")
     row, page = _selected_page(request, db, ctx)
     if conn.shared_with_another_workspace(db, page):
         raise business.BusinessAccessError("Another workspace also receives this Page's webhooks, so NADIA leaves Meta's "
                                            "subscription in place.")
     try:
-        with _Provider(request) as provider:
+        with _Provider(request) as provider, provider_writes(db, ctx.workspace_id, "facebook.unsubscribe_page"):
             provider.client.unsubscribe_page(conn.page_token(provider.cipher, page), row.page_id)
     except FacebookError as exc:
         raise business.BusinessAccessError(exc.safe_message) from None

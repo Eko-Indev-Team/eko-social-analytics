@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { MetaStatusNote } from './MetaStatusNote';
 import { Link } from 'react-router-dom';
 import { CampaignStatusBadge, HealthBadge } from '@/components/ui/Badge';
 import { Checkbox, MenuItem } from '@/components/ui/Controls';
@@ -186,6 +187,7 @@ export function CampaignsTable({
                 )}
                 <td className="py-3 px-3">
                   <CampaignStatusBadge status={c.status} />
+                  <MetaStatusNote campaign={c} />
                 </td>
                 <td className={cn('py-3 px-3 text-[0.75rem] whitespace-nowrap', c.startDate ? 'text-text-secondary' : 'text-text-tertiary')}>{formatDateRange(c.startDate, c.endDate)}</td>
                 <Td align="right" className={cn('px-3 font-medium', !m && 'text-text-tertiary')}>
