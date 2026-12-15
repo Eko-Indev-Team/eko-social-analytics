@@ -42,6 +42,7 @@ from app.services.auth import ensure_rate_limit_ok
 from app.services.instagram import connections as conn
 from app.services.instagram import queries as q
 from app.services.common import utcnow
+from app.services.demo_policy import ensure_provider_writes_allowed, provider_writes, provider_writes_allowed
 from app.services.instagram.crypto import TokenCipher, TokenDecryptError
 from app.services.instagram.provider import InstagramClient, ProviderError
 from app.services.instagram import jobs
@@ -125,16 +126,18 @@ def _unified_token(request: Request, db, account) -> str:
 
 
 @router.post("/accounts/{account_id}/webhooks/subscribe", summary="Subscribe a connected Unified Instagram account")
-def subscribe_webhooks(request: Request, db: DB, account_id: str = AccountId(), live_comments: bool = False,
+def subscribe_webhooks(request: Request, db: DB, ctx: Ctx, account_id: str = AccountId(), live_comments: bool = False,
                        _perm=require("accounts:manage")):
     conn.ensure_enabled(request.app.state.settings)
+    ensure_provider_writes_allowed(db, ctx.workspace_id, "instagram.subscribe_webhooks")
     account = conn.get_connection(db, account_id, lock=True)
     if not {"instagram_basic", "instagram_manage_comments"} <= set(account.granted_scopes):
         raise ConflictError("Connect the Unified Instagram account with comment permissions first.")
     token = _unified_token(request, db, account)
     client = conn.client_for(make_client(request), account)
     try:
-        fields = client.subscribe_webhooks(token, account.ig_user_id, live_comments=live_comments)
+        with provider_writes(db, ctx.workspace_id, "instagram.subscribe_webhooks"):
+            fields = client.subscribe_webhooks(token, account.ig_user_id, live_comments=live_comments)
     except ProviderError as exc:
         account.webhook_status, account.webhook_checked_at = "failed", utcnow()
         db.commit()
@@ -146,8 +149,9 @@ def subscribe_webhooks(request: Request, db: DB, account_id: str = AccountId(), 
 
 
 @router.post("/accounts/{account_id}/webhooks/unsubscribe", summary="Stop this app's webhook delivery for the account")
-def unsubscribe_webhooks(request: Request, db: DB, account_id: str = AccountId(), _perm=require("accounts:manage")):
+def unsubscribe_webhooks(request: Request, db: DB, ctx: Ctx, account_id: str = AccountId(), _perm=require("accounts:manage")):
     conn.ensure_enabled(request.app.state.settings)
+    ensure_provider_writes_allowed(db, ctx.workspace_id, "instagram.unsubscribe_webhooks")
     account = conn.get_connection(db, account_id, lock=True)
     if conn.shared_with_another_workspace(db, account):
         raise ConflictError("Another workspace also receives this Instagram account's webhooks, so NADIA leaves Meta's "
@@ -155,7 +159,8 @@ def unsubscribe_webhooks(request: Request, db: DB, account_id: str = AccountId()
     token = _unified_token(request, db, account)
     client = conn.client_for(make_client(request), account)
     try:
-        client.unsubscribe_webhooks(token, account.ig_user_id)
+        with provider_writes(db, ctx.workspace_id, "instagram.unsubscribe_webhooks"):
+            client.unsubscribe_webhooks(token, account.ig_user_id)
     except ProviderError as exc:
         raise ConflictError(exc.safe_message) from None
     finally:
@@ -236,13 +241,15 @@ def cancel_sync_job(db: DB, job_id: str = Path(min_length=4, max_length=64, patt
 def disconnect(request: Request, db: DB, ctx: Ctx, account_id: str = AccountId(), _perm=require("accounts:manage")):
     account = conn.get_connection(db, account_id, lock=True)
     if (account.webhook_status in ("subscribed", "resubscribe_required") and request.app.state.settings.instagram_enabled
-            and not conn.shared_with_another_workspace(db, account)):
+            and not conn.shared_with_another_workspace(db, account)
+            and provider_writes_allowed(db, ctx.workspace_id)):  # DEMO-2: a demo workspace never changes Meta (documented)
         # Best effort: stop Meta's delivery while the credential still exists. Disconnecting never depends on Meta.
         try:
             token = _unified_token(request, db, account)
             client = conn.client_for(make_client(request), account)
             try:
-                client.unsubscribe_webhooks(token, account.ig_user_id)
+                with provider_writes(db, ctx.workspace_id, "instagram.unsubscribe_webhooks"):
+                    client.unsubscribe_webhooks(token, account.ig_user_id)
             finally:
                 client.close()
         except (ConflictError, ProviderError):

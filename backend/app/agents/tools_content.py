@@ -248,13 +248,13 @@ def task_undo(ctx: AgentContext, payload: dict[str, Any], undo: dict[str, Any]) 
 
 
 register(Tool(
-    name="schedule_instagram_post", risk="medium", permission="instagram:publish", requires_approval=True,
+    name="schedule_instagram_post", provider_mutation=True, risk="medium", permission="instagram:publish", requires_approval=True,
     description="Schedules an Instagram post through NADIA's publishing service (the worker publishes it at the scheduled time).",
     run=ig_run, dry_run=ig_dry_run, undo=ig_undo, editable_fields=("caption", "scheduledAt"),
     content_fields=("caption",), content_channel="post",
 ))
 register(Tool(
-    name="schedule_facebook_post", risk="medium", permission="facebook:publish", requires_approval=True,
+    name="schedule_facebook_post", provider_mutation=True, risk="medium", permission="facebook:publish", requires_approval=True,
     description="Schedules a Facebook Page post (Facebook publishes it at the scheduled time).",
     run=fb_run, dry_run=fb_dry_run, undo=fb_undo, editable_fields=("caption", "scheduledAt"),
     content_fields=("caption",), content_channel="post",

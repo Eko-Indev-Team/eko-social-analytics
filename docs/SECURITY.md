@@ -18,6 +18,9 @@ This document describes the security controls that exist and how they were verif
 | Production config | Startup refuses weak or missing secrets, insecure cookies, localhost or http origins, enabled docs, an http frontend, SQL echo, debug logging, and half-configured integrations. | `test_auth.py`, `test_hardening.py`, smoke test |
 | Containers | Non-root users, read-only root filesystems, `no-new-privileges`. Database and Redis are not published. No secrets in images. | CI `docker` job, local image inspection |
 | Dependencies | `pip-audit` is clean (after the FastAPI 0.142 / Starlette 1.7 upgrade). `npm audit` reports no high or critical issues. | CI `security` job, local runs on 2026-10-11 |
+| Advertising mutations (Unit 5) | Every Meta advertising change is recorded before it is sent (operation journal), unique per ad (partial unique index) and idempotent per client key; an unconfirmed outcome is never resent and blocks further changes until reconciled read-only or resolved by an Owner/Admin (audited, shown as human evidence). Spending needs `ads:manage`, an explicit budget confirmation, a live eligibility check (fail-closed) and the workspace limit. Credential generation is fenced between recording and sending. | `test_ads_safety.py` (incl. a real two-session publish race), `test_agents_ads.py` |
+| Demonstration workspaces (DEMO-2) | No Meta mutation of any kind from a demo workspace: refused where it starts (service, route, agent runner, worker) and at the provider boundary (every mutating Meta client method requires a live workspace's scope; unscoped calls are refused). A static test checks every call site. | `test_demo_provider_mutations.py`, `test_demo_provider_policy.py` |
+| Tests never reach real providers | A session-wide guard refuses real httpx transports (sync and async) and, at the Python socket layer, any name resolution or connect that is not loopback (urllib, requests, raw sockets). `httpx.MockTransport`, the Starlette test client, the local test PostgreSQL (libpq) and loopback Redis keep working. Not covered: C-extension networking other than libpq (none used) and separate OS processes (no test starts one). | `tests/test_network_guard.py` |
 | Secrets in git | The history scan found no committed credentials (2026-10-11). `gitleaks` runs in CI. | Local history grep, CI |
 
 ## Known limitations and residual risks
@@ -33,6 +36,7 @@ This document describes the security controls that exist and how they were verif
   - **Kept until workspace deletion:** audit and activity logs, sync and AI job history, and AI classifications/summaries of workspace comments and leads.
   - **Missing:** there is no automated retention window for these yet.
 - **AI providers** receive aggregate metrics, comment text, and lead first messages (lead summaries). Their retention and training policies are the provider's. Review your provider agreement before enabling AI on real customer data.
+- **Advertising contracts are verified against a simulated Meta only.** Name-based lookups (`filtering` on the campaigns / ad creatives edges), status read-backs, ad-account health fields and the objective / special-category rules follow Meta's public reference but have not been run against the live Marketing API. Meta documents no idempotency key for these writes: uniqueness is enforced locally, so a write whose answer was lost can only be reconciled, never safely retried.
 - **Not verified locally:**
   - real Meta OAuth and Graph calls (all mocked);
   - real LLM calls (all mocked);

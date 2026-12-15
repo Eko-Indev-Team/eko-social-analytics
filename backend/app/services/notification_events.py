@@ -14,6 +14,7 @@ connection.token_expiring  account     accounts:manage                  credenti
 connection.permission_lost account     accounts:manage                  credential (generation) per missing set
 sync.failed                account     accounts:manage                  connection per IST day
 ads.sync_failed            campaigns   ads:manage                       error code per IST day
+ads.operation_unresolved   campaigns   ads:manage (Owner, Admin)        operation (one notice per unconfirmed change)
 publishing.published       content     the post's author (else          post
 publishing.failed          content     instagram:publish holders)       post
 lead.received              leads       ads:leads                        lead
@@ -31,6 +32,9 @@ Meta Ads credential).
 
 Not produced yet (no producer exists; see the tracker): spend / pacing alerts (P2-12), ad rejected, messaging,
 webhook backlog, campaign lifecycle.
+
+``ads.operation_unresolved`` (Unit 5): Meta did not confirm an advertising change (publish, activate, pause, resume,
+budget, rename); it may or may not have been applied and NADIA will not resend it. Text names only the kind of change.
 """
 
 from __future__ import annotations
@@ -142,6 +146,19 @@ def ads_sync_failed(db: Session, *, run_id: str, code: str | None, now: datetime
         title="Meta Ads sync failed", body="The latest Meta Ads sync failed. The ads data already in NADIA was kept.",
         href="/ads/overview", action_label="Open Ads", entity_type="ads_sync_run", entity_id=run_id, icon="sync_problem",
         meta=(("Reason", code or "unknown"),),
+    ), permission="ads:manage", now=now)
+
+
+def ads_operation_unresolved(db: Session, *, workspace_id: str, operation_id: str, operation: str,
+                             now: datetime | None = None) -> NotifyResult:
+    now = now or utcnow()
+    return notify(db, Event(
+        event_type="ads.operation_unresolved", key=f"ads-op-unresolved:{operation_id}", category="campaigns", severity="urgent",
+        title="Meta did not confirm an ad change",
+        body=(f"An advertising change ({operation}) was sent to Meta but not confirmed. It may or may not have been applied, and NADIA "
+              "will not resend it. Check it with Meta, or record what Meta Ads Manager shows."),
+        href="/ads/studio", action_label="Open Ad Studio", entity_type="ads_operation", entity_id=operation_id, icon="report",
+        meta=(("Change", operation),),
     ), permission="ads:manage", now=now)
 
 

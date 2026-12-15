@@ -82,9 +82,9 @@ async function request<T>(method: Method, path: string, body?: unknown, init?: R
 
 export const apiClient = {
   get: <T>(path: string, init?: RequestInit) => request<T>('GET', path, undefined, init),
-  post: <T>(path: string, body?: unknown) => request<T>('POST', path, body),
-  put: <T>(path: string, body?: unknown) => request<T>('PUT', path, body),
-  patch: <T>(path: string, body?: unknown) => request<T>('PATCH', path, body),
+  post: <T>(path: string, body?: unknown, init?: RequestInit) => request<T>('POST', path, body, init),
+  put: <T>(path: string, body?: unknown, init?: RequestInit) => request<T>('PUT', path, body, init),
+  patch: <T>(path: string, body?: unknown, init?: RequestInit) => request<T>('PATCH', path, body, init),
   delete: <T>(path: string) => request<T>('DELETE', path),
   /** Raw bytes upload (e.g. an Ad Studio picture): the body is sent as-is with its own Content-Type. */
   putBinary: <T>(path: string, file: Blob, contentType: string) => request<T>('PUT', path, file, { headers: { 'Content-Type': contentType } }),

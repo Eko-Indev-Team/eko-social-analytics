@@ -58,9 +58,18 @@ class MetaConfig:
     page_token: str | None = field(default=None, repr=False)
 
 
+class ReadOnlyViolation(RuntimeError):
+    """A read-only client (reconciliation, eligibility) was asked to send a write. Never sent."""
+
+
 class MetaStudioClient:
-    def __init__(self, cfg: MetaConfig, *, transport: httpx.BaseTransport | None = None) -> None:
+    """``read_only``: every non-GET request is refused before it is built (reconciliation and eligibility checks use it,
+    so they can never create, activate or change anything). Any write also needs a live workspace's
+    ``demo_policy.provider_writes`` scope (DEMO-2)."""
+
+    def __init__(self, cfg: MetaConfig, *, transport: httpx.BaseTransport | None = None, read_only: bool = False) -> None:
         self.cfg = cfg
+        self.read_only = read_only
         account = cfg.account_id if cfg.account_id.startswith("act_") else f"act_{cfg.account_id}"
         self.account = account
         self._http = httpx.Client(base_url=f"{GRAPH_BASE}/{cfg.api_version}", transport=transport, timeout=httpx.Timeout(cfg.timeout),
@@ -83,6 +92,12 @@ class MetaStudioClient:
         if token:
             kwargs["headers"] = {"Authorization": f"Bearer {token}"}
         write = method.upper() != "GET"
+        if write:
+            if self.read_only:
+                raise ReadOnlyViolation(f"read-only Meta client refused {method.upper()} {path.split('?')[0]}")
+            from app.services.demo_policy import assert_provider_write
+
+            assert_provider_write("ads.write")
         try:
             response = self._http.request(method, path, **kwargs)
         except (httpx.ConnectError, httpx.ConnectTimeout):
@@ -157,6 +172,28 @@ class MetaStudioClient:
                 if c.get("region") == state_hint:
                     return c
         return candidates[0]
+
+    # ------------------------------------------------------------------ reads (reconciliation, eligibility; never write)
+    def read_object(self, node_id: str, fields: str) -> dict:
+        """``GET /{id}?fields=…`` for an object NADIA already knows (status read-back, budget, name)."""
+        return self._request("GET", f"/{node_id}", params={"fields": fields})
+
+    def list_edge(self, path: str, fields: str, *, filtering: list[dict] | None = None, limit: int = 50) -> list[dict]:
+        """One page of an edge (``/{campaign}/adsets``, ``/act_X/campaigns``, …). ``filtering`` is Meta's Graph filter
+        syntax; its support per edge is a contract item to verify live (Kind M), so callers also match client-side."""
+        import json as _json
+
+        params: dict = {"fields": fields, "limit": limit}
+        if filtering:
+            params["filtering"] = _json.dumps(filtering)
+        data = self._request("GET", path if path.startswith("/") else f"/{path}", params=params)
+        return [row for row in data.get("data") or [] if isinstance(row, dict)]
+
+    def account_health(self) -> dict:
+        """Ad account fields Meta documents for spending eligibility (Marketing API ad-account reference). The caller
+        never fills in a missing field: absent means unknown."""
+        return self._request("GET", f"/{self.account}",
+                             params={"fields": "account_status,disable_reason,currency,spend_cap,amount_spent,name"})
 
     # ------------------------------------------------------------------ token assets
     def ad_accounts(self) -> list[dict]:

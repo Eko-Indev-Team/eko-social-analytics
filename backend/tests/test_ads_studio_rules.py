@@ -156,19 +156,31 @@ def _payload(objective="leads", pixel=None, has_image=True):
 
 
 def test_payload_is_paused_with_budget_in_minor_units_and_utm_tags():
-    p = _payload()
+    p = _payload(objective="traffic")
     assert p["campaign"]["status"] == p["ad_set"]["status"] == p["ad"]["status"] == "PAUSED"
-    assert p["campaign"]["objective"] == "OUTCOME_LEADS" and p["ad_set"]["daily_budget"] == 50000
+    assert p["campaign"]["objective"] == "OUTCOME_TRAFFIC" and p["ad_set"]["daily_budget"] == 50000
     assert p["ad_set"]["optimization_goal"] == "LINK_CLICKS" and "promoted_object" not in p["ad_set"]
     link = p["ad_creative"]["object_story_spec"]["link_data"]
     assert link["call_to_action"] == {"type": "SIGN_UP"} and link["image_hash"] == payload.PLACEHOLDER_IMAGE_HASH
     assert "utm_campaign={{campaign.id}}" in p["ad"]["url_tags"]
 
 
-def test_traffic_ads_with_a_pixel_optimise_for_the_lead_event():
-    p = _payload(objective="traffic", pixel="999")
-    assert p["ad_set"]["optimization_goal"] == "OFFSITE_CONVERSIONS"
+def test_leads_to_a_website_with_a_pixel_optimise_for_the_lead_event():
+    # P0-9: the Lead-event optimisation belongs to the Leads objective (OUTCOME_LEADS + OFFSITE_CONVERSIONS + pixel).
+    p = _payload(objective="leads", pixel="999")
+    assert p["campaign"]["objective"] == "OUTCOME_LEADS" and p["ad_set"]["optimization_goal"] == "OFFSITE_CONVERSIONS"
     assert p["ad_set"]["promoted_object"] == {"pixel_id": "999", "custom_event_type": "LEAD"}
+    assert p["review"]["compatibility"]["status"] == "supported"
+
+
+def test_undocumented_combinations_are_never_built_as_sendable():
+    # Traffic stays on link clicks even with a pixel (Traffic + OFFSITE_CONVERSIONS is not a documented combination) …
+    traffic = _payload(objective="traffic", pixel="999")
+    assert traffic["ad_set"]["optimization_goal"] == "LINK_CLICKS" and "promoted_object" not in traffic["ad_set"]
+    # … and Leads to a website without a pixel is not offered as Leads + LINK_CLICKS: it is marked not implemented.
+    leads = _payload(objective="leads")
+    assert leads["review"]["compatibility"]["status"] == "not_implemented"
+    assert leads["ad_set"]["optimization_goal"] == "<not supported>"
 
 
 def test_destination_url_is_normalised_and_validated():
@@ -226,11 +238,15 @@ TOKEN = "EAAtest-token-not-real"
 
 
 class FakeMeta:
-    """Simulated Graph API. Records every request (method, path, json body)."""
+    """Simulated Graph API (synthetic; never real Meta). Records every request (method, path, json body). Unit 5: answers
+    ad-account health reads (``account``) and remembers the status written to each object, so status read-backs work."""
 
-    def __init__(self, fail_on: str | None = None, error=None):
+    def __init__(self, fail_on: str | None = None, error=None, account: dict | None = None):
         self.requests: list[tuple[str, str, dict | None, httpx.Request]] = []
         self.fail_on, self.error = fail_on, error
+        self.account = {"account_status": 1, "disable_reason": 0, "currency": "INR", "spend_cap": "0", "amount_spent": "0", "name": "Test account",
+                        **(account or {})}
+        self.statuses: dict[str, str] = {}
         self.transport = httpx.MockTransport(self.handle)
 
     def handle(self, request: httpx.Request) -> httpx.Response:
@@ -249,7 +265,14 @@ class FakeMeta:
                                                        "cpc": "5", "cpm": "100", "spend": "150", "actions": [{"action_type": "lead", "value": "3"}]}]})
         if path.endswith("adimages"):
             return httpx.Response(200, json={"images": {"ad_image.png": {"hash": "hash123"}}})
+        if request.method == "GET" and path.startswith("act_") and path.count("/") == 0:
+            return httpx.Response(200, json={"id": path, **self.account})
+        if request.method == "GET" and path.count("/") == 0 and path != "search":
+            status = self.statuses.get(path, "PAUSED")
+            return httpx.Response(200, json={"id": path, "status": status, "effective_status": status, "daily_budget": "40000", "name": "x"})
         if request.method == "POST" and path.count("/") == 0:
+            if body and "status" in body:
+                self.statuses[path] = body["status"]
             return httpx.Response(200, json={"success": True})
         return httpx.Response(200, json={"id": f"id_{path.rsplit('/', 1)[-1]}"})
 
@@ -258,7 +281,7 @@ def _client(meta: FakeMeta) -> MetaStudioClient:
     return MetaStudioClient(MetaConfig(token=TOKEN, api_version="v26.0", account_id="act_42", page_id="page_1"), transport=meta.transport)
 
 
-def test_live_publish_creates_everything_paused_in_order():
+def test_live_publish_creates_everything_paused_in_order(provider_write_scope):
     meta = FakeMeta()
     p = _payload()
     p["ad_set"]["targeting"]["geo_locations"] = {}
@@ -279,7 +302,7 @@ def test_live_publish_creates_everything_paused_in_order():
     assert out.sent["ad"]["adset_id"] == "id_adsets" and "ad_image" not in out.sent
 
 
-def test_live_publish_failure_keeps_created_ids_and_redacts_errors():
+def test_live_publish_failure_keeps_created_ids_and_redacts_errors(provider_write_scope):
     meta = FakeMeta(fail_on="adsets")
     with _client(meta) as client:
         out = publish.publish(client, _payload(), image=PNG, image_content_type="image/png", unresolved=[])
@@ -296,14 +319,14 @@ def test_unresolvable_district_stops_before_anything_is_created():
     assert out.meta_ids == {} and "Nowhere" in out.error
 
 
-def test_expired_token_is_reported_as_token_expired():
+def test_expired_token_is_reported_as_token_expired(provider_write_scope):
     meta = FakeMeta(fail_on="campaigns", error={"error": {"message": "Error validating access token: Session has expired", "code": 190}})
     with _client(meta) as client:
         out = publish.publish(client, _payload(), image=None, image_content_type=None, unresolved=[])
     assert out.token_expired and "TOKEN_EXPIRED" in out.error
 
 
-def test_activate_and_insights_live():
+def test_activate_and_insights_live(provider_write_scope):
     meta = FakeMeta()
     with _client(meta) as client:
         assert publish.activate(client, {"campaign_id": "c1", "ad_set_id": "s1", "ad_id": "a1"}) == ["campaign_id", "ad_set_id", "ad_id"]

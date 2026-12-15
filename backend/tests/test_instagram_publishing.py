@@ -24,12 +24,15 @@ from app.services.instagram.crypto import TokenCipher
 from app.services.instagram.provider import InstagramClient
 
 from .conftest import api, sign_in
-from .test_ads_studio_api import make_draft
+from .test_ads_studio_api import declare, make_draft, set_limit
 from .test_ads_studio_rules import PNG, FakeMeta as FakeAdsMeta
 from .test_instagram import IG_ID, callback, ig_settings
 from .test_instagram_unified import SUAT, UNIFIED, FakeUnifiedMeta, start_unified
 
-pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
+# Publishing to Instagram (and Ad Studio) changes Meta: it runs in a live workspace (a demonstration workspace never
+# changes Meta, DEMO-2 — tested in tests/test_ads_safety.py).
+
+pytestmark = [pytest.mark.filterwarnings("ignore::DeprecationWarning"), pytest.mark.usefixtures("live_dev_workspace")]
 
 PUBLISH_SCOPES = ["instagram_basic", "instagram_manage_insights", "instagram_content_publish", "instagram_manage_messages",
                   "ads_management", "ads_read"]
@@ -346,11 +349,13 @@ def test_ad_studio_can_publish_with_an_instagram_account(owner, account, ads_met
     ads_meta.transport = httpx.MockTransport(handle)
     owner.app.state.ads_studio_meta_transport = ads_meta.transport
     # A Facebook-only ad cannot be published with an Instagram account's token.
-    fb = make_draft(owner, platform="facebook")
+    fb = make_draft(owner, platform="facebook", brief={"objective": "traffic"})
     owner.put(api(f"/ads/studio/drafts/{fb['id']}/image"), content=PNG, headers={"content-type": "image/png"})
+    declare(owner, fb["id"])
     assert owner.post(api(f"/ads/studio/drafts/{fb['id']}/publish"), json={"instagramAccountId": account}).status_code == 422
     ads_meta.requests.clear()
-    d = make_draft(owner, platform="instagram")  # Instagram-only: the existing Instagram-account path
+    d = make_draft(owner, platform="instagram", brief={"objective": "traffic"})  # Instagram-only: the existing Instagram-account path
+    declare(owner, d["id"])
     assert owner.put(api(f"/ads/studio/drafts/{d['id']}/image"), content=PNG, headers={"content-type": "image/png"}).json()["canPublish"]
     r = owner.post(api(f"/ads/studio/drafts/{d['id']}/publish"), json={"instagramAccountId": account})
     assert r.status_code == 200, r.text
@@ -358,7 +363,7 @@ def test_ad_studio_can_publish_with_an_instagram_account(owner, account, ads_met
     assert out["mode"] == "live" and out["status"] == "built" and out["publishedWith"] == "@eko_live_test"
     paths = [x[1] for x in ads_meta.requests]
     assert paths[0] == "me/adaccounts" and "act_777/campaigns" in paths and "act_777/ads" in paths
-    bodies = {x[1]: x[2] for x in ads_meta.requests}
+    bodies = {x[1]: x[2] for x in ads_meta.requests if x[0] == "POST"}
     spec = bodies["act_777/adcreatives"]["object_story_spec"]
     assert spec["instagram_user_id"] == IG_ID and "page_id" not in spec  # no META_ADS_PAGE_ID configured
     assert bodies["act_777/adsets"]["targeting"]["publisher_platforms"] == ["instagram"]
@@ -369,6 +374,7 @@ def test_ad_studio_can_publish_with_an_instagram_account(owner, account, ads_met
         assert row.result["publish_via"] == {"instagram_account_id": account, "username": "eko_live_test", "ad_account_id": "act_777"}
 
     ads_meta.requests.clear()
+    set_limit(owner, 400)
     act = owner.post(api(f"/ads/studio/drafts/{d['id']}/activate"), json={"confirmDailyBudget": 400})
     assert act.status_code == 200 and act.json()["status"] == "active"
     assert "me/adaccounts" not in [x[1] for x in ads_meta.requests]  # the stored ad account is reused
@@ -379,8 +385,9 @@ def test_ad_studio_rejects_accounts_without_ads_management(client_as, meta):
     owner = client_as()
     account = callback(owner, code="good-code", state=start_unified(owner))["account"]
     assert owner.get(api("/ads/studio/options")).json()["capabilities"]["instagramPublishAccounts"] == []
-    d = make_draft(owner)
+    d = make_draft(owner, platform="instagram", brief={"objective": "traffic"})
     owner.put(api(f"/ads/studio/drafts/{d['id']}/image"), content=PNG, headers={"content-type": "image/png"})
+    declare(owner, d["id"])
     r = owner.post(api(f"/ads/studio/drafts/{d['id']}/publish"), json={"instagramAccountId": account})
     assert r.status_code == 409 and "ads_management" in r.json()["error"]["message"]
     assert json.dumps(r.json()).count(SUAT) == 0

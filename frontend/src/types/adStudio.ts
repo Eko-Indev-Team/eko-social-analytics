@@ -158,6 +158,8 @@ export interface DraftPayload {
     schedule_days: number;
     schedule_note: string;
     call_whatsapp_number: string | null;
+    /** Unit 5: the server's restriction check for the declared special ad category (authoritative). */
+    special_ad_category_violations?: { rule: string; message: string }[];
   };
 }
 
@@ -178,6 +180,100 @@ export interface Draft extends DraftSummary {
   /** "@username", "server" (the server's Meta token), or null for a dry run. */
   publishedWith: string | null;
   notes: string[];
+  /** Unit 5: the latest journalled Meta operation; null when none was ever sent. */
+  operation?: AdsOperation | null;
+  /** Meta's statuses as last read (never assumed); null when unknown. */
+  providerState?: ProviderState | null;
+  specialAdCategory?: SpecialAdCategory;
+  compatibility?: Compatibility;
+  canPause?: boolean;
+  canResume?: boolean;
+  canDeclareCategory?: boolean;
+  canResolve?: boolean;
+  /** The demonstration workspace: nothing is ever sent to Meta from it. */
+  workspaceDemo?: boolean;
+}
+
+/** Operation states (journal). `unknown` / `reconciliation_required`: Meta did not confirm; never resent. */
+export type AdsOperationState = 'pending' | 'in_progress' | 'confirmed' | 'rejected' | 'unknown' | 'reconciliation_required' | 'manually_resolved';
+
+export interface AdsOperationEvidence {
+  at: string;
+  source: string;
+  result: string;
+  detail?: unknown;
+}
+
+export interface AdsOperation {
+  id: string;
+  draftId: string | null;
+  operation: 'publish' | 'activate' | 'pause' | 'resume' | 'budget' | 'rename' | string;
+  state: AdsOperationState;
+  initiatedBy: string;
+  initiatedByName: string | null;
+  errorClass: string | null;
+  errorMessage: string | null;
+  providerIds: Record<string, string>;
+  evidence: AdsOperationEvidence[];
+  reconcileAttempts: number;
+  lastReconciledAt: string | null;
+  nextReconcileAt: string | null;
+  attemptStartedAt: string | null;
+  resolution: { kind: 'human'; outcome: string; statement: string; by: string; at: string } | null;
+  /** provider = Meta confirmed (answer or read-back); human = recorded by a person. */
+  evidenceKind: 'provider' | 'human' | null;
+  allowedOutcomes: string[];
+}
+
+export interface ProviderObjectState {
+  id: string;
+  status: string | null;
+  effective_status: string | null;
+  read_at?: string;
+  read_error?: boolean;
+}
+
+export interface ProviderState {
+  objects: Partial<Record<'campaign' | 'ad_set' | 'ad', ProviderObjectState>>;
+  source: 'read_back' | 'reconciliation' | 'person' | string;
+  read_at: string;
+}
+
+export interface SpecialAdCategory {
+  status: 'declared' | 'undeclared';
+  categories?: string[];
+  declared_by?: string;
+  declared_at?: string;
+  statement?: string;
+  note?: string;
+}
+
+export interface Compatibility {
+  objective: string;
+  destination: string;
+  status: 'supported' | 'unsupported' | 'not_implemented';
+  reason: string | null;
+}
+
+export type EligibilityCheckStatus = 'ok' | 'blocked' | 'unknown' | 'not_applicable';
+
+export interface Eligibility {
+  action: string;
+  eligible: boolean;
+  checks: { key: string; status: EligibilityCheckStatus; message: string; required: boolean }[];
+  account: { accountStatusLabel: string | null; currency: string | null; disableReason: string | null; readAt: string } | null;
+  evaluatedAt: string;
+  blocking: string[];
+}
+
+export interface SpendingPolicy {
+  maxDailyBudget: number | null;
+  currency: string;
+  configured: boolean;
+  note: string | null;
+  updatedAt: string | null;
+  updatedBy: string | null;
+  message: string | null;
 }
 
 export interface InsightAdvice {
@@ -236,6 +332,14 @@ export interface LockedCaption {
 }
 
 export interface StudioOptions {
+  /** Unit 5: supported objective / destination combinations (the server decides; P0-9). */
+  compatibility?: Compatibility[];
+  specialAdCategories?: string[];
+  specialAdCategoryNote?: string;
+  /** Restrictions Meta enforces for restricted special ad categories (served by the backend, which stays authoritative). */
+  specialAdCategoryRules?: SpecialCategoryRules;
+  spendingPolicy?: SpendingPolicy;
+  workspaceDemo?: boolean;
   angles: StudioOptionItem[];
   ctas: { text: string; metaType: string }[];
   bannedPhrases: string[];
@@ -317,4 +421,16 @@ export interface DraftCreateInput {
   campaignId?: string | null;
   /** Required when `brief.destination` is `lead_form`. */
   leadForm?: LeadFormSpec | null;
+}
+
+export interface SpecialCategoryRules {
+  restricted: string[];
+  notSupported: string[];
+  ageMin: number;
+  ageMax: number;
+  gender: 'all';
+  postalCodes: boolean;
+  minRadiusKm: number;
+  docs: string;
+  verifiedLive: boolean;
 }

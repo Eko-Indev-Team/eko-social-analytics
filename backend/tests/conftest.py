@@ -9,7 +9,9 @@
 
 from __future__ import annotations
 
+import ipaddress
 import os
+import socket
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -140,6 +142,18 @@ def live_dev_workspace(request):
     return DEV_WORKSPACE
 
 
+@pytest.fixture
+def provider_write_scope():
+    """For unit tests that drive a Meta client (mocked transport) directly, outside any service: the provider-write scope a
+    live workspace's service would open (DEMO-2 boundary). Services and routes open their own; this never bypasses
+    the demo-workspace check of a service, which is tested separately (tests/test_ads_safety.py)."""
+    from app.services import demo_policy
+
+    token = demo_policy._scope.set(demo_policy.ProviderWriteScope("ws-test-live", "test"))
+    yield
+    demo_policy._scope.reset(token)
+
+
 # ------------------------------------------------------------------------------- no database
 @pytest.fixture
 def offline_client() -> Iterator[TestClient]:
@@ -147,6 +161,69 @@ def offline_client() -> Iterator[TestClient]:
     app = create_app(make_settings(UNREACHABLE_DB))
     with TestClient(app) as client:
         yield client
+
+
+# ---------------------------------------------------------------------------------- no real network
+class RealNetworkBlocked(RuntimeError):
+    pass
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _no_real_network():
+    """No test may reach a real host (Meta, AI providers, image services): only ``httpx.MockTransport`` and the
+    Starlette test client work. A forgotten mock transport fails loudly instead of calling a real provider (Unit 5)."""
+    import httpx
+
+    original, original_async = httpx.HTTPTransport.handle_request, httpx.AsyncHTTPTransport.handle_async_request
+
+    def refuse(self, request):
+        if _loopback(request.url.host):  # a local test server (e.g. the Claude CLI bridge) is not the network
+            return original(self, request)
+        raise RealNetworkBlocked(f"a test tried to reach the real network ({request.url.host}); use httpx.MockTransport")
+
+    async def refuse_async(self, request):
+        if _loopback(request.url.host):
+            return await original_async(self, request)
+        raise RealNetworkBlocked(f"a test tried to reach the real network ({request.url.host}); use httpx.MockTransport")
+
+    httpx.HTTPTransport.handle_request = refuse
+    httpx.AsyncHTTPTransport.handle_async_request = refuse_async
+    # Second layer for anything that is not httpx (urllib, requests, raw sockets): Python-level name resolution and
+    # socket connects are allowed only for loopback (the disposable test PostgreSQL is reached by libpq, Redis by a local
+    # socket). libpq's own C-level connection is not affected by this layer; it only ever targets TEST_DATABASE_URL.
+    original_getaddrinfo, original_connect, original_connect_ex = socket.getaddrinfo, socket.socket.connect, socket.socket.connect_ex
+
+    def getaddrinfo(host, *args, **kwargs):
+        if not _loopback(host):
+            raise RealNetworkBlocked(f"a test tried to resolve a real host ({host})")
+        return original_getaddrinfo(host, *args, **kwargs)
+
+    def connect(self, address):
+        if self.family in (socket.AF_INET, socket.AF_INET6) and not _loopback(address[0]):
+            raise RealNetworkBlocked(f"a test tried to open a real connection ({address[0]})")
+        return original_connect(self, address)
+
+    def connect_ex(self, address):
+        if self.family in (socket.AF_INET, socket.AF_INET6) and not _loopback(address[0]):
+            raise RealNetworkBlocked(f"a test tried to open a real connection ({address[0]})")
+        return original_connect_ex(self, address)
+
+    socket.getaddrinfo, socket.socket.connect, socket.socket.connect_ex = getaddrinfo, connect, connect_ex
+    yield
+    httpx.HTTPTransport.handle_request, httpx.AsyncHTTPTransport.handle_async_request = original, original_async
+    socket.getaddrinfo, socket.socket.connect, socket.socket.connect_ex = original_getaddrinfo, original_connect, original_connect_ex
+
+
+def _loopback(host) -> bool:
+    if host is None:
+        return True  # passive / wildcard
+    name = host.decode() if isinstance(host, bytes) else str(host)
+    if name in ("localhost", "testserver", "testclient"):
+        return True
+    try:
+        return ipaddress.ip_address(name.split("%")[0]).is_loopback
+    except ValueError:
+        return False
 
 
 # ---------------------------------------------------------------------------------- database

@@ -43,6 +43,14 @@ import httpx
 
 from app.core.config import Settings
 
+
+def _guard_write(operation: str) -> None:
+    """DEMO-2 provider boundary: a mutation runs only inside a live workspace's ``demo_policy.provider_writes`` scope."""
+    from app.services.demo_policy import assert_provider_write
+
+    assert_provider_write(operation)
+
+
 AUTHORIZE_URL = "https://www.instagram.com/oauth/authorize"
 TOKEN_URL = "https://api.instagram.com/oauth/access_token"
 GRAPH_HOST = "https://graph.instagram.com"
@@ -312,6 +320,7 @@ class InstagramClient:
 
     def subscribe_webhooks(self, token: str, ig_user_id: str, *, live_comments: bool = False) -> list[str]:
         """Enable the app's configured comment and mention notifications for a Unified account."""
+        _guard_write("instagram.subscribe_webhooks")
         if not self.unified or not ig_user_id.isascii() or not ig_user_id.isdigit():
             raise ProviderError("bad_response")
         fields = ["comments", "mentions"]
@@ -325,6 +334,7 @@ class InstagramClient:
 
     def unsubscribe_webhooks(self, token: str, ig_user_id: str) -> None:
         """Remove this app's webhook subscription for a Unified account (``DELETE /<IG_ID>/subscribed_apps``)."""
+        _guard_write("instagram.unsubscribe_webhooks")
         if not self.unified or not ig_user_id.isascii() or not ig_user_id.isdigit():
             raise ProviderError("bad_response")
         result = self._request("DELETE", f"{FB_GRAPH_HOST}/{self._version}/{ig_user_id}/subscribed_apps",
@@ -393,6 +403,7 @@ class InstagramClient:
     # POST /<IG_ID>/media (container) → poll /<CONTAINER_ID>?fields=status_code → POST /<IG_ID>/media_publish.
     # Media is fetched by Meta from public URLs (developers.facebook.com/documentation/instagram-platform/content-publishing).
     def create_container(self, token: str, ig_user_id: str, params: dict[str, str]) -> str:
+        _guard_write("instagram.create_container")
         # Not retried in-request: a duplicate unpublished container is harmless but wastes the 400/24 h container quota;
         # the publishing job retries on its own schedule instead.
         body = self._graph_post(f"{ig_user_id}/media", token, params, retry=False)
@@ -411,6 +422,7 @@ class InstagramClient:
         return code.upper(), (str(status)[:200] if status else None)
 
     def publish_container(self, token: str, ig_user_id: str, creation_id: str) -> str:
+        _guard_write("instagram.publish_container")
         body = self._graph_post(f"{ig_user_id}/media_publish", token, {"creation_id": creation_id}, retry=False)  # never twice
         media_id = body.get("id")
         if not isinstance(media_id, str | int) or not str(media_id):
@@ -437,6 +449,7 @@ class InstagramClient:
     # ------------------------------------------------------------------ comment moderation (agents)
     # POST /<IG_COMMENT_ID>/replies (message) and POST /<IG_COMMENT_ID> (hide) — need the manage-comments permission.
     def reply_to_comment(self, token: str, ig_comment_id: str, message: str) -> str:
+        _guard_write("instagram.reply_to_comment")
         body = self._graph_post(f"{ig_comment_id}/replies", token, {"message": message}, retry=False)  # never twice
         reply_id = body.get("id")
         if not isinstance(reply_id, str | int) or not str(reply_id):
@@ -444,6 +457,7 @@ class InstagramClient:
         return str(reply_id)
 
     def set_comment_hidden(self, token: str, ig_comment_id: str, hidden: bool) -> None:
+        _guard_write("instagram.set_comment_hidden")
         self._graph_post(ig_comment_id, token, {"hide": "true" if hidden else "false"})
 
     # ------------------------------------------------------------------ plumbing
@@ -484,6 +498,10 @@ class InstagramClient:
         return self._request(method, f"{self._host}/{self._version}/{path}", params={**params, "access_token": token})
 
     def _request(self, method: str, url: str, *, params: dict | None = None, data: dict | None = None, retry: bool = True) -> dict:
+        if method.upper() != "GET" and url != TOKEN_URL:
+            # DEMO-2, central provider boundary: every non-GET request except the OAuth code exchange changes something at
+            # Meta (containers, publishing, replies, hiding, messages, webhook subscriptions), whichever caller reaches it.
+            _guard_write(f"instagram.{method.lower()}")
         attempts = 1 + (self._settings.instagram_http_max_retries if retry else 0)
         endpoint = (url.split("?")[0].replace(GRAPH_HOST, "").replace(FB_GRAPH_HOST, "")
                     .replace(f"/{self._version}/", "/"))  # for logs: no ids/tokens

@@ -221,7 +221,7 @@ def campaign_ad_splits(db: Session, campaign_ids: list[str] | None = None) -> di
     return out
 
 
-def campaign_out(c: Campaign, ads_by_platform: dict | None = None) -> s.CampaignOut:
+def campaign_out(c: Campaign, ads_by_platform: dict | None = None, meta: dict | None = None) -> s.CampaignOut:
     by_period = {m.period: m for m in c.metrics}
     return s.CampaignOut(
         id=c.id, code=c.code, name=c.name, objective=ev(c.objective), focus=c.focus, status=ev(c.status),
@@ -231,8 +231,23 @@ def campaign_out(c: Campaign, ads_by_platform: dict | None = None) -> s.Campaign
         owner=c.owner, budget_inr=c.budget_inr, lead_goal=c.lead_goal, primary_age_group=c.primary_age_group,
         target_regions=c.target_regions, hashtags=c.hashtags, metrics=_metrics_out(by_period.get(MetricPeriod.current)),
         baseline=_metrics_out(by_period.get(MetricPeriod.baseline)), health=ev(c.health) if c.health else None,
-        ads_by_platform=ads_by_platform,
+        ads_by_platform=ads_by_platform, meta=_meta_camel(meta),
     )
+
+
+def _meta_camel(meta: dict | None) -> dict | None:
+    if not meta:
+        return None
+    keys = {"managed_by_meta": "managedByMeta", "draft_id": "draftId", "desired_status": "desiredStatus", "configured_status": "configuredStatus",
+            "effective_status": "effectiveStatus", "status_source": "statusSource", "status_read_at": "statusReadAt", "operation": "operation",
+            "daily_budget": "dailyBudget", "draft_status": "draftStatus"}
+    return {keys.get(k, k): v for k, v in meta.items()}
+
+
+def _meta_info(db: Session, rows: list[Campaign]) -> dict[str, dict]:
+    from app.services.ads.controls import campaign_meta_info
+
+    return campaign_meta_info(db, rows) if rows else {}
 
 
 PLATFORM_FILTERS = {"facebook": ("facebook", "both"), "instagram": ("instagram", "both"), "both": ("both",)}
@@ -255,7 +270,8 @@ def list_campaigns(db: Session, *, status: str | None = None, objective: str | N
         query = query.where(or_(Campaign.name.ilike(like), Campaign.code.ilike(like)))
     rows = list(db.scalars(query))
     splits = campaign_ad_splits(db) if rows else {}
-    return [campaign_out(c, splits.get(c.id)) for c in rows]
+    meta = _meta_info(db, rows)
+    return [campaign_out(c, splits.get(c.id), meta.get(c.id)) for c in rows]
 
 
 def _get_campaign(db: Session, campaign_id: str) -> Campaign:
@@ -266,7 +282,8 @@ def _get_campaign(db: Session, campaign_id: str) -> Campaign:
 
 
 def get_campaign(db: Session, campaign_id: str) -> s.CampaignOut:
-    return campaign_out(_get_campaign(db, campaign_id), campaign_ad_splits(db, [campaign_id]).get(campaign_id))
+    campaign = _get_campaign(db, campaign_id)
+    return campaign_out(campaign, campaign_ad_splits(db, [campaign_id]).get(campaign_id), _meta_info(db, [campaign]).get(campaign_id))
 
 
 def campaign_detail(db: Session, campaign_id: str) -> s.CampaignDetailExtrasOut | None:
@@ -291,7 +308,15 @@ def campaign_funnel(db: Session, campaign_id: str) -> s.LeadFunnelOut | None:
 
 
 def _next_campaign_code(db: Session) -> str:
-    codes = db.scalars(select(Campaign.code)).all()
+    """Codes are unique per workspace across demo and live rows, so every code of the bound workspace is considered
+    (the live view hides demo rows, which made a duplicate code possible in a workspace holding both)."""
+    from sqlalchemy import text as sql_text
+
+    from app.core.tenancy import active_workspace
+
+    workspace_id = active_workspace(db)
+    codes = (db.execute(sql_text("SELECT code FROM campaigns WHERE workspace_id = :w"), {"w": workspace_id}).scalars().all()
+             if workspace_id else db.scalars(select(Campaign.code)).all())
     numbers = [int("".join(ch for ch in code if ch.isdigit()) or 0) for code in codes]
     return f"#CAM-{max(numbers, default=8800) + 1}"
 
@@ -428,6 +453,12 @@ def update_campaign(db: Session, campaign_id: str, body: CampaignPatchIn) -> s.C
             setattr(campaign, key, patch[key])
     if campaign.start_date and campaign.end_date and campaign.end_date < campaign.start_date:
         raise UnprocessableError("endDate must be on or after startDate", details={"field": "endDate"})
+    if "status" in patch and patch["status"] != ev(before.get("status")) and _meta_info(db, [campaign]):
+        # P0-1: a campaign whose ad is on Meta changes delivery only through Meta (POST /campaigns/{id}/meta-status).
+        from app.services.ads.controls import ManagedByMeta
+
+        raise ManagedByMeta("This campaign's ad runs on Meta: pause or resume it through Meta (NADIA changes its status only after "
+                            "Meta confirms).", details={"campaignId": campaign.id, "draftId": campaign.studio_draft_id})
     if "status" in patch:
         _check_transition(campaign, patch["status"])
         campaign.status = patch["status"]
@@ -445,6 +476,48 @@ def update_campaign(db: Session, campaign_id: str, body: CampaignPatchIn) -> s.C
             narrative_suffix="Changed in NADIA only — nothing was changed on Instagram.",
         )
     return campaign_out(campaign)
+
+
+def meta_status(db: Session, settings, campaign_id: str, *, status: str, confirm_daily_budget: float | None, transport,
+                idempotency_key: str | None, member_id: str | None) -> s.CampaignOut:
+    """P0-1: pause / resume the campaign's ad on Meta (provider-backed, journalled). The NADIA status follows Meta."""
+    from app.services.ads import controls
+
+    campaign = _get_campaign(db, campaign_id)
+    info = _meta_info(db, [campaign]).get(campaign.id)
+    if not info:
+        raise ConflictError("This campaign has no ad on Meta; its status is NADIA's own planning state (edit it directly).",
+                            details={"reason": "not_on_meta"})
+    controls.set_delivery(db, settings, info["draft_id"], status=status, confirm_daily_budget=confirm_daily_budget, transport=transport,
+                          idempotency_key=idempotency_key, actor=controls.Actor(member_id))
+    db.refresh(campaign)
+    return get_campaign(db, campaign.id)
+
+
+def duplicate_campaign(db: Session, settings, campaign_id: str, *, member_id: str | None) -> s.CampaignOut:
+    """A local draft copy. Its Ad Studio draft (if any) is copied as a local dry run: no Meta object, no Meta ids."""
+    from app.services.ads import controls
+
+    source = _get_campaign(db, campaign_id)
+    copy = Campaign(
+        id=f"cmp-{secrets.token_hex(4)}", code=_next_campaign_code(db), name=f"{source.name} (Copy)"[:200], objective=source.objective,
+        focus=source.focus, status="draft", start_date=source.start_date, end_date=source.end_date, platform=source.platform,
+        account_id=source.account_id, creatives_count=0, creatives_note="Draft — no creatives yet", owner=session_member(db).name,
+        budget_inr=source.budget_inr, lead_goal=source.lead_goal, primary_age_group=source.primary_age_group,
+        target_regions=list(source.target_regions or []), hashtags=list(source.hashtags or []), health=None,
+        position=next_position_first(db, Campaign.position))
+    db.add(copy)
+    db.flush()
+    if source.studio_draft_id:
+        controls.duplicate_draft(db, settings, source.studio_draft_id, member_id=member_id, campaign_id=copy.id)
+    db.refresh(copy)
+    record_user_change(
+        db, category="campaigns", kind="Campaign Created", icon="campaign", title="Campaign Duplicated",
+        summary=f"Created {copy.code} \"{copy.name}\" as a draft copy of {source.code}.", target_label=copy.code,
+        target_to=f"/campaigns/{copy.id}", module="Campaigns", account_id=copy.account_id,
+        payload={"type": "CAMPAIGN_DUPLICATED", "campaign_id": copy.id, "from": source.id, "studio_draft_id": copy.studio_draft_id},
+        narrative_suffix="Saved in NADIA only — nothing was created on Facebook or Instagram, and no Meta ids were copied.")
+    return get_campaign(db, copy.id)
 
 
 STATUS_VERBS = {"paused": "Paused", "active": "Resumed", "scheduled": "Scheduled", "draft": "Moved to Draft", "completed": "Completed"}

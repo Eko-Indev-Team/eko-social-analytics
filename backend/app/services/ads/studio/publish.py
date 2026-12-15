@@ -20,6 +20,7 @@ class PublishOutcome:
     error: str | None = None
     token_expired: bool = False
     ambiguous: bool = False  # the last write was sent but never confirmed (see MetaPublishError.ambiguous)
+    failed_step: str | None = None  # meta_ids key of the step that failed or whose answer never arrived
 
 
 def _resolve_unresolved(client: MetaStudioClient, ad_set: dict, unresolved: list[str]) -> None:
@@ -64,12 +65,23 @@ def platform_of(body: dict) -> str:
     return "both"
 
 
+def tag_names(body: dict, ref: str | None) -> None:
+    """Embed the operation reference in every created object's name, so reconciliation can find an object whose create
+    answer never arrived (lookup under its parent by name). Visible in Ads Manager as ``… [N…]``."""
+    if not ref:
+        return
+    for key in ("campaign", "ad_set", "ad_creative", "ad"):
+        if isinstance(body.get(key), dict) and body[key].get("name"):
+            body[key]["name"] = f"{body[key]['name']} [{ref}]"[:400]
+
+
 def publish(client: MetaStudioClient, payload: dict, *, image: bytes | None, image_content_type: str | None, unresolved: list[str],
-            instagram_user_id: str | None = None) -> PublishOutcome:
+            instagram_user_id: str | None = None, ref: str | None = None) -> PublishOutcome:
     """Create everything PAUSED. The payload's ``publisher_platforms`` decide the platform: Instagram-only with a connected
     Instagram account takes the existing Instagram-only path; Both with an account names it on the creative too."""
     out = PublishOutcome()
     body = _copy.deepcopy(payload)
+    tag_names(body, ref)
     if instagram_user_id:
         if platform_of(body) == "instagram":
             instagram_only(body, instagram_user_id, client.cfg.page_id)
@@ -86,29 +98,36 @@ def publish(client: MetaStudioClient, payload: dict, *, image: bytes | None, ima
             # The Instant Form lives on the Page; created first so a missing Page permission leaves no paused campaign.
             page_id = client.cfg.page_id
             form_body = {k: v for k, v in lead_form.items() if k != "page_id"}
+            out.failed_step = "lead_form_id"
             out.meta_ids["lead_form_id"] = client.create_lead_form(page_id, form_body)
             lead_form = {**form_body, "page_id": page_id}
             body["ad_set"]["promoted_object"] = {"page_id": page_id}
             link_cta = body["ad_creative"]["object_story_spec"]["link_data"]["call_to_action"]
             link_cta["value"] = {"lead_gen_form_id": out.meta_ids["lead_form_id"]}
 
+        out.failed_step = "campaign_id"
         out.meta_ids["campaign_id"] = client.create("campaigns", body["campaign"])
         body["ad_set"]["campaign_id"] = out.meta_ids["campaign_id"]
+        out.failed_step = "ad_set_id"
         out.meta_ids["ad_set_id"] = client.create("adsets", body["ad_set"])
 
         link_data = body["ad_creative"]["object_story_spec"]["link_data"]
         if image:
+            out.failed_step = "image_hash"
             out.meta_ids["image_hash"] = client.upload_image(image, image_content_type or "image/jpeg")
             link_data["image_hash"] = out.meta_ids["image_hash"]
         else:
             link_data.pop("image_hash", None)
         if client.cfg.page_id:
             body["ad_creative"]["object_story_spec"]["page_id"] = client.cfg.page_id
+        out.failed_step = "creative_id"
         out.meta_ids["creative_id"] = client.create("adcreatives", body["ad_creative"])
 
         body["ad"]["adset_id"] = out.meta_ids["ad_set_id"]
         body["ad"]["creative"] = {"creative_id": out.meta_ids["creative_id"]}
+        out.failed_step = "ad_id"
         out.meta_ids["ad_id"] = client.create("ads", body["ad"])
+        out.failed_step = None
     except MetaPublishError as exc:
         out.error = exc.safe_message
         out.token_expired = exc.token_expired

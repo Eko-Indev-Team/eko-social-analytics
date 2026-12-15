@@ -18,7 +18,27 @@ from .test_ai import AI, FakeProvider
 
 pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
 
-LIVE = dict(meta_ads_access_token=TOKEN, meta_ads_publish_account_id="act_42", meta_ads_page_id="page_1")
+# Unit 5: a pixel makes the default Leads → website draft a supported combination (OUTCOME_LEADS + OFFSITE_CONVERSIONS).
+LIVE = dict(meta_ads_access_token=TOKEN, meta_ads_publish_account_id="act_42", meta_ads_page_id="page_1", meta_ads_pixel_id="pixel_1")
+POSTS = ("POST",)
+
+
+def declare(client, draft_id: str, categories=("NONE",)) -> dict:
+    """X-13 / D-12: an Owner/Admin declares the special ad category (synthetic statement) before publishing."""
+    r = client.post(api(f"/ads/studio/drafts/{draft_id}/special-ad-category"),
+                    json={"categories": list(categories), "statement": "Synthetic test declaration (no real campaign).", "confirm": True})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def set_limit(client, amount: float | None) -> dict:
+    r = client.put(api("/ads/studio/spending-policy"), json={"maxDailyBudget": amount, "confirm": True})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def writes(meta) -> list:
+    return [x for x in meta.requests if x[0] in POSTS]
 
 
 @pytest.fixture
@@ -210,9 +230,11 @@ def test_delete_dry_run_draft(client):
 
 
 # ---------------------------------------------------------------------------------------------------- live
-def test_live_publish_needs_configuration_and_ads_manage(studio):
-    owner = studio()
+def test_live_publish_needs_configuration_and_ads_manage(studio, live_dev_workspace):
+    owner = studio(meta_ads_pixel_id="pixel_1")
     d = make_draft(owner)
+    owner.put(api(f"/ads/studio/drafts/{d['id']}/image"), content=PNG, headers={"content-type": "image/png"})
+    declare(owner, d["id"])
     r = owner.post(api(f"/ads/studio/drafts/{d['id']}/publish"))
     assert r.status_code == 409 and r.json()["error"]["details"]["missing"] == ["META_ADS_ACCESS_TOKEN", "META_ADS_PUBLISH_ACCOUNT_ID", "META_ADS_PAGE_ID"]
     editor = studio("usr-ananya", **LIVE)
@@ -220,14 +242,16 @@ def test_live_publish_needs_configuration_and_ads_manage(studio):
     assert editor.post(api(f"/ads/studio/drafts/{d['id']}/activate"), json={"confirmDailyBudget": 400}).status_code == 403
 
 
-def test_live_publish_activate_and_insights_with_mocked_meta(studio, reference, connection):
+def test_live_publish_activate_and_insights_with_mocked_meta(studio, reference, connection, live_dev_workspace):
     meta = FakeMeta()
     admin = studio("usr-rahul", meta=meta, **LIVE)
     d = make_draft(admin)
     # A dry run has nothing on Meta to activate; a picture is required to publish.
     assert admin.post(api(f"/ads/studio/drafts/{d['id']}/activate"), json={"confirmDailyBudget": 400}).status_code == 409
     assert admin.post(api(f"/ads/studio/drafts/{d['id']}/publish")).status_code == 422
-    assert admin.put(api(f"/ads/studio/drafts/{d['id']}/image"), content=PNG, headers={"content-type": "image/png"}).json()["canPublish"] is True
+    # Unit 5: no special ad category declared yet (D-12 pending) → not publishable.
+    assert admin.put(api(f"/ads/studio/drafts/{d['id']}/image"), content=PNG, headers={"content-type": "image/png"}).json()["canPublish"] is False
+    assert declare(admin, d["id"])["canPublish"] is True
 
     r = admin.post(api(f"/ads/studio/drafts/{d['id']}/publish"))
     assert r.status_code == 200, r.text
@@ -235,7 +259,9 @@ def test_live_publish_activate_and_insights_with_mocked_meta(studio, reference, 
     assert pub["mode"] == "live" and pub["status"] == "built" and pub["error"] is None and pub["canActivate"] is True
     assert pub["metaIds"] == {"campaignId": "id_campaigns", "adSetId": "id_adsets", "imageHash": "hash123", "creativeId": "id_adcreatives", "adId": "id_ads"}
     assert any("not been tested against real Meta" in n for n in pub["notes"])
-    assert [x[1] for x in meta.requests] == ["act_42/campaigns", "act_42/adsets", "act_42/adimages", "act_42/adcreatives", "act_42/ads"]
+    assert [x[1] for x in writes(meta)] == ["act_42/campaigns", "act_42/adsets", "act_42/adimages", "act_42/adcreatives", "act_42/ads"]
+    assert meta.requests[0][:2] == ("GET", "act_42")  # eligibility: the ad account was read (read-only) before any write
+    assert pub["operation"]["state"] == "confirmed" and pub["operation"]["operation"] == "publish"
     assert all(x[2]["status"] == "PAUSED" for x in meta.requests if x[2] and "status" in x[2])
     assert pub["payload"]["ad"]["adset_id"] == "id_adsets"
     assert admin.post(api(f"/ads/studio/drafts/{d['id']}/publish")).status_code == 409  # never twice
@@ -245,10 +271,19 @@ def test_live_publish_activate_and_insights_with_mocked_meta(studio, reference, 
     # Activation needs the daily budget confirmed.
     bad = admin.post(api(f"/ads/studio/drafts/{d['id']}/activate"), json={"confirmDailyBudget": 4000})
     assert bad.status_code == 422 and bad.json()["error"]["details"]["dailyBudget"] == 400
+    # … and a workspace spending limit (D-11: unset ⇒ nothing starts spending).
+    meta.requests.clear()
+    nolimit = admin.post(api(f"/ads/studio/drafts/{d['id']}/activate"), json={"confirmDailyBudget": 400})
+    assert nolimit.status_code == 409 and nolimit.json()["error"]["code"] == "not_eligible"
+    assert "spending_policy" in nolimit.json()["error"]["details"]["eligibility"]["blocking"] and not writes(meta)
+    set_limit(admin, 500)
     meta.requests.clear()
     act = admin.post(api(f"/ads/studio/drafts/{d['id']}/activate"), json={"confirmDailyBudget": 400})
     assert act.status_code == 200 and act.json()["status"] == "active" and act.json()["activatedAt"]
-    assert [(x[1], x[2]) for x in meta.requests] == [(i, {"status": "ACTIVE"}) for i in ("id_campaigns", "id_adsets", "id_ads")]
+    assert [(x[1], x[2]) for x in writes(meta)] == [(i, {"status": "ACTIVE"}) for i in ("id_campaigns", "id_adsets", "id_ads")]
+    # The statuses were read back from Meta (configured + effective), not assumed.
+    objects = act.json()["providerState"]["objects"]
+    assert {k: v["status"] for k, v in objects.items()} == {"campaign": "ACTIVE", "ad_set": "ACTIVE", "ad": "ACTIVE"}
     assert admin.post(api(f"/ads/studio/drafts/{d['id']}/activate"), json={"confirmDailyBudget": 400}).status_code == 409
 
     ins = admin.get(api(f"/ads/studio/drafts/{d['id']}/insights")).json()
@@ -259,7 +294,7 @@ def test_live_publish_activate_and_insights_with_mocked_meta(studio, reference, 
         assert row.status == "active" and row.created_by_member_id == "usr-rahul"
 
 
-def test_business_draft_publishes_and_updates_with_the_workspace_credential(studio, reference, connection):
+def test_business_draft_publishes_and_updates_with_the_workspace_credential(studio, reference, connection, live_dev_workspace):
     import json
 
     import httpx
@@ -278,7 +313,7 @@ def test_business_draft_publishes_and_updates_with_the_workspace_credential(stud
             pages=[], ad_accounts=[], forms=[], page_id="1010", ad_account_id="42",
         ))
         session.commit()
-    owner = studio(instagram_token_encryption_key=key, instagram_app_id="1234567890",
+    owner = studio(meta_ads_pixel_id="pixel_1", instagram_token_encryption_key=key, instagram_app_id="1234567890",
                    instagram_app_secret="synthetic-instagram-app-secret", instagram_graph_api_version="v26.0",
                    instagram_redirect_uri="http://localhost:8100/api/v1/integrations/instagram/callback")
     calls = []
@@ -288,7 +323,7 @@ def test_business_draft_publishes_and_updates_with_the_workspace_credential(stud
         node = request.url.path.split("/v26.0/")[-1]
         calls.append((request.method, node, request.content))
         if request.method == "GET" and node == "act_42":
-            return httpx.Response(200, json={"currency": "INR"})
+            return httpx.Response(200, json={"currency": "INR", "account_status": 1, "spend_cap": "0", "amount_spent": "0"})
         if node == "act_42/adimages":
             return httpx.Response(200, json={"images": {"upload": {"hash": "hash123"}}})
         if node.startswith("act_42/"):
@@ -299,6 +334,8 @@ def test_business_draft_publishes_and_updates_with_the_workspace_credential(stud
     draft = make_draft(owner, platform="facebook")
     path = api(f"/ads/studio/drafts/{draft['id']}")
     assert owner.put(f"{path}/image", content=PNG, headers={"content-type": "image/png"}).status_code == 200
+    declare(owner, draft["id"])
+    set_limit(owner, 400)
     published = owner.post(f"{path}/publish")
     assert published.status_code == 200 and published.json()["status"] == "built", published.text
     assert owner.patch(f"{path}/business-campaign", json={"name": "Approved name"}).status_code == 200
@@ -318,15 +355,17 @@ def test_business_draft_publishes_and_updates_with_the_workspace_credential(stud
     assert len(calls) == before
 
 
-def test_failed_live_publish_is_recorded_with_leftovers(studio):
+def test_failed_live_publish_is_recorded_with_leftovers(studio, live_dev_workspace):
     meta = FakeMeta(fail_on="adcreatives")
     owner = studio(meta=meta, **LIVE)
     d = make_draft(owner, targeting={"districts": [], "villageCodes": []})
     owner.put(api(f"/ads/studio/drafts/{d['id']}/image"), content=PNG, headers={"content-type": "image/png"})
+    declare(owner, d["id"])
     r = owner.post(api(f"/ads/studio/drafts/{d['id']}/publish"))
     assert r.status_code == 200
     out = r.json()
     assert out["status"] == "failed" and out["mode"] == "live" and out["canActivate"] is False
     assert "Already created (paused, no spend)" in out["error"] and TOKEN not in out["error"]
     assert out["metaIds"]["campaignId"] == "id_campaigns" and out["metaIds"]["adId"] is None
+    assert out["operation"]["state"] == "rejected" and out["operation"]["errorClass"] == "partial"
     assert owner.post(api(f"/ads/studio/drafts/{d['id']}/activate"), json={"confirmDailyBudget": 400}).status_code == 409

@@ -12,9 +12,34 @@ A demonstration workspace (``workspaces.is_demo = true``) shows sample data only
 
 Production workspaces are created live (``auth.create_workspace``); the seed that creates the demo workspace is never
 run against production (docs/OPERATIONS.md). A missing workspace counts as demo here: fail closed.
+
+Provider mutations (Unit 5, DEMO-2)
+-----------------------------------
+A demonstration workspace never changes anything at Meta, even when a genuine connection and credential are stored in
+it: no Facebook or Instagram post, scheduled post, comment reply / hide / delete, webhook (un)subscription, ad
+campaign / ad set / ad / creative / lead form creation, activation, pause, resume, budget or name change, ad
+duplication, from a person, an agent, a worker, a retry or a webhook. Enforced twice:
+
+* **initiating side**: every service, route, agent tool and worker that starts a provider mutation opens
+  :func:`provider_writes` (or calls :func:`ensure_provider_writes_allowed`), which refuses a demo workspace with
+  ``409 demo_workspace`` before anything else happens;
+* **provider boundary**: every mutating method of the Meta clients (``FacebookClient``, ``InstagramClient``,
+  ``MetaStudioClient``) calls :func:`assert_provider_write`, which refuses unless it runs inside a live workspace's
+  :func:`provider_writes` scope. A mutation reached by a path that never opened a scope is refused too (fail closed),
+  so a forgotten check cannot fall through to Meta.
+
+Reads (sync, insights, reconciliation lookups) and OAuth token exchange are not mutations of the customer's assets and
+are governed by the Unit 4 rules above. Nothing here touches stored credentials, connection rows or sample data, and a
+demo workspace never falls back to a server-level credential (the scope is decided by the workspace alone).
 """
 
 from __future__ import annotations
+
+import contextvars
+import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
 
 from sqlalchemy import ColumnElement, exists, select
 from sqlalchemy.orm import Session
@@ -47,3 +72,69 @@ def ensure_live(db: Session, workspace_id: str | None) -> None:
 def live_workspace(workspace_column) -> ColumnElement[bool]:
     """``EXISTS`` clause: the row's workspace is a live (non-demo) workspace. For scheduler / due-check queries."""
     return exists(select(Workspace.id).where(Workspace.id == workspace_column, Workspace.is_demo.is_(False)))
+
+
+# ------------------------------------------------------------------------------------- provider mutations (DEMO-2)
+logger = logging.getLogger("nadia.demo_policy")
+
+WRITE_MESSAGE = ("This is the demonstration workspace: NADIA never sends changes to Meta from it (nothing is published, "
+                 "replied to, created, started, paused or changed there). Use a live workspace for real changes.")
+
+
+class DemoProviderWriteRefused(ConflictError):
+    code = "demo_workspace"
+
+    def __init__(self, operation: str) -> None:
+        super().__init__(WRITE_MESSAGE, details={"reason": "demo_workspace", "operation": operation, "simulated": False})
+
+
+class ProviderWriteUnscoped(ConflictError):
+    """A provider mutation was reached without a live workspace scope: refused (fail closed). A programming error."""
+
+    code = "provider_write_refused"
+
+    def __init__(self, operation: str) -> None:
+        super().__init__("NADIA refused to send this change to Meta: it was not authorized for a live workspace.",
+                         details={"reason": "no_live_workspace_scope", "operation": operation})
+
+
+@dataclass(frozen=True)
+class ProviderWriteScope:
+    workspace_id: str
+    operation: str
+
+
+_scope: contextvars.ContextVar[ProviderWriteScope | None] = contextvars.ContextVar("nadia_provider_write_scope", default=None)
+
+
+def ensure_provider_writes_allowed(db: Session, workspace_id: str | None, operation: str) -> None:
+    """Initiating-side check: refuse a provider mutation for a demo (or unknown) workspace."""
+    if is_demo_workspace(db, workspace_id):
+        raise DemoProviderWriteRefused(operation)
+
+
+def provider_writes_allowed(db: Session, workspace_id: str | None) -> bool:
+    return not is_demo_workspace(db, workspace_id)
+
+
+@contextmanager
+def provider_writes(db: Session, workspace_id: str | None, operation: str) -> Iterator[ProviderWriteScope]:
+    """Authorize provider mutations for one live workspace for the duration of the block (re-checked on entry)."""
+    ensure_provider_writes_allowed(db, workspace_id, operation)
+    scope = ProviderWriteScope(workspace_id or "", operation)
+    token = _scope.set(scope)
+    try:
+        yield scope
+    finally:
+        _scope.reset(token)
+
+
+def current_provider_scope() -> ProviderWriteScope | None:
+    return _scope.get()
+
+
+def assert_provider_write(operation: str) -> None:
+    """Provider-boundary check, called by every mutating Meta client method before the request is built."""
+    if _scope.get() is None:
+        logger.error("provider mutation refused: no live workspace scope (operation=%s)", operation)
+        raise ProviderWriteUnscoped(operation)

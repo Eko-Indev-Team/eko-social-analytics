@@ -373,18 +373,18 @@ def task_undo(ctx: AgentContext, payload: dict[str, Any], undo: dict[str, Any]) 
 
 # --------------------------------------------------------------------------------------------- register
 register(Tool(
-    name="reply_instagram_comment", risk="medium", permission="write", requires_approval=True,
+    name="reply_instagram_comment", provider_mutation=True, risk="medium", permission="write", requires_approval=True,
     description="Posts a public reply to an Instagram comment from the connected account (never twice to the same comment).",
     run=ig_reply_run, dry_run=ig_reply_dry_run, editable_fields=("message",), content_fields=("message",), content_channel="public_reply",
 ))
 register(Tool(
-    name="reply_facebook_comment", risk="medium", permission="facebook:publish", requires_approval=True,
+    name="reply_facebook_comment", provider_mutation=True, risk="medium", permission="facebook:publish", requires_approval=True,
     description="Posts a public reply to a Facebook Page comment as the Page (never twice to the same comment). Undo deletes the reply.",
     run=fb_reply_run, dry_run=fb_reply_dry_run, undo=fb_reply_undo, editable_fields=("message",), content_fields=("message",),
     content_channel="public_reply",
 ))
 register(Tool(
-    name="hide_comment", risk="medium", permission="write", requires_approval=True,
+    name="hide_comment", provider_mutation=True, risk="medium", permission="write", requires_approval=True,
     description="Hides an Instagram or Facebook comment (spam). Undo unhides it.",
     run=hide_run, dry_run=hide_dry_run, undo=hide_undo,
 ))

@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.core.errors import ApiError, ConflictError, NotFoundError, UnprocessableError
 from app.models import FacebookComment, FacebookPage, FacebookPost, InstagramPublishAsset
 from app.services.common import utcnow
+from app.services.demo_policy import ensure_provider_writes_allowed, provider_writes
 from app.services.instagram.crypto import TokenCipher, TokenDecryptError
 
 from . import connections as conn
@@ -98,6 +99,7 @@ def validate_post(db: Session, body: NewPost, *, now: datetime) -> tuple[str | N
 
 
 def create_post(db: Session, client: FacebookClient, cipher: TokenCipher, *, page: FacebookPage, member_id: str, body: NewPost) -> FacebookPost:
+    ensure_provider_writes_allowed(db, page.workspace_id, "facebook.create_post")  # DEMO-2, before anything else
     now = utcnow()
     message, asset, scheduled = validate_post(db, body, now=now)
     link = (body.link or "").strip() or None
@@ -109,13 +111,14 @@ def create_post(db: Session, client: FacebookClient, cipher: TokenCipher, *, pag
         data["published"] = "false"
         data["scheduled_publish_time"] = str(int(scheduled.timestamp()))
     try:
-        if asset is not None:
-            db.refresh(asset, ["data"])
-            fb_post_id = client.create_photo_post(token, page.page_id, data, asset.data, asset.content_type)
-        else:
-            if link:
-                data["link"] = link
-            fb_post_id = client.create_feed_post(token, page.page_id, data)
+        with provider_writes(db, page.workspace_id, "facebook.create_post"):
+            if asset is not None:
+                db.refresh(asset, ["data"])
+                fb_post_id = client.create_photo_post(token, page.page_id, data, asset.data, asset.content_type)
+            else:
+                if link:
+                    data["link"] = link
+                fb_post_id = client.create_feed_post(token, page.page_id, data)
     except FacebookError as exc:
         raise _fail(db, page, exc) from None
 
@@ -150,10 +153,12 @@ def get_post(db: Session, post_id: str) -> FacebookPost:
 def delete_post(db: Session, client: FacebookClient, cipher: TokenCipher, post: FacebookPost) -> FacebookPost:
     if post.status == "deleted":
         return post
+    ensure_provider_writes_allowed(db, post.workspace_id, "facebook.delete_post")
     page = conn.usable_page(db, post.page_id)
     token = _token(db, cipher, page)
     try:
-        client.delete_object(token, post.fb_post_id)
+        with provider_writes(db, page.workspace_id, "facebook.delete_post"):
+            client.delete_object(token, post.fb_post_id)
     except FacebookError as exc:
         if exc.kind != "not_found":  # already gone on Facebook: just record it
             raise _fail(db, page, exc) from None
@@ -204,10 +209,12 @@ def reply(db: Session, client: FacebookClient, cipher: TokenCipher, comment: Fac
         raise UnprocessableError("Write a reply first.")
     if len(text) > MAX_COMMENT:
         raise UnprocessableError(f"The reply is too long (max {MAX_COMMENT} characters).")
+    ensure_provider_writes_allowed(db, comment.workspace_id, "facebook.reply_to_comment")
     page = conn.usable_page(db, comment.page_id)
     token = _token(db, cipher, page)
     try:
-        reply_id = client.reply_to_comment(token, comment.fb_comment_id, text)
+        with provider_writes(db, page.workspace_id, "facebook.reply_to_comment"):
+            reply_id = client.reply_to_comment(token, comment.fb_comment_id, text)
     except FacebookError as exc:
         raise _fail(db, page, exc) from None
     now = utcnow()
@@ -222,10 +229,12 @@ def reply(db: Session, client: FacebookClient, cipher: TokenCipher, comment: Fac
 
 
 def set_hidden(db: Session, client: FacebookClient, cipher: TokenCipher, comment: FacebookComment, hidden: bool) -> FacebookComment:
+    ensure_provider_writes_allowed(db, comment.workspace_id, "facebook.set_comment_hidden")
     page = conn.usable_page(db, comment.page_id)
     token = _token(db, cipher, page)
     try:
-        client.set_comment_hidden(token, comment.fb_comment_id, hidden)
+        with provider_writes(db, page.workspace_id, "facebook.set_comment_hidden"):
+            client.set_comment_hidden(token, comment.fb_comment_id, hidden)
     except FacebookError as exc:
         raise _fail(db, page, exc) from None
     comment.is_hidden = hidden
@@ -234,10 +243,12 @@ def set_hidden(db: Session, client: FacebookClient, cipher: TokenCipher, comment
 
 
 def delete_comment(db: Session, client: FacebookClient, cipher: TokenCipher, comment: FacebookComment) -> None:
+    ensure_provider_writes_allowed(db, comment.workspace_id, "facebook.delete_comment")
     page = conn.usable_page(db, comment.page_id)
     token = _token(db, cipher, page)
     try:
-        client.delete_object(token, comment.fb_comment_id)
+        with provider_writes(db, page.workspace_id, "facebook.delete_comment"):
+            client.delete_object(token, comment.fb_comment_id)
     except FacebookError as exc:
         if exc.kind != "not_found":
             raise _fail(db, page, exc) from None

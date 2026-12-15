@@ -18,7 +18,7 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
-    BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint,
+    BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, LargeBinary, Numeric, String, Text, UniqueConstraint,
     func, text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -297,3 +297,91 @@ class AdsStudioDraft(WorkspaceOwned, TimestampMixin, Base):
     meta_ids: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
     created_by_member_id: Mapped[str | None] = mapped_column(ForeignKey("team_members.id", ondelete="SET NULL"))
     error: Mapped[str | None] = mapped_column(Text)
+
+
+# ------------------------------------------------------------------------------------- operation journal (P0-2 / ADS-R)
+# pending: recorded (durably, before anything is sent); may be sent at any moment.
+# in_progress: being sent in the current transaction (never observed durably on its own: a worker that dies leaves
+#              the row ``pending`` and the lease reaper turns it into ``unknown``, never back into a retry).
+# confirmed: Meta confirmed the outcome (an answer, or a read-back / lookup with enough evidence).
+# rejected: definitely not applied (Meta refused, or it was never sent); ``error_class`` says which.
+# unknown: sent but never confirmed (timeout, dropped connection, 5xx, interrupted worker): never resent.
+# reconciliation_required: automatic reconciliation could not decide; a person must check Ads Manager.
+# manually_resolved: an Owner/Admin recorded what they verified (human evidence, not a Meta confirmation).
+ADS_OPERATION_STATES = ("pending", "in_progress", "confirmed", "rejected", "unknown", "reconciliation_required", "manually_resolved")
+ADS_OPERATION_OPEN_STATES = ("pending", "in_progress", "unknown", "reconciliation_required")
+ADS_OPERATION_UNRESOLVED_STATES = ("unknown", "reconciliation_required")
+ADS_OPERATIONS = ("publish", "activate", "pause", "resume", "budget", "rename")
+
+
+class AdsOperation(WorkspaceOwned, TimestampMixin, Base):
+    """One advertising mutation NADIA attempted at Meta, recorded before it is sent (durable journal)."""
+
+    __tablename__ = "ads_operations"
+    __table_args__ = (
+        CheckConstraint("state IN ('pending', 'in_progress', 'confirmed', 'rejected', 'unknown', 'reconciliation_required', "
+                        "'manually_resolved')", name="state_values"),
+        CheckConstraint("operation IN ('publish', 'activate', 'pause', 'resume', 'budget', 'rename')", name="operation_values"),
+        UniqueConstraint("workspace_id", "idempotency_key", name="uq_ads_operations_idempotency_key"),
+        # At most one open operation per target (a draft's object tree, or one synced Meta ad / campaign): repeated
+        # clicks, concurrent requests, duplicate worker deliveries and anything while an outcome is unknown are refused.
+        Index("uq_ads_operations_one_open_per_target", "workspace_id", "target_key", unique=True,
+              postgresql_where=text("state IN ('pending', 'in_progress', 'unknown', 'reconciliation_required')")),
+        Index("ix_ads_operations_workspace_state", "workspace_id", "state"),
+        Index("ix_ads_operations_due", "state", "next_reconcile_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    draft_id: Mapped[str | None] = mapped_column(ForeignKey("ads_studio_drafts.id", ondelete="SET NULL"), index=True)
+    target_key: Mapped[str] = mapped_column(String(120))
+    operation: Mapped[str] = mapped_column(String(16))
+    state: Mapped[str] = mapped_column(String(32), server_default="pending")
+    # Who asked: a member ("member"), an agent ("agent:<key>", with its action id) or the system.
+    initiated_by: Mapped[str] = mapped_column(String(64), server_default="member")
+    initiated_by_member_id: Mapped[str | None] = mapped_column(ForeignKey("team_members.id", ondelete="SET NULL"))
+    agent_action_id: Mapped[str | None] = mapped_column(String(64))
+    # The credential the operation was authorized with (kind + generation): a reconnected workspace never receives a
+    # stale operation's results, and a stale operation is never sent with the new credential.
+    credential_kind: Mapped[str | None] = mapped_column(String(32))
+    credential_generation: Mapped[int | None] = mapped_column(Integer)
+    ad_account_id: Mapped[str | None] = mapped_column(String(64))
+    idempotency_key: Mapped[str] = mapped_column(String(128))
+    request_fingerprint: Mapped[str] = mapped_column(String(64))
+    # Safe request parameters (target status, budget, name, object ids). Never a token or personal data.
+    request: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    # Short reference embedded in the names of created objects (publish), so a lookup can find them.
+    provider_ref: Mapped[str | None] = mapped_column(String(32))
+    provider_ids: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    # Per-object status read back from Meta: {"campaign": {"id", "status", "effective_status", "read_at"}, …}
+    provider_state: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    attempt_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    attempt_finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error_class: Mapped[str | None] = mapped_column(String(40))
+    error_message: Mapped[str | None] = mapped_column(String(400))
+    # Evidence entries [{at, source, result, detail}] — appended, never rewritten.
+    reconciliation: Mapped[list[Any]] = mapped_column(server_default=text("'[]'::jsonb"))
+    reconcile_attempts: Mapped[int] = mapped_column(Integer, server_default="0")
+    last_reconciled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    next_reconcile_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resolution: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    resolved_by_member_id: Mapped[str | None] = mapped_column(ForeignKey("team_members.id", ondelete="SET NULL"))
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    audit_request_id: Mapped[str | None] = mapped_column(String(64))
+
+
+class AdsSpendingPolicy(WorkspaceOwned, Base):
+    """D-11: the workspace's own advertising spending limit. No amount is invented: unset ⇒ nothing can start spending."""
+
+    __tablename__ = "ads_spending_policies"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", name="uq_ads_spending_policies_workspace"),
+        CheckConstraint("max_daily_budget IS NULL OR max_daily_budget > 0", name="max_daily_budget_positive"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    max_daily_budget: Mapped[float | None] = mapped_column(Numeric(14, 2))
+    currency: Mapped[str] = mapped_column(String(3), server_default="INR")
+    note: Mapped[str | None] = mapped_column(String(300))
+    updated_by_member_id: Mapped[str | None] = mapped_column(ForeignKey("team_members.id", ondelete="SET NULL"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

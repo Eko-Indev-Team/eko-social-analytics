@@ -136,7 +136,7 @@ class CampaignMetricsOut(ApiModel):
 class CampaignOut(ApiModel):
     __omit_if_none__ = optional(
         "creatives_note", "thumbnail_url", "thumbnail_type", "budget_inr", "lead_goal", "primary_age_group", "baseline", "studio_draft_id",
-        "ads_by_platform"
+        "ads_by_platform", "meta"
     )
     id: str
     code: str
@@ -151,6 +151,9 @@ class CampaignOut(ApiModel):
     account_id: str | None
     # The linked Ad Studio draft (Meta ad); absent when none.
     studio_draft_id: str | None = None
+    # Unit 5 (P0-1): present only when the campaign is linked to an ad published on Meta. Its delivery is then managed
+    # through Meta (``managedByMeta``): desired / configured / effective status as last confirmed, and any open operation.
+    meta: dict[str, Any] | None = None
     creatives_count: int
     creatives_note: str | None = None
     thumbnail_url: str | None = None

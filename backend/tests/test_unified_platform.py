@@ -21,7 +21,7 @@ from app.services.ads.studio import leadform
 
 from .conftest import DEV_WORKSPACE, alembic_config, api, migrate_and_seed
 from .test_ads_core_sync import FakeMeta as AdsFakeMeta, meta_lead, run_sync
-from .test_ads_studio_api import LIVE, make_draft, reference, studio  # noqa: F401 — imported fixtures
+from .test_ads_studio_api import LIVE, declare, make_draft, reference, studio  # noqa: F401 — imported fixtures
 from .test_ads_studio_rules import PNG, FakeMeta
 from .test_isolation import other_workspace  # noqa: F401 — imported fixture
 
@@ -182,33 +182,35 @@ def test_lead_form_draft_payload_and_qualification_mapping(studio, reference):
 
 
 @pytest.mark.parametrize("platform,expected", [("facebook", ["facebook"]), ("instagram", ["instagram"]), ("both", ["facebook", "instagram"])])
-def test_live_publish_sends_the_platform_to_meta(studio, reference, platform, expected):
+def test_live_publish_sends_the_platform_to_meta(live_dev_workspace, studio, reference, platform, expected):
     meta = FakeMeta()
     admin = studio("usr-rahul", meta=meta, **LIVE)
     d = make_draft(admin, platform=platform)
     admin.put(api(f"/ads/studio/drafts/{d['id']}/image"), content=PNG, headers={"content-type": "image/png"})
+    declare(admin, d["id"])
     r = admin.post(api(f"/ads/studio/drafts/{d['id']}/publish"))
     assert r.status_code == 200, r.text
-    bodies = {x[1]: x[2] for x in meta.requests}
+    bodies = {x[1]: x[2] for x in meta.requests if x[0] == "POST"}
     assert bodies["act_42/adsets"]["targeting"]["publisher_platforms"] == expected
     assert bodies["act_42/adcreatives"]["object_story_spec"]["page_id"] == "page_1"
     assert "instagram_user_id" not in bodies["act_42/adcreatives"]["object_story_spec"]  # server token: the Page's Instagram
     assert "page_1/leadgen_forms" not in bodies and r.json()["metaIds"].get("leadFormId") is None
 
 
-def test_live_lead_form_publish_creates_the_form_first(studio, reference):
+def test_live_lead_form_publish_creates_the_form_first(live_dev_workspace, studio, reference):
     meta = FakeMeta()
     admin = studio("usr-rahul", meta=meta, **LIVE)
     form = admin.get(api("/ads/studio/options")).json()["defaults"]["leadForm"]
     d = make_draft(admin, platform="both", brief={"destination": "lead_form"}, leadForm={**form, "privacyPolicyUrl": PRIVACY})
     admin.put(api(f"/ads/studio/drafts/{d['id']}/image"), content=PNG, headers={"content-type": "image/png"})
+    declare(admin, d["id"])
     r = admin.post(api(f"/ads/studio/drafts/{d['id']}/publish"))
     assert r.status_code == 200, r.text
     out = r.json()
     assert out["status"] == "built" and out["metaIds"]["leadFormId"] == "id_leadgen_forms"
     paths = [x[1] for x in meta.requests if x[0] == "POST"]
     assert paths == ["page_1/leadgen_forms", "act_42/campaigns", "act_42/adsets", "act_42/adimages", "act_42/adcreatives", "act_42/ads"]
-    bodies = {x[1]: x[2] for x in meta.requests}
+    bodies = {x[1]: x[2] for x in meta.requests if x[0] == "POST"}
     assert "page_id" not in bodies["page_1/leadgen_forms"] and bodies["page_1/leadgen_forms"]["privacy_policy"]["url"] == PRIVACY
     assert bodies["act_42/campaigns"]["objective"] == "OUTCOME_LEADS"
     assert bodies["act_42/adsets"]["promoted_object"] == {"page_id": "page_1"} and bodies["act_42/adsets"]["destination_type"] == "ON_AD"
@@ -217,11 +219,12 @@ def test_live_lead_form_publish_creates_the_form_first(studio, reference):
     assert out["payload"]["lead_form"]["page_id"] == "page_1"
 
 
-def test_lead_form_publish_without_privacy_link_is_not_configured(studio, reference):
+def test_lead_form_publish_without_privacy_link_is_not_configured(live_dev_workspace, studio, reference):
     meta = FakeMeta()
     admin = studio("usr-rahul", meta=meta, **LIVE)
     d = make_draft(admin, brief={"destination": "lead_form"})
     admin.put(api(f"/ads/studio/drafts/{d['id']}/image"), content=PNG, headers={"content-type": "image/png"})
+    declare(admin, d["id"])
     r = admin.post(api(f"/ads/studio/drafts/{d['id']}/publish"))
     assert r.status_code == 409 and r.json()["error"]["code"] == "not_configured"
     assert r.json()["error"]["details"]["missing"] == ["META_ADS_LEAD_FORM_PRIVACY_URL"]
@@ -232,11 +235,12 @@ def test_lead_form_publish_without_privacy_link_is_not_configured(studio, refere
     assert {x[1]: x[2] for x in meta.requests}["page_1/leadgen_forms"]["privacy_policy"]["url"] == PRIVACY
 
 
-def test_lead_form_publish_needs_the_page(studio, reference):
+def test_lead_form_publish_needs_the_page(live_dev_workspace, studio, reference):
     no_page = {**LIVE, "meta_ads_page_id": None}
     admin = studio("usr-rahul", meta=FakeMeta(), **no_page)
     d = make_draft(admin, brief={"destination": "lead_form"}, leadForm={**leadform_default(), "privacyPolicyUrl": PRIVACY})
     admin.put(api(f"/ads/studio/drafts/{d['id']}/image"), content=PNG, headers={"content-type": "image/png"})
+    declare(admin, d["id"])
     r = admin.post(api(f"/ads/studio/drafts/{d['id']}/publish"))
     assert r.status_code == 409 and "META_ADS_PAGE_ID" in r.json()["error"]["details"]["missing"]
 

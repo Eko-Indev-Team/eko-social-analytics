@@ -52,6 +52,13 @@ class Tool:
     # channel they go to ("public_reply" | "post" | "ad" | "message" | "email").
     content_fields: tuple[str, ...] = ()
     content_channel: str = "public_reply"
+    # DEMO-2: the tool changes something at Meta (post, reply, hide, ad status / budget, …). The runner refuses it in a
+    # demonstration workspace (its dry run stays available as the simulation) and runs it inside a live workspace's
+    # provider-write scope; undo is guarded the same way.
+    provider_mutation: bool = False
+    # The tool commits its own durable records (the advertising operation journal records an intent before sending to
+    # Meta), so the runner does not wrap it in a savepoint that its commit would close.
+    manages_transaction: bool = False
 
 
 _REGISTRY: dict[str, Tool] = {}

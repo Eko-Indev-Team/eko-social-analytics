@@ -15,6 +15,20 @@
     POST   /ads/studio/drafts/{id}/publish              ads:manage · LIVE: create Campaign/Ad Set/Ad on Meta, all PAUSED
     POST   /ads/studio/drafts/{id}/activate             ads:manage · LIVE: set ACTIVE (body confirms the daily budget)
     GET    /ads/studio/drafts/{id}/insights             read   · real Meta numbers for a live draft; dry run → no metrics
+    POST   /ads/studio/drafts/{id}/delivery             ads:manage · LIVE: provider-backed pause / resume (resume confirms budget)
+    GET    /ads/studio/drafts/{id}/eligibility?action=  read   · spending eligibility (live read-only account check)
+    POST   /ads/studio/drafts/{id}/duplicate            write  · a local dry-run copy (never a Meta object, no Meta ids)
+    POST   /ads/studio/drafts/{id}/special-ad-category  ads:manage · declare the special ad category (X-13; D-12 pending)
+    GET    /ads/studio/operations?draftId=&state=       read   · the advertising operation journal (P0-2)
+    GET    /ads/studio/operations/{id}                  read
+    POST   /ads/studio/operations/{id}/reconcile        ads:manage · "Check with Meta": read-only reconciliation
+    POST   /ads/studio/operations/{id}/resolve          ads:manage · an Owner/Admin records what Ads Manager shows
+    GET    /ads/studio/spending-policy                  read   · D-11 workspace daily spending limit
+    PUT    /ads/studio/spending-policy                  ads:manage · set / remove it (explicit confirmation)
+
+Every Meta-changing route accepts an ``Idempotency-Key`` header: the same key and request returns the recorded outcome
+without sending anything again; the same key with a different request is refused (422 ``idempotency_key_reused``).
+Demonstration workspaces never change Meta (409 ``demo_workspace``).
 
 State-changing routes need the CSRF header (enforced by ``require_auth``).
 """
@@ -23,7 +37,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Body, Path, Query, Request, Response, status
+from fastapi import APIRouter, Body, Header, Path, Query, Request, Response, status
 from starlette.concurrency import run_in_threadpool
 
 from app.ai.service import AIGateway
@@ -31,11 +45,15 @@ from app.api.deps import DB, Ctx, commit, require
 from app.core.errors import ApiError, UnprocessableError
 from app.models import AdsStudioDraft
 from app.schemas import ads_studio as s
-from app.services.ads.studio import adcopy, images, leadform, rules, service, targeting as tg
+from app.services.ads import controls, eligibility as ads_eligibility, operations as ads_operations
+from app.services.ads.studio import adcopy, compatibility, images, leadform, rules, service, special_categories, targeting as tg
+from app.services.demo_policy import is_demo_workspace
 
 router = APIRouter(prefix="/ads/studio", tags=["ads studio"])
 
 DraftId = Annotated[str, Path(min_length=5, max_length=64, pattern=r"^ads_[a-f0-9]+$")]
+OperationId = Annotated[str, Path(min_length=5, max_length=40, pattern=r"^aop_[a-z0-9_]+$")]
+IdempotencyKey = Annotated[str | None, Header(alias="Idempotency-Key", max_length=128)]
 
 
 class PayloadTooLargeError(ApiError):
@@ -146,14 +164,42 @@ def _draft_out(request: Request, db, ctx, d: AdsStudioDraft) -> s.DraftOut:
             notes.append(gap)
     brief = {**{k: v for k, v in (d.brief or {}).items() if k != "destination"}, "destination": dest.get("type", "website")}
     meta_complete = all((d.meta_ids or {}).get(k) for k in ("campaign_id", "ad_set_id", "ad_id"))
+    demo = is_demo_workspace(db, ctx.workspace_id)
+    manage = ctx.can("ads:manage")
+    combo = compatibility.evaluate((d.brief or {}).get("objective") or "leads", dest.get("type", "website"),
+                                   pixel_configured=bool(settings.meta_ads_pixel_id))
+    declaration = special_categories.declaration_of(d.brief)
+    op = ads_operations.latest_for_draft(db, d.id)
+    unresolved_op = op is not None and op.state in ("unknown", "reconciliation_required")
+    open_op = op is not None and op.state in ("pending", "in_progress", "unknown", "reconciliation_required")
+    activated_before = bool(result.get("activated_at"))
+    if demo:
+        notes.insert(0, "Demonstration workspace: NADIA never sends changes to Meta from here. The payload below is what would be "
+                        "sent; nothing is published, started or paused.")
+    if d.mode == "dry_run" and combo.status != compatibility.SUPPORTED:
+        notes.append("Cannot be published: " + (combo.reason or "unsupported objective and destination combination."))
+    if d.mode == "dry_run" and declaration is None:
+        notes.append(special_categories.D12_NOTE)
+    names_op = service.member_names(db, {op.initiated_by_member_id} if op is not None and op.initiated_by_member_id else set())
     return s.DraftOut(
+        operation=ads_operations.operation_out(op, names_op) if op is not None else None,
+        provider_state=result.get("provider_state"),
+        special_ad_category=declaration or {"status": "undeclared", "note": special_categories.D12_NOTE},
+        compatibility=combo.as_dict(),
+        can_pause=d.mode == "live" and d.status == "active" and meta_complete and manage and not demo and not open_op,
+        can_resume=d.mode == "live" and d.status == "built" and meta_complete and activated_before and manage and not demo and not open_op,
+        can_declare_category=d.mode == "dry_run" and manage,
+        can_resolve=unresolved_op and manage,
+        workspace_demo=demo,
         **_summary_fields(d, names), brief=brief, copy_=_copy_out(d.copy), targeting=_targeting_out(d.targeting),
         destination=s.DestinationOut(type=dest.get("type", "website"), url=dest["url"], number=dest.get("number")),
         lead_form=_lead_form_out(spec),
         guardrails=s.DraftGuardrailsOut(max_daily_spend=(d.guardrails or {}).get("max_daily_spend"), target_cpa=(d.guardrails or {}).get("target_cpa")),
         image_source=result.get("image_source"), payload=d.payload or {},
-        can_publish=d.mode == "dry_run" and live_ok and ctx.can("ads:manage") and d.image_content_type is not None,
-        can_activate=d.mode == "live" and d.status == "built" and meta_complete and live_ok and ctx.can("ads:manage"),
+        can_publish=(d.mode == "dry_run" and live_ok and manage and d.image_content_type is not None and not demo
+                     and combo.status == compatibility.SUPPORTED and declaration is not None and not open_op),
+        can_activate=(d.mode == "live" and d.status == "built" and meta_complete and live_ok and manage and not demo
+                      and not activated_before and not open_op),
         published_with=(f"@{via['username']}" if (via := result.get("publish_via") or {}).get("username") else
                         ("server" if d.mode == "live" else None)),
         published_at=result.get("published_at"), activated_at=result.get("activated_at"), notes=notes)
@@ -176,7 +222,15 @@ def studio_options(request: Request, db: DB, ctx: Ctx):
                      "`python -m scripts.import_admarketer_reference <dir>` on the server.")
     if not settings.ai_enabled:
         notes.append("AI copy generation is not configured (AI_PROVIDER=none): 'Generate' returns an approved locked caption, labelled as such.")
+    policy = ads_eligibility.spending_policy(db)
     return s.StudioOptionsOut(
+        compatibility=compatibility.matrix(pixel_configured=bool(settings.meta_ads_pixel_id)),
+        special_ad_categories=list(special_categories.CATEGORIES[:-1]),
+        special_ad_category_note=special_categories.D12_NOTE,
+        special_ad_category_rules=special_categories.rules_out(),
+        spending_policy=ads_eligibility.policy_out(policy, service.member_names(db, {policy.updated_by_member_id} if policy is not None
+                                                                                and policy.updated_by_member_id else set())),
+        workspace_demo=is_demo_workspace(db, ctx.workspace_id),
         angles=[s.OptionItem(id=a, label=rules.ANGLE_LABELS[a], description=rules.ANGLE_GUIDANCE[a]) for a in rules.APPROVED_ANGLES],
         ctas=[s.CtaOut(text=c, meta_type=rules.CTA_TO_META_TYPE[c]) for c in rules.APPROVED_CTAS],
         banned_phrases=list(rules.BANNED_PHRASES),
@@ -300,24 +354,112 @@ def get_image(db: DB, draft_id: DraftId):
 
 
 # ------------------------------------------------------------------------------------------------ live
+def _actor(ctx) -> controls.Actor:
+    return controls.Actor(ctx.member_id, name=getattr(ctx, "member_name", None))
+
+
 @router.post("/drafts/{draft_id}/publish", response_model=s.DraftOut, dependencies=[require("ads:manage")])
-def publish_draft(request: Request, db: DB, ctx: Ctx, draft_id: DraftId, body: Annotated[s.PublishIn | None, Body()] = None):
+def publish_draft(request: Request, db: DB, ctx: Ctx, draft_id: DraftId, idempotency_key: IdempotencyKey = None,
+                  body: Annotated[s.PublishIn | None, Body()] = None):
     draft = service.publish_live(db, _settings(request), draft_id, instagram_account_id=body.instagram_account_id if body else None,
-                                 transport=_meta_transport(request))
+                                 transport=_meta_transport(request), idempotency_key=idempotency_key, actor=_actor(ctx))
     return commit(db, _draft_out(request, db, ctx, draft))
 
 
 @router.patch("/drafts/{draft_id}/business-campaign", response_model=s.DraftOut, dependencies=[require("ads:manage")])
-def update_business_campaign(request: Request, db: DB, ctx: Ctx, draft_id: DraftId, body: s.BusinessDraftUpdateIn):
-    draft = service.update_business_draft(db, _settings(request), draft_id, name=body.name,
-                                          daily_budget=body.daily_budget, pause=body.pause, transport=_meta_transport(request))
+def update_business_campaign(request: Request, db: DB, ctx: Ctx, draft_id: DraftId, body: s.BusinessDraftUpdateIn,
+                             idempotency_key: IdempotencyKey = None):
+    draft = service.update_business_draft(db, _settings(request), draft_id, name=body.name, daily_budget=body.daily_budget, pause=body.pause,
+                                          transport=_meta_transport(request), idempotency_key=idempotency_key, actor=_actor(ctx))
     return commit(db, _draft_out(request, db, ctx, draft))
 
 
 @router.post("/drafts/{draft_id}/activate", response_model=s.DraftOut, dependencies=[require("ads:manage")])
-def activate_draft(request: Request, db: DB, ctx: Ctx, draft_id: DraftId, body: Annotated[s.ActivateIn, Body()]):
-    draft = service.activate(db, _settings(request), draft_id, confirm_daily_budget=body.confirm_daily_budget, transport=_meta_transport(request))
+def activate_draft(request: Request, db: DB, ctx: Ctx, draft_id: DraftId, body: Annotated[s.ActivateIn, Body()],
+                   idempotency_key: IdempotencyKey = None):
+    draft = service.activate(db, _settings(request), draft_id, confirm_daily_budget=body.confirm_daily_budget, transport=_meta_transport(request),
+                             idempotency_key=idempotency_key, actor=_actor(ctx))
     return commit(db, _draft_out(request, db, ctx, draft))
+
+
+@router.post("/drafts/{draft_id}/delivery", response_model=s.DraftOut, dependencies=[require("ads:manage")])
+def set_delivery(request: Request, db: DB, ctx: Ctx, draft_id: DraftId, body: s.DeliveryIn, idempotency_key: IdempotencyKey = None):
+    """P0-1: pause (safety action) or resume (spends money: confirm the daily budget) on Meta. The result is what Meta
+    confirmed; an unconfirmed change is reported as such and never resent."""
+    out = controls.set_delivery(db, _settings(request), draft_id, status=body.status, confirm_daily_budget=body.confirm_daily_budget,
+                                transport=_meta_transport(request), idempotency_key=idempotency_key, actor=_actor(ctx))
+    return commit(db, _draft_out(request, db, ctx, out.draft))
+
+
+@router.get("/drafts/{draft_id}/eligibility")
+def draft_eligibility(request: Request, db: DB, ctx: Ctx, draft_id: DraftId,
+                      action: Annotated[Literal["publish", "activate", "resume", "budget_increase", "pause"], Query()] = "activate",
+                      daily_budget: Annotated[float | None, Query(alias="dailyBudget", gt=0)] = None):
+    """Read-only: reads the ad account from Meta (GET only). Unknown information is reported as unknown, never healthy."""
+    draft = service.get_draft(db, draft_id)
+    return ads_eligibility.evaluate(db, _settings(request), draft, workspace_id=ctx.workspace_id, action=action, daily_budget=daily_budget,
+                                    transport=_meta_transport(request)).as_dict()
+
+
+@router.post("/drafts/{draft_id}/duplicate", response_model=s.DraftOut, status_code=status.HTTP_201_CREATED, dependencies=[require("write")])
+def duplicate_draft(request: Request, db: DB, ctx: Ctx, draft_id: DraftId, body: Annotated[s.DuplicateIn | None, Body()] = None):
+    draft = controls.duplicate_draft(db, _settings(request), draft_id, member_id=ctx.member_id, campaign_id=body.campaign_id if body else None)
+    return commit(db, _draft_out(request, db, ctx, draft))
+
+
+@router.post("/drafts/{draft_id}/special-ad-category", response_model=s.DraftOut, dependencies=[require("ads:manage")])
+def declare_special_category(request: Request, db: DB, ctx: Ctx, draft_id: DraftId, body: s.SpecialCategoryIn):
+    draft = controls.declare_special_category(db, _settings(request), draft_id, categories=body.categories, statement=body.statement,
+                                              member_id=ctx.member_id, member_name=_member_name(db, ctx))
+    return commit(db, _draft_out(request, db, ctx, draft))
+
+
+def _member_name(db, ctx) -> str:
+    return service.member_names(db, {ctx.member_id}).get(ctx.member_id) or "An Admin"
+
+
+# ------------------------------------------------------------------------------------------------ operations (P0-2)
+@router.get("/operations")
+def list_operations(db: DB, draft_id: Annotated[str | None, Query(alias="draftId", max_length=64)] = None,
+                    state: Annotated[str | None, Query(max_length=32)] = None, limit: Annotated[int, Query(ge=1, le=200)] = 50):
+    rows = ads_operations.list_operations(db, draft_id=draft_id, state=state, limit=limit)
+    names = service.member_names(db, {r.initiated_by_member_id for r in rows if r.initiated_by_member_id})
+    return [ads_operations.operation_out(r, names) for r in rows]
+
+
+@router.get("/operations/{operation_id}")
+def get_operation(db: DB, operation_id: OperationId):
+    op = ads_operations.get_operation(db, operation_id)
+    return ads_operations.operation_out(op, service.member_names(db, {op.initiated_by_member_id} if op.initiated_by_member_id else set()))
+
+
+@router.post("/operations/{operation_id}/reconcile", dependencies=[require("ads:manage")])
+def reconcile_operation(request: Request, db: DB, operation_id: OperationId):
+    """Read-only: looks the outcome up at Meta. Never creates, activates, pauses or resends anything."""
+    outcome = ads_operations.reconcile(db, _settings(request), operation_id, transport=_meta_transport(request), trigger="manual")
+    op = ads_operations.get_operation(db, operation_id)
+    return commit(db, {"decided": outcome.decided, "message": outcome.message, "operation": ads_operations.operation_out(op)})
+
+
+@router.post("/operations/{operation_id}/resolve", dependencies=[require("ads:manage")])
+def resolve_operation(db: DB, ctx: Ctx, operation_id: OperationId, body: s.ResolveOperationIn):
+    op = ads_operations.resolve_manually(db, operation_id, member_id=ctx.member_id, member_name=_member_name(db, ctx), outcome=body.outcome,
+                                         statement=body.statement, provider_ids=body.provider_ids)
+    return commit(db, ads_operations.operation_out(op))
+
+
+# ------------------------------------------------------------------------------------------------ spending policy (D-11)
+@router.get("/spending-policy")
+def get_spending_policy(db: DB):
+    row = ads_eligibility.spending_policy(db)
+    return ads_eligibility.policy_out(row, service.member_names(db, {row.updated_by_member_id} if row is not None and row.updated_by_member_id else set()))
+
+
+@router.put("/spending-policy", dependencies=[require("ads:manage")])
+def put_spending_policy(db: DB, ctx: Ctx, body: s.SpendingPolicyIn):
+    row = ads_eligibility.set_spending_policy(db, workspace_id=ctx.workspace_id, member_id=ctx.member_id,
+                                             max_daily_budget=body.max_daily_budget, note=body.note)
+    return commit(db, ads_eligibility.policy_out(row, service.member_names(db, {ctx.member_id})))
 
 
 @router.get("/drafts/{draft_id}/insights", response_model=s.DraftInsightsOut)
