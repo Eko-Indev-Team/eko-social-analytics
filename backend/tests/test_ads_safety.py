@@ -637,6 +637,9 @@ def test_concurrent_publishing_produces_exactly_one_set_of_meta_calls(engine, db
 
     meta = Slow()
     with factory() as s:
+        # The background audit actor is a global row created on first use; remove it afterwards only if this test made it,
+        # so committed state does not leak into later tests (e.g. the /activity/actors contract).
+        actor_existed = s.scalar(text("SELECT count(*) FROM activity_actors WHERE id = :a"), {"a": controls.SYSTEM_ACTOR}) > 0
         s.add(Workspace(id=RACE, name="Unit 5 race", plan="Standard", timezone="Asia/Kolkata", currency="INR", is_demo=False,
                         reporting_start=date(2026, 12, 1), reporting_end=date(2026, 12, 31), reporting_label="Dec 2026",
                         baseline_start=date(2026, 11, 1), baseline_end=date(2026, 11, 30), baseline_label="Nov 2026", last_synced_label="never"))
@@ -680,6 +683,8 @@ def test_concurrent_publishing_produces_exactly_one_set_of_meta_calls(engine, db
         release.set()
         with engine.begin() as c:
             c.execute(text("DELETE FROM workspaces WHERE id = :w"), {"w": RACE})
+            if not actor_existed:
+                c.execute(text("DELETE FROM activity_actors WHERE id = :a"), {"a": controls.SYSTEM_ACTOR})
 
 
 # ======================================================================================= migration b5d2f8a4c6e1
