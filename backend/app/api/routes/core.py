@@ -225,8 +225,10 @@ def create_lead(db: DB, body: LeadCreateIn, response: Response, _perm=require("w
 def unified_leads(db: DB, ctx: Ctx, platform: Literal["all", "facebook", "instagram"] = "all", q: str | None = Search(),
                   status_: LeadStatus | None = Query(default=None, alias="status"),
                   qualification: Literal["qualified", "sbi_strong", "esaf_strong", "esaf_pitch", "needs_info", "not_qualified", "unchecked"] | None = None,
+                  origin: Literal["ad_form", "website", "comment", "dm", "other"] | None = None,
                   page: int = Query(default=1, ge=1, le=10_000), page_size: int = Query(default=50, alias="pageSize", ge=1, le=200)):
-    return uni.unified_leads(db, ctx, platform=platform, q=q, status=status_, qualification=qualification, page=page, page_size=page_size)
+    return uni.unified_leads(db, ctx, platform=platform, q=q, status=status_, qualification=qualification, origin=origin, page=page,
+                             page_size=page_size)
 
 
 @leads.get("/summary", response_model=s.LeadPipelineSummaryOut)

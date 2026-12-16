@@ -220,6 +220,15 @@ class Stack:
                 moved = unresolved
             return {"moved": moved}
 
+        def seed_unit9(_body):
+            """Unit 9 journeys: add their fixed synthetic leads to Alpha (once per reset database)."""
+            from sqlalchemy.orm import Session
+
+            from e2e import seed
+
+            with Session(stack.app.state.engine) as db, db.begin():
+                return seed.seed_unit9(db)
+
         def config(body):
             allowed = {"meta_grant_revocation_enabled"}
             update = {k: v for k, v in body.items() if k in allowed}
@@ -302,6 +311,7 @@ class Stack:
             Route("/__control/sessions", guarded(sessions), methods=["POST"]),
             Route("/__control/jobs/credential-check", guarded(credential_check), methods=["POST"]),
             Route("/__control/clock/ads-operations", guarded(age_operations), methods=["POST"]),
+            Route("/__control/seed/unit9-leads", guarded(seed_unit9), methods=["POST"]),
             Route("/__control/shutdown", guarded(shutdown), methods=["POST"]),
         ])
 

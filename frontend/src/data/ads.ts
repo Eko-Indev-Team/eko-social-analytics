@@ -166,6 +166,17 @@ function buildLead(n: number): AdLead {
       { question: 'Can you invest minimum ₹50,000?', answer: canInvest === null ? '' : canInvest ? 'Yes' : 'No' },
       { question: 'Do you have a franchise background?', answer: n % 2 ? 'No' : 'Yes' },
     ],
+    // Follow-up (Unit 9): sample statuses only; no notes, nobody assigned, and no campaign / ad set ids (shown as unavailable).
+    status: (['new', 'new', 'contacted', 'qualified', 'new', 'lost'] as const)[n % 6],
+    statusChangedAt: null,
+    notes: null,
+    assigneeMemberId: null,
+    assigneeName: null,
+    assigneeActive: null,
+    workflowVersion: 0,
+    metaCampaignId: null,
+    metaAdsetId: null,
+    campaignAttribution: null,
   };
 }
 

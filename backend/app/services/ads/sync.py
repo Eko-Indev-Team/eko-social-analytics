@@ -40,7 +40,7 @@ from app.models.facebook_business import FacebookBusinessConnection
 from app.services.common import utcnow
 from app.services.facebook import business
 
-from . import records
+from . import attribution, records
 from .meta.all_ads import AdsFetcher, Markers, PullResult, channel_for, effective_targeted_pincodes, extract_contact, get_all_real_ads, qualify_lead
 from .meta.client import TOKEN_EXPIRED, MetaAdsClient, clean_error
 
@@ -407,6 +407,8 @@ def persist_leads(db: Session, result: PullResult, markers: Markers) -> dict[str
         row.submitted_pincode = lead.get("submitted_pincode")
         if lead.get("platform"):  # keep what we knew when Meta does not say this time
             row.platform = lead["platform"]
+        # Meta's own lead fields (business path only); staff workflow columns are never written by a sync.
+        attribution.apply(row, lead_campaign_id=lead.get("meta_campaign_id"), lead_adset_id=lead.get("meta_adset_id"))
 
     # A lead of a re-fetched form that this run attributed to no ad (or to another ad) loses its old assignment;
     # leads Meta no longer returns (not in this run's form lists) keep theirs.
@@ -424,6 +426,7 @@ def persist_leads(db: Session, result: PullResult, markers: Markers) -> dict[str
         if rec is None:
             continue
         requalify(row, effective_targeted_pincodes(rec, result.targeting_db), markers, form_labels.get(row.form_id or ""))
+        attribution.apply(row, ad_campaign_id=rec.get("campaign_id"))  # the campaign of the ad this run assigned it to
         assigned += 1
     return {"leads": assigned, "newLeads": new}
 
