@@ -314,8 +314,7 @@ def data_deletion_status(db: DB, code: str = Path(min_length=8, max_length=64, p
     receipt = db.scalar(select(InstagramDataDeletionRequest).where(InstagramDataDeletionRequest.confirmation_code == code,
                                                                    InstagramDataDeletionRequest.provider == "instagram"))
     if receipt is None:
-        raise NotFoundError("Data deletion request", code)
-    return {"confirmationCode": receipt.confirmation_code, "status": "completed" if receipt.completed_at else "pending",
-            "completedAt": receipt.completed_at.isoformat() if receipt.completed_at else None,
-            "detail": ("Instagram integration data associated with this request was deleted." if receipt.completed_at
-                       else "NADIA could not match this request to an Instagram connection. See the data deletion instructions.")}
+        raise NotFoundError("Data deletion request", code)  # same answer for any unknown code: nothing about who exists
+    from app.services.privacy.deletion import public_view
+
+    return public_view(receipt, "instagram")

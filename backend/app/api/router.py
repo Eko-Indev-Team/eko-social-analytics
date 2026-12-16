@@ -24,6 +24,10 @@ for router in [*core.routers, *engagement.routers, integrations.router, integrat
 from app.api.routes import ads_reports  # noqa: E402
 
 api_router.include_router(revocations.router, dependencies=[Depends(require_auth)])
+
+from app.api.routes import privacy  # noqa: E402
+
+api_router.include_router(privacy.router, dependencies=[Depends(require_auth)])  # P0-5 / P0-6 administration
 api_router.include_router(ads_reports.router, dependencies=[Depends(require_auth)])
 
 # Ad Studio (/ads/studio/...). Also before any ``/ads/{adId}`` router.
