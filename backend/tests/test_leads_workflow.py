@@ -332,8 +332,10 @@ def test_an_esaf_answer_is_audited_but_does_not_change_the_follow_up_version(cli
     r = client.patch(api("/ads/leads/70015"), json={"esafResponse": "yes"})
     assert r.status_code == 200 and r.json()["esafResponse"] == "yes" and r.json()["workflowVersion"] == 0
     assert client.patch(api("/ads/leads/70015"), json={"status": "contacted", "expectedVersion": 0}).json()["workflowVersion"] == 1
+    # occurred_at is the application clock at each audit write. created_at (server now()) is the same for both rows here,
+    # because the test runs inside one outer transaction, and the ids are random: ordering by them was nondeterministic.
     fields = connection.execute(text("SELECT payload->'fields' FROM activity_events WHERE payload->>'lead_id' = '70015' "
-                                     "ORDER BY created_at, id")).scalars().all()
+                                     "ORDER BY occurred_at")).scalars().all()
     assert fields == [["esaf_response"], ["status"]]
 
 
