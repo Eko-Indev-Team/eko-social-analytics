@@ -436,9 +436,7 @@ def data_deletion_status(db: DB, code: str = Path(min_length=8, max_length=64, p
     receipt = db.scalar(select(InstagramDataDeletionRequest).where(InstagramDataDeletionRequest.confirmation_code == code,
                                                                    InstagramDataDeletionRequest.provider == signed.PROVIDER))
     if receipt is None:
-        raise NotFoundError("Data deletion request", code)
-    return {"confirmationCode": receipt.confirmation_code, "status": "completed" if receipt.completed_at else "pending",
-            "completedAt": receipt.completed_at.isoformat() if receipt.completed_at else None,
-            "detail": ("NADIA deleted the Facebook credentials connected through your account and the identifier linking them to you."
-                       if receipt.completed_at else
-                       "NADIA could not match this request to a stored Facebook connection. See the data deletion instructions.")}
+        raise NotFoundError("Data deletion request", code)  # same answer for any unknown code: nothing about who exists
+    from app.services.privacy.deletion import public_view
+
+    return public_view(receipt, "facebook")

@@ -24,7 +24,7 @@ from app.services.intelligence import jobs as ai_jobs
 from app.services.webhooks import processing as webhooks
 
 from .celery_app import TASK_MAINTENANCE, TASK_RUN_JOB, TASK_SCHEDULE, celery_app
-from .queue import TASK_AGENTS_EXECUTE, TASK_AGENTS_RUN, TASK_AGENTS_TICK, TASK_ADS_JOB, TASK_ADS_SCHEDULE, TASK_AI_JOB, TASK_AI_SCHEDULE, TASK_ADS_OPERATIONS, TASK_CREDENTIALS_CHECK, TASK_FB_SCHEDULE, TASK_FB_SYNC_PAGE, TASK_NOTIFY_EMAIL, TASK_PUBLISH, TASK_WEBHOOK_EVENT, task_for_job
+from .queue import TASK_AGENTS_EXECUTE, TASK_AGENTS_RUN, TASK_AGENTS_TICK, TASK_ADS_JOB, TASK_ADS_SCHEDULE, TASK_AI_JOB, TASK_AI_SCHEDULE, TASK_ADS_OPERATIONS, TASK_CREDENTIALS_CHECK, TASK_FB_SCHEDULE, TASK_FB_SYNC_PAGE, TASK_NOTIFY_EMAIL, TASK_PRIVACY, TASK_PUBLISH, TASK_WEBHOOK_EVENT, task_for_job
 
 logger = logging.getLogger("nadia.worker")
 
@@ -141,6 +141,16 @@ def maintain_ads_operations() -> dict:
     from app.services.ads import operations
 
     return operations.reconcile_due(_session_factory(), get_settings())
+
+
+@celery_app.task(name=TASK_PRIVACY, ignore_result=True)
+def maintain_privacy() -> dict:
+    """P0-5 / P0-6: re-apply pending data-deletion receipts (hash match, connections that existed at the request only),
+    then retention purges — a no-op while PRIVACY_PURGE_ENABLED is false (the default). Counts only are logged."""
+    from app.services.privacy import reapply, retention
+
+    factory, settings = _session_factory(), get_settings()
+    return {"receipts": reapply.run(factory, settings), "purge": retention.run_scheduled(factory, settings)}
 
 
 @celery_app.task(name=TASK_FB_SCHEDULE, ignore_result=True)
