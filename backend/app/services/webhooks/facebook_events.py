@@ -33,7 +33,7 @@ from sqlalchemy.orm import Session
 from app.agents import events as agent_events
 from app.core.tenancy import bind_workspace
 from app.models import AdsLead, AdsMetaAd, AdsTargetingRecord, FacebookComment, FacebookPage, FacebookPost, MetaWebhookEvent
-from app.services.ads import sync as ads_sync
+from app.services.ads import attribution, sync as ads_sync
 from app.services.ads.meta.all_ads import AdsFetcher, LEAD_FIELDS, answers_from_field_data, extract_contact, extract_pincode, lead_platform
 from app.services.ads.meta.client import MetaAdsClient, MetaApiError
 from app.services import notification_events
@@ -158,7 +158,8 @@ def handle_leadgen(ctx: Context) -> Outcome:
     client, uses_page_token = _lead_client(lead_context, own_page)
     try:
         with client:
-            lead = client.get(str(leadgen_id), {"fields": LEAD_FETCH_FIELDS + (",is_organic" if authorization is not None else "")})
+            # Business path: also Meta's attribution fields (P1-17; the same Page token already reads ad_id here).
+            lead = client.get(str(leadgen_id), {"fields": LEAD_FETCH_FIELDS + (",is_organic,campaign_id,adset_id" if authorization is not None else "")})
             if authorization is not None:
                 reported_ad = str(lead.get("ad_id") or value.get("ad_id") or "")
                 if reported_ad and reported_ad != "0":
@@ -210,6 +211,9 @@ def handle_leadgen(ctx: Context) -> Outcome:
         row.submitted_pincode = extract_pincode(answers)
     if platform := lead_platform(lead.get("platform")):
         row.platform = platform
+    if lead.get("is_organic") is not True:  # organic leads have no ad, campaign or ad set
+        ad_campaign = ctx.db.scalar(select(AdsMetaAd.campaign_id).where(AdsMetaAd.ad_id == row.ad_id)) if row.ad_id else None
+        attribution.apply(row, lead_campaign_id=lead.get("campaign_id"), lead_adset_id=lead.get("adset_id"), ad_campaign_id=ad_campaign)
     labels = ads_sync.studio_form_labels(ctx.db).get(row.form_id or "")
     ads_sync.requalify(row, _targeted_pincodes(ctx, row.ad_id), ads_sync.markers_for(ctx.settings), labels)
     ctx.db.flush()

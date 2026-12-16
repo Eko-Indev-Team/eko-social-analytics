@@ -1,10 +1,11 @@
 import { demoAdDetails, demoAdLeads, demoAds, demoAdsStatus } from '@/data/ads';
+import { teamMembers } from '@/data/workspace';
 import { ApiError } from '@/lib/api/client';
 import { fromSource, mutateSource, NotFoundError } from '@/lib/api/source';
 import { config } from '@/lib/config';
-import { qualifyLead, QUALIFICATION_STATUSES, type EsafResponse } from '@/lib/qualification';
+import { qualifyLead, QUALIFICATION_STATUSES } from '@/lib/qualification';
 import type { PlatformCostSplit } from '@/types/platform';
-import type { AdLead, AdLeadQuery, AdsStatus, AdsSummary, AdsSyncResult, CreativeLabel, QualificationCounts } from '@/types/ads';
+import type { AdLead, AdLeadPatch, AdLeadQuery, AdsStatus, AdsSummary, AdsSyncResult, CreativeLabel, QualificationCounts } from '@/types/ads';
 
 /** In-memory demo stores (demo mode only). */
 const leadStore: AdLead[] = structuredClone(demoAdLeads);
@@ -35,6 +36,50 @@ function demoLeads({ adId, status, q }: AdLeadQuery): AdLead[] {
       (!needle ||
         [l.name, l.phone, l.adName, l.campaignName, l.submittedPincode].some((v) => v?.toLowerCase().includes(needle))),
   );
+}
+
+/** Demo mode: the same rules as the API (version check, active non-Viewer assignee; ESAF does not bump the version). */
+function demoUpdateLead(id: string, patch: AdLeadPatch): AdLead {
+  const lead = leadStore.find((l) => l.id === id);
+  if (!lead) throw new NotFoundError('Ad lead', id);
+  if (patch.expectedVersion !== undefined && patch.expectedVersion !== lead.workflowVersion)
+    throw new ApiError('This lead was changed by someone else. Reload it to see the latest version.', 409, 'conflict', {
+      error: { details: { currentVersion: lead.workflowVersion } },
+    });
+  let changed = false; // follow-up fields only: an ESAF answer does not change the version (same as the API)
+  if (patch.esafResponse !== undefined && patch.esafResponse !== lead.esafResponse) {
+    lead.esafResponse = patch.esafResponse;
+    lead.esafResponseSource = patch.esafResponse ? 'staff' : null;
+    const { status, reasons } = qualifyLead(lead.pincodeMatch, lead.educationOk, lead.canInvest, lead.esafResponse);
+    lead.qualificationStatus = status;
+    lead.sbiReasons = reasons;
+    lead.qualified = status === 'sbi_strong' || status === 'esaf_strong';
+    const row = adStore.find((a) => a.id === lead.adId);
+    if (row) row.leadCounts.qualified = leadStore.filter((l) => l.adId === row.id && l.qualified).length;
+  }
+  if (patch.status !== undefined && patch.status !== lead.status) {
+    lead.status = patch.status;
+    lead.statusChangedAt = new Date().toISOString();
+    changed = true;
+  }
+  if (patch.notes !== undefined) {
+    const notes = patch.notes?.trim() || null;
+    if (notes !== lead.notes) {
+      lead.notes = notes;
+      changed = true;
+    }
+  }
+  if (patch.assigneeMemberId !== undefined && patch.assigneeMemberId !== lead.assigneeMemberId) {
+    const member = patch.assigneeMemberId ? teamMembers.find((m) => m.id === patch.assigneeMemberId) : null;
+    if (patch.assigneeMemberId && (!member || member.status !== 'active' || member.access === 'Viewer'))
+      throw new ApiError('Leads can only be assigned to an active Owner, Admin or Editor of this workspace.', 422, 'unprocessable');
+    lead.assigneeMemberId = member?.id ?? null;
+    lead.assigneeName = member?.name ?? null;
+    lead.assigneeActive = member ? true : null;
+    changed = true;
+  }
+  if (changed) lead.workflowVersion += 1;
+  return structuredClone(lead);
 }
 
 /** Demo mode only: the in-memory ad leads (the unified Leads page reads them). */
@@ -171,24 +216,13 @@ export const adsService = {
     fromSource(() => demoLeads(params), `/ads/leads${query({ adId: params.adId, status: params.status && params.status !== 'all' ? params.status : undefined, q: params.q?.trim() })}`),
   adLeads: (adId: string) => fromSource(() => demoLeads({ adId }), `/ads/${adId}/leads`),
 
-  /** Records the lead's answer to the ESAF pitch; the status is recomputed (by the API, or locally in demo mode). */
-  updateLead: (id: string, patch: { esafResponse: EsafResponse }) =>
-    mutateSource(
-      () => {
-        const lead = leadStore.find((l) => l.id === id);
-        if (!lead) throw new NotFoundError('Ad lead', id);
-        lead.esafResponse = patch.esafResponse;
-        lead.esafResponseSource = patch.esafResponse ? 'staff' : null;
-        const { status, reasons } = qualifyLead(lead.pincodeMatch, lead.educationOk, lead.canInvest, lead.esafResponse);
-        lead.qualificationStatus = status;
-        lead.sbiReasons = reasons;
-        lead.qualified = status === 'sbi_strong' || status === 'esaf_strong';
-        const row = adStore.find((a) => a.id === lead.adId);
-        if (row) row.leadCounts.qualified = leadStore.filter((l) => l.adId === row.id && l.qualified).length;
-        return lead;
-      },
-      { method: 'patch', path: `/ads/leads/${id}`, body: patch },
-    ),
+  /**
+   * Saves an ad lead's ESAF answer and / or its follow-up status, notes and assignee (PATCH /ads/leads/{id}; write
+   * permission). Send only what changed, with `expectedVersion`: a stale save fails with 409 instead of overwriting.
+   * The ESAF answer recomputes the qualification status (by the API, or locally in demo mode).
+   */
+  updateLead: (id: string, patch: AdLeadPatch) =>
+    mutateSource(() => demoUpdateLead(id, patch), { method: 'patch', path: `/ads/leads/${id}`, body: patch }),
 
   sync: (kind: 'meta' | 'signups' = 'meta') =>
     mutateSource<AdsSyncResult>(

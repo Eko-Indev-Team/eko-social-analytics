@@ -53,6 +53,8 @@ export function UnifiedEsafPitch({ lead }: { lead: UnifiedLead }) {
     },
   );
   const current = lead.esafResponse ?? null;
+  // Below 12th fails ESAF, so there is nothing to pitch; an unknown education (null) is not treated as "no".
+  if (!current && lead.educationOk === false) return <span className="text-[0.75rem] text-text-tertiary">{t('No ESAF pitch (below 12th)')}</span>;
   if (!current && lead.qualificationStatus !== 'esaf_pitch') return <span className="text-[0.75rem] text-text-tertiary">—</span>;
   const text = current === 'yes' ? t('Said yes to ESAF') : current === 'no' ? t('Said no to ESAF') : t('ESAF not pitched yet');
   if (!can('write')) return <span className="text-[0.75rem] text-text-tertiary">{text}</span>;
@@ -179,7 +181,15 @@ export function UnifiedLeadsTable({ table, onOpen, selectedId }: { table: Unifie
                   {l.pincode && <span className="block text-[0.75rem] text-text-tertiary tnum">{t('PIN {code}', { code: l.pincode })}</span>}
                 </Td>
                 <Td className="whitespace-nowrap text-text-secondary">{l.createdAt ? formatDateTime(l.createdAt) : '—'}</Td>
-                <Td>{isLeadStatus(l.status) ? <LeadStatusBadge status={l.status} /> : <span className="text-[0.75rem] text-text-tertiary">{t('Form lead')}</span>}</Td>
+                <Td>
+                  {isLeadStatus(l.status) ? <LeadStatusBadge status={l.status} /> : <span className="text-[0.75rem] text-text-tertiary">{t('Form lead')}</span>}
+                  {l.assigneeName && (
+                    <span className="mt-1 flex items-center gap-1 text-[0.75rem] text-text-tertiary whitespace-nowrap">
+                      <Icon name="person" className="text-[0.875rem]" />
+                      {l.assigneeName}
+                    </span>
+                  )}
+                </Td>
                 <Td>
                   <QualificationBadge status={l.qualificationStatus} />
                 </Td>

@@ -159,6 +159,34 @@ export interface AdLead {
   esafResponse: EsafResponse;
   esafResponseSource: 'form' | 'staff' | null;
   answers: Array<{ question: string; answer: string }> | null;
+  /** Follow-up status (Unit 9, P1-17): the same five steps as an Instagram lead. Never changed by a Meta sync. */
+  status: LeadWorkflowStatus;
+  statusChangedAt: string | null;
+  /** Staff notes: personal information, so null without `ads:leads` (Viewers). */
+  notes: string | null;
+  assigneeMemberId: string | null;
+  assigneeName: string | null;
+  /** false when the assigned member is suspended or no longer active; null when nobody is assigned. */
+  assigneeActive: boolean | null;
+  /** Increases with every saved change; sent back as `expectedVersion` so two people cannot overwrite each other. */
+  workflowVersion: number;
+  /** Meta campaign / ad set ids. Null means not known: never guessed from names. */
+  metaCampaignId: string | null;
+  metaAdsetId: string | null;
+  /** Where the campaign id came from: Meta's lead record ('lead') or the synced ad the lead came through ('ad'). */
+  campaignAttribution: 'lead' | 'ad' | null;
+}
+
+export const LEAD_WORKFLOW_STATUSES = ['new', 'contacted', 'qualified', 'converted', 'lost'] as const;
+export type LeadWorkflowStatus = (typeof LEAD_WORKFLOW_STATUSES)[number];
+
+/** PATCH /ads/leads/{id}: only the fields that changed; `expectedVersion` makes a stale save fail with 409. */
+export interface AdLeadPatch {
+  esafResponse?: EsafResponse;
+  status?: LeadWorkflowStatus;
+  notes?: string | null;
+  assigneeMemberId?: string | null;
+  expectedVersion?: number;
 }
 
 export type AdLeadStatusFilter = 'all' | 'pincode' | 'qualified' | QualificationStatus;

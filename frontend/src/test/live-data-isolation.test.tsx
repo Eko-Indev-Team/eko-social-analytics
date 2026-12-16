@@ -163,11 +163,11 @@ describe('dashboard', () => {
         return {
           body: {
             platform: 'all',
-            kpis: { reach: null, impressions: null, engagementRate: null, leads: 0, qualifiedLeads: 0, adSpendInr: null, costPerLeadInr: null, followers: null },
+            kpis: { reach: null, impressions: null, engagementRate: null, leads: 0, qualifiedLeads: 0, adSpendInr: null, costPerLeadInr: null, followers: null, adLeads: null },
             // The real server's shape for a live workspace with nothing synced (see backend test_live_dashboard_keeps_missing_apart_from_zero).
             byPlatform: {
-              facebook: { reach: null, impressions: null, engagementRate: null, leads: null, qualifiedLeads: null, adSpendInr: null, costPerLeadInr: null, followers: null },
-              instagram: { reach: null, impressions: null, engagementRate: null, leads: 0, qualifiedLeads: 0, adSpendInr: null, costPerLeadInr: null, followers: null },
+              facebook: { reach: null, impressions: null, engagementRate: null, leads: null, qualifiedLeads: null, adSpendInr: null, costPerLeadInr: null, followers: null, adLeads: null },
+              instagram: { reach: null, impressions: null, engagementRate: null, leads: 0, qualifiedLeads: 0, adSpendInr: null, costPerLeadInr: null, followers: null, adLeads: null },
             },
             sources: { instagram: false, facebookAds: false, facebookPage: false },
             notes: [],

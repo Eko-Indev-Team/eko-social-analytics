@@ -42,8 +42,8 @@ export interface DashboardKpiSet {
   adSpendInr: number | null;
   costPerLeadInr: number | null;
   followers: number | null;
-  /** Leads from ads (lead forms). Not in the first contract; the UI falls back when it is missing. */
-  adLeads?: number | null;
+  /** Lead-form leads stored in NADIA for the synced ads (the Leads page's Ad form count); null when no ads are synced. */
+  adLeads: number | null;
 }
 
 export interface DashboardSummary {

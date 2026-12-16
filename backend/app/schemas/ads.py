@@ -13,6 +13,7 @@ from .base import ApiModel
 
 QualificationStatus = Literal["sbi_strong", "esaf_strong", "esaf_pitch", "needs_info", "not_qualified"]
 LeadStatusFilter = Literal["all", "pincode", "qualified", "sbi_strong", "esaf_strong", "esaf_pitch", "needs_info", "not_qualified"]
+LeadWorkflowStatus = Literal["new", "contacted", "qualified", "converted", "lost"]
 
 
 class AdsJobRef(ApiModel):
@@ -192,19 +193,48 @@ class AdLeadOut(ApiModel):
     esaf_response: Literal["yes", "no"] | None
     esaf_response_source: Literal["form", "staff"] | None
     answers: list[LeadAnswerOut] | None
+    # Follow-up workflow (P1-17), set by staff only. ``notes`` is null without ads:leads (PII).
+    status: LeadWorkflowStatus = "new"
+    status_changed_at: str | None = None
+    notes: str | None = None
+    assignee_member_id: str | None = None
+    assignee_name: str | None = None
+    # False = the assigned member was suspended or is pending since; null = nobody assigned.
+    assignee_active: bool | None = None
+    workflow_version: int = 0
+    # Meta provider ids (not NADIA ids); null = not known. campaignAttribution: "lead" = Meta's lead object said so,
+    # "ad" = from the stored ad the lead is assigned to. The ad set is only ever taken from Meta's lead object.
+    meta_campaign_id: str | None = None
+    meta_adset_id: str | None = None
+    campaign_attribution: Literal["lead", "ad"] | None = None
+
+
+LeadWorkflowStatusIn = Literal["new", "contacted", "qualified", "converted", "lost"]
 
 
 class AdLeadPatchIn(ApiModel):
-    """PATCH /ads/leads/{leadId}: staff record the answer to the ESAF pitch (null = clear, back to the lead form's answer)."""
+    """PATCH /ads/leads/{leadId}: staff edits. Send only what changes (at least one field):
+    ``esafResponse`` (null = clear, back to the lead form's answer), ``status``, ``notes`` (null or blank = clear) and
+    ``assigneeMemberId`` (null = unassign). ``expectedVersion`` = the ``workflowVersion`` read; 409 when it moved on."""
 
     model_config = ApiModel.model_config | {"extra": "forbid"}
-    esaf_response: Literal["yes", "no"] | None
+    esaf_response: Literal["yes", "no"] | None = None
+    status: LeadWorkflowStatusIn | None = None
+    notes: str | None = Field(default=None, max_length=4000)
+    assignee_member_id: str | None = Field(default=None, min_length=1, max_length=80)
+    expected_version: int | None = Field(default=None, ge=0)
 
     @model_validator(mode="after")
     def _present(self) -> AdLeadPatchIn:
-        if "esaf_response" not in self.model_fields_set:
-            raise ValueError("Provide esafResponse (\"yes\", \"no\" or null)")
+        if not self.model_fields_set - {"expected_version"}:
+            raise ValueError("Provide at least one of esafResponse, status, notes or assigneeMemberId")
+        if "status" in self.model_fields_set and self.status is None:
+            raise ValueError("status cannot be null")
         return self
+
+    def changes(self) -> dict[str, object]:
+        return {name: getattr(self, name) for name in ("esaf_response", "status", "notes", "assignee_member_id")
+                if name in self.model_fields_set}
 
 
 class CreativeLabelOut(ApiModel):

@@ -23,22 +23,34 @@ export interface UnifiedLead {
   campaignName: string | null;
   adName: string | null;
   createdAt: string | null;
-  /** Pipeline status (Instagram leads); ad leads may not have one. */
+  /** Follow-up status: the Instagram pipeline status, or an ad lead's workflow status (Unit 9). */
   status: LeadStatus | string | null;
   qualificationStatus: QualificationStatus | null;
-  /** Not in the contract yet; used for the inline ESAF pitch when the server sends it. */
   esafResponse?: 'yes' | 'no' | null;
+  /** true / false, or null when the lead's education is not known (never a guessed false). */
   educationOk?: boolean | null;
+  /** Where the lead came from, decided by the server (Unit 9, P1-18); the `origin=` filter uses the same value. */
+  origin?: LeadOrigin;
+  /** Only ad leads can be assigned to a team member. */
+  assignable?: boolean;
+  assigneeMemberId?: string | null;
+  assigneeName?: string | null;
+  workflowVersion?: number | null;
+  metaCampaignId?: string | null;
+  metaAdsetId?: string | null;
+  campaignAttribution?: 'lead' | 'ad' | null;
 }
 
 /**
  * Where a lead came from, after its platform: a Meta ad form, the website (link in bio), an Instagram comment or a DM.
- * Derived from `kind` and `sourceLabel` (the API has no origin field); anything else is 'other'.
+ * The server sends it as `origin` (GET /leads/unified); `leadOrigin` falls back to `kind` and `sourceLabel` only for an
+ * item without one. Anything else is 'other'.
  */
 export type LeadOrigin = 'ad_form' | 'website' | 'comment' | 'dm' | 'other';
 export const LEAD_ORIGINS: Exclude<LeadOrigin, 'other'>[] = ['ad_form', 'website', 'comment', 'dm'];
 
-export function leadOrigin(lead: Pick<UnifiedLead, 'kind' | 'sourceLabel'>): LeadOrigin {
+export function leadOrigin(lead: Pick<UnifiedLead, 'kind' | 'sourceLabel' | 'origin'>): LeadOrigin {
+  if (lead.origin) return lead.origin;
   if (lead.kind === 'ad') return 'ad_form';
   const s = lead.sourceLabel.toLowerCase();
   if (s.includes('comment')) return 'comment';
@@ -53,8 +65,8 @@ export interface UnifiedLeadsQuery {
   q?: string;
   status?: string;
   qualification?: QualificationStatus | 'unchecked';
-  /** Not in the Part A contract: sent as `origin=` for the server to use when it supports it; filtered here too. */
-  origin?: Exclude<LeadOrigin, 'other'>;
+  /** Sent as `origin=`: the server filters before its counts and paging (Unit 9, P1-18). */
+  origin?: LeadOrigin;
   page?: number;
   pageSize?: number;
 }

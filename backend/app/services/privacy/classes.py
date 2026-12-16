@@ -58,11 +58,15 @@ class DataClass:
 
 _LEAD_ADS = Target(
     table="ads_leads", age_columns=("created_at",),
-    pii=("name", "phone", "submitted_pincode", "education_answer", "answers"),
+    # Unit 9: staff ``notes`` are free text about the person (PII, cleared); follow-up status, assignee (a staff member,
+    # not the prospect), status time, version and Meta attribution ids are kept, like the other qualification fields.
+    pii=("name", "phone", "submitted_pincode", "education_answer", "answers", "notes"),
     kept=("id", "meta_lead_id", "ad_id", "form_id", "created_time", "pincode_qualified", "passes_screening", "qualified",
           "pincode_match", "education_level", "education_ok", "can_invest", "esaf_response", "esaf_response_source",
-          "qualification_status", "platform", "workspace_id", "created_at", "updated_at"),
-    anonymise={"name": None, "phone": None, "submitted_pincode": None, "education_answer": None, "answers": {}},
+          "qualification_status", "platform", "workspace_id", "created_at", "updated_at",
+          "status", "assignee_member_id", "status_changed_at", "workflow_version", "meta_campaign_id", "meta_adset_id",
+          "campaign_attribution"),
+    anonymise={"name": None, "phone": None, "submitted_pincode": None, "education_answer": None, "answers": {}, "notes": None},
 )
 _LEAD_SIGNUPS = Target(
     table="ads_website_signups", age_columns=("created_at",),

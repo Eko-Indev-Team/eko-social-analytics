@@ -350,9 +350,12 @@ def test_unified_leads_counts_masking_and_filters(client, viewer_client, ad_lead
     item = fb["items"][0]
     assert item["id"] == "ad:9004" and item["kind"] == "ad" and item["platform"] == "facebook" and item["sourceLabel"] == "Facebook lead form"
     assert item["name"] == "Test Person 9004" and item["phoneMasked"].endswith("9004") and "+91" not in item["phoneMasked"]
-    assert item["pincode"] == "400001" and item["status"] is None and item["createdAt"].startswith("2026-09-04")
+    # Unit 9 (P1-17): ad leads now have the follow-up status (new by default), the server-side origin and attribution.
+    assert item["pincode"] == "400001" and item["status"] == "new" and item["createdAt"].startswith("2026-09-04")
     assert set(item) == {"id", "kind", "platform", "name", "phoneMasked", "location", "pincode", "sourceLabel", "campaignId", "campaignName",
-                         "adName", "createdAt", "status", "qualificationStatus", "esafResponse"}
+                         "adName", "createdAt", "status", "qualificationStatus", "esafResponse", "educationOk", "origin", "assignable",
+                         "assigneeMemberId", "assigneeName", "workflowVersion", "metaCampaignId", "metaAdsetId", "campaignAttribution"}
+    assert item["origin"] == "ad_form" and item["assignable"] is True and item["workflowVersion"] == 0
     ig = client.get(api("/leads/unified?platform=instagram")).json()
     assert ig["total"] == 11 and {i["sourceLabel"] for i in ig["items"]} >= {"Instagram comment", "Instagram lead form"}
     unknown = next(i for i in body["items"] if i["id"] == "ad:9001")
@@ -365,8 +368,9 @@ def test_unified_leads_counts_masking_and_filters(client, viewer_client, ad_lead
     assert client.get(api("/leads/unified?q=Test Person 9004")).json()["total"] == 1
 
     # Filters and paging.
-    new = client.get(api("/leads/unified?status=new")).json()
-    assert new["total"] >= 1 and all(i["kind"] == "instagram" and i["status"] == "new" for i in new["items"])
+    new = client.get(api("/leads/unified?status=new&pageSize=200")).json()
+    assert new["total"] >= 1 and all(i["status"] == "new" for i in new["items"])
+    assert {i["kind"] for i in new["items"]} == {"instagram", "ad"}  # ad leads have a status since Unit 9
     q = client.get(api("/leads/unified?qualification=sbi_strong")).json()
     assert all(i["qualificationStatus"] == "sbi_strong" for i in q["items"]) and "ad:9002" in {i["id"] for i in q["items"]}
     paged = client.get(api("/leads/unified?page=3&pageSize=5")).json()
@@ -424,7 +428,7 @@ def test_unified_leads_and_summary_need_a_session(anon_client):
 
 
 # ================================================================================ /dashboard/summary
-KPI_KEYS = {"reach", "impressions", "engagementRate", "leads", "qualifiedLeads", "adSpendInr", "costPerLeadInr", "followers"}
+KPI_KEYS = {"reach", "impressions", "engagementRate", "leads", "qualifiedLeads", "adSpendInr", "costPerLeadInr", "followers", "adLeads"}  # adLeads: X-3
 
 
 def test_summary_with_no_sources_is_null_not_zero(empty_client):
