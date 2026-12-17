@@ -165,6 +165,16 @@ def test_tools_need_approval_and_the_right_permission():
     assert task.undo is not None
 
 
+def test_a_slot_too_close_today_moves_to_next_week_instead_of_being_lost():
+    # Thursday 18:04 IST: today's "thu 19:00" is under EARLIEST away; next Thursday 19:00 is 7 days + 56 min away. Found in CI.
+    slots = [{"weekday": d, "hour": h, "minute": 0} for d, h in ((1, 19), (3, 19), (5, 11), (6, 18))]
+    now = datetime.fromisoformat("2026-12-17T18:04:00+05:30")
+    times = free_times(slots, [], now, 7, 4)
+    assert len(times) == 4
+    assert datetime.fromisoformat("2026-12-24T19:00:00+05:30") in [t for t, _ in times]
+    assert all(t >= now + timedelta(hours=1) for t, _ in times)
+
+
 # ---------------------------------------------------------------------------------------------- agent runs
 def test_nothing_connected_means_no_actions(ws, settings):
     _enable(ws)

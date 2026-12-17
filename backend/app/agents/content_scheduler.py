@@ -164,7 +164,9 @@ def free_times(slots: list[dict[str, Any]], occupied: list[datetime], now: datet
             if day.weekday() != slot["weekday"]:
                 continue
             when = datetime(day.year, day.month, day.day, slot["hour"], slot.get("minute", 0), tzinfo=IST)
-            if when < now + EARLIEST or when > now + timedelta(days=horizon_days):
+            # A slot too close today recurs a week later, up to EARLIEST past the horizon: still allowed, or the slot is lost
+            # for that hour every week (the agent proposed one post too few).
+            if when < now + EARLIEST or when > now + timedelta(days=horizon_days) + EARLIEST:
                 continue
             if any(abs(when - t) < SLOT_GAP for t in taken):
                 continue
