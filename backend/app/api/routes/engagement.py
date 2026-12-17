@@ -13,6 +13,8 @@ from app.schemas.ai import InsightsRequestIn
 from app.schemas.base import JsonDoc
 from app.schemas.inputs import TeamAccessIn, TeamInviteIn, WorkspaceSettingsIn
 from app.services import engagement as svc
+from app.services import comments_live
+from app.schemas import synced as ss
 
 def IdPath():  # noqa: N802 - a fresh Path() per parameter (FastAPI binds a FieldInfo to one parameter)
     return Path(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_.\-]+$")
@@ -37,6 +39,16 @@ def list_comments(
     campaign_id: str | None = Query(default=None, alias="campaignId", max_length=80),
 ):
     return svc.list_comments(db, status=status_, sentiment=sentiment, intent=intent, content_id=content_id, campaign_id=campaign_id)
+
+
+@comments.get("/synced", response_model=ss.SyncedCommentsPageOut,
+              summary="Synced Instagram and Facebook comments of this workspace, one list (read only; server-side filters and paging)")
+def list_synced_comments(db: DB, platform: Literal["all", "instagram", "facebook"] = "all",
+                         post_id: str | None = Query(default=None, alias="postId", min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_.\-]+$"),
+                         hidden: bool | None = None, thread: Literal["all", "top", "replies"] = "all",
+                         q: str | None = Query(default=None, min_length=1, max_length=100, description="Case-insensitive search in text and author"),
+                         page: int = Query(default=1, ge=1, le=10_000), page_size: int = Query(default=25, ge=1, le=100, alias="pageSize")):
+    return comments_live.list_comments(db, platform=platform, post_id=post_id, hidden=hidden, thread=thread, q=q, page=page, page_size=page_size)
 
 
 @comments.get("/summary", response_model=s.CommentSummaryOut)

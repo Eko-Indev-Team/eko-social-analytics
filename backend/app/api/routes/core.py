@@ -15,6 +15,8 @@ from app.schemas.inputs import CampaignCreateIn, CampaignPatchIn, LeadCreateIn, 
 from app.services import core as svc
 from app.services import engagement as eng
 from app.services import unified as uni
+from app.services import content_live
+from app.schemas import synced as ss
 from app.schemas import unified as us
 
 def IdPath():  # noqa: N802 - a fresh Path() per parameter (FastAPI binds a FieldInfo to one parameter)
@@ -192,6 +194,22 @@ def campaign_funnel(db: DB, campaign_id: str = IdPath()):
 def list_content(db: DB, campaign_id: str | None = Query(default=None, alias="campaignId", max_length=80),
                  type_: ContentType | None = Query(default=None, alias="type"), q: str | None = Search()):
     return svc.list_content(db, campaign_id=campaign_id, type_=type_, q=q)
+
+
+@content.get("/synced", response_model=ss.SyncedContentPageOut,
+             summary="Synced Instagram media and Facebook posts of this workspace (server-side filters, sort and paging)")
+def list_synced_content(db: DB, platform: Literal["all", "instagram", "facebook"] = "all", q: str | None = Search(),
+                        format_: Literal["reel", "image", "video", "carousel", "story", "post"] | None = Query(default=None, alias="format"),
+                        sort: Literal["postedAt", "likes", "comments", "shares", "reach"] = "postedAt",
+                        direction: Literal["asc", "desc"] = "desc", page: int = Query(default=1, ge=1, le=10_000),
+                        page_size: int = Query(default=24, ge=1, le=100, alias="pageSize")):
+    return content_live.list_content(db, platform=platform, q=q, fmt=format_, sort=sort, direction=direction, page=page, page_size=page_size)
+
+
+@content.get("/synced/{item_id}", response_model=ss.SyncedContentDetailOut,
+             summary="One synced Instagram media or Facebook post, with its stored Instagram insight history")
+def get_synced_content(db: DB, item_id: str = IdPath()):
+    return content_live.get_content(db, item_id)
 
 
 @content.get("/{content_id}", response_model=s.ContentItemOut)
