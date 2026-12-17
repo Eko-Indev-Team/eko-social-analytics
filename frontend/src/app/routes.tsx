@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { SeededPage } from '@/features/live/SeededView';
+import { LiveOrSample, SeededPage } from '@/features/live/SeededView';
 import { Navigate, useLocation, type RouteObject } from 'react-router-dom';
 import { AppShell } from '@/components/layout/AppShell';
 import { RequireAuth } from '@/components/layout/RequireAuth';
@@ -13,6 +13,8 @@ const NewCampaignPage = lazy(() => import('@/pages/campaigns/NewCampaignPage'));
 const CampaignDetailPage = lazy(() => import('@/pages/campaigns/CampaignDetailPage'));
 const ContentLibraryPage = lazy(() => import('@/pages/content/ContentLibraryPage'));
 const ReelAnalyticsPage = lazy(() => import('@/pages/content/ReelAnalyticsPage'));
+const LiveContentLibrary = lazy(() => import('@/features/synced/LiveContentLibrary').then((m) => ({ default: m.LiveContentLibrary })));
+const LiveContentDetail = lazy(() => import('@/features/synced/LiveContentDetail').then((m) => ({ default: m.LiveContentDetail })));
 const AudiencePage = lazy(() => import('@/pages/AudiencePage'));
 const CommentsPage = lazy(() => import('@/pages/CommentsPage'));
 const LeadsPage = lazy(() => import('@/pages/LeadsPage'));
@@ -85,8 +87,8 @@ export const routes: RouteObject[] = [
       { path: 'campaigns', element: <CampaignsPage /> },
       { path: 'campaigns/new', element: <NewCampaignPage /> },
       { path: 'campaigns/:campaignId', element: <CampaignDetailPage /> },
-      { path: 'content', element: <SeededPage view="Content"><ContentLibraryPage /></SeededPage> },
-      { path: 'content/:contentId', element: <SeededPage view="Reel details"><ReelAnalyticsPage /></SeededPage> },
+      { path: 'content', element: <LiveOrSample live={<LiveContentLibrary />}><ContentLibraryPage /></LiveOrSample> },
+      { path: 'content/:contentId', element: <LiveOrSample live={<LiveContentDetail />}><ReelAnalyticsPage /></LiveOrSample> },
       { path: 'audience', element: <SeededPage view="Audience"><AudiencePage /></SeededPage> },
       { path: 'comments', element: <CommentsPage /> },
       { path: 'leads', element: <LeadsPage /> },

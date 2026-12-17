@@ -194,8 +194,8 @@ describe('dashboard', () => {
 });
 
 describe('sample-only screens', () => {
+  // /content and /content/:id read synced data since Unit 10 (src/test/synced-content-comments.test.tsx).
   it.each([
-    ['/content', 'Content'],
     ['/audience', 'Audience'],
     ['/reports', 'Reports'],
   ])('%s is replaced by an honest state in a live workspace', async (path, title) => {

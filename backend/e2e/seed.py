@@ -148,6 +148,72 @@ def seed_unit9(db: Session) -> dict:
     return {"adLeads": UNIT9_AD_LEADS + len(LEADS[ALPHA]), "instagramLeads": len(UNIT9_IG), "backfilled": backfilled}
 
 
+# Unit 10 (P1-2 slices A + B) journeys load this on demand (POST /__control/seed/unit10-synced): what the Instagram and
+# Facebook syncs would have stored for Alpha (one account, one Page), plus one Beta row that must never reach Alpha.
+# All synthetic. Instagram media 0..25 are images (+ 1 reel + 3 Facebook posts = 30 items: two pages at 24 per page).
+UNIT10_IG_MEDIA = 26
+UNIT10_SYNC = datetime(2026, 12, 16, 6, 0, tzinfo=UTC)
+
+
+def seed_unit10(db: Session) -> dict:
+    from datetime import timedelta
+
+    from app.models import FacebookComment, FacebookPage, FacebookPost, InstagramComment, InstagramConnection, InstagramMedia, InstagramMediaInsight
+    from app.models.enums import IgConnectionStatus
+
+    def connection(wid: str, cid: str, username: str) -> None:
+        db.add(InstagramConnection(id=cid, workspace_id=wid, ig_user_id=f"17841{cid[-6:]}", username=username, status=IgConnectionStatus.connected,
+                                   granted_scopes=[], connected_at=UNIT10_SYNC - timedelta(days=20), last_synced_at=UNIT10_SYNC))
+        db.flush()
+
+    def media(wid: str, cid: str, mid: str, n: int, caption: str, **kw) -> None:
+        db.add(InstagramMedia(id=mid, workspace_id=wid, connection_id=cid, ig_media_id=f"18{n:015d}", media_type=kw.get("media_type", "IMAGE"),
+                              media_product_type=kw.get("product", "FEED"), caption=caption, permalink=f"https://www.instagram.com/p/e2e{n}/",
+                              posted_at=datetime(2026, 11, 1, 9, 0, tzinfo=UTC) + timedelta(days=n), like_count=kw.get("likes"),
+                              comments_count=kw.get("comments"), first_seen_at=UNIT10_SYNC, last_seen_at=UNIT10_SYNC))
+        db.flush()
+
+    bind_workspace(db, ALPHA)
+    connection(ALPHA, "igc_e2e_alpha1", "alpha_synthetic")
+    for n in range(UNIT10_IG_MEDIA):
+        media(ALPHA, "igc_e2e_alpha1", f"igm_e2e_{n:02d}", n, f"Alpha synthetic post {n:02d}", likes=10 + n, comments=n % 4)
+    media(ALPHA, "igc_e2e_alpha1", "igm_e2e_reel", 40, "Alpha synthetic reel", media_type="VIDEO", product="REELS", likes=500, comments=None)
+    for metric, value in (("views", 4200), ("reach", None), ("shares", 0), ("saved", 31), ("total_interactions", 560)):
+        db.add(InstagramMediaInsight(workspace_id=ALPHA, media_id="igm_e2e_reel", metric=metric, period="lifetime", value=value,
+                                     status="ok" if value is not None else "unavailable", captured_at=UNIT10_SYNC, api_version="v26.0"))
+    for metric, value in (("views", 3000), ("reach", 2500)):
+        db.add(InstagramMediaInsight(workspace_id=ALPHA, media_id="igm_e2e_reel", metric=metric, period="lifetime", value=value,
+                                     status="ok", captured_at=UNIT10_SYNC - timedelta(days=2), api_version="v26.0"))
+    db.add(FacebookPage(id="fbp_e2e_alpha", workspace_id=ALPHA, page_id="610000000000001", name="Alpha Synthetic Page", status="connected",
+                        connected_at=UNIT10_SYNC - timedelta(days=20), last_synced_at=UNIT10_SYNC + timedelta(hours=1)))
+    db.flush()
+    for n, (message, likes, reach) in enumerate((("Alpha page camp notice", 40, 900), ("Alpha page old post", 3, None), ("Alpha page update", 12, 300))):
+        db.add(FacebookPost(id=f"fbpo_e2e_{n}", workspace_id=ALPHA, page_id="fbp_e2e_alpha", fb_post_id=f"610000000000001_{n}", message=message,
+                            permalink=f"https://www.facebook.com/e2e/{n}", created_time=datetime(2026, 11, 10 + n, 12, 0, tzinfo=UTC), type="added_photos",
+                            likes=likes, comments=1, shares=None, reach=reach, impressions=reach and reach * 2, status="published",
+                            last_synced_at=UNIT10_SYNC + timedelta(hours=1)))
+    db.flush()
+    for n, (text_, user, parent, hidden, likes) in enumerate((("How do I apply for the CSP?", "kiran_synthetic", None, False, 2),
+                                                             ("Please DM us", "alpha_synthetic", "m-parent-0", False, None),
+                                                             ("Spam synthetic link", "spam_synthetic", None, True, None))):
+        db.add(InstagramComment(id=f"igcm_e2e_{n}", workspace_id=ALPHA, connection_id="igc_e2e_alpha1", media_id="igm_e2e_reel",
+                                ig_comment_id=f"m-{n}", parent_ig_comment_id=parent, text=text_, username=user, like_count=likes, hidden=hidden,
+                                commented_at=datetime(2026, 12, 12, 8 + n, 0, tzinfo=UTC), first_seen_at=UNIT10_SYNC, last_seen_at=UNIT10_SYNC))
+    db.add(FacebookComment(id="fbcm_e2e_0", workspace_id=ALPHA, page_id="fbp_e2e_alpha", post_id="fbpo_e2e_0", fb_comment_id="fbm-0",
+                           author_name="Lata Synthetic", from_page=False, message="Where is the camp?", created_time=datetime(2026, 12, 12, 7, 0, tzinfo=UTC),
+                           like_count=4, is_hidden=False))
+    db.flush()
+
+    bind_workspace(db, BETA)
+    connection(BETA, "igc_e2e_beta01", "beta_synthetic")
+    media(BETA, "igc_e2e_beta01", "igm_e2e_beta", 50, "Beta-only synthetic post", likes=999, comments=1)
+    db.add(InstagramComment(id="igcm_e2e_beta", workspace_id=BETA, connection_id="igc_e2e_beta01", media_id="igm_e2e_beta", ig_comment_id="m-beta",
+                            text="Beta-only synthetic comment", username="beta_person", commented_at=datetime(2026, 12, 13, 8, 0, tzinfo=UTC),
+                            first_seen_at=UNIT10_SYNC, last_seen_at=UNIT10_SYNC))
+    db.flush()
+    return {"alphaContent": UNIT10_IG_MEDIA + 1 + 3, "alphaComments": 4, "betaContent": 1}
+
+
 def _notifications(db: Session) -> None:
     """In-app notifications through the real service (preferences, sanitising, per-recipient rows); e-mail is off."""
     bind_workspace(db, ALPHA)

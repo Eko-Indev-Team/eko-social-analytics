@@ -47,6 +47,7 @@ export class Control {
   ageAdsOperations = (seconds: number) => this.call<{ moved: number }>('POST', '/clock/ads-operations', { seconds });
   /** Unit 9: adds 27 more synthetic Alpha ad leads (30 in all), 5 Instagram leads, and campaign / ad set attribution. */
   seedUnit9 = () => this.call<{ adLeads: number; instagramLeads: number; backfilled: number }>('POST', '/seed/unit9-leads');
+  seedUnit10 = () => this.call<{ alphaContent: number; alphaComments: number; betaContent: number }>('POST', '/seed/unit10-synced');
 
   /** Write requests the backend sent to the mock Marketing / Graph API (reads excluded). */
   async writes(filter?: (r: MockRequest) => boolean): Promise<MockRequest[]> {

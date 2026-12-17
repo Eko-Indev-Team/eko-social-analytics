@@ -103,3 +103,12 @@ function LiveUnavailablePage({ view }: { view: string }) {
     </div>
   );
 }
+
+/**
+ * A screen with a real-data version (P1-2, Unit 10 and later): the live workspace gets `live` (synced data only); the
+ * demo build and a demo workspace get `children`, the sample screen, unchanged. Neither is mounted in the other mode.
+ */
+export function LiveOrSample({ live, children }: { live: ReactNode; children: ReactNode }) {
+  const mode = useWorkspaceMode();
+  return <>{mode === 'live' ? live : children}</>;
+}
