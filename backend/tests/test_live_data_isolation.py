@@ -165,13 +165,14 @@ def test_live_workspace_without_connections_is_honestly_empty(client, connection
 
 def test_live_dashboard_keeps_missing_apart_from_zero(client, connection):
     make_live(connection)
-    summary = client.get(api("/dashboard/summary")).json()
-    assert summary["sources"] == {"instagram": False, "facebookAds": False, "facebookPage": False}
-    kpis = summary["kpis"]
-    # Nothing synced: no reach, followers or spend; they are null ("—"), never 0.
-    assert all(kpis[k] is None for k in ("reach", "impressions", "engagementRate", "adSpendInr", "costPerLeadInr", "followers"))
-    # Leads are NADIA's own records: the workspace genuinely has none, so 0 is the true value.
-    assert kpis["leads"] == 0 and kpis["qualifiedLeads"] == 0
+    assert client.get(api("/dashboard/summary")).status_code == 409  # Unit 11: legacy sample summary refused when live
+    body = client.get(api("/dashboard/metrics")).json()
+    # Nothing connected or synced: no source, so no reach, followers, views or spend at all (never a 0 standing in for them).
+    assert body["sources"] == [] and body["organic"] == [] and body["ads"] == []
+    # Leads are NADIA's own records: the workspace genuinely has none, so 0 is the true (reported) value.
+    leads = body["leads"]
+    assert leads["total"]["value"] == 0 and leads["total"]["status"] == "reported"
+    assert leads["stronglyQualified"]["value"] == 0 and leads["totalIsUpperBound"] is False
 
     activity = client.get(api("/activity/summary")).json()
     assert activity["total"] == 0 and activity["previousPeriodTotal"] == 0

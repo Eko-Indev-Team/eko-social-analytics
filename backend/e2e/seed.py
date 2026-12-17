@@ -226,3 +226,68 @@ def _notifications(db: Session) -> None:
     notify(db, Event(event_type="lead.received", key="e2e-beta-lead", category="leads", title="Beta-only synthetic notification",
                      body="Visible only in Beta Synthetic Co.", href="/leads"), permission="read", email=False)
     db.flush()
+
+
+# Unit 11 (METRICS-1 Wave 1) journeys load this on demand (POST /__control/seed/unit11-dashboard): what the Instagram,
+# Facebook Page and Meta Ads syncs would have stored for Alpha, dated relative to today (the dashboard's period is the
+# last complete days in the workspace timezone), plus one Beta ad that must never reach Alpha. All synthetic.
+def seed_unit11(db: Session) -> dict:
+    from datetime import timedelta
+
+    from app.models import FacebookPage, FacebookPageDaily, InstagramAccountInsight, InstagramConnection, InstagramMedia, InstagramMediaInsight
+    from app.models.enums import IgConnectionStatus
+
+    now = utcnow()
+    synced = now - timedelta(hours=1)
+    today = (now + timedelta(hours=5, minutes=30)).date()  # Alpha's timezone is Asia/Kolkata
+
+    bind_workspace(db, ALPHA)
+    db.add(InstagramConnection(id="igc_e2e_u11", workspace_id=ALPHA, ig_user_id="17841000000111", username="alpha_dash", status=IgConnectionStatus.connected,
+                               granted_scopes=[], connected_at=now - timedelta(days=60), last_synced_at=synced, followers_count=1200))
+    db.flush()
+    for metric, value in (("reach", 5000), ("views", 9000), ("total_interactions", 200)):
+        db.add(InstagramAccountInsight(workspace_id=ALPHA, connection_id="igc_e2e_u11", metric=metric, metric_type="total_value", period="day",
+                                       range_start=synced - timedelta(days=28), range_end=synced, value=value, status="ok", captured_at=synced,
+                                       api_version="v26.0"))
+    for back, value in ((2, 310), (3, None), (4, 280)):
+        start = datetime.combine(today - timedelta(days=back), datetime.min.time(), tzinfo=UTC) - timedelta(hours=5, minutes=30)
+        db.add(InstagramAccountInsight(workspace_id=ALPHA, connection_id="igc_e2e_u11", metric="reach", metric_type="time_series", period="day",
+                                       range_start=start, range_end=start + timedelta(days=1), value=value,
+                                       status="ok" if value is not None else "unavailable", captured_at=synced, api_version="v26.0"))
+    db.add(InstagramMedia(id="igm_e2e_u11_top", workspace_id=ALPHA, connection_id="igc_e2e_u11", ig_media_id="18000000000001100", media_type="IMAGE",
+                          media_product_type="FEED", caption="Alpha dashboard top post", posted_at=now - timedelta(days=5), like_count=50, comments_count=4,
+                          first_seen_at=synced, last_seen_at=synced))
+    db.flush()
+    db.add(InstagramMediaInsight(workspace_id=ALPHA, media_id="igm_e2e_u11_top", metric="reach", period="lifetime", value=1800, status="ok",
+                                 captured_at=synced, api_version="v26.0"))
+    db.add(FacebookPage(id="fbp_e2e_u11", workspace_id=ALPHA, page_id="610000000001100", name="Alpha Dashboard Page", status="connected",
+                        connected_at=now - timedelta(days=60), last_synced_at=synced))
+    db.flush()
+    for back in range(1, 21):  # 20 of the 28 days synced: Facebook sums are partial
+        db.add(FacebookPageDaily(workspace_id=ALPHA, page_id="fbp_e2e_u11", date=today - timedelta(days=back), followers=3000 + back, new_followers=2,
+                                 reach=100, impressions=50, engagements=5, captured_at=synced))
+
+    def ad(wid: str, ad_id: str, spend: float, impressions: int, clicks: int, currency: str | None, *, lead_form: str | None = None,
+           status: str = "ok") -> None:
+        metrics = {"impressions": impressions, "reach": impressions // 2, "clicks": clicks, "ctr": 0, "cpc": 0, "cpm": 0, "spend": spend, "link_clicks": 0,
+                   "landing_page_views": 0, "leads": 0, "insights_status": status}
+        if currency:
+            metrics["account_currency"] = currency
+        db.add(AdsMetaAd(workspace_id=wid, ad_id=ad_id, account_id=f"act_{ad_id[-4:]}", account_name="Synthetic account", campaign_id=f"{ad_id}9",
+                         campaign_name="Synthetic Unit 11 campaign", ad_name=f"Unit 11 ad {ad_id[-4:]}", status="ACTIVE", metrics=metrics,
+                         lead_form_id=lead_form, last_seen_at=synced))
+        db.flush()
+
+    ad(ALPHA, "930000000011001", 1000, 10000, 100, "INR", lead_form="e2e-form-u11")
+    ad(ALPHA, "930000000011002", 400, 4000, 40, "INR")
+    ad(ALPHA, "930000000011003", 0, 0, 0, "INR", status="failed")
+    ad(ALPHA, "930000000011004", 50, 5000, 25, "USD")
+    created = (now - timedelta(days=3)).strftime("%Y-%m-%dT%H:%M:%S+0000")
+    for n, phone in enumerate(("+91 98000 11001", "098000-11001", "+91 98000 11002")):  # the first two are one person
+        db.add(AdsLead(workspace_id=ALPHA, meta_lead_id=f"9110000000011{n:02d}", ad_id="930000000011001", form_id="e2e-form-u11", created_time=created,
+                       answers={}, name=f"Dash Synthetic {n}", phone=phone, platform="facebook", qualification_status="needs_info"))
+    db.flush()
+
+    bind_workspace(db, BETA)
+    ad(BETA, "940000000011001", 999999, 1, 1, "INR")
+    return {"alphaAds": 4, "alphaAdLeads": 3, "betaAds": 1}

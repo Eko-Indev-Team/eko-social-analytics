@@ -6,6 +6,7 @@ import { PLATFORM_FILTER_LABEL, PlatformFilterChips } from '@/components/ui/Plat
 import { EmptyState, ErrorState, QueryState, Skeleton } from '@/components/ui/States';
 import { AudienceSnapshot } from '@/features/dashboard/AudienceSnapshot';
 import { CampaignPerformanceTable } from '@/features/dashboard/CampaignPerformanceTable';
+import { LiveBestPosts, LiveDashboardKpis, LiveGrowth, PeriodPicker, useDashDays } from '@/features/dashboard/live/LiveDashboard';
 import { DashboardHeader } from '@/features/dashboard/DashboardHeader';
 import { ExecutiveBrief } from '@/features/dashboard/ExecutiveBrief';
 import { PerformanceTrends } from '@/features/dashboard/PerformanceTrends';
@@ -26,9 +27,11 @@ import { dashboardService } from '@/services/dashboard';
 import { isPlatformFilter, type PlatformFilter } from '@/types/platform';
 
 /**
- * Dashboard: greeting, an All / Facebook / Instagram switch (kept in the URL as `?platform=`), the headline numbers from
- * GET /dashboard/summary, campaigns on that platform, and the Instagram-only sections (growth chart, AI summary,
- * best posts, audience) when Instagram is part of the view.
+ * Dashboard: greeting, an All / Facebook / Instagram switch (kept in the URL as `?platform=`), the headline numbers,
+ * campaigns on that platform, and the growth, AI summary, best posts and audience sections.
+ * Demo build / demo workspace: the sample numbers from GET /dashboard/summary (unchanged).
+ * Live workspace (Unit 11): GET /dashboard/metrics, /growth and /best-posts for a chosen period (`?days=`), every number
+ * with its status; the AI summary and audience stay unavailable until their real-data version ships.
  */
 export default function DashboardPage() {
   const t = useT();
@@ -41,9 +44,11 @@ export default function DashboardPage() {
   // The growth chart, AI summary, best posts and audience come from sample data until their real-data version ships:
   // a live workspace never requests them (P0-4).
   const sampleViews = useWorkspaceMode() !== 'live';
+  const [days, setDays] = useDashDays();
 
   const overview = useQuery('accounts:overview', accountService.overview, { enabled: showInstagram && sampleViews });
-  const summary = useQuery(`dashboard:summary:${platform}`, () => dashboardService.summary(platform), { isEmpty: () => false });
+  // The sample summary is for the demo only: a live workspace reads /dashboard/metrics (the server refuses the summary there).
+  const summary = useQuery(`dashboard:summary:${platform}`, () => dashboardService.summary(platform), { isEmpty: () => false, enabled: sampleViews });
   const campaigns = useQuery(platform === 'all' ? 'campaigns:list' : `campaigns:list:${platform}`, () => campaignService.list(platform));
 
   const setPlatform = (p: PlatformFilter) =>
@@ -65,7 +70,10 @@ export default function DashboardPage() {
       />
 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 -mt-2">
-        <PlatformFilterChips value={platform} onChange={setPlatform} ariaLabel={t('Show numbers for')} />
+        <div className="flex flex-wrap items-center gap-3">
+          <PlatformFilterChips value={platform} onChange={setPlatform} ariaLabel={t('Show numbers for')} />
+          {!sampleViews && <PeriodPicker days={days} onChange={setDays} />}
+        </div>
         <p className="text-body-sm text-text-tertiary">
           {platform === 'all' ? t('Showing Facebook and Instagram together.') : t('Showing {platform} only.', { platform: t(PLATFORM_FILTER_LABEL[platform]) })}
         </p>
@@ -74,15 +82,19 @@ export default function DashboardPage() {
       {!isDemoMode && showInstagram && <LiveInstagramCard />}
       {platform !== 'instagram' && <FacebookPageCard />}
 
-      <QueryState
-        query={summary}
-        loading={<PlatformKpisSkeleton rows={2} />}
-        error={(err, retry) => <ErrorState title={t('Could not load your numbers')} error={err} onRetry={retry} />}
-      >
-        {(s) => <PlatformKpis summary={s} platform={platform} />}
-      </QueryState>
+      {sampleViews ? (
+        <QueryState
+          query={summary}
+          loading={<PlatformKpisSkeleton rows={2} />}
+          error={(err, retry) => <ErrorState title={t('Could not load your numbers')} error={err} onRetry={retry} />}
+        >
+          {(s) => <PlatformKpis summary={s} platform={platform} />}
+        </QueryState>
+      ) : (
+        <LiveDashboardKpis platform={platform} days={days} />
+      )}
 
-      {showInstagram && !sampleViews && <SeededView view="Growth this month">{null}</SeededView>}
+      {!sampleViews && <LiveGrowth days={days} />}
       {showInstagram && sampleViews && (
         <QueryState
           query={overview}
@@ -126,7 +138,12 @@ export default function DashboardPage() {
         )}
       </div>
 
-      {showInstagram ? (
+      {!sampleViews ? (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <LiveBestPosts days={days} platform={platform} />
+          {showInstagram && <SeededView view="Your audience">{null}</SeededView>}
+        </div>
+      ) : showInstagram ? (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <SeededView view="Best posts" className="lg:col-span-2">
             <TopContent />

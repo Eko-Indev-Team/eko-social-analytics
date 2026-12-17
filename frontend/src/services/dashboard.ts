@@ -1,9 +1,10 @@
 import { accountOverview } from '@/data/overview';
 import { executiveBrief } from '@/data/dashboard';
+import { apiClient } from '@/lib/api/client';
 import { fromSource } from '@/lib/api/source';
 import { demoAdLeadStore, demoAdsSummary } from '@/services/ads';
 import { demoInstagramLeadStore } from '@/services/leads';
-import type { DashboardKpiSet, DashboardSummary } from '@/types/dashboard';
+import type { BestPostMetric, DashboardBestPosts, DashboardGrowth, DashboardKpiSet, DashboardMetrics, DashboardSummary, DashDays } from '@/types/dashboard';
 import type { PlatformFilter } from '@/types/platform';
 
 /** Sample Facebook Page numbers (demo mode only; api mode reads the Page tables, or reports them as not connected). */
@@ -73,4 +74,8 @@ export const dashboardService = {
   executiveBrief: () => fromSource(() => executiveBrief, '/dashboard/executive-brief'),
   /** Headline numbers for All / Facebook / Instagram. Missing sources come back as null numbers plus `sources` flags. */
   summary: (platform: PlatformFilter = 'all') => fromSource<DashboardSummary>(() => demoDashboardSummary(platform), `/dashboard/summary?platform=${platform}`),
+  /** Live workspaces only (Unit 11): numbers with their status per source; never called in the demo build or a demo workspace. */
+  metrics: (platform: PlatformFilter, days: DashDays) => apiClient.get<DashboardMetrics>(`/dashboard/metrics?platform=${platform}&days=${days}`),
+  growth: (days: DashDays) => apiClient.get<DashboardGrowth>(`/dashboard/growth?days=${days}`),
+  bestPosts: (days: DashDays, metric: BestPostMetric) => apiClient.get<DashboardBestPosts>(`/dashboard/best-posts?days=${days}&metric=${metric}`),
 };

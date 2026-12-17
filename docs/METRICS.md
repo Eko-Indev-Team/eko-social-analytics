@@ -111,6 +111,81 @@ Route: `GET /api/v1/comments/synced`. `counts` as above, for comments.
 | `SyncedCommentsPageOut.total` | count | Synced comments matching all filters | Count before paging | Current stored rows | Count | Never null |
 
 
+## 2a. Live dashboard (Unit 11)
+
+Routes: `GET /api/v1/dashboard/metrics?platform=all|facebook|instagram&days=7|28|30|90`, `GET /api/v1/dashboard/growth?days=`,
+`GET /api/v1/dashboard/best-posts?days=&metric=reach|likes|comments|shares|saves|views` (`app/services/dashboard_live.py`,
+schemas in `app/schemas/dashboard.py`). Live workspaces only read these; the legacy `GET /dashboard/summary` (§3
+`DashboardKpisOut`) answers **only the demonstration dataset** and returns `409 data_unavailable` to a live workspace.
+Read only; no Meta call. Each number is an object `{value, status, stale, capturedAt, reason, missing[]}`:
+
+| `status` | `value` | Meaning |
+|---|---|---|
+| `reported` | number | Stored value Meta reported, or a count of stored records, complete for the stated period. A reported 0 stays 0. |
+| `partial` | number | A sum over the period with days, ads or sources missing; `missing` names each one and why. |
+| `unavailable` | null | No honest value; `reason`: `not_connected`, `not_synced`, `not_collected`, `period_not_supported`, `not_additive`, `insights_failed`, `breakdown_missing`, `no_reach`, `no_impressions`, `no_clicks`, `no_leads`, `no_lead_ads`. |
+| `not_applicable` | null | The metric does not exist for this source or filter. |
+
+**Rules (fixes M-1 … M-5, M-8, M-9, M-10, M-13, M-14 display, M-23 on the dashboard).**
+**Period:** `days` complete calendar days in the workspace timezone (the IANA name at the start of `workspaces.timezone`, e.g.
+`Asia/Kolkata`; unknown → UTC), ending **yesterday**; the response states `period.dateFrom`/`dateTo`/`timezone`. Every sum
+uses exactly these dates. **Reach is never added** across days, accounts, platforms or campaigns, and there is no
+combined reach. **Views are not impressions**: organic views are shown per source and never added to ad impressions.
+**No cross-platform organic totals**: one card per Instagram account and per Facebook Page. **Stale**: older than twice the
+sync interval (at least 24 h) for Instagram and ads, 48 h for Facebook Page daily insights (read once a day).
+**Ads** are lifetime totals at the last sync (no stored daily ad values yet: P1-14), in their own block labelled
+lifetime, never combined with the period's organic numbers; grouped by `metrics.account_currency` (stored by the ads sync
+from the ad account's `currency` since Unit 11; older rows have none → a "currency not reported" group); amounts in
+different currencies are never added. An ad whose lifetime insights read failed (`metrics.insights_status = "failed"`,
+recorded since Unit 11) is excluded and named in `missing`. Rows synced before Unit 11 carry no status and are read as
+reported (their failure cannot be told apart: M-18 stays open for the Ads screens).
+
+### OrganicSourceKpisOut
+Route: `GET /api/v1/dashboard/metrics`. One per Instagram account (not disconnected, or with stored insights) and per Facebook Page.
+
+| Field | Status | Source | Calculation | Period | Aggregation | Null means |
+|---|---|---|---|---|---|---|
+| `OrganicSourceKpisOut.followers` | actual | Instagram: `instagram_connections.followers_count` (profile snapshot). Facebook: the newest `facebook_page_daily.followers` in the period, else `facebook_pages.followers_count` | None | Snapshot at `capturedAt` (last sync / that day's capture) | One source; never added across sources | `unavailable not_synced`: no snapshot stored |
+| `OrganicSourceKpisOut.newFollowers` | actual | Facebook: Σ `facebook_page_daily.new_followers`. Instagram: not collected (no follower series synced) | Sum over the period's days | The period | Additive daily counts, summed within the Page; `partial` when days are missing | Instagram `unavailable not_collected`; Facebook `not_synced` when no day has a value |
+| `OrganicSourceKpisOut.reach` | actual | Instagram: newest 28-day `total_value` row of `reach` in `instagram_account_insights` | None | Instagram: only when `days = 28` (Meta's stored window, ending at the sync); other periods `period_not_supported` | Unique count: never summed. Facebook Page reach is daily-only → `not_additive` (shown per day in Growth) | `unavailable` with the reason; `not_collected` = Meta returned no value |
+| `OrganicSourceKpisOut.views` | actual | Instagram: 28-day `total_value` `views`. Facebook: Σ `facebook_page_daily.impressions` ← `page_media_view`, or else `page_impressions` (the stored column is named impressions; which candidate answered is not stored) | Facebook: sum over days | As `reach` for Instagram; the period for Facebook | Additive within one source; never added to ad impressions or across sources | As `reach`; Facebook `partial` when days are missing |
+| `OrganicSourceKpisOut.interactions` | actual | Instagram: 28-day `total_value` `total_interactions`. Facebook: Σ `facebook_page_daily.engagements` | Facebook: sum over days | As `views` | Additive within one source | As `views` |
+| `OrganicSourceKpisOut.engagementRate` | calculated | Instagram: `interactions ÷ reach × 100` of the same 28-day snapshot | Ratio within one source and one window, 4 decimals | 28 days | Never combined across sources | Instagram: unavailable when reach or interactions is; Facebook `not_additive` (no period reach) |
+
+### AdsCurrencyKpisOut
+Route: `GET /api/v1/dashboard/metrics` (`ads[]`, one per account currency).
+
+| Field | Status | Source | Calculation | Period | Aggregation | Null means |
+|---|---|---|---|---|---|---|
+| `AdsCurrencyKpisOut.spend` | actual | `ads_meta_ads.metrics.spend` (`all`), or Σ `breakdowns.platform[].spend` with messenger/audience_network → facebook (`facebook`/`instagram`) | Σ over the currency's ads, 2 decimals | Lifetime at the last sync | Summed within one currency only; `partial` with failed or breakdown-less ads named | `unavailable`: every ad's read failed or no ads |
+| `AdsCurrencyKpisOut.impressions` | actual | `metrics.impressions` or the platform breakdown | Σ | Lifetime | As `spend`; never added to organic views | As `spend` |
+| `AdsCurrencyKpisOut.clicks` | actual | `metrics.clicks` (all clicks) or the platform breakdown | Σ | Lifetime | As `spend` | As `spend` |
+| `AdsCurrencyKpisOut.ctrAllClicks` | calculated | clicks and impressions above | Σclicks ÷ Σimpressions × 100 (ratio of sums) | Lifetime | Within one currency group | `no_impressions` |
+| `AdsCurrencyKpisOut.cpcAllClicks` | calculated | spend and clicks above | Σspend ÷ Σclicks | Lifetime | Within one currency | `no_clicks` |
+| `AdsCurrencyKpisOut.leadAdSpend` | actual | spend of ads with a lead form (`ads_meta_ads.lead_form_id`) | Σ | Lifetime | Within one currency | `no_lead_ads` |
+| `AdsCurrencyKpisOut.adLeads` | count | `ads_leads` assigned to those lead ads (filtered by `platform` for facebook/instagram) | COUNT DISTINCT | All stored leads of these ads (lifetime, as their spend) | Count | `no_lead_ads` |
+| `AdsCurrencyKpisOut.costPerAdLead` | calculated | leadAdSpend and adLeads | leadAdSpend ÷ adLeads (M-23: traffic-ad spend excluded) | Lifetime | Within one currency | `no_lead_ads`, or `no_leads` (0 leads) |
+
+### DashboardLeadsOut
+Route: `GET /api/v1/dashboard/metrics` (`leads`). Leads that became leads in the period: ad leads dated by Meta's
+`created_time` (else the stored time), Instagram leads by `leads.created_at`, in the workspace timezone. Ad leads are the
+lead list's set (X-3: assigned to a stored ad). **Duplicates:** one Meta lead id is one record (unique), so a webhook
+delivery and a sync of the same lead count once; one person (one normalised Indian mobile number, the funnel-ROI rule
+`agents/funnel_roi.normalise_phone`) counts once across forms, ads, campaigns and platforms (`adLeadPeople`; the number of
+extra submissions is `duplicateSubmissions`). Instagram leads (one per handle) store only a masked number, so they cannot be
+matched to ad leads: when both are present `totalIsUpperBound` is true. Sample leads are never counted in a live workspace.
+
+| Field | Status | Source | Calculation | Period | Aggregation | Null means |
+|---|---|---|---|---|---|---|
+| `DashboardLeadsOut.total` | count | `adLeadPeople` + Instagram leads | Sum of two distinct counts | The period | Count; an upper bound when both sources are present (`totalIsUpperBound`) | Never null (0 = none) |
+
+### Not metrics (live dashboard)
+
+| Field | Reason |
+|---|---|
+| `DashboardLeadsOut.totalIsUpperBound` | A flag: true when Instagram leads and ad leads are both present and cannot be matched, so `total` may count one person twice. |
+| `DashboardMetricsOut.leads` | Container object (`DashboardLeadsOut`); its fields are the metrics. |
+
 ## 3. Instagram, Facebook Page, dashboard, demo and lead routes
 
 Paths are relative to `backend/`. Two kinds of workspace matter here. **Demo** workspaces serve seeded tables loaded by `app/seed/loader.py` from `app/seed/demo_data.json`. **Live** workspaces get only synced Meta tables (`instagram_*`, `facebook_*`, `ads_*`) plus NADIA's own records. `app/core/tenancy.py:13-16,146-147` adds `is_demo = false` to every `DemoMixin` model in a live workspace. The DemoMixin models are `InstagramAccount`, `SyncLog`, `AccountReportingPeriod`, `AccountDailyMetric`, `AudienceSnapshot`, `Campaign`, `CampaignDetailExtras`, `ContentItem`, `ContentAnalytics`, `Lead`, `Comment`, `CommentPeriodSummary`, `ActivityEvent` and `WorkspaceDocument`. `require_demo_view` (`app/services/common.py:74-81`) returns DataUnavailable in a live workspace. Outside `app/seed`, no code creates `InstagramAccount`, `SyncLog`, `ContentItem`, `CampaignMetrics`, `AccountKpi`, `Comment` or `CampaignDetailExtras` rows.
@@ -239,6 +314,7 @@ Route: `GET /api/v1/facebook/pages/{page_id}/summary` (`daily[]`) → `app/servi
 | `DailyPointOut.reach` | actual (live only) | `facebook_page_daily.reach` ← Graph `page_total_media_view_unique` or else `page_impressions_unique` (`sync.py:45`). The stored value can come from either | None | One day | Non-additive daily unique | NULL = no value that day |
 
 ### DashboardKpisOut
+**Deprecated since Unit 11: demonstration dataset only** (a live workspace gets `409 data_unavailable`; the live dashboard reads §2a). The definitions below are kept for the sample dashboard and are the defects M-1 … M-5 describe.
 Route: `GET /api/v1/dashboard/summary?platform=all|facebook|instagram` → `app/services/unified.py:277-321`. There are three sources. **IG organic** (`_instagram_organic`, `unified.py:173-191`): for each non-disconnected `instagram_connections` row, the newest `total_value` 28-day rows with status `ok`. **Ads** (`_ads_by_platform`, `unified.py:194-226`): `ads_meta_ads.metrics`, which are campaign-level `date_preset=maximum` (lifetime) insights, one row per Meta campaign (`app/services/ads/meta/all_ads.py:489-490,578,636-647`). The per-platform split comes from `breakdowns.platform` (publisher_platform × platform_position, `all_ads.py:586`). **FB Page** (`_facebook_page`, `unified.py:229-264`): `SUM` over the last 30 days of `facebook_page_daily`. `_add` sums the values that are present and returns null only when all are null (`unified.py:162-164`). `_rate` = round(n/d×100, 2) (`unified.py:167-170`).
 
 | Field | Status | Source | Calculation | Period | Aggregation | Null means |
@@ -788,29 +864,29 @@ remaining sample-only screens (Audience, reports, insights; P2-16); **Ads sync u
 
 | ID | Severity | Affected screens | Planned fix | Owner |
 |---|---|---|---|---|
-| M-1 | High | Dashboard (KPIs, platform cards), Facebook Page | Label Instagram `views` and Facebook media views as views; stop adding them to ad impressions; show impressions only where Meta reports impressions | Unit 11 |
-| M-2 | High | Dashboard, Facebook Page, Ads dashboard, Ads reports, platform split | Never sum unique counts: show reach per source and per period, or ask Meta for the period's deduplicated reach; label any organic + paid combination as two numbers | Unit 11 (organic, dashboard) · Ads sync unit (ads) |
-| M-3 | High | Dashboard, Facebook Page | Compute each rate within one source and one window; drop the cross-platform combined rate until windows match | Unit 11 |
-| M-4 | High | Dashboard | Return totals with a `partial` status and the list of missing sources; the UI says which account is missing instead of showing a smaller total | Unit 11 |
-| M-5 | High | Dashboard, Facebook Page, Leads (KPI deltas), Audience (sample only), legacy Comments total (sample only) | Missing → `null` with status `unavailable`, never 0; deltas null when the previous period is missing | Unit 11 (dashboard, Facebook, leads) · Unit 12 (Audience) |
+| M-1 | High | Dashboard (KPIs, platform cards), Facebook Page | Label Instagram `views` and Facebook media views as views; stop adding them to ad impressions; show impressions only where Meta reports impressions | Unit 11 · **Unit 11: fixed on the live dashboard** (§2a: views per source, never added to impressions); Facebook Page screen open |
+| M-2 | High | Dashboard, Facebook Page, Ads dashboard, Ads reports, platform split | Never sum unique counts: show reach per source and per period, or ask Meta for the period's deduplicated reach; label any organic + paid combination as two numbers | Unit 11 (organic, dashboard) · Ads sync unit (ads) · **Unit 11: fixed on the live dashboard** (no summed reach); Facebook Page screen and ads open |
+| M-3 | High | Dashboard, Facebook Page | Compute each rate within one source and one window; drop the cross-platform combined rate until windows match | Unit 11 · **Unit 11: fixed on the live dashboard** (rate within one source and window); Facebook Page screen open |
+| M-4 | High | Dashboard | Return totals with a `partial` status and the list of missing sources; the UI says which account is missing instead of showing a smaller total | Unit 11 · **Unit 11: fixed** (`partial` + `missing` on the live dashboard) |
+| M-5 | High | Dashboard, Facebook Page, Leads (KPI deltas), Audience (sample only), legacy Comments total (sample only) | Missing → `null` with status `unavailable`, never 0; deltas null when the previous period is missing | Unit 11 (dashboard, Facebook, leads) · Unit 12 (Audience) · **Unit 11: fixed on the live dashboard** (unavailable, never 0); Facebook Page screen and lead KPI deltas open; Audience Unit 12 |
 | M-6 | Medium | Facebook Page posts, Content (Unit 10) | Verify against a live Page whether an omitted `shares` means 0; if Meta confirms, store 0 as reported when the post object was returned without `shares` | Unit 11 (needs one live-verified fixture) |
 | M-7 | Medium | Facebook Page, Content (Unit 10 labels the column "Views / impressions (Facebook)" with an explanatory note) | Store which Graph metric answered (`source_metric`), show a "fallback" marker, stop overwriting today's follower row from `followers_count` | Unit 11 (may need a migration; justify in the proposal) |
-| M-8 | Medium | Dashboard, Ads dashboard | Read each ad account's `currency`; label per currency and refuse to add different currencies | Unit 11 (dashboard) · Ads sync unit |
-| M-9 | High | Dashboard, Facebook Page | One explicit date range (P2-6) applied to every source, one timezone rule (the workspace timezone), period shown on every KPI | Unit 11 |
-| M-10 | Medium | Dashboard (leads KPI) | Attribute each lead to its real platform (lead source / form platform); keep demo leads demo-only | Unit 11 |
+| M-8 | Medium | Dashboard, Ads dashboard | Read each ad account's `currency`; label per currency and refuse to add different currencies | Unit 11 (dashboard) · Ads sync unit · **Unit 11: fixed on the live dashboard** (sync stores `account_currency`; grouped per currency); Ads screens open |
+| M-9 | High | Dashboard, Facebook Page | One explicit date range (P2-6) applied to every source, one timezone rule (the workspace timezone), period shown on every KPI | Unit 11 · **Unit 11: fixed on the live dashboard** (one period, workspace timezone, stated in the response); Facebook Page screen open |
+| M-10 | Medium | Dashboard (leads KPI) | Attribute each lead to its real platform (lead source / form platform); keep demo leads demo-only | Unit 11 · **Unit 11: fixed** (ad leads by form platform, Instagram leads separate, people de-duplicated, samples never counted live) |
 | M-11 | Low | Leads pipeline summary (sample only) | Retire with the sample screen; the live leads KPI (Unit 9, X-3) already has its own definition | Unit 12 |
 | M-12 | Low | Comments total (sample only) | Retire; live Comments use `/comments/synced` totals, which follow the filters | Unit 12 |
-| M-13 | Medium | Instagram insights trend, Dashboard trend | One date convention (the day the value covers) on both endpoints, with a test | Unit 11 |
-| M-14 | Medium | Facebook Page, Content (shows each value's `capturedAt`), Dashboard | Show "as of" on every stored value; widen or schedule the refresh window; mark values older than the refresh policy as stale | Unit 11 (display) · sync tuning with P1-15 |
+| M-13 | Medium | Instagram insights trend, Dashboard trend | One date convention (the day the value covers) on both endpoints, with a test | Unit 11 · **Unit 11: dashboard Growth fixed** (the day each value covers, workspace timezone); Instagram insights trend open |
+| M-14 | Medium | Facebook Page, Content (shows each value's `capturedAt`), Dashboard | Show "as of" on every stored value; widen or schedule the refresh window; mark values older than the refresh policy as stale | Unit 11 (display) · sync tuning with P1-15 · **Unit 11: dashboard display fixed** (`capturedAt` + `stale`); refresh tuning open (P1-15) |
 | M-15 | Low | Account overview (sample only) | Retire with the sample screen | Unit 12 |
 | M-16 | High | Ads dashboard, Ads reports overview | Ask Meta for account-level reach for the period (no summing across campaigns); otherwise show reach per campaign only | Ads sync unit |
 | M-17 | High | Ad Studio (draft performance) | Count one lead action type (the same rule as the sync: the larger of the two, not their sum), with a test | Ad Studio unit |
-| M-18 | High | Ads dashboard, Ads reports | Missing or failed insights → `unavailable` with the failure reason; CTR null when impressions are missing | Ads sync unit |
+| M-18 | High | Ads dashboard, Ads reports | Missing or failed insights → `unavailable` with the failure reason; CTR null when impressions are missing | Ads sync unit · Unit 11 (prerequisite): the sync now records `insights_status`; the dashboard excludes failed ads; Ads screens open |
 | M-19 | High | Ad Studio | No insight row from Meta → `unavailable`, not zeros | Ad Studio unit |
 | M-20 | Medium | Ads dashboard (ad list) | Label rows as campaign-level, or fetch ad-level insights | Ads sync unit |
 | M-21 | Medium | Ads reports (quality rate) | Use the same source for numerator and denominator; never show above 100% | Ads sync unit |
 | M-22 | Medium | Ads dashboard platform split, Ads reports | Compute ratios only within one source; show cross-source totals as separate numbers | Ads sync unit |
-| M-23 | Medium | Ads dashboard (cost per lead) | Divide only the spend of lead-generation ads by their leads; label the blended figure if kept | Ads sync unit |
+| M-23 | Medium | Ads dashboard (cost per lead) | Divide only the spend of lead-generation ads by their leads; label the blended figure if kept | Ads sync unit · **Unit 11: fixed on the dashboard** (`costPerAdLead`); Ads dashboard open |
 | M-24 | Medium | Ads reports, Ads dashboard | Two named metrics: CTR (all clicks) and link CTR; one definition per column | Ads sync unit |
 | M-25 | Medium | Ads reports | Two named metrics: CPC (all clicks, Meta's `cpc`) and cost per link click | Ads sync unit |
 | M-26 | Low | Ads reports (pincode table) | Keep the `est` prefix and show an "Estimate" label in the UI | Ads sync unit |

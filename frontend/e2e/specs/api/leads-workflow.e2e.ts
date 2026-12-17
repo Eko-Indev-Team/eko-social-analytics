@@ -142,19 +142,24 @@ test('campaign and ad set attribution show their source, or "Unavailable" when n
   await expect(row('Meta ad set ID')).toContainText('Unavailable');
 });
 
-test('the Ad leads number is the stored lead-form count, the same as the Leads page', async ({ page, signIn, api, control }) => {
+test('the dashboard counts the listed lead-form leads of its period, once per person, as the Leads page lists them', async ({ page, signIn, api, control }) => {
+  // Unit 11: the live dashboard reads /dashboard/metrics (the legacy sample summary is refused in a live workspace).
   await signIn(page, PEOPLE.alphaOwner);
-  await page.goto('/dashboard');
-  const card = page.locator('.kpi-card', { hasText: 'Ad leads' }).first();
-  await expect(card).toContainText(String(LEADS.alpha.length));
   await control.seedUnit9();
-  await page.reload();
-  await expect(card).toContainText('30');
+  await page.goto('/dashboard');
   const alpha = await api(page);
-  const summary = await alpha.get('/dashboard/summary');
-  const listed = await alpha.get('/leads/unified?origin=ad_form');
-  expect(summary.json.kpis.adLeads).toBe(listed.json.total);
-  expect(summary.json.byPlatform.instagram.adLeads + summary.json.byPlatform.facebook.adLeads).toBe(30);
+  expect((await alpha.get('/dashboard/summary')).status).toBe(409);
+  const metrics = await alpha.get('/dashboard/metrics');
+  expect(metrics.status).toBe(200);
+  const { dateFrom, dateTo, timezone } = metrics.json.period;
+  expect(timezone).toBe('Asia/Kolkata');
+  const listed = await alpha.get('/leads/unified?origin=ad_form&pageSize=200');
+  expect(listed.json.total).toBe(LEADS.alpha.length + 27);
+  const istDay = (iso: string) => new Date(new Date(iso).getTime() + 330 * 60_000).toISOString().slice(0, 10);
+  const inPeriod = (listed.json.items as Array<{ createdAt: string }>).filter((i) => istDay(i.createdAt) >= dateFrom && istDay(i.createdAt) <= dateTo);
+  expect(metrics.json.leads.adLeadSubmissions.value).toBe(inPeriod.length); // the same set as the Leads page, dated by Meta's created time
+  expect(metrics.json.leads.adLeadPeople.value).toBeLessThanOrEqual(inPeriod.length);
+  await expect(page.getByTestId('dash-leads-forms')).toContainText(String(metrics.json.leads.adLeadPeople.value));
 });
 
 test('ESAF: an unknown education is not shown as "below 12th", and a saved answer stays with the lead', async ({ page, signIn, control }) => {
