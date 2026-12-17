@@ -3867,5 +3867,11 @@
   "Spend of lead-form ads ÷ their leads. Spend of other ads is not included.": "લીડ ફૉર્મ જાહેરાતોનો ખર્ચ ÷ તેમની લીડ. બીજી જાહેરાતોનો ખર્ચ સામેલ નથી.",
   "The total may count one person twice (Instagram and a lead form).": "કુલમાં એક વ્યક્તિ બે વાર ગણાઈ શકે (Instagram અને લીડ ફૉર્મ).",
   "Unique people in this period for this account only. Never added to another account or platform.": "આ સમયગાળામાં ફક્ત આ એકાઉન્ટ સુધી પહોંચેલા અલગ લોકો. બીજા એકાઉન્ટ કે પ્લૅટફૉર્મમાં ક્યારેય ઉમેરાતા નથી.",
-  "Views / impressions per day": "રોજના વ્યૂઝ / ઇમ્પ્રેશન"
+  "Views / impressions per day": "રોજના વ્યૂઝ / ઇમ્પ્રેશન",
+  "NADIA reads your Meta accounts but does not change anything there: no ads, posts, comments, messages or webhook changes. Controls that would change Meta are disabled or refused by the server. An administrator can lift this on the server.": "NADIA તમારા Meta એકાઉન્ટ્સ વાંચે છે, પણ ત્યાં કંઈ બદલતું નથી: ન જાહેરાતો, ન પોસ્ટ, ન ટિપ્પણીઓ, ન સંદેશા, ન વેબહૂક ફેરફાર. Meta બદલે એવા નિયંત્રણો બંધ છે અથવા સર્વર તેમને નકારે છે. કોઈ એડમિનિસ્ટ્રેટર તેને સર્વર પર દૂર કરી શકે છે.",
+  "Read-only integration mode": "ફક્ત-વાંચન ઇન્ટિગ્રેશન મોડ",
+  "Not subscribed by NADIA": "NADIA એ સબ્સ્ક્રાઇબ કર્યું નથી",
+  "Read-only mode: NADIA does not subscribe or unsubscribe webhooks. A subscription already set up at Meta stays as it is.": "ફક્ત-વાંચન મોડ: NADIA વેબહૂક સબ્સ્ક્રાઇબ કે અનસબ્સ્ક્રાઇબ કરતું નથી. Meta પર પહેલેથી બનેલું સબ્સ્ક્રિપ્શન જેમ છે તેમ રહે છે.",
+  "Blocked — Read-only mode": "રોક્યું — ફક્ત-વાંચન મોડ",
+  "Not sent to Instagram: NADIA was in read-only mode. The caption, media and schedule are kept. It will not be published automatically; schedule it again once NADIA is live.": "Instagram પર મોકલ્યું નથી: NADIA ફક્ત-વાંચન મોડમાં હતું. કૅપ્શન, મીડિયા અને શેડ્યૂલ સચવાયેલા છે. તે આપમેળે પ્રકાશિત નહીં થાય; NADIA લાઇવ થાય ત્યારે તેને ફરી શેડ્યૂલ કરો."
 }

@@ -48,6 +48,7 @@ export class Control {
   /** Unit 9: adds 27 more synthetic Alpha ad leads (30 in all), 5 Instagram leads, and campaign / ad set attribution. */
   seedUnit9 = () => this.call<{ adLeads: number; instagramLeads: number; backfilled: number }>('POST', '/seed/unit9-leads');
   seedUnit10 = () => this.call<{ alphaContent: number; alphaComments: number; betaContent: number }>('POST', '/seed/unit10-synced');
+  integrationMode = (mode: 'read_only' | 'live') => this.call<{ mode: string }>('POST', '/integration-mode', { mode });
   seedUnit11 = () => this.call<{ alphaAds: number; alphaAdLeads: number; betaAds: number }>('POST', '/seed/unit11-dashboard');
 
   /** Write requests the backend sent to the mock Marketing / Graph API (reads excluded). */

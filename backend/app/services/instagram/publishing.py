@@ -39,7 +39,7 @@ from app.models.enums import IgConnectionStatus
 from app.services.audit import record_activity
 from app.services.common import utcnow
 from app.services.demo_policy import WRITE_MESSAGE as DEMO_WRITE_MESSAGE
-from app.services.demo_policy import ensure_provider_writes_allowed, provider_writes, provider_writes_allowed
+from app.services.demo_policy import READ_ONLY_MESSAGE, ensure_provider_writes_allowed, integration_read_only, provider_writes, provider_writes_allowed
 
 from .connections import client_for, mark_needs_reauth, still_current
 from .crypto import TokenCipher, TokenDecryptError
@@ -398,6 +398,11 @@ def execute_publication(session_factory, settings: Settings, *, client_factory: 
         bind_workspace(db, pub.workspace_id)
         connection = db.get(InstagramConnection, pub.connection_id)
         retry_in: float | None = None
+        if integration_read_only():
+            # Wave 0 B5, worker boundary: in read-only integration mode a queued post never reaches Meta (named honestly).
+            _finish(db, pub, connection, "failed", code="integration_read_only", message=READ_ONLY_MESSAGE)
+            db.commit()
+            return pub.status
         if not provider_writes_allowed(db, pub.workspace_id):
             # DEMO-2, worker boundary: a post queued in a demonstration workspace (by any path) never reaches Meta.
             _finish(db, pub, connection, "failed", code="demo_workspace", message=DEMO_WRITE_MESSAGE)

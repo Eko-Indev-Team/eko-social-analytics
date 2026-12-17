@@ -75,7 +75,8 @@ Frontend build-time variables: `VITE_DATA_SOURCE` (`demo` | `api`) and `VITE_API
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `REDIS_URL` | — | Secret. |
-| `SYNC_SCHEDULER_ENABLED` | `True` |  |
+| `SYNC_SCHEDULER_ENABLED` | `True` | Also gates the Facebook Page scheduler (Wave 0 B5). |
+| `NADIA_INTEGRATION_MODE` | `read_only` | `read_only` or `live`. Read-only: reads and OAuth work; every change at Meta is refused by the server (409 `integration_read_only`). Unset or unreadable means read-only. |
 | `INSTAGRAM_SYNC_MAX_MEDIA` | `50` |  |
 | `INSTAGRAM_SYNC_MAX_MEDIA_INSIGHTS` | `25` |  |
 | `INSTAGRAM_SYNC_MAX_COMMENT_MEDIA` | `10` |  |

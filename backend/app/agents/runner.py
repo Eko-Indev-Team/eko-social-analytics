@@ -35,7 +35,7 @@ from app.ai.agent_ai import AgentAI
 from app.models import ActivityActor, Agent as AgentRow, AgentAction, AgentRun, Workspace
 from app.services.audit import record_activity
 from app.services.common import IST, utcnow
-from app.services.demo_policy import DemoProviderWriteRefused, provider_writes
+from app.services.demo_policy import DemoProviderWriteRefused, IntegrationReadOnlyRefused, integration_read_only, provider_writes
 
 from . import schedule as schedules
 from .base import Agent, AgentContext, NotImplementedYet, ProposedAction
@@ -274,6 +274,10 @@ def apply_proposals(db: Session, settings: Settings, ctx: AgentContext, agent: A
             from .compliance_rules import proposal_evidence
             p.evidence = [*(p.evidence or []), *proposal_evidence(db, tool, p.payload)]
         mode = decide(row.autonomy_level, tool, p.risk)
+        if mode == "auto" and tool.provider_mutation and integration_read_only():
+            # Wave 0 B5: in read-only mode a Meta-changing action is never approved by the agent itself; it waits in the
+            # inbox, and only a person's approval after the server is live can run it (never automatically after a switch).
+            mode = "approval"
         action = AgentAction(
             id=new_id(ACTION_PREFIX), workspace_id=row.workspace_id, run_id=ctx.run.id if ctx.run else None, agent_key=agent.key, kind=p.kind,
             target_type=p.target_type, target_id=p.target_id, payload=p.payload, rationale=p.rationale, evidence=p.evidence,
@@ -364,6 +368,8 @@ def execute_action(db: Session, settings: Settings, action_id: str, *, member_id
             action.result["compliance"] = exc.findings
     except DemoProviderWriteRefused as exc:  # DEMO-2: nothing was sent to Meta
         action.result, action.status = {"error": exc.message, "reason": "demo_workspace", "simulated": False}, "failed"
+    except IntegrationReadOnlyRefused as exc:  # Wave 0 B5: read-only integration mode; nothing was sent to Meta
+        action.result, action.status = {"error": exc.message, "reason": "integration_read_only", "simulated": False}, "failed"
     except Exception as exc:  # noqa: BLE001
         logger.exception("Agent action %s failed", action_id)
         action.result, action.status = {"error": f"{exc.__class__.__name__}"}, "failed"

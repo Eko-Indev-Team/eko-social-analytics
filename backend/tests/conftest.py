@@ -47,6 +47,9 @@ TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL") or _dotenv_value("TEST_D
 def make_settings(database_url: str, **overrides) -> Settings:
     # The fixtures use @eko.example / @example.com addresses; the email-domain restriction has its own tests (test_signup.py).
     overrides.setdefault("allowed_email_domains", [])
+    # Wave 0 B5: production defaults to read-only; the suite exercises writes against mocked Meta, so it opts into live.
+    # test_integration_read_only.py covers the default and every read-only refusal.
+    overrides.setdefault("nadia_integration_mode", "live")
     return Settings(_env_file=None, database_url=database_url, app_env="test", **overrides)  # type: ignore[call-arg]
 
 
@@ -350,3 +353,14 @@ def viewer_client(connection, client_as):
                          access="Viewer", status="active", last_active_label="Active now", position=99))
         s.commit()
     return client_as("usr-viewer", user_id="usr_test_viewer")
+
+
+@pytest.fixture(autouse=True)
+def _integration_mode_live():
+    """Each test starts in live integration mode (B5 tests switch it explicitly); the process mode is restored after."""
+    from app.services import demo_policy
+
+    previous = demo_policy._mode
+    demo_policy._mode = "live"
+    yield
+    demo_policy._mode = previous

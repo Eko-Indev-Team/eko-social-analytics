@@ -30,6 +30,8 @@ export interface AuthMe {
   permissions: Permission[];
   csrfToken: string;
   session: AuthSessionInfo;
+  /** Wave 0 B5: "read_only" = NADIA reads from Meta but the server refuses every change there. */
+  integrationMode?: 'read_only' | 'live';
 }
 
 export interface InvitationPreview {
