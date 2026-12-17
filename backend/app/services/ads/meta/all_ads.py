@@ -470,7 +470,7 @@ class AdsFetcher:
         self.client = client
 
     def list_ad_accounts(self) -> list[dict]:
-        return self.client.get("me/adaccounts", {"fields": "id,name,account_status", "limit": 200}).get("data", [])
+        return self.client.get("me/adaccounts", {"fields": "id,name,account_status,currency", "limit": 200}).get("data", [])
 
     def list_campaigns(self, account_id: str) -> list[dict]:
         return self.client.get(f"{account_id}/campaigns", {
@@ -593,7 +593,11 @@ def process_campaign(fetcher: AdsFetcher, account: dict, campaign: dict) -> dict
             except Exception:  # noqa: BLE001 — AdMarketer: any failed read just leaves that part empty
                 return default
 
-        base = result_or(base_f, {}) or {}
+        base_failed = False
+        try:
+            base = base_f.result() or {}
+        except Exception:  # noqa: BLE001 — recorded (insights_status "failed") so readers never show it as 0 (Unit 11)
+            base, base_failed = {}, True
         age_gender = result_or(age_gender_f, [])
         platform = result_or(platform_f, [])
         region = result_or(region_f, [])
@@ -646,6 +650,10 @@ def process_campaign(fetcher: AdsFetcher, account: dict, campaign: dict) -> dict
             "link_clicks": actions.get("link_clicks", int(float(base.get("inline_link_clicks", 0) or 0))),
             "landing_page_views": actions.get("landing_page_views", 0),
             "leads": campaign_lead_count if lead_form_id else actions.get("leads", 0),
+            # Unit 11 (docs/METRICS.md §3.1): the ad account's currency, and whether the lifetime insights read worked
+            # ("failed" → the numbers above are placeholders, not Meta's; "no_data" → Meta reported no delivery).
+            "account_currency": account.get("currency"),
+            "insights_status": "failed" if base_failed else ("ok" if base else "no_data"),
         },
         "breakdowns": {"age_gender": age_gender, "platform": platform, "region": region},
         "targeting_summary": targeting_summary,

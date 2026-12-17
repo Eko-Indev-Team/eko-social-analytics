@@ -1,4 +1,5 @@
 /** Dashboard-only entities (Eko India Campaign Overview). */
+import type { PlatformFilter } from '@/types/platform';
 
 export type ExecutiveBriefTone = 'working' | 'declining' | 'opportunity' | 'action';
 
@@ -53,4 +54,126 @@ export interface DashboardSummary {
   sources: { instagram: boolean; facebookAds: boolean; facebookPage: boolean };
   /** Plain-language notes from the server (e.g. which period each source covers). */
   notes?: string[];
+}
+
+// ------------------------------------------------------------------------------------------------ live dashboard (Unit 11)
+/** GET /dashboard/metrics, /growth, /best-posts (live workspaces; docs/METRICS.md §2a). */
+export type DashMetricStatus = 'reported' | 'partial' | 'unavailable' | 'not_applicable';
+export type DashReason =
+  | 'not_connected' | 'not_synced' | 'period_not_supported' | 'not_additive' | 'insights_failed' | 'no_reach' | 'currency_unknown'
+  | 'no_clicks' | 'no_impressions' | 'no_leads' | 'no_lead_ads' | 'not_collected' | 'breakdown_missing';
+export type DashDays = 7 | 28 | 30 | 90;
+export const DASH_DAYS: DashDays[] = [7, 28, 30, 90];
+
+export interface DashMissingSource {
+  platform: 'instagram' | 'facebook' | 'meta_ads';
+  accountId: string;
+  name: string | null;
+  reason: DashReason;
+}
+
+export interface DashMetric {
+  value: number | null;
+  status: DashMetricStatus;
+  stale: boolean;
+  capturedAt: string | null;
+  reason: DashReason | null;
+  missing: DashMissingSource[];
+}
+
+export interface DashPeriod {
+  days: number;
+  dateFrom: string;
+  dateTo: string;
+  timezone: string;
+}
+
+export interface DashSource {
+  platform: 'instagram' | 'facebook' | 'meta_ads';
+  accountId: string;
+  name: string | null;
+  status: string;
+  lastSyncedAt: string | null;
+  stale: boolean;
+}
+
+export interface OrganicSourceKpis {
+  platform: 'instagram' | 'facebook';
+  accountId: string;
+  name: string | null;
+  followers: DashMetric;
+  newFollowers: DashMetric;
+  reach: DashMetric;
+  views: DashMetric;
+  interactions: DashMetric;
+  engagementRate: DashMetric;
+}
+
+export interface AdsCurrencyKpis {
+  currency: string | null;
+  ads: number;
+  spend: DashMetric;
+  impressions: DashMetric;
+  clicks: DashMetric;
+  ctrAllClicks: DashMetric;
+  cpcAllClicks: DashMetric;
+  leadAdSpend: DashMetric;
+  adLeads: DashMetric;
+  costPerAdLead: DashMetric;
+}
+
+export interface DashLeads {
+  total: DashMetric;
+  totalIsUpperBound: boolean;
+  instagramConversations: DashMetric;
+  adLeadSubmissions: DashMetric;
+  adLeadPeople: DashMetric;
+  duplicateSubmissions: DashMetric;
+  adLeadsFacebook: DashMetric;
+  adLeadsInstagram: DashMetric;
+  adLeadsPlatformUnknown: DashMetric;
+  stronglyQualified: DashMetric;
+}
+
+export interface DashboardMetrics {
+  platform: PlatformFilter;
+  period: DashPeriod;
+  sources: DashSource[];
+  organic: OrganicSourceKpis[];
+  ads: AdsCurrencyKpis[];
+  adsPeriod: 'lifetime';
+  leads: DashLeads;
+}
+
+export interface GrowthSeries {
+  platform: 'instagram' | 'facebook';
+  accountId: string;
+  name: string | null;
+  metric: 'reach' | 'followers' | 'views';
+  points: Array<{ date: string; value: number | null }>;
+}
+
+export interface DashboardGrowth {
+  period: DashPeriod;
+  series: GrowthSeries[];
+}
+
+export type BestPostMetric = 'reach' | 'likes' | 'comments' | 'shares' | 'saves' | 'views';
+
+export interface BestPost {
+  id: string;
+  platform: 'instagram' | 'facebook';
+  accountName: string | null;
+  caption: string | null;
+  thumbnailUrl: string | null;
+  permalink: string | null;
+  postedAt: string | null;
+  metricValue: number;
+  capturedAt: string | null;
+}
+
+export interface DashboardBestPosts {
+  period: DashPeriod;
+  metric: BestPostMetric;
+  platforms: Array<{ platform: 'instagram' | 'facebook'; items: BestPost[]; excluded: number; notApplicable: boolean }>;
 }

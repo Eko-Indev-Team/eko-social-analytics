@@ -158,28 +158,34 @@ describe('honest states in a live workspace', () => {
 
 describe('dashboard', () => {
   it('in a live workspace requests no sample view and shows the honest state instead', async () => {
+    const M = (value: number | null, status = value === null ? 'unavailable' : 'reported') => ({ value, status, stale: false, capturedAt: null, reason: value === null ? 'not_synced' : null, missing: [] });
+    const period = { days: 28, dateFrom: '2026-11-19', dateTo: '2026-12-16', timezone: 'Asia/Kolkata' };
     const calls = mockFetch(false, (url) => {
-      if (url.includes('/dashboard/summary'))
+      // The real server's shapes for a live workspace with nothing connected (backend test_live_dashboard_keeps_missing_apart_from_zero).
+      if (url.includes('/dashboard/metrics'))
         return {
           body: {
-            platform: 'all',
-            kpis: { reach: null, impressions: null, engagementRate: null, leads: 0, qualifiedLeads: 0, adSpendInr: null, costPerLeadInr: null, followers: null, adLeads: null },
-            // The real server's shape for a live workspace with nothing synced (see backend test_live_dashboard_keeps_missing_apart_from_zero).
-            byPlatform: {
-              facebook: { reach: null, impressions: null, engagementRate: null, leads: null, qualifiedLeads: null, adSpendInr: null, costPerLeadInr: null, followers: null, adLeads: null },
-              instagram: { reach: null, impressions: null, engagementRate: null, leads: 0, qualifiedLeads: 0, adSpendInr: null, costPerLeadInr: null, followers: null, adLeads: null },
+            platform: 'all', period, sources: [], organic: [], ads: [], adsPeriod: 'lifetime',
+            leads: {
+              total: M(0), totalIsUpperBound: false, instagramConversations: M(0), adLeadSubmissions: M(0), adLeadPeople: M(0),
+              duplicateSubmissions: M(0), adLeadsFacebook: M(0), adLeadsInstagram: M(0), adLeadsPlatformUnknown: M(0), stronglyQualified: M(0),
             },
-            sources: { instagram: false, facebookAds: false, facebookPage: false },
-            notes: [],
           },
         };
+      if (url.includes('/dashboard/growth')) return { body: { period, series: [] } };
+      if (url.includes('/dashboard/best-posts')) return { body: { period, metric: 'reach', platforms: [] } };
     });
     renderRoute('/dashboard');
-    // Growth chart, AI summary, best posts and audience: each says why it is empty.
-    await waitFor(() => expect(screen.getAllByTestId('live-data-unavailable')).toHaveLength(4));
+    // AI summary and audience still have no real-data version: each says why it is empty.
+    await waitFor(() => expect(screen.getAllByTestId('live-data-unavailable')).toHaveLength(2));
     expect(screen.getAllByTestId('live-data-unavailable').every((el) => el.dataset.kind === 'no_connection')).toBe(true);
-    await waitFor(() => expect(calls.some((c) => c.url.includes('/dashboard/summary'))).toBe(true));
-    expect(await screen.findAllByText('—')).not.toHaveLength(0); // missing numbers render as "—", never 0
+    // Growth and best posts are real now (Unit 11): their honest empty states, read from the live endpoints.
+    expect(await screen.findByText('Nothing connected yet')).toBeInTheDocument();
+    expect(await screen.findByText('No growth data yet')).toBeInTheDocument();
+    expect(await screen.findByText('No posts in this period')).toBeInTheDocument();
+    expect(calls.some((c) => c.url.includes('/dashboard/metrics?platform=all&days=28'))).toBe(true);
+    // The legacy sample summary is never requested by a live workspace.
+    expect(calls.some((c) => c.url.includes('/dashboard/summary'))).toBe(false);
     expect(screen.queryByText('Unexpected Application Error!')).not.toBeInTheDocument();
     expect(sampleCalls(calls)).toEqual([]);
     expect(screen.queryByText('@ekoindia')).not.toBeInTheDocument();
