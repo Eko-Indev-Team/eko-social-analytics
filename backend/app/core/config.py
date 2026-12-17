@@ -179,6 +179,11 @@ class Settings(BaseSettings):
     # Without REDIS_URL manual syncs cannot be queued (the API answers 503) and nothing is scheduled.
     redis_url: str | None = None
     sync_scheduler_enabled: bool = True
+    # Wave 0 B5: server-enforced integration mode. ``read_only`` (the default, and what a missing or unreadable value means)
+    # lets NADIA read from Meta and complete OAuth but refuses every change at Meta: ads, organic posts, comments, messages,
+    # webhook (un)subscription and provider-side credential revocation, from people, agents, workers and schedulers alike
+    # (services/demo_policy.py). ``live`` allows the changes the other safeguards permit.
+    nadia_integration_mode: Literal["read_only", "live"] = "read_only"
     # Conservative default: each connected account is synced at most every 6 hours (see README on Meta limits).
     instagram_sync_interval_minutes: int = Field(default=360, ge=15, le=7 * 24 * 60)
     instagram_scheduler_tick_seconds: int = Field(default=300, ge=30, le=3600)

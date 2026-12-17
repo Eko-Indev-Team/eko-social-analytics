@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Badge, DemoBadge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
+import { useIntegrationReadOnly } from '@/components/layout/IntegrationModeBanner';
 import { Avatar, Notice } from '@/components/ui/Misc';
 import { DisconnectDialog, GrantHistory, refreshGrants } from '@/features/accounts/GrantRemoval';
 import { ErrorState, Skeleton } from '@/components/ui/States';
@@ -146,6 +147,7 @@ export function FacebookConnectSection() {
   const toast = useToast();
   const { status, state } = useFacebookPage();
   const canManage = useCanManageFacebook(status.data);
+  const readOnly = useIntegrationReadOnly(); // Wave 0 B5: the server refuses webhook (un)subscription; say so here
   const { connect, connecting } = useFacebookConnect();
   const callback = useFacebookCallback();
   const [toDisconnect, setToDisconnect] = useState<FacebookPage | null>(null);
@@ -280,19 +282,26 @@ export function FacebookConnectSection() {
                   <Button variant="ghost" loading={validateBusiness.isPending}
                     onClick={() => void validateBusiness.mutate()}>{t('Check Facebook authorization')}</Button>
                   {business.pageId && business.scopes.includes('pages_manage_metadata') && (
-                    <Button variant="ghost" loading={subscribe.isPending}
+                    <Button variant="ghost" loading={subscribe.isPending} disabled={readOnly}
                       onClick={() => void subscribe.mutate()}>
                       {t(business.pageWebhookStatus === 'resubscribe_required' ? 'Renew Page webhook subscription' : 'Subscribe Page to webhooks')}
                     </Button>
                   )}
                   {business.pageWebhookStatus === 'subscribed' && (
-                    <Button variant="ghost" loading={unsubscribe.isPending}
+                    <Button variant="ghost" loading={unsubscribe.isPending} disabled={readOnly}
                       onClick={() => void unsubscribe.mutate()}>{t('Remove Page webhook subscription')}</Button>
                   )}
                 </div>
-                {business.pageWebhookStatus && (
+                {(business.pageWebhookStatus || readOnly) && (
                   <p className="text-body-sm text-text-secondary" data-testid="facebook-webhook-status">
-                    {t('Page webhooks')}: {t(WEBHOOK_LABELS[business.pageWebhookStatus] ?? business.pageWebhookStatus)}
+                    {t('Page webhooks')}: {business.pageWebhookStatus
+                      ? t(WEBHOOK_LABELS[business.pageWebhookStatus] ?? business.pageWebhookStatus)
+                      : t('Not subscribed by NADIA')}
+                  </p>
+                )}
+                {business.pageId && readOnly && (
+                  <p className="text-body-sm text-text-secondary" data-testid="facebook-webhook-read-only">
+                    {t('Read-only mode: NADIA does not subscribe or unsubscribe webhooks. A subscription already set up at Meta stays as it is.')}
                   </p>
                 )}
                 {business.adsAvailable && business.scopes.includes('ads_management') && (

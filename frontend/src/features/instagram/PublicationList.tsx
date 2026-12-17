@@ -22,6 +22,11 @@ const STATUS: Record<PublicationStatus, { label: string; tone: Tone }> = {
   cancelled: { label: msg('Cancelled'), tone: 'draft' },
 };
 
+/** Wave 0 B5: a post stopped by read-only integration mode is a safety restriction, not a publishing failure. It is never
+ * retried or published later by itself; a person schedules it again once NADIA is live. */
+const READ_ONLY_BLOCKED = { label: msg('Blocked — Read-only mode'), tone: 'paused' as Tone };
+export const isReadOnlyBlocked = (p: Publication) => p.status === 'failed' && p.errorCode === 'integration_read_only';
+
 export const POLL_MS = 10_000;
 
 const dateTime = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '');
@@ -51,7 +56,8 @@ function Thumbs({ p }: { p: Publication }) {
 function Row({ p, usernames }: { p: Publication; usernames: Record<string, string> }) {
   const t = useT();
   const cancel = useMutation(instagramPublishingService.cancel, { invalidate: ['ig:publish:list'] });
-  const s = STATUS[p.status] ?? STATUS.queued;
+  const blocked = isReadOnlyBlocked(p);
+  const s = blocked ? READ_ONLY_BLOCKED : STATUS[p.status] ?? STATUS.queued;
   const username = p.accountUsername ?? usernames[p.accountId];
   const caption = p.caption ? (p.caption.length > 120 ? `${p.caption.slice(0, 120)}…` : p.caption) : null;
   return (
@@ -74,7 +80,13 @@ function Row({ p, usernames }: { p: Publication; usernames: Record<string, strin
               : t('Created {time}', { time: dateTime(p.createdAt) })}
           {p.createdByName && ` · ${p.createdByName}`}
         </p>
-        {p.status === 'failed' && p.errorMessage && <p className="text-[0.75rem] text-error">{p.errorMessage}</p>}
+        {blocked ? (
+          <p className="text-[0.75rem] text-text-secondary" data-testid="publication-read-only">
+            {t('Not sent to Instagram: NADIA was in read-only mode. The caption, media and schedule are kept. It will not be published automatically; schedule it again once NADIA is live.')}
+          </p>
+        ) : (
+          p.status === 'failed' && p.errorMessage && <p className="text-[0.75rem] text-error">{p.errorMessage}</p>
+        )}
       </div>
       <div className="flex sm:flex-col items-start sm:items-end gap-2 shrink-0">
         {p.permalink && (
