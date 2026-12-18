@@ -822,6 +822,7 @@ class BusinessMeta:
     def __init__(self, scopes) -> None:
         self.scopes = sorted(scopes)
         self.linked_instagram: dict | None = {"id": "17841400000000777", "username": "kiosk_ig"}
+        self.pixels: list[dict] = [{"id": "5550001", "name": "Kiosk site"}, {"id": "bad-id", "name": "ignored"}]
         self.calls: list[httpx.Request] = []
 
     def handle(self, request: httpx.Request) -> httpx.Response:
@@ -848,6 +849,8 @@ class BusinessMeta:
                                                                if self.linked_instagram else {})})
         if path == f"{PAGE_ID}/subscribed_apps":
             return httpx.Response(200, json={"success": True})
+        if path == "act_42/adspixels" and request.method == "GET":
+            return httpx.Response(200, json={"data": self.pixels})
         raise AssertionError(f"{request.method} {path}")
 
 
@@ -958,6 +961,59 @@ def test_instagram_ad_identity_is_chosen_from_the_page_and_rechecked(owner, conn
         client.close()
     cleared = owner.put(api("/facebook/business/instagram-identity"), json={"instagramActorId": None})
     assert cleared.status_code == 200 and cleared.json()["instagramActorId"] is None
+
+
+def test_workspace_pixel_is_discovered_selected_and_rechecked(owner, connection):
+    """ADS-OAUTH-2: Pixels come from the workspace's own ad account (GET only); a selection Meta stops listing is cleared."""
+    from app.models.facebook_business import FacebookBusinessConnection
+    from app.services.facebook import business
+
+    meta = BusinessMeta(business.FEATURE_SCOPES)
+    business_owner(owner, meta)
+    assert owner.get(api("/facebook/business/pixels")).status_code == 409  # no ad account selected yet
+    assert owner.put(api("/facebook/business/assets"), json={"pageId": PAGE_ID, "adAccountId": "42"}).status_code == 200
+    found = owner.get(api("/facebook/business/pixels"))
+    assert found.status_code == 200 and found.json() == [{"id": "5550001", "name": "Kiosk site"}]
+    assert owner.put(api("/facebook/business/pixel"), json={"pixelId": "5550999"}).status_code == 409
+    chosen = owner.put(api("/facebook/business/pixel"), json={"pixelId": "5550001"})
+    assert chosen.status_code == 200 and chosen.json()["pixelId"] == "5550001" and chosen.json()["pixelVerifiedAt"]
+    assert all(r.method == "GET" for r in meta.calls if "adspixels" in r.url.path)
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as db:
+        scoped = business.ads_settings(db, owner.app.state.settings, DEV_WORKSPACE)
+        assert scoped is not None and scoped.meta_ads_pixel_id == "5550001"
+
+    # Reconnecting keeps a still-assigned Pixel.
+    assert callback(owner, code="good-code", state=start(owner))["facebook"] == "connected"
+    assert owner.get(api("/facebook/status")).json()["business"]["pixelId"] == "5550001"
+
+    # Meta no longer lists it: the publish-time check refuses and clears it.
+    meta.pixels = []
+    client = FacebookClient(owner.app.state.settings, transport=owner.app.state.facebook_transport)
+    try:
+        with Session(bind=connection, join_transaction_mode="create_savepoint") as db:
+            with pytest.raises(business.BusinessAccessError, match="no longer available"):
+                business.verified_pixel(db, owner.app.state.settings, client, DEV_WORKSPACE)
+            row = db.get(FacebookBusinessConnection, DEV_WORKSPACE)
+            assert row.pixel_id is None and row.pixels == []
+    finally:
+        client.close()
+    cleared = owner.put(api("/facebook/business/pixel"), json={"pixelId": None})
+    assert cleared.status_code == 200 and cleared.json()["pixelId"] is None
+
+
+def test_pixel_selection_is_dropped_when_the_ad_account_changes(owner, connection):
+    from app.models.facebook_business import FacebookBusinessConnection
+    from app.services.facebook import business
+
+    meta = BusinessMeta(business.FEATURE_SCOPES)
+    business_owner(owner, meta)
+    assert owner.put(api("/facebook/business/assets"), json={"pageId": PAGE_ID, "adAccountId": "42"}).status_code == 200
+    assert owner.put(api("/facebook/business/pixel"), json={"pixelId": "5550001"}).status_code == 200
+    # Page only (no ad account): the Pixel belonged to the old account's assignments.
+    assert owner.put(api("/facebook/business/assets"), json={"pageId": PAGE_ID, "adAccountId": None}).status_code == 200
+    with Session(bind=connection) as db:
+        row = db.get(FacebookBusinessConnection, DEV_WORKSPACE)
+        assert row.pixel_id is None and row.pixels == [] and row.pixel_verified_at is None
 
 
 def test_page_webhook_subscription_lifecycle(owner, connection):

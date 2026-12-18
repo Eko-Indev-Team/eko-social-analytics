@@ -380,6 +380,44 @@ def test_ad_studio_can_publish_with_an_instagram_account(owner, account, ads_met
     assert "me/adaccounts" not in [x[1] for x in ads_meta.requests]  # the stored ad account is reused
 
 
+def test_instagram_token_with_several_ad_accounts_uses_the_workspace_selection(owner, account, ads_meta, connection):
+    """B7: never asks for META_ADS_PUBLISH_ACCOUNT_ID; the ad account selected in Facebook settings is used when the token may."""
+    from app.core.tenancy import bind_workspace
+    from app.models.facebook_business import FacebookBusinessConnection
+
+    from .conftest import DEV_WORKSPACE
+
+    original = ads_meta.handle
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/me/adaccounts"):
+            ads_meta.requests.append((request.method, "me/adaccounts", None, request))
+            return httpx.Response(200, json={"data": [{"account_id": "777", "name": "A", "account_status": 1},
+                                                      {"account_id": "888", "name": "B", "account_status": 1}]})
+        return original(request)
+
+    ads_meta.transport = httpx.MockTransport(handle)
+    owner.app.state.ads_studio_meta_transport = ads_meta.transport
+    d = make_draft(owner, platform="instagram", brief={"objective": "traffic"})
+    declare(owner, d["id"])
+    owner.put(api(f"/ads/studio/drafts/{d['id']}/image"), content=PNG, headers={"content-type": "image/png"})
+    refused = owner.post(api(f"/ads/studio/drafts/{d['id']}/publish"), json={"instagramAccountId": account})
+    assert refused.status_code in (409, 422) and "Facebook settings" in refused.text and "META_ADS_PUBLISH_ACCOUNT_ID" not in refused.text
+
+    with Session(bind=connection) as s:
+        bind_workspace(s, DEV_WORKSPACE)
+        s.add(FacebookBusinessConnection(workspace_id=DEV_WORKSPACE, business_id="88002", token_type="system_user", status="connected",
+                                         scopes=[], granular_scopes={}, pages=[{"id": "5550000000000041", "name": "P", "tasks": []}],
+                                         ad_accounts=[{"id": "888", "tasks": ["ANALYZE"]}], page_id="5550000000000041",
+                                         ad_account_id="888", forms=[], forms_sync={}, instagram_actors=[]))
+        s.commit()
+    ads_meta.requests.clear()
+    r = owner.post(api(f"/ads/studio/drafts/{d['id']}/publish"), json={"instagramAccountId": account})
+    assert r.status_code == 200, r.text
+    paths = [x[1] for x in ads_meta.requests]
+    assert "act_888/campaigns" in paths and not any(p.startswith("act_777/") for p in paths)
+
+
 def test_ad_studio_rejects_accounts_without_ads_management(client_as, meta):
     meta.scopes = ["instagram_basic", "instagram_content_publish"]
     owner = client_as()

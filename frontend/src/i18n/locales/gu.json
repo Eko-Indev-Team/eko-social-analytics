@@ -3887,5 +3887,17 @@
   "The Page authorization expired. Reconnect Facebook.": "Page ની અધિકૃતતા સમાપ્ત થઈ ગઈ. Facebook ફરી જોડો.",
   "The selected Page needs to be reconnected before its forms can be read.": "તેના ફોર્મ વાંચતા પહેલાં પસંદ કરેલું Page ફરી જોડવું પડશે.",
   "This Page has more forms than NADIA reads at once. The forms read so far are kept.": "NADIA એક સાથે વાંચે તેના કરતાં આ Page પર વધુ ફોર્મ છે. અત્યાર સુધી વાંચેલા ફોર્મ રહેશે.",
-  "waiting for form check": "ફોર્મ તપાસની રાહમાં"
+  "waiting for form check": "ફોર્મ તપાસની રાહમાં",
+  "Ad account {account}": "જાહેરાત એકાઉન્ટ {account}",
+  "An admin reconnects the Facebook business on the Facebook page.": "Admin Facebook પેજ પર Facebook બિઝનેસ ફરી જોડે.",
+  "Connect Meta Ads: an admin connects a Facebook business and selects an ad account on the Facebook page. Then press \"Sync now\".": "Meta Ads જોડો: Admin Facebook પેજ પર Facebook બિઝનેસ જોડે અને એક જાહેરાત એકાઉન્ટ પસંદ કરે. પછી \"હમણાં સિંક કરો\" દબાવો.",
+  "Showing the ads saved earlier. To get fresh numbers, an admin connects a Facebook business and selects an ad account on the Facebook page.": "પહેલાં સાચવેલી જાહેરાતો બતાવાય છે. નવા આંકડા માટે Admin Facebook પેજ પર Facebook બિઝનેસ જોડે અને એક જાહેરાત એકાઉન્ટ પસંદ કરે.",
+  "The Meta Ads connection needs attention": "Meta Ads કનેક્શન પર ધ્યાન આપવું જરૂરી છે",
+  "These numbers are from the last import or sync and will not refresh. An admin connects Meta Ads on the Facebook page.": "આ આંકડા છેલ્લા ઇમ્પોર્ટ અથવા સિંકના છે અને અપડેટ નહીં થાય. Admin Facebook પેજ પર Meta Ads જોડે.",
+  "Not set up: an admin selects a Facebook Page in Facebook settings. You can still save a dry run.": "સેટ નથી: Admin Facebook સેટિંગ્સમાં એક Facebook પેજ પસંદ કરે. તમે છતાં ડ્રાય રન સાચવી શકો છો.",
+  "On Instagram, ads run as @{username}.": "Instagram પર જાહેરાતો @{username} તરીકે ચાલે છે.",
+  "Pixel for website-conversion ads": "વેબસાઇટ-કન્વર્ઝન જાહેરાતો માટે Pixel",
+  "None (website-conversion ads unavailable; lead-form ads still work)": "કોઈ નહીં (વેબસાઇટ-કન્વર્ઝન જાહેરાતો ઉપલબ્ધ નથી; લીડ-ફોર્મ જાહેરાતો છતાં ચાલે છે)",
+  "Find Pixels of this ad account": "આ જાહેરાત ખાતાના Pixel શોધો",
+  "Save Pixel": "Pixel સાચવો"
 }

@@ -113,6 +113,8 @@ No new environment variable. New beat entry `nadia.ads.operations.maintain` (eve
 
 - **Spending limit (D-11)** is a per-workspace setting, not an environment variable: an Owner or Admin sets the daily limit in Ad Studio (`PUT /api/v1/ads/studio/spending-policy`). **Unset ⇒ nothing can start spending.** No amount is chosen by NADIA.
 - `META_ADS_PIXEL_ID` now also decides whether a Leads campaign can send people to a website: Leads → website is offered only with a pixel (OUTCOME_LEADS + OFFSITE_CONVERSIONS on the Lead event). Without one, use a Meta lead form or the Traffic objective (see docs/ADS.md).
+- ADS-OAUTH-2: a workspace with a Facebook business connection never uses `META_ADS_PIXEL_ID`. An Admin chooses its Pixel in Facebook settings among those its selected ad account can use (read with `GET act_<id>/adspixels`); the choice is re-checked with Meta before each publish that uses it and cleared when the ad account changes. Lead-form ads need no Pixel. The legacy variable applies only to the workspace that owns the legacy server credential.
+- X-7: when `META_ADS_ACCESS_TOKEN` and the Facebook app are both configured, the API logs a startup warning. The legacy token is used only for its bound workspace and never for a workspace that has a business connection (even a disconnected one).
 - The legacy server credential (`META_ADS_ACCESS_TOKEN` …) is used only by the workspace it is bound to (`META_ADS_WORKSPACE_ID`, or the only workspace); agents use exactly the same credential as the interface (P1-16), never another workspace's.
 
 ## Credential lifecycle and Facebook sync jobs (P1-20, SYNC-1)

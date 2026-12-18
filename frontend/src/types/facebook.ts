@@ -85,6 +85,10 @@ export interface FacebookBusiness {
   /** Instagram account(s) linked to the selected Page that Kiosk ads may run as. */
   instagramIdentities?: { id: string; username: string | null }[];
   instagramActorId?: string | null;
+  /** ADS-OAUTH-2: Pixels / Datasets of the selected ad account (as last read from Meta) and the one selected. */
+  pixels?: { id: string; name: string }[];
+  pixelId?: string | null;
+  pixelVerifiedAt?: string | null;
   /** subscribed / resubscribe_required / unsubscribed / failed; null = never subscribed. */
   pageWebhookStatus?: string | null;
   /** Last scheduled check of the business credential (P1-20). */

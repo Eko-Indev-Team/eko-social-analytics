@@ -14,6 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
+from app.core.tenancy import active_workspace
 from app.models import AdsSyncRun, FacebookPage, InstagramConnection
 from app.models.enums import IgConnectionStatus
 
@@ -37,10 +38,18 @@ def _ai(db: Session, settings: Settings) -> dict[str, Any]:
 
 
 def _meta_ads(db: Session, settings: Settings) -> dict[str, Any]:
-    if not settings.meta_ads_configured:
-        return {"ok": False, "detail": "META_ADS_ACCESS_TOKEN is not set", "freshAt": None}
+    from app.services.ads import sync  # noqa: PLC0415 (keeps the agents package import-light)
+
     last = db.scalar(select(func.max(AdsSyncRun.finished_at)).where(AdsSyncRun.kind == "meta", AdsSyncRun.status == "succeeded"))
-    return {"ok": True, "detail": "Meta ads token configured" if last else "Configured; no successful sync yet", "freshAt": _iso(last)}
+    workspace_id = active_workspace(db)
+    state = sync.source_state(db, settings, workspace_id) if workspace_id else None
+    if not state or not state["configured"]:
+        if state and state["status"] == "needs_attention":
+            return {"ok": False, "detail": f"Meta Ads connection needs attention: {state['reason']}", "freshAt": _iso(last)}
+        return {"ok": False, "detail": "Meta Ads is not connected for this workspace", "freshAt": _iso(last)}
+    via = "Facebook Login for Business" if state["via"] == "workspace" else "the server token"
+    detail = f"Connected through {via}" + ("" if last else "; no successful sync yet")
+    return {"ok": True, "detail": detail, "freshAt": _iso(last)}
 
 
 def _facebook_page(db: Session, settings: Settings) -> dict[str, Any]:

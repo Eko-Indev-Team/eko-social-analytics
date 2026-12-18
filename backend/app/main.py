@@ -73,6 +73,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     from app.services.demo_policy import configure_integration_mode
 
     configure_integration_mode(settings)  # Wave 0 B5: read-only unless NADIA_INTEGRATION_MODE=live
+    if settings.meta_ads_configured and settings.facebook_configured:
+        # X-7: the legacy server ads credential is honoured only for its bound workspace and never for a workspace with a
+        # Facebook business connection. Flag the overlap so operators move to per-workspace connections (no values logged).
+        logger.warning("Legacy META_ADS_ACCESS_TOKEN is set alongside Facebook Login for Business; it is used only for %s and "
+                       "never for a workspace that has a business connection. Prefer per-workspace connections.",
+                       "META_ADS_WORKSPACE_ID" if settings.meta_ads_workspace_id else "the single workspace")
     app.state.engine = build_engine(settings)
     app.state.session_factory = build_session_factory(app.state.engine)
     # Shared across API processes/replicas through Redis when REDIS_URL is set (falls back per process if Redis is down).

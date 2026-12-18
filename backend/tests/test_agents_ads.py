@@ -626,5 +626,8 @@ def test_other_workspace_ads_are_invisible(connection, ws, settings):
                             first_impression_date="2026-11-01", metrics={"spend": 1000 * i * i}, last_seen_at=utcnow()))
         s.commit()
     _enable(ws, "ads_watchdog")
-    run, actions = _run(ws, settings, "ads_watchdog")
+    # ADS-OAUTH-1: with two workspaces, a server token without META_ADS_WORKSPACE_ID belongs to neither of them.
+    unowned = runner.run_agent(ws, settings, DEV_WORKSPACE, "ads_watchdog")
+    assert unowned.status == "skipped_not_configured"
+    run, actions = _run(ws, settings.model_copy(update={"meta_ads_workspace_id": DEV_WORKSPACE}), "ads_watchdog")
     assert actions == {} and run.context_snapshot["ads"] == []

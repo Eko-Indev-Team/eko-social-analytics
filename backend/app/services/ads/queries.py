@@ -32,6 +32,7 @@ def mask_phone(phone: str | None) -> str | None:
 # ------------------------------------------------------------------------------------ status
 def status(db: Session, settings: Settings, ctx: AuthContext) -> dict[str, Any]:
     owns = sync.owns_ads(db, settings, ctx.workspace_id)
+    connection = sync.source_state(db, settings, ctx.workspace_id)
     try:
         ads = sync.credentials(db, settings, ctx.workspace_id)
     except sync.business.BusinessAccessError:
@@ -40,6 +41,8 @@ def status(db: Session, settings: Settings, ctx: AuthContext) -> dict[str, Any]:
     active = sync.active_run(db, ctx.workspace_id)
     return {
         "configured": bool(ads and ads.meta_ads_configured),
+        "connection": {"configured": connection["configured"], "via": connection["via"], "status": connection["status"],
+                       "account_id": connection["accountId"], "reason": connection["reason"]},
         "signups_configured": settings.ads_signups_configured and owns,
         "studio_publish_configured": bool(ads and ads.ad_studio_publish_configured),
         "last_synced_at": sync.last_success_at(db, "meta"),

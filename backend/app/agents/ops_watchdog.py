@@ -31,6 +31,7 @@ from sqlalchemy import select
 from app.core.config import FACEBOOK_REQUIRED_SCOPES
 from app.models import AdsLead, AdsMetaAd, AdsSyncRun, AgentRun, FacebookPage, InstagramConnection, InstagramSyncRun, WorkerHeartbeat
 from app.models.enums import IgConnectionStatus
+from app.services.ads import sync as ads_sync
 from app.services.common import IST
 from app.services.notification_events import ads_sync_failed_key, reauth_key, sync_failed_key, token_expiring_key
 
@@ -156,8 +157,9 @@ class OpsWatchdog(Agent):
                                   .order_by(AdsSyncRun.finished_at.desc()).limit(1)).first()
 
         ads = list(db.scalars(select(AdsMetaAd)))
-        meta: dict[str, Any] = {"configured": settings.meta_ads_configured, "lastSuccessAt": _iso(last_meta_ok), "adCount": len(ads),
-                                "totalSpend": None, "liveLeadAds": []}
+        connection = ads_sync.source_state(db, settings, ctx.workspace_id)
+        meta: dict[str, Any] = {"configured": connection["configured"], "connection": connection, "lastSuccessAt": _iso(last_meta_ok),
+                                "adCount": len(ads), "totalSpend": None, "liveLeadAds": []}
         if ads:
             meta["totalSpend"] = round(sum(float((a.metrics or {}).get("spend") or 0) for a in ads), 2)
             live = [a for a in ads if (a.status or "").upper() == "ACTIVE" and a.channel == "lead_form"]
@@ -325,8 +327,20 @@ class OpsWatchdog(Agent):
                       rationale=f"The run has been active for over {ADS_STUCK_MINUTES} minutes or its lease expired.",
                       evidence=[_ev("Sync", label, src), _ev("Run", r["id"], src), _ev("Status", r["status"], src), _ev("Queued", r.get("queuedAt") or "—", src)])
 
-        # 5. Spend spike (only with 7 days of observations).
         meta = snapshot.get("metaAds") or {}
+        # 4b. ADS-OAUTH-1: a business connection that can no longer read Ads is never shown as healthy, even with stored data.
+        conn = meta.get("connection") or {}
+        if conn.get("status") == "needs_attention":
+            src = "facebook_business_connections"
+            alert(f"ads_connection_attention:{conn.get('accountId') or 'none'}", "Meta Ads connection needs attention",
+                  f"NADIA cannot refresh Meta Ads for this workspace: {conn.get('reason') or 'reauthorize the connection'}. "
+                  "Numbers on screen are from the last successful sync.",
+                  severity="high", fix="ads", confidence=0.95,
+                  rationale="The workspace's Facebook business connection cannot read Ads now.",
+                  evidence=[_ev("Status", "needs attention", src), _ev("Ad account", conn.get("accountId") or "—", src),
+                            _ev("Last successful sync", meta.get("lastSuccessAt") or "—", "ads_sync_runs")])
+
+        # 5. Spend spike (only with 7 days of observations).
         total = meta.get("totalSpend")
         history = [(_dt(h.get("at")), h.get("totalSpend")) for h in snapshot.get("spendHistory") or []]
         history = [(at, float(v)) for at, v in history if at is not None and v is not None]

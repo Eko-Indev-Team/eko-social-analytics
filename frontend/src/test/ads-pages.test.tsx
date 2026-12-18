@@ -78,7 +78,22 @@ describe('Ads dashboard (demo mode)', () => {
     });
     renderAt('/ads');
     expect(await screen.findByText('Meta Ads is not connected yet', undefined, { timeout: 15000 })).toBeInTheDocument();
-    expect(screen.getByText(/META_ADS_ACCESS_TOKEN/)).toBeInTheDocument();
+    expect(screen.getByText(/connects a Facebook business and selects an ad account/)).toBeInTheDocument();
+    expect(screen.queryByText(/META_ADS_ACCESS_TOKEN/)).not.toBeInTheDocument();
+    spy.mockRestore();
+  }, 30000);
+
+  it('never shows a broken workspace connection as healthy, even with stored ads (ADS-OAUTH-1)', async () => {
+    const spy = vi.spyOn(adsService, 'status').mockResolvedValue({
+      configured: false, signupsConfigured: false, studioPublishConfigured: false, lastSyncedAt: '2026-11-10T10:00:00Z', lastSyncStatus: 'succeeded',
+      lastErrorCode: null, lastErrorMessage: null, tokenExpired: false, currentJob: null, adCount: 12, leadCount: 40, canSync: true, canSeeLeads: true,
+      connection: { configured: false, via: 'workspace', status: 'needs_attention', accountId: 'act_5550000000000042', reason: 'Reauthorize the Facebook business connection.' },
+    });
+    renderAt('/ads');
+    expect(await screen.findByText('The Meta Ads connection needs attention', undefined, { timeout: 15000 })).toBeInTheDocument();
+    expect(screen.getByText(/Reauthorize the Facebook business connection\./)).toBeInTheDocument();
+    expect(screen.queryByText(/Last synced/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sync now' })).not.toBeInTheDocument();
     spy.mockRestore();
   }, 30000);
 

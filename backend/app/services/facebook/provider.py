@@ -155,6 +155,11 @@ class FacebookClient:
             return None
         return {"id": account_id, "username": str(account.get("username") or "")[:64] or None}
 
+    def ad_account_pixels(self, token: str, ad_account_id: str) -> list[dict]:
+        """ADS-OAUTH-2: Pixels / Datasets the ad account can use (Marketing API ``act_<id>/adspixels``; id and name only).
+        Read with the business credential; the live response shape is not yet verified against real Meta."""
+        return self._business_assets(f"act_{ad_account_id}/adspixels", token, "id,name")
+
     def lead_forms(self, token: str, page_id: str) -> list[dict]:
         return self._business_assets(f"{page_id}/leadgen_forms", token, "id,name,status")
 
