@@ -72,8 +72,9 @@ class ControlResult:
 
 # ------------------------------------------------------------------------------------------------ credentials
 def credential_snapshot(db: Session, settings: Settings, draft: AdsStudioDraft | None, *, workspace_id: str | None = None,
-                        instagram_account_id: str | None = None) -> dict[str, Any]:
-    """Which credential an operation on this draft (or workspace) uses, and its generation. No token, no lock."""
+                        instagram_account_id: str | None = None, ad_account_id: str | None = None) -> dict[str, Any]:
+    """Which credential an operation on this draft (or workspace) uses, and its generation. No token, no lock.
+    ``ad_account_id`` (P1-24) names the account of a synced ad; whether it is selected is checked by the write policy."""
     from app.services.ads import sync as ads_sync
     from app.services.facebook import business
 
@@ -86,8 +87,11 @@ def credential_snapshot(db: Session, settings: Settings, draft: AdsStudioDraft |
                 "ad_account_id": (via.get("ad_account_id") or "").removeprefix("act_") or None, "workspace_id": ws}
     row = business.connection(db, ws)
     if row is not None:
-        return {"kind": "facebook_business", "generation": row.credential_generation or 0, "ad_account_id": row.ad_account_id,
-                "workspace_id": ws}
+        # P1-24: the account the draft was published with, else the one chosen for it, else the workspace default.
+        published = (via.get("facebook_business") or {}).get("ad_account_id")
+        account = (ad_account_id or published or (draft.ad_account_id if draft is not None else None) or row.ad_account_id or "")
+        return {"kind": "facebook_business", "generation": row.credential_generation or 0,
+                "ad_account_id": account.removeprefix("act_") or None, "workspace_id": ws}
     if settings.meta_ads_access_token is not None and ads_sync.owns_ads(db, settings, ws):
         return {"kind": "server", "generation": None, "workspace_id": ws,
                 "ad_account_id": (settings.meta_ads_publish_account_id or "").removeprefix("act_") or None}
@@ -106,7 +110,7 @@ def _config(db: Session, settings: Settings, snapshot: dict, *, publish: bool, t
         snapshot["ad_account_id"] = cfg.account_id.removeprefix("act_")
         return cfg
     if kind == "facebook_business":
-        scoped = business.ads_settings(db, settings, snapshot["workspace_id"], publish=publish)
+        scoped = business.ads_settings(db, settings, snapshot["workspace_id"], publish=publish, ad_account_id=snapshot.get("ad_account_id"))
         if scoped is None:
             raise studio.StudioNotConfiguredError("The Facebook business connection was removed.")
         cfg = studio.meta_config(scoped)
@@ -417,7 +421,7 @@ def publish(db: Session, settings: Settings, draft_id: str, *, instagram_account
             cfg, connection = studio.instagram_meta_config(db, settings, instagram_account_id, transport=transport)
             state.update(connection=connection, settings=settings)
             return MetaStudioClient(cfg, transport=transport)
-        scoped = ads_sync.credentials(db, settings, d.workspace_id, lock=True, publish=True)
+        scoped = ads_sync.credentials(db, settings, d.workspace_id, lock=True, publish=True, ad_account_id=d.ad_account_id)
         row = business.connection(db, d.workspace_id)
         state.update(connection=None, business=row, settings=scoped)
         if row is not None:
@@ -475,7 +479,7 @@ def publish(db: Session, settings: Settings, draft_id: str, *, instagram_account
         if form_id and form_id not in {form["id"] for form in facebook_business.forms}:
             facebook_business.forms = [*facebook_business.forms, {"id": form_id, "name": "Instant Form", "tasks": []}]
         result["publish_via"] = {"facebook_business": {"business_id": facebook_business.business_id, "page_id": facebook_business.page_id,
-                                                       "ad_account_id": facebook_business.ad_account_id}, "instagram_actor_id": instagram_user_id}
+                                                       "ad_account_id": ad_account.removeprefix("act_")}, "instagram_actor_id": instagram_user_id}
     draft.result = result
     if outcome.ambiguous:
         op.request = {**op.request, "pending_step": outcome.failed_step}
@@ -723,10 +727,10 @@ def pause_synced_ad(db: Session, settings: Settings, workspace_id: str, ad_id: s
     actor = actor or Actor(None)
     ensure_provider_writes_allowed(db, workspace_id, "ads.pause")
     row = _owned_synced_ad(db, ad_id)
-    snapshot = credential_snapshot(db, settings, None, workspace_id=workspace_id)
+    account = (row.account_id or "").removeprefix("act_")
+    snapshot = credential_snapshot(db, settings, None, workspace_id=workspace_id, ad_account_id=account or None)
     if snapshot.get("kind") not in ("facebook_business", "server"):
         raise ConflictError("No Meta advertising credential is connected for this workspace.")
-    account = (row.account_id or "").removeprefix("act_")
     if not account or not snapshot.get("ad_account_id") or account != str(snapshot["ad_account_id"]).removeprefix("act_"):
         raise ConflictError("This ad does not belong to the workspace's selected ad account, so NADIA will not change it.")
     owner_draft = draft_for_meta_object(db, campaign_id=row.campaign_id) or draft_for_meta_object(db, ad_id=ad_id)
@@ -751,7 +755,7 @@ def pause_synced_ad(db: Session, settings: Settings, workspace_id: str, ad_id: s
     op = operations.get_operation(db, begun.op.id, lock=True)
     if op.state != "pending":
         raise operations._blocked(op)
-    if not _same_credential(op, credential_snapshot(db, settings, None, workspace_id=workspace_id)):
+    if not _same_credential(op, credential_snapshot(db, settings, None, workspace_id=workspace_id, ad_account_id=account)):
         _abort(db, op, "credential_changed", "The Meta credential changed; nothing was sent.")
         raise CredentialMismatch("The Meta credential changed after this change was requested. Nothing was sent.")
     try:

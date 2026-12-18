@@ -198,7 +198,7 @@ def test_reap_and_rollback(engine, db_url, live_workspaces):
     finally:
         command.upgrade(cfg, "head")
     with Session(engine) as db:
-        assert db.scalar(text("SELECT version_num FROM alembic_version")) == "e8a1c4f7b2d9"
+        assert db.scalar(text("SELECT version_num FROM alembic_version")) == "f2c4a6b8d0e1"
         assert set(db.scalars(select(CredentialRevocation.state))) == {"not_sent", "manually_resolved"}
 
 

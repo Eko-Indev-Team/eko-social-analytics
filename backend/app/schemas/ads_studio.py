@@ -141,6 +141,8 @@ class DraftCreateIn(ApiModel):
     campaign_id: str | None = Field(default=None, max_length=80, pattern=r"^[A-Za-z0-9_.\-]+$")
     # The Instant Form for a lead-form draft; omitted = the default SBI / ESAF questions.
     lead_form: LeadFormIn | None = None
+    # P1-24: one of the workspace's selected ad accounts; omitted = the workspace default.
+    ad_account_id: str | None = Field(default=None, pattern=r"^(act_)?[0-9]{1,32}$")
 
 
 class BusinessDraftUpdateIn(ApiModel):
@@ -311,6 +313,8 @@ class StudioOptionsOut(ApiModel):
     special_ad_category_note: str = ""
     special_ad_category_rules: dict[str, Any] = {}
     spending_policy: dict[str, Any] = {}
+    # P1-24: the workspace's selected ad accounts (default first); a draft may name one of them. Empty without a business connection.
+    ad_accounts: list[dict[str, Any]] = []
     workspace_demo: bool = False
     angles: list[OptionItem]
     ctas: list[CtaOut]
@@ -406,6 +410,7 @@ class MetaIdsOut(ApiModel):
 
 class DraftSummaryOut(ApiModel):
     id: str
+    ad_account_id: str | None = None
     platform: Platform
     campaign_id: str | None
     destination_type: DestinationType

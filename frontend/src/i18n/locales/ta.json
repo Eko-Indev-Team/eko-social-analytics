@@ -3990,5 +3990,18 @@
   "The end time must be after the start time (and in the future).": "முடிவு நேரம் தொடக்கத்திற்குப் பிறகு (எதிர்காலத்தில்) இருக்க வேண்டும்.",
   "This will start the ad on Meta and spend up to {amount} per day until {end} or until you pause it.": "இது Meta-வில் விளம்பரத்தைத் தொடங்கி {end} வரை அல்லது நீங்கள் நிறுத்தும் வரை நாளுக்கு {amount} வரை செலவிடும்.",
   "This will start the ad on Meta. It can spend at most {total} in total (a lifetime budget, about {amount} per day), ending {end}.": "இது Meta-வில் விளம்பரத்தைத் தொடங்கும். இது மொத்தம் அதிகபட்சம் {total} செலவிடலாம் (வாழ்நாள் பட்ஜெட், நாளுக்கு சுமார் {amount}), {end} அன்று முடியும்.",
-  "Video feeds": "வீடியோ ஃபீட்கள்"
+  "Video feeds": "வீடியோ ஃபீட்கள்",
+  "Ad accounts": "விளம்பரக் கணக்குகள்",
+  "Add ad account": "விளம்பரக் கணக்கைச் சேர்",
+  "Add an ad account": "ஒரு விளம்பரக் கணக்கைச் சேர்க்கவும்",
+  "Default": "இயல்புநிலை",
+  "Label": "லேபிள்",
+  "Label as production": "புரொடக்ஷன் என லேபிளிடு",
+  "Label as sandbox": "சாண்ட்பாக்ஸ் என லேபிளிடு",
+  "Production": "புரொடக்ஷன்",
+  "Reports read every account listed here. Each ad is published to one account, chosen when the ad is created. The label is yours: it does not change what NADIA may do.": "அறிக்கைகள் இங்குள்ள ஒவ்வொரு கணக்கையும் படிக்கின்றன. ஒவ்வொரு விளம்பரமும் ஒரே ஒரு கணக்கில் வெளியிடப்படுகிறது; அது விளம்பரத்தை உருவாக்கும்போது தேர்ந்தெடுக்கப்படும். லேபிள் உங்களுடையது: NADIA என்ன செய்யலாம் என்பதை அது மாற்றாது.",
+  "Sandbox": "சாண்ட்பாக்ஸ்",
+  "Stop using": "பயன்படுத்துவதை நிறுத்து",
+  "The ad is published to this account only. A Meta Pixel is used with the default account only.": "விளம்பரம் இந்தக் கணக்கில் மட்டுமே வெளியிடப்படும். Meta Pixel இயல்புநிலைக் கணக்குடன் மட்டுமே பயன்படுத்தப்படும்.",
+  "Unlabelled": "லேபிள் இல்லை"
 }

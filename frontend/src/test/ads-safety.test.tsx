@@ -15,7 +15,7 @@ import { act, configure, fireEvent, render, renderHook, screen, waitFor, within 
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { withProviders } from '@/App';
 import { categoryConflicts } from '@/features/ad-studio/specialCategory';
-import { StudioTargetingStep, useStudioForm } from '@/features/ad-studio/StudioBuilder';
+import { StudioDestinationStep, StudioTargetingStep, useStudioForm } from '@/features/ad-studio/StudioBuilder';
 import { demoStudioOptions } from '@/data/adStudio';
 import { useCampaignActions } from '@/features/campaigns/useCampaignActions';
 import { clearQueryCache } from '@/hooks/useQuery';
@@ -470,5 +470,36 @@ describe('Batch 6: schedule, lifetime budget, bids and placements (P1-7, P1-8, P
     expect(text).toContain('at most ₹3,000 in total');
     expect(text).toContain('₹600 per day');
     expect(within(dialog).queryByText(/There is no end date/)).not.toBeInTheDocument();
+  });
+});
+
+describe('Batch 7: the ad account a new ad publishes to (P1-24)', () => {
+  const accounts: StudioOptions['adAccounts'] = [
+    { id: '42', name: 'Main account', environment: 'production', isDefault: true },
+    { id: '43', name: 'Test account', environment: 'sandbox', isDefault: false },
+  ];
+  function Harness({ opts, onAccount }: { opts: StudioOptions; onAccount: (v: string) => void }) {
+    const form = useStudioForm(opts);
+    onAccount(form.adAccountId);
+    return <StudioDestinationStep form={form} />;
+  }
+
+  it('offers the selected accounts with their labels; the default sends nothing, another account is named', async () => {
+    mockFetch(() => undefined);
+    let chosen = 'unset';
+    renderAt('/', <Harness opts={{ ...options, adAccounts: accounts }} onAccount={(v) => (chosen = v)} />);
+    const picker = (await screen.findByLabelText('Ad account')) as HTMLSelectElement;
+    expect(within(picker).getByRole('option', { name: 'Main account · Production · Default' })).toBeInTheDocument();
+    expect(within(picker).getByRole('option', { name: 'Test account · Sandbox' })).toBeInTheDocument();
+    expect(chosen).toBe('');
+    fireEvent.change(picker, { target: { value: '43' } });
+    await waitFor(() => expect(chosen).toBe('43'));
+  });
+
+  it('shows no picker with a single account', async () => {
+    mockFetch(() => undefined);
+    renderAt('/', <Harness opts={{ ...options, adAccounts: accounts.slice(0, 1) }} onAccount={() => undefined} />);
+    expect(await screen.findByLabelText('Target cost per lead (₹)')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Ad account')).toBeNull();
   });
 });

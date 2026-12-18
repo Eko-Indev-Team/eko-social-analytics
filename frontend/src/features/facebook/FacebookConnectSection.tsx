@@ -17,6 +17,7 @@ import { formatNumber } from '@/lib/format';
 import { FACEBOOK_QUERY_PREFIX, facebookService } from '@/services/facebook';
 import type { FacebookPage } from '@/types/facebook';
 import { LeadFormsPanel } from './LeadFormsPanel';
+import { SelectedAdAccounts } from './SelectedAdAccounts';
 import { SetupGuideLink, useCanManageFacebook, useFacebookConnect } from './FacebookStates';
 import { FacebookMark, facebookCallbackReasons, facebookUiState, fbCardStyle, formatFbDateTime, pageStateMeta, useFacebookPage } from './facebookMeta';
 
@@ -285,6 +286,7 @@ export function FacebookConnectSection() {
                     {t('Page only: posts, comments and insights work; Ads need an authorized ad account.')}
                   </p>
                 )}
+                <SelectedAdAccounts business={business} canManage={canManage} />
                 <div className="flex flex-wrap gap-2">
                   <Button variant="primary" disabled={!pageId || !adAccountId} loading={saveAssets.isPending}
                     onClick={() => void saveAssets.mutate()}>{t('Save assets')}</Button>
