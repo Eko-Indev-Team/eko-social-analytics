@@ -173,6 +173,8 @@ export interface FacebookPost {
   status: FacebookPostStatus;
   scheduledPublishTime: string | null;
   lastSyncedAt?: string | null;
+  /** B6: false = created outside NADIA (deleting it needs the Owner setting and typing DELETE). */
+  createdInNadia?: boolean;
 }
 
 export interface FacebookPaged<T> {

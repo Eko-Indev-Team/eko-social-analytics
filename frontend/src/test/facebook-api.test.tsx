@@ -478,6 +478,45 @@ describe('Facebook posts and comments (api mode)', () => {
     expect(screen.queryByRole('button', { name: 'Delete post' })).not.toBeInTheDocument();
   });
 
+  it('a post created outside NADIA needs DELETE typed before it is deleted (B6)', async () => {
+    const calls = mockFetch(
+      api([post({ createdInNadia: false })], (url, init) =>
+        init?.method === 'DELETE' && url.includes('/facebook/posts/fbpost_1') ? { body: { ok: true, id: 'fbpost_1' } } : undefined,
+      ),
+      ADMIN,
+    );
+    renderAt('/facebook/posts', <FacebookPostsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete post' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/This post was not created in NADIA/)).toBeInTheDocument();
+    const confirm = within(dialog).getByRole('button', { name: 'Yes, delete' });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText('Type DELETE to confirm'), { target: { value: 'delete' } });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText('Type DELETE to confirm'), { target: { value: 'DELETE' } });
+    expect(confirm).toBeEnabled();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(calls.some((c) => c.init?.method === 'DELETE')).toBe(true));
+    const sent = calls.find((c) => c.init?.method === 'DELETE')!;
+    expect(sent.url).toContain('/facebook/posts/fbpost_1?confirm=DELETE');
+  });
+
+  it('a post created in NADIA is deleted without the typed confirmation', async () => {
+    const calls = mockFetch(
+      api([post({ createdInNadia: true })], (url, init) =>
+        init?.method === 'DELETE' && url.includes('/facebook/posts/fbpost_1') ? { body: { ok: true, id: 'fbpost_1' } } : undefined,
+      ),
+      ADMIN,
+    );
+    renderAt('/facebook/posts', <FacebookPostsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete post' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByLabelText('Type DELETE to confirm')).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, delete' }));
+    await waitFor(() => expect(calls.some((c) => c.init?.method === 'DELETE')).toBe(true));
+    expect(calls.find((c) => c.init?.method === 'DELETE')!.url).not.toContain('confirm=');
+  });
+
   it('the server can switch posting off with canPublish: false', async () => {
     mockFetch(
       api([], (url) => (url.endsWith('/facebook/status') ? { body: status({ canPublish: false }) } : undefined)),

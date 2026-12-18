@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from sqlalchemy import Date, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
+from sqlalchemy import CheckConstraint, Date, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -13,6 +13,7 @@ from .enums import MemberAccess, MemberStatus
 
 class Workspace(TimestampMixin, DemoMixin, Base):
     __tablename__ = "workspaces"
+    __table_args__ = (CheckConstraint("external_ads_control IN ('off', 'pause_only', 'full')", name="external_ads_control"),)
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     name: Mapped[str] = mapped_column(String(200))
@@ -26,6 +27,8 @@ class Workspace(TimestampMixin, DemoMixin, Base):
     baseline_end: Mapped[date] = mapped_column(Date)
     baseline_label: Mapped[str] = mapped_column(String(120))
     last_synced_label: Mapped[str] = mapped_column(String(120))
+    # Wave 0 B3: may NADIA change ads created outside NADIA (Ads Manager)? off | pause_only | full. Owner only, audited.
+    external_ads_control: Mapped[str] = mapped_column(String(16), server_default="off", default="off")
 
     members: Mapped[list[TeamMember]] = relationship(back_populates="workspace", cascade="all, delete-orphan", order_by="TeamMember.position")
 

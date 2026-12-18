@@ -3,7 +3,7 @@ import { Pagination, TableShell, Td, Th, Tr } from '@/components/tables/DataTabl
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { CardHeader } from '@/components/ui/Card';
-import { SegmentedControl } from '@/components/ui/Controls';
+import { Field, SegmentedControl, TextInput } from '@/components/ui/Controls';
 import { Icon } from '@/components/ui/Icon';
 import { Modal } from '@/components/ui/Overlay';
 import { EmptyState, ErrorState, QueryState, Skeleton } from '@/components/ui/States';
@@ -37,14 +37,17 @@ export function FacebookPostsTable({ page, canDelete }: { page: FacebookPage; ca
   const [filter, setFilter] = useState<FacebookPostFilter>('all');
   const [pageNo, setPageNo] = useState(1);
   const [toDelete, setToDelete] = useState<FacebookPost | null>(null);
+  const [typed, setTyped] = useState('');
+  const external = !!toDelete && !isDemoMode && toDelete.createdInNadia === false;
   const q = useQuery(`facebook:posts:${page.id}:${filter}:${pageNo}`, () => facebookService.posts(page.id, filter, pageNo), {
     isEmpty: (d) => d.items.length === 0,
   });
 
-  const del = useMutation((id: string) => facebookService.deletePost(id), {
+  const del = useMutation((id: string, confirm?: string) => facebookService.deletePost(id, confirm), {
     invalidate: ['facebook:posts', 'facebook:summary'],
     onSuccess: () => {
       setToDelete(null);
+      setTyped('');
       toast({
         tone: isDemoMode ? 'demo' : 'success',
         title: t('Post deleted'),
@@ -191,14 +194,20 @@ export function FacebookPostsTable({ page, canDelete }: { page: FacebookPage; ca
 
       <Modal
         open={!!toDelete}
-        onClose={() => setToDelete(null)}
+        onClose={() => (setToDelete(null), setTyped(''))}
         icon="delete"
         size="sm"
         title={t('Delete this post?')}
         footer={
           <>
-            <Button onClick={() => setToDelete(null)}>{t('Cancel')}</Button>
-            <Button variant="danger" icon="delete" loading={del.isPending} onClick={() => toDelete && void del.mutate(toDelete.id)}>
+            <Button onClick={() => (setToDelete(null), setTyped(''))}>{t('Cancel')}</Button>
+            <Button
+              variant="danger"
+              icon="delete"
+              loading={del.isPending}
+              disabled={external && typed.trim() !== 'DELETE'}
+              onClick={() => toDelete && void del.mutate(toDelete.id, external ? typed.trim() : undefined)}
+            >
               {t('Yes, delete')}
             </Button>
           </>
@@ -210,6 +219,16 @@ export function FacebookPostsTable({ page, canDelete }: { page: FacebookPage; ca
             : t('The post is removed from the Facebook Page. This cannot be undone.')}
         </p>
         {toDelete?.message && <p className="mt-3 text-body-sm text-text-primary border-l-2 border-border-strong pl-3 line-clamp-3">{toDelete.message}</p>}
+        {external && (
+          <div className="mt-3 space-y-2">
+            <p className="text-body-sm text-text-secondary">
+              {t('This post was not created in NADIA. It can be deleted only if the Owner allows NADIA to fully manage content created outside NADIA.')}
+            </p>
+            <Field label={t('Type DELETE to confirm')} htmlFor="fb-delete-confirm">
+              <TextInput id="fb-delete-confirm" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
+            </Field>
+          </div>
+        )}
       </Modal>
     </section>
   );

@@ -3925,5 +3925,22 @@
   "Meta's ad reports have not caught up yet": "Meta चे जाहिरात अहवाल अजून अद्ययावत झालेले नाहीत",
   "Meta-attributed": "Meta ने जोडलेले",
   "no mobile, not de-duplicated": "मोबाइल नाही, डुप्लिकेट काढलेले नाहीत",
-  "People (by mobile)": "लोक (मोबाइलनुसार)"
+  "People (by mobile)": "लोक (मोबाइलनुसार)",
+  "Campaigns created in Ads Manager": "Ads Manager मध्ये तयार केलेल्या मोहिमा",
+  "Could not save the setting": "सेटिंग जतन करता आले नाही",
+  "External campaign created in Ads Manager": "Ads Manager मध्ये तयार केलेली बाह्य मोहीम",
+  "Full: pause, resume, budget and name (spending checks still apply)": "पूर्ण: थांबवणे, पुन्हा सुरू, बजेट आणि नाव (खर्चाची तपासणी तरीही लागू)",
+  "I am the Owner and I approve this setting": "मी Owner आहे आणि या सेटिंगला मंजुरी देतो/देते",
+  "NADIA does not resume external ads: resume it in Ads Manager if needed.": "NADIA बाह्य जाहिराती पुन्हा सुरू करत नाही: गरज असल्यास Ads Manager मध्ये सुरू करा.",
+  "NADIA reads these ids from Meta (read only) and checks the ad account, the campaign / ad set / ad order and the reference in their names before recording them.": "नोंद करण्यापूर्वी NADIA हे ids Meta कडून वाचते (फक्त वाचन) आणि जाहिरात खाते, मोहीम / जाहिरात संच / जाहिरातीचा क्रम आणि त्यांच्या नावातील संदर्भ तपासते.",
+  "Off: NADIA never changes them": "बंद: NADIA त्यांना कधीही बदलत नाही",
+  "Pause only: NADIA may pause them for safety": "फक्त थांबवणे: सुरक्षेसाठी NADIA त्यांना थांबवू शकते",
+  "Save setting": "सेटिंग जतन करा",
+  "Setting saved": "सेटिंग जतन झाले",
+  "These objects were created in Ads Manager, not by this operation (external)": "हे ऑब्जेक्ट Ads Manager मध्ये तयार केले होते, या प्रक्रियेने नाही (बाह्य)",
+  "This post was not created in NADIA. It can be deleted only if the Owner allows NADIA to fully manage content created outside NADIA.": "ही पोस्ट NADIA मध्ये तयार केलेली नाही. Owner ने NADIA ला बाहेर तयार केलेली सामग्री पूर्णपणे हाताळण्याची परवानगी दिल्यासच ती हटवता येईल.",
+  "Today's spend ({date}, {timezone}): {spend} of {cap} daily limit": "आजचा खर्च ({date}, {timezone}): {cap} दैनिक मर्यादेपैकी {spend}",
+  "Totals since the ad started": "जाहिरात सुरू झाल्यापासून एकूण",
+  "Type DELETE to confirm": "पुष्टी करण्यासाठी DELETE टाइप करा",
+  "Whether NADIA may change campaigns that were not created in NADIA. Checked again when each change is sent. NADIA never deletes ads.": "NADIA मध्ये तयार न केलेल्या मोहिमा NADIA बदलू शकते का. प्रत्येक बदल पाठवताना पुन्हा तपासले जाते. NADIA कधीही जाहिराती हटवत नाही."
 }

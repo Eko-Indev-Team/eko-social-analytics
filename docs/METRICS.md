@@ -648,19 +648,26 @@ Route: `GET /api/v1/ads/performance` (`byAge`, `byGender`, `byPlacement`, `byInt
 | `GroupOut.spend` | calculated | Σ PerfRow `spend`, `app/services/ads/reports/performance.py:335` | `round(Σ, 2)` INR | Lifetime@sync | additive | Never null; only ads with spend > 0 |
 
 ### InsightMetricsOut
-Route: `GET /api/v1/ads/studio/drafts/{draft_id}/insights` (`app/services/ads/studio/service.py:452-467`). A live read of `{campaign_id}/insights` with `fields=reach,impressions,frequency,clicks,ctr,cpc,cpm,spend,actions` (`app/services/ads/studio/meta.py:22,206-209`). Nothing is stored.
+Route: `GET /api/v1/ads/studio/drafts/{draft_id}/insights` (`insights()` in `app/services/ads/studio/service.py`). A live read of `{campaign_id}/insights` with `fields=date_start,date_stop,reach,impressions,frequency,clicks,ctr,cpc,cpm,spend,actions` and **`date_preset=maximum`** (lifetime totals, M-27), parsed by `parse_insights()` in `app/services/ads/studio/meta.py`. Nothing is stored. The response states the window (`metricsWindow: "maximum"`), when it was read (`capturedAt`) and `metricsStatus`: `ok`, or `unavailable` when Meta returned no row (M-19: then `metrics` is null and no advice is given; zeros are never invented).
 
 | Field | Status | Source | Calculation | Period | Aggregation | Null means |
 |---|---|---|---|---|---|---|
-| `InsightMetricsOut.clicks` | actual | Insights `clicks`, `app/services/ads/studio/meta.py:231` | `int(float(clicks))` | No `date_preset`/`time_range` is sent (`meta.py:207`), so Meta's API default window applies; the code does not set it | additive; not aggregated | 0 when absent or when Meta returned no row (`meta.py:214-215`) |
-| `InsightMetricsOut.cpc` | actual | Insights `cpc`, `app/services/ads/studio/meta.py:232` | as reported (not rounded) | Meta default window (unset) | non-additive | 0 when absent (for example no clicks), not null |
-| `InsightMetricsOut.cpm` | actual | Insights `cpm`, `app/services/ads/studio/meta.py:232` | as reported | Meta default window (unset) | non-additive | 0 when absent |
-| `InsightMetricsOut.ctr` | actual | Insights `ctr` (%), `app/services/ads/studio/meta.py:232` | as reported | Meta default window (unset) | non-additive | 0 when absent |
-| `InsightMetricsOut.frequency` | actual | Insights `frequency`, `app/services/ads/studio/meta.py:231` | as reported; compared with 4 for fatigue advice (`optimizer.py:31`) | Meta default window (unset) | non-additive | 0.0 when absent / no row |
-| `InsightMetricsOut.impressions` | actual | Insights `impressions`, `app/services/ads/studio/meta.py:231` | `int(float(impressions))` | Meta default window (unset) | additive | 0 when absent / no row |
-| `InsightMetricsOut.leads` | calculated | Insights `actions` types `lead` + `onsite_conversion.lead_grouped`, `app/services/ads/studio/meta.py:23,216-222` | **sum** of both action values (all_ads.py takes the max) | Meta default window (unset) | additive in principle, but double-counted here | 0 when there is no lead action / no row |
-| `InsightMetricsOut.reach` | actual | Insights `reach`, `app/services/ads/studio/meta.py:231` | `int(float(reach))` | Meta default window (unset) | non-additive | 0 when absent / no row |
-| `InsightMetricsOut.spend` | actual | Insights `spend`, `app/services/ads/studio/meta.py:224-230` | `float(spend)`, not rounded | Meta default window (unset); compared with `max_daily_spend` by `optimizer.py:20` | additive | 0.0 when absent / no row |
+| `InsightMetricsOut.clicks` | actual | Insights `clicks` | `int(float(clicks))` | Lifetime (`date_preset=maximum`) | additive; not aggregated | 0 when the row has no value; the whole object is null when Meta returned no row |
+| `InsightMetricsOut.cpc` | actual | Insights `cpc` | as reported (not rounded) | Lifetime | non-additive | 0 when absent (for example no clicks) |
+| `InsightMetricsOut.cpm` | actual | Insights `cpm` | as reported | Lifetime | non-additive | 0 when absent |
+| `InsightMetricsOut.ctr` | actual | Insights `ctr` (%) | as reported | Lifetime | non-additive | 0 when absent |
+| `InsightMetricsOut.frequency` | actual | Insights `frequency` | as reported; compared with 4 for fatigue advice (`optimizer.py`) | Lifetime | non-additive | 0.0 when absent |
+| `InsightMetricsOut.impressions` | actual | Insights `impressions` | `int(float(impressions))` | Lifetime | additive | 0 when absent |
+| `InsightMetricsOut.leads` | calculated | Insights `actions` types `lead` and `onsite_conversion.lead_grouped`, `lead_count()` in `app/services/ads/lead_actions.py` | the **larger** of the two values, never their sum (Meta reports one lead under both types; M-17). The ads sync (`all_ads.py`) uses the same function, so Studio and reports agree | Lifetime | additive | 0 when there is no lead action |
+| `InsightMetricsOut.reach` | actual | Insights `reach` | `int(float(reach))` | Lifetime | non-additive | 0 when absent |
+| `InsightMetricsOut.spend` | actual | Insights `spend` | `float(spend)`, not rounded | Lifetime. **Not** compared with the daily limit (see `DailyBudgetCheckOut`) | additive | 0.0 when absent |
+
+### DailyBudgetCheckOut
+`dailyCheck` in the same response (M-27). The optimizer compares **today's** spend, never the lifetime total, with the draft's `max_daily_spend` (`_today_spend()` in `app/services/ads/studio/service.py`). `status` is `within` / `over`, `not_set` (no cap) or `unavailable` (today's spend unknown; `reason` says why: no row for today, a row for another day, time zone unreadable). When unavailable the advice is `budget_unavailable` and no budget increase is suggested. `window` is always `today`; `date` and `timezone` name the local day checked.
+
+| Field | Status | Source | Calculation | Period | Aggregation | Null means |
+|---|---|---|---|---|---|---|
+| `DailyBudgetCheckOut.spend` | actual | Insights `spend` with `date_preset=today` | `float(spend)`; accepted only when the row's `date_start` and `date_stop` equal today's date in the ad account's time zone | today in the ad account's time zone (`GET /act_X?fields=timezone_name`) | additive | null when the check is unavailable |
 
 ### OverviewOut
 Route: `GET /api/v1/ads/overview` (`app/services/ads/reports/overview.py:37-63`).
@@ -945,9 +952,9 @@ remaining sample-only screens (Audience, reports, insights; P2-16); **Ads sync u
 | M-14 | Medium | Facebook Page, Content (shows each value's `capturedAt`), Dashboard | Show "as of" on every stored value; widen or schedule the refresh window; mark values older than the refresh policy as stale | Unit 11 (display) · sync tuning with P1-15 · **Unit 11: dashboard display fixed** (`capturedAt` + `stale`); refresh tuning open (P1-15) |
 | M-15 | Low | Account overview (sample only) | Retire with the sample screen | Unit 12 |
 | M-16 | High | Ads dashboard, Ads reports overview | Ask Meta for account-level reach for the period (no summing across campaigns); otherwise show reach per campaign only | Ads sync unit |
-| M-17 | High | Ad Studio (draft performance) | Count one lead action type (the same rule as the sync: the larger of the two, not their sum), with a test | Ad Studio unit |
+| M-17 | High | Ad Studio (draft performance) | Count one lead action type (the same rule as the sync: the larger of the two, not their sum), with a test | Ad Studio unit · **Wave 0: fixed** (`lead_actions.lead_count()` shared by Studio and the sync; parity test) |
 | M-18 | High | Ads dashboard, Ads reports | Missing or failed insights → `unavailable` with the failure reason; CTR null when impressions are missing | Ads sync unit · Unit 11 (prerequisite): the sync now records `insights_status`; the dashboard excludes failed ads; Ads screens open |
-| M-19 | High | Ad Studio | No insight row from Meta → `unavailable`, not zeros | Ad Studio unit |
+| M-19 | High | Ad Studio | No insight row from Meta → `unavailable`, not zeros | Ad Studio unit · **Wave 0: fixed** (`metricsStatus: unavailable`, metrics null, no advice) |
 | M-20 | Medium | Ads dashboard (ad list) | Label rows as campaign-level, or fetch ad-level insights | Ads sync unit |
 | M-21 | Medium | Ads reports (quality rate) | Use the same source for numerator and denominator; never show above 100% | Ads sync unit |
 | M-22 | Medium | Ads dashboard platform split, Ads reports | Compute ratios only within one source; show cross-source totals as separate numbers | Ads sync unit |
@@ -955,7 +962,7 @@ remaining sample-only screens (Audience, reports, insights; P2-16); **Ads sync u
 | M-24 | Medium | Ads reports, Ads dashboard | Two named metrics: CTR (all clicks) and link CTR; one definition per column | Ads sync unit |
 | M-25 | Medium | Ads reports | Two named metrics: CPC (all clicks, Meta's `cpc`) and cost per link click | Ads sync unit |
 | M-26 | Low | Ads reports (pincode table) | Keep the `est` prefix and show an "Estimate" label in the UI | Ads sync unit |
-| M-27 | High | Ad Studio (budget guardrail) | Request insights for the same window as the cap (today, in the ad account's timezone) before comparing; test that a lifetime total can never pass a daily check | Ad Studio unit (first item; spending safety) |
+| M-27 | High | Ad Studio (budget guardrail) | Request insights for the same window as the cap (today, in the ad account's timezone) before comparing; test that a lifetime total can never pass a daily check | Ad Studio unit (first item; spending safety) · **Wave 0: fixed** (`date_preset=today`, row dates checked against the account's local day; unknown → `budget_unavailable`; totals labelled lifetime) |
 | M-28 | Medium | Ads dashboard platform split | Add an "Other placements" bucket so the split adds up to the account total | Ads sync unit |
 | M-29 | Medium | Ads dashboard totals | Exclude ads Meta no longer returns from current totals, or mark them "not returned since <date>" | Ads sync unit |
 

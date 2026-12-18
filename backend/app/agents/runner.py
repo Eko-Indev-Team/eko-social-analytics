@@ -353,7 +353,9 @@ def execute_action(db: Session, settings: Settings, action_id: str, *, member_id
     db.refresh(action)
     agent = get_agent(action.agent_key)
     payload = action.final_payload if action.final_payload is not None else action.payload
-    ctx = tool_context(db, settings, action, member_id=member_id, now=now)
+    # B4: a worker or scheduler run acts for the member who approved the action, so the send-time checks (still active,
+    # still in the workspace, still allowed to change ads) apply to that person; nobody approved → no member.
+    ctx = tool_context(db, settings, action, member_id=member_id or action.decided_by, now=now)
     try:
         from .compliance_rules import compliance_gate  # compliance_guard: a block finding stops the action here
         tool = get_tool(action.kind) if has_tool(action.kind) else None

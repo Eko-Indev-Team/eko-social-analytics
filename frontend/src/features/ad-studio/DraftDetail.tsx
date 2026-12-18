@@ -17,7 +17,7 @@ import { useT } from '@/i18n/I18nContext';
 import { formatDate } from '@/lib/format';
 import { adStudioService, newIdempotencyKey } from '@/services/adStudio';
 import type { Draft, StudioOptions } from '@/types/adStudio';
-import { ComplianceCard, DeliveryControls, OperationPanel, SpendingLimitCard } from './MetaControls';
+import { ComplianceCard, DeliveryControls, ExternalControlCard, OperationPanel, SpendingLimitCard } from './MetaControls';
 import { CopySourceBadge, DraftStatusBadges, inr } from './studioUi';
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
@@ -300,6 +300,17 @@ function InsightsCard({ draft }: { draft: Draft }) {
                   </div>
                 ))}
               </dl>
+              <p className="text-[0.75rem] text-text-tertiary">{t('Totals since the ad started')}</p>
+              {ins.dailyCheck && (ins.dailyCheck.status === 'within' || ins.dailyCheck.status === 'over') && (
+                <p className="text-body-sm text-text-secondary">
+                  {t("Today's spend ({date}, {timezone}): {spend} of {cap} daily limit", {
+                    date: ins.dailyCheck.date ?? '',
+                    timezone: ins.dailyCheck.timezone ?? '',
+                    spend: inr(ins.dailyCheck.spend),
+                    cap: inr(ins.guardrails.maxDailySpend),
+                  })}
+                </p>
+              )}
               {ins.advice.map((a, i) => (
                 <Notice key={i} tone={a.tone === 'good' ? 'info' : 'warning'}>
                   {a.text}
@@ -387,6 +398,7 @@ export function DraftDetail({ draft, options, onDeleted }: { draft: Draft; optio
           <PublishCard draft={draft} options={options} />
           <ComplianceCard draft={draft} options={options} />
           <SpendingLimitCard options={options} />
+          <ExternalControlCard options={options} />
           <InsightsCard draft={draft} />
         </div>
       </div>

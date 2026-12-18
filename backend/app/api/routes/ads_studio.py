@@ -25,6 +25,8 @@
     POST   /ads/studio/operations/{id}/resolve          ads:manage · an Owner/Admin records what Ads Manager shows
     GET    /ads/studio/spending-policy                  read   · D-11 workspace daily spending limit
     PUT    /ads/studio/spending-policy                  ads:manage · set / remove it (explicit confirmation)
+    GET    /ads/studio/external-control                 read   · B3 may NADIA change campaigns made in Ads Manager
+    PUT    /ads/studio/external-control                 Owner  · off / pause_only / full (audited, explicit confirmation)
 
 Every Meta-changing route accepts an ``Idempotency-Key`` header: the same key and request returns the recorded outcome
 without sending anything again; the same key with a different request is refused (422 ``idempotency_key_reused``).
@@ -45,7 +47,7 @@ from app.api.deps import DB, Ctx, commit, require
 from app.core.errors import ApiError, UnprocessableError
 from app.models import AdsStudioDraft
 from app.schemas import ads_studio as s
-from app.services.ads import controls, eligibility as ads_eligibility, operations as ads_operations
+from app.services.ads import controls, eligibility as ads_eligibility, operations as ads_operations, write_policy
 from app.services.ads.studio import adcopy, compatibility, images, leadform, rules, service, special_categories, targeting as tg
 from app.services.demo_policy import is_demo_workspace
 
@@ -463,10 +465,24 @@ def reconcile_operation(request: Request, db: DB, operation_id: OperationId):
 
 
 @router.post("/operations/{operation_id}/resolve", dependencies=[require("ads:manage")])
-def resolve_operation(db: DB, ctx: Ctx, operation_id: OperationId, body: s.ResolveOperationIn):
+def resolve_operation(request: Request, db: DB, ctx: Ctx, operation_id: OperationId, body: s.ResolveOperationIn):
     op = ads_operations.resolve_manually(db, operation_id, member_id=ctx.member_id, member_name=_member_name(db, ctx), outcome=body.outcome,
-                                         statement=body.statement, provider_ids=body.provider_ids)
+                                         statement=body.statement, provider_ids=body.provider_ids, settings=_settings(request),
+                                         transport=_meta_transport(request), external=body.external)
     return commit(db, ads_operations.operation_out(op))
+
+
+# ------------------------------------------------------------------------------------------------ external campaigns (B3)
+@router.get("/external-control")
+def get_external_control(db: DB, ctx: Ctx):
+    return {"externalAdsControl": write_policy.external_control(db, ctx.workspace_id), "canChange": ctx.role == "Owner"}
+
+
+@router.put("/external-control", dependencies=[require("ads:manage")])
+def put_external_control(db: DB, ctx: Ctx, body: s.ExternalAdsControlIn):
+    value = write_policy.set_external_control(db, workspace_id=ctx.workspace_id, member_id=ctx.member_id, role=ctx.role,
+                                              value=body.external_ads_control)
+    return commit(db, {"externalAdsControl": value, "canChange": True})
 
 
 # ------------------------------------------------------------------------------------------------ spending policy (D-11)

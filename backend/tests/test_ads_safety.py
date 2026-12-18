@@ -20,7 +20,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.tenancy import bind_workspace
-from app.models import ActivityEvent, AdsOperation, AdsStudioDraft, Campaign, Notification
+from app.models import ActivityEvent, AdsOperation, AdsStudioDraft, Campaign, Notification, Workspace
 from app.services.ads import controls, operations
 from app.services.ads.studio import compatibility, rules as studio_rules, special_categories
 from app.services.ads.studio.meta import MetaConfig, MetaStudioClient, ReadOnlyViolation
@@ -211,7 +211,7 @@ def test_credential_rotation_between_recording_and_sending_sends_nothing(studio,
     with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
         s.add(FacebookBusinessConnection(workspace_id=DEV_WORKSPACE, business_id="80012", token_ciphertext=encrypted, token_key_version=version,
                                          token_type="system_user", status="connected", scopes=["ads_management", "ads_read"],
-                                         granular_scopes={}, pages=[], ad_accounts=[], forms=[], page_id="1010", ad_account_id="42"))
+                                         granular_scopes={}, pages=[], ad_accounts=[{"id": "42", "tasks": ["ADVERTISE"]}], forms=[], page_id="1010", ad_account_id="42"))
         s.commit()
 
     real_begin = operations.begin
@@ -726,7 +726,7 @@ def test_migration_carries_unit4_evidence_and_refuses_rollback_over_open_operati
         with pytest.raises(Exception, match="Refusing to downgrade below b5d2f8a4c6e1.*aop_u4"):
             command.downgrade(cfg, "a7c3e9d1f5b2")
         with engine.connect() as c:
-            assert c.execute(text("SELECT version_num FROM alembic_version")).scalar() == "d7f9b3e5a2c8"
+            assert c.execute(text("SELECT version_num FROM alembic_version")).scalar() == "e8a1c4f7b2d9"
             assert c.execute(text("SELECT count(*) FROM ads_operations WHERE draft_id IN (:a, :b)"), {"a": unresolved, "b": resolved}).scalar() == 2
 
         # 2. Resolved (as the Owner/Admin workflow records it) → the downgrade runs and holds the journal.
@@ -752,7 +752,7 @@ def test_migration_carries_unit4_evidence_and_refuses_rollback_over_open_operati
             c.execute(text("DELETE FROM ads_studio_drafts WHERE id IN (:a, :b)"), {"a": unresolved, "b": resolved})
     command.check(cfg)
     with engine.connect() as c:
-        assert c.execute(text("SELECT version_num FROM alembic_version")).scalar() == "d7f9b3e5a2c8"
+        assert c.execute(text("SELECT version_num FROM alembic_version")).scalar() == "e8a1c4f7b2d9"
 
 
 # ======================================================================================= safety review (A, B, C)
@@ -952,3 +952,116 @@ def test_a_partial_activation_keeps_its_budget_exposure(studio, reference, live_
         from app.services.ads import eligibility as elig
 
         assert elig.configured_exposure(s) == 400.0
+
+
+# ======================================================================================= Wave 0 B1: verified manual ids
+class Verifying(Scripted):
+    """Scripted plus objects Meta returns for ``GET /{id}`` (the read-back that verifies manually entered ids)."""
+
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.objects: dict[str, dict] = {}
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        path = _path(request)
+        if request.method == "GET" and path in self.objects:
+            self.requests.append(("GET", path, None, request))
+            return httpx.Response(200, json=self.objects[path])
+        return super().handle(request)
+
+
+def test_manual_publish_ids_are_verified_for_account_hierarchy_and_provenance(studio, reference, live_dev_workspace, connection):
+    meta = Verifying(timeout={("POST", "act_42/ads")})
+    admin = studio("usr-rahul", meta=meta, **LIVE)
+    d = ready(admin)
+    out = admin.post(api(f"/ads/studio/drafts/{d['id']}/publish")).json()
+    op_id = out["operation"]["id"]
+    with bound(connection) as s:
+        ref = s.get(AdsOperation, op_id).provider_ref
+    assert ref
+    tag = f"[{ref}]"
+    meta.objects = {
+        "id_campaigns": {"id": "id_campaigns", "name": f"C {tag}", "account_id": "42"},
+        "id_adsets": {"id": "id_adsets", "name": f"S {tag}", "account_id": "42", "campaign_id": "id_campaigns"},
+        "id_adcreatives": {"id": "id_adcreatives", "name": f"K {tag}", "account_id": "42"},
+    }
+    ad = {"id": "777000111", "name": f"A {tag}", "account_id": "42", "campaign_id": "id_campaigns", "adset_id": "id_adsets",
+          "creative": {"id": "id_adcreatives"}}
+    path = api(f"/ads/studio/operations/{op_id}/resolve")
+    body = {"outcome": "created_paused", "statement": "Checked in Ads Manager (synthetic).", "providerIds": {"ad_id": "777000111"},
+            "confirm": True}
+    sent_before = len(posts(meta))
+
+    def refused(obj: dict, reason: str, **extra) -> None:
+        meta.objects["777000111"] = obj
+        r = admin.post(path, json={**body, **extra})
+        assert r.status_code == 422 and r.json()["error"]["code"] == "provider_ids_rejected", r.text
+        assert r.json()["error"]["details"]["reason"] == reason
+        assert op_rows(connection, d["id"])[-1].state == "unknown"  # nothing recorded
+
+    refused({**ad, "account_id": "999"}, "account_mismatch")
+    refused({**ad, "adset_id": "other"}, "hierarchy")
+    refused({**ad, "campaign_id": "other"}, "hierarchy")
+    refused({**ad, "creative": {"id": "other"}}, "hierarchy")
+    refused({**ad, "name": "An ad someone made by hand"}, "provenance")
+    assert len(posts(meta)) == sent_before  # verification only reads
+
+    meta.objects["777000111"] = ad
+    r = admin.post(path, json=body)
+    assert r.status_code == 200, r.text
+    assert r.json()["resolution"]["verified"]["provenance"] == "tagged" and r.json()["resolution"]["external"] is False
+    with bound(connection) as s:
+        assert not (s.get(AdsStudioDraft, d["id"]).result or {}).get("external_objects")
+
+
+def test_untagged_manual_ids_can_be_recorded_only_as_external(studio, reference, live_dev_workspace, connection):
+    meta = Verifying(timeout={("POST", "act_42/ads")})
+    admin = studio("usr-rahul", meta=meta, **LIVE)
+    d = ready(admin)
+    op_id = admin.post(api(f"/ads/studio/drafts/{d['id']}/publish")).json()["operation"]["id"]
+    meta.objects = {
+        "id_campaigns": {"id": "id_campaigns", "name": "Made in Ads Manager", "account_id": "42"},
+        "id_adsets": {"id": "id_adsets", "name": "S", "account_id": "42", "campaign_id": "id_campaigns"},
+        "id_adcreatives": {"id": "id_adcreatives", "name": "K", "account_id": "42"},
+        "777000222": {"id": "777000222", "name": "Made by hand", "account_id": "42", "campaign_id": "id_campaigns",
+                      "adset_id": "id_adsets", "creative": {"id": "id_adcreatives"}},
+    }
+    r = admin.post(api(f"/ads/studio/operations/{op_id}/resolve"), json={
+        "outcome": "created_paused", "statement": "Checked in Ads Manager (synthetic).", "providerIds": {"ad_id": "777000222"},
+        "external": True, "confirm": True})
+    assert r.status_code == 200, r.text
+    assert r.json()["resolution"]["verified"]["provenance"] == "external" and r.json()["resolution"]["external"] is True
+    with bound(connection) as s:
+        assert s.get(AdsStudioDraft, d["id"]).result["external_objects"] is True
+    # From now on the draft's objects follow the Owner's external setting (default off): activating is refused, nothing sent.
+    set_limit(admin, 1000)
+    before = len(posts(meta))
+    r = admin.post(api(f"/ads/studio/drafts/{d['id']}/activate"), json={"confirmDailyBudget": 400})
+    assert r.status_code == 409 and r.json()["error"]["code"] == "ad_write_refused", r.text
+    assert r.json()["error"]["details"]["reason"] == "external_not_allowed"
+    assert len(posts(meta)) == before
+
+
+def test_only_the_owner_changes_the_external_setting_and_it_is_audited(studio, reference, live_dev_workspace, connection):
+    owner, admin, editor = studio("usr-mansi", **LIVE), studio("usr-rahul", **LIVE), studio("usr-ananya", **LIVE)
+    url = api("/ads/studio/external-control")
+    assert owner.get(url).json() == {"externalAdsControl": "off", "canChange": True}
+    assert admin.get(url).json() == {"externalAdsControl": "off", "canChange": False}
+    assert admin.put(url, json={"externalAdsControl": "full", "confirm": True}).status_code == 403
+    assert editor.put(url, json={"externalAdsControl": "full", "confirm": True}).status_code == 403
+    assert owner.put(url, json={"externalAdsControl": "full"}).status_code == 422  # no confirm
+    assert owner.put(url, json={"externalAdsControl": "everything", "confirm": True}).status_code == 422
+    r = owner.put(url, json={"externalAdsControl": "pause_only", "confirm": True})
+    assert r.status_code == 200 and r.json()["externalAdsControl"] == "pause_only", r.text
+    with bound(connection) as s:
+        assert s.get(Workspace, DEV_WORKSPACE).external_ads_control == "pause_only"
+        assert s.scalar(select(func.count()).select_from(ActivityEvent).where(ActivityEvent.title.ilike("%external%"))) >= 1
+
+
+def test_the_database_refuses_an_unknown_external_setting(connection):
+    from sqlalchemy.exc import IntegrityError
+
+    with bound(connection) as s:
+        s.get(Workspace, DEV_WORKSPACE).external_ads_control = "sometimes"
+        with pytest.raises(IntegrityError):
+            s.flush()

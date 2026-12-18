@@ -421,7 +421,7 @@ def add_draft_variant_undo(ctx: AgentContext, payload: dict[str, Any], undo: dic
 # ---------------------------------------------------------------------------------------- register
 register(Tool(
     name="pause_ad", provider_mutation=True, risk="medium", permission="ads:manage", requires_approval=True,
-    description="Pause one Meta ad this workspace owns (workspace credential, journalled). Undo resumes it (with spending checks).",
+    description="Pause one Meta ad this workspace owns (workspace credential, journalled). An external ad (created in Ads Manager) needs the Owner setting that allows changing external campaigns. Undo resumes only an ad NADIA published (with spending checks).",
     run=pause_ad_run, dry_run=lambda ctx, p: {**_meta_dry_run(ctx, f"POST /{_ad_id(p)} status=PAUSED", _ad_id(p))}, undo=_undo_status,
     manages_transaction=True,
 ))

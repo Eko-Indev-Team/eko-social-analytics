@@ -92,6 +92,21 @@ describe('ads inbox summaries', () => {
     expect(within(box).getByText(/₹612\.5/)).toBeInTheDocument();
   });
 
+  it('an external ad (made in Ads Manager) is labelled and its undo never resumes it (Wave 0 B2)', async () => {
+    const action = find('aga_demo_pause');
+    const Summary = ACTION_SUMMARIES[action.kind];
+    renderEl(<Summary action={action} payload={{ ...action.payload, external: true }} />);
+    const box = await screen.findByTestId('summary-pause_ad-aga_demo_pause');
+    expect(within(box).getByText('External campaign created in Ads Manager')).toBeInTheDocument();
+    expect(within(box).getByText('NADIA does not resume external ads: resume it in Ads Manager if needed.')).toBeInTheDocument();
+  });
+
+  it('a NADIA ad carries no external label', async () => {
+    show('aga_demo_pause');
+    const box = await screen.findByTestId('summary-pause_ad-aga_demo_pause');
+    expect(within(box).queryByText('External campaign created in Ads Manager')).not.toBeInTheDocument();
+  });
+
   it('a done draft links to the draft', async () => {
     show('aga_demo_plan_done');
     const link = await screen.findByRole('link', { name: /Open the draft/ });

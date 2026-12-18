@@ -43,7 +43,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.errors import ConflictError, NotFoundError, UnprocessableError
+from app.core.errors import ApiError, ConflictError, NotFoundError, UnprocessableError
 from app.core.request_context import current_audit_context
 from app.models import AdsOperation, AdsStudioDraft
 from app.models.ads import ADS_OPERATION_OPEN_STATES, ADS_OPERATION_UNRESOLVED_STATES
@@ -561,8 +561,14 @@ MANUAL_OUTCOMES = {
 
 
 def resolve_manually(db: Session, op_id: str, *, member_id: str, member_name: str, outcome: str, statement: str,
-                     provider_ids: dict[str, str] | None, now: datetime | None = None) -> AdsOperation:
-    """An Owner/Admin records what they verified in Meta Ads Manager. Human evidence, never shown as Meta's."""
+                     provider_ids: dict[str, str] | None, now: datetime | None = None, settings=None, transport=None,
+                     external: bool = False) -> AdsOperation:
+    """An Owner/Admin records what they verified in Meta Ads Manager. Human evidence, never shown as Meta's.
+
+    B1: Meta ids a person enters are verified with Meta (read-only) before they are accepted: each object is in the
+    operation's ad account, the ad / ad set / campaign hierarchy holds, and each new object carries this operation's
+    ``[ref]`` name tag, unless the person marks the objects *external* (then every later change to them follows the
+    workspace's external-campaign setting, B3). Any mismatch refuses the resolution; the evidence is stored."""
     from app.services.audit import record_user_change
 
     from . import controls
@@ -585,6 +591,9 @@ def resolve_manually(db: Session, op_id: str, *, member_id: str, member_name: st
     if op.operation == "publish" and outcome == "created_paused" and not all(ids.get(k) or (op.provider_ids or {}).get(k)
                                                                            for k in ("campaign_id", "ad_set_id", "ad_id")):
         raise UnprocessableError("Enter the campaign, ad set and ad ids you found in Ads Manager.", details={"field": "providerIds"})
+    verification = None
+    if ids:
+        verification = verify_provider_ids(db, settings, op, ids, external=external, transport=transport)
     draft = db.get(AdsStudioDraft, op.draft_id, with_for_update=True) if op.draft_id else None
     op.state = "manually_resolved"
     op.resolved_by_member_id = member_id
@@ -594,9 +603,13 @@ def resolve_manually(db: Session, op_id: str, *, member_id: str, member_name: st
                      "at": now_iso(now), "provider_ids": ids, "basis": "Meta Ads Manager, checked by a person"}
     if ids:
         op.provider_ids = {**(op.provider_ids or {}), **ids}
+        op.resolution = {**op.resolution, "verified": verification, "external": bool(external)}
+        add_evidence(op, "meta_read", "ids_verified", verification, now=now)
     add_evidence(op, "person", outcome, {"member_id": member_id}, now=now)
     if draft is not None:
         controls.apply_manual_resolution(db, draft, op, outcome)
+        if ids and external:
+            draft.result = {**(draft.result or {}), "external_objects": True}  # B3 governs every later change
     record_user_change(
         db, category="campaigns", kind="Ad Updated", icon="campaign", title="Advertising operation resolved by a person",
         summary=f"{member_name} recorded the outcome of {op.operation} ({op.id}) as '{outcome}' after checking Meta Ads Manager.",
@@ -606,6 +619,59 @@ def resolve_manually(db: Session, op_id: str, *, member_id: str, member_name: st
         narrative_suffix="Recorded by a person; not a confirmation from Meta.")
     db.flush()
     return op
+
+
+ID_FIELDS = {"campaign_id": "id,name,account_id", "ad_set_id": "id,name,account_id,campaign_id",
+             "creative_id": "id,name,account_id", "ad_id": "id,name,account_id,campaign_id,adset_id,creative{id}"}
+
+
+class ProviderIdsRejected(UnprocessableError):
+    code = "provider_ids_rejected"
+
+
+def verify_provider_ids(db: Session, settings, op: AdsOperation, ids: dict[str, str], *, external: bool, transport=None) -> dict:
+    """B1: read each object (GET only, read-only client) and check account, hierarchy and provenance. Returns evidence."""
+    from . import controls
+    from .studio.meta import MetaPublishError
+
+    def refuse(message: str, **details) -> None:
+        raise ProviderIdsRejected(message + " Nothing was recorded.", details={"field": "providerIds", **details})
+
+    if settings is None:
+        refuse("NADIA cannot verify these ids with Meta here.", reason="unverifiable")
+    draft = db.get(AdsStudioDraft, op.draft_id) if op.draft_id else None
+    merged = {**{k: str(v) for k, v in (op.provider_ids or {}).items() if k in ID_FIELDS and v}, **ids}
+    objects: dict[str, dict] = {}
+    try:
+        with controls.read_client_for_operation(db, settings, op, draft, transport=transport) as client:
+            account = (op.ad_account_id or client.cfg.account_id or "").removeprefix("act_")
+            for key, value in merged.items():
+                objects[key] = client.read_object(value, ID_FIELDS[key])
+    except MetaPublishError as exc:
+        refuse(f"NADIA could not read these ids from Meta ({exc.safe_message}).", reason="unreadable")
+    except ApiError as exc:
+        refuse(f"NADIA could not verify these ids with Meta: {exc.message}", reason="unverifiable")
+    for key, obj in objects.items():
+        if str(obj.get("id") or "") != merged[key]:
+            refuse(f"Meta did not return the object {merged[key]} ({key}).", reason="not_found", key=key)
+        if not account or str(obj.get("account_id") or "").removeprefix("act_") != account:
+            refuse(f"The object {merged[key]} ({key}) is not in this operation's ad account.", reason="account_mismatch", key=key)
+    ad, ad_set = objects.get("ad_id"), objects.get("ad_set_id")
+    if ad is not None and merged.get("ad_set_id") and str(ad.get("adset_id") or "") != merged["ad_set_id"]:
+        refuse("The ad does not belong to the given ad set.", reason="hierarchy", key="ad_id")
+    if ad is not None and merged.get("campaign_id") and str(ad.get("campaign_id") or "") != merged["campaign_id"]:
+        refuse("The ad does not belong to the given campaign.", reason="hierarchy", key="ad_id")
+    if ad is not None and merged.get("creative_id") and str((ad.get("creative") or {}).get("id") or "") != merged["creative_id"]:
+        refuse("The ad does not use the given creative.", reason="hierarchy", key="ad_id")
+    if ad_set is not None and merged.get("campaign_id") and str(ad_set.get("campaign_id") or "") != merged["campaign_id"]:
+        refuse("The ad set does not belong to the given campaign.", reason="hierarchy", key="ad_set_id")
+    tag = f"[{op.provider_ref}]" if op.provider_ref else None
+    untagged = [k for k in ids if not (tag and tag in str(objects[k].get("name") or ""))]
+    if untagged and not external:
+        refuse("These objects do not carry this operation's reference in their names, so NADIA cannot tell they are the ones it "
+               "created. If they were created in Ads Manager, mark them as external.", reason="provenance", keys=untagged)
+    return {"account_id": account, "objects": {k: {"id": merged[k], "name": str(objects[k].get("name") or "")[:200]} for k in objects},
+            "provenance": "external" if untagged else "tagged", "ref": op.provider_ref}
 
 
 # ------------------------------------------------------------------------------------------------ output
@@ -631,7 +697,7 @@ def operation_out(op: AdsOperation, names: dict[str, str] | None = None) -> dict
 
 
 SAFE_REQUEST_KEYS = ("status", "previous_status", "daily_budget", "previous_daily_budget", "name", "previous_name", "objects",
-                     "object_id", "pending_step", "source", "platform", "via")
+                     "object_id", "pending_step", "source", "platform", "via", "target")
 
 
 def _safe_request(request: dict[str, Any]) -> dict[str, Any]:
