@@ -200,6 +200,8 @@ export interface Draft extends DraftSummary {
   canResolve?: boolean;
   /** The demonstration workspace: nothing is ever sent to Meta from it. */
   workspaceDemo?: boolean;
+  /** P1-24: the ad account this draft publishes to; null = the workspace default. */
+  adAccountId?: string | null;
 }
 
 /** Operation states (journal). `unknown` / `reconciliation_required`: Meta did not confirm; never resent. */
@@ -367,6 +369,8 @@ export interface StudioOptions {
   specialAdCategoryRules?: SpecialCategoryRules;
   spendingPolicy?: SpendingPolicy;
   workspaceDemo?: boolean;
+  /** P1-24: the workspace's selected ad accounts (default first); a draft may name one. */
+  adAccounts?: { id: string; name: string; environment: 'production' | 'sandbox' | 'unlabelled'; isDefault: boolean }[];
   angles: StudioOptionItem[];
   ctas: { text: string; metaType: string }[];
   bannedPhrases: string[];
@@ -469,6 +473,8 @@ export interface DraftCreateInput {
   campaignId?: string | null;
   /** Required when `brief.destination` is `lead_form`. */
   leadForm?: LeadFormSpec | null;
+  /** P1-24: one of the workspace's selected ad accounts; omitted = the default account. */
+  adAccountId?: string | null;
 }
 
 export interface SpecialCategoryRules {

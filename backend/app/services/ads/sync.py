@@ -104,8 +104,9 @@ def resolve_workspace_id(db: Session, settings: Settings) -> str:
     return ids[0]
 
 
-def credentials(db: Session, settings: Settings, workspace_id: str, *, lock: bool = False, publish: bool = False) -> Settings:
-    scoped = business.ads_settings(db, settings, workspace_id, lock=lock, publish=publish)
+def credentials(db: Session, settings: Settings, workspace_id: str, *, lock: bool = False, publish: bool = False,
+                ad_account_id: str | None = None) -> Settings:
+    scoped = business.ads_settings(db, settings, workspace_id, lock=lock, publish=publish, ad_account_id=ad_account_id)
     if scoped is not None:
         return scoped
     if owns_ads(db, settings, workspace_id):

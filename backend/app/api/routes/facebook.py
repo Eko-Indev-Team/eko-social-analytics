@@ -187,6 +187,29 @@ def select_business_assets(request: Request, db: DB, ctx: Ctx, body: s.FacebookB
     return commit(db, q.business_out(business.connection(db, ctx.workspace_id)))
 
 
+AdAccountId = Annotated[str, Path(pattern=r"^[0-9]{1,32}$")]
+
+
+@router.put("/business/ad-accounts/{ad_account_id}", response_model=s.FacebookBusinessOut,
+            summary="Select one more ad account for the workspace, or relabel one (production / sandbox)")
+def select_business_ad_account(request: Request, db: DB, ctx: Ctx, ad_account_id: AdAccountId, body: s.SelectedAdAccountIn,
+                               _perm=require("accounts:manage")):
+    """P1-24. GET only at Meta (the account must still be listed); D-3: refused (409) when another workspace selected it."""
+    try:
+        with _Provider(request) as provider:
+            business.add_ad_account(db, request.app.state.settings, provider.client, ctx, ad_account_id, body.environment)
+    except FacebookError as exc:
+        raise business.BusinessAccessError(exc.safe_message) from None
+    return commit(db, q.business_out(business.connection(db, ctx.workspace_id)))
+
+
+@router.delete("/business/ad-accounts/{ad_account_id}", response_model=s.FacebookBusinessOut,
+               summary="Stop using an additional ad account (the default cannot be removed here)")
+def remove_business_ad_account(db: DB, ctx: Ctx, ad_account_id: AdAccountId, _perm=require("accounts:manage")):
+    business.remove_ad_account(db, ctx, ad_account_id)
+    return commit(db, q.business_out(business.connection(db, ctx.workspace_id)))
+
+
 @router.post("/business/validate", response_model=s.FacebookBusinessOut)
 def validate_business(request: Request, db: DB, ctx: Ctx, _perm=require("accounts:manage")):
     try:

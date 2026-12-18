@@ -3990,5 +3990,18 @@
   "The end time must be after the start time (and in the future).": "समाप्ती वेळ सुरुवातीनंतर (आणि भविष्यात) असावी.",
   "This will start the ad on Meta and spend up to {amount} per day until {end} or until you pause it.": "हे Meta वर जाहिरात सुरू करेल आणि {end} पर्यंत किंवा तुम्ही थांबवेपर्यंत दिवसाला {amount} पर्यंत खर्च करेल.",
   "This will start the ad on Meta. It can spend at most {total} in total (a lifetime budget, about {amount} per day), ending {end}.": "हे Meta वर जाहिरात सुरू करेल. ती एकूण जास्तीत जास्त {total} खर्च करू शकते (लाइफटाइम बजेट, दिवसाला सुमारे {amount}), {end} ला समाप्त.",
-  "Video feeds": "व्हिडिओ फीड"
+  "Video feeds": "व्हिडिओ फीड",
+  "Ad accounts": "जाहिरात खाती",
+  "Add ad account": "जाहिरात खाते जोडा",
+  "Add an ad account": "एक जाहिरात खाते जोडा",
+  "Default": "डीफॉल्ट",
+  "Label": "लेबल",
+  "Label as production": "प्रोडक्शन असे लेबल द्या",
+  "Label as sandbox": "सँडबॉक्स असे लेबल द्या",
+  "Production": "प्रोडक्शन",
+  "Reports read every account listed here. Each ad is published to one account, chosen when the ad is created. The label is yours: it does not change what NADIA may do.": "अहवाल येथे दिलेले प्रत्येक खाते वाचतात. प्रत्येक जाहिरात एकाच खात्यात प्रकाशित होते, जे जाहिरात तयार करताना निवडले जाते. लेबल तुमचे स्वतःचे आहे: त्यामुळे NADIA काय करू शकते हे बदलत नाही.",
+  "Sandbox": "सँडबॉक्स",
+  "Stop using": "वापर थांबवा",
+  "The ad is published to this account only. A Meta Pixel is used with the default account only.": "जाहिरात फक्त याच खात्यात प्रकाशित होते. Meta Pixel फक्त डीफॉल्ट खात्यासोबत वापरला जातो.",
+  "Unlabelled": "लेबल नाही"
 }

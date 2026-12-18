@@ -112,12 +112,14 @@ def check_credential(db: Session, workspace_id: str, *, credential_kind: str | N
     if not row.ad_account_id:
         raise AdWriteRefused("Select the workspace's ad account in Facebook settings before changing ads. Nothing was sent.",
                              details={"reason": "no_ad_account"})
-    if account and account != row.ad_account_id:
-        raise AdWriteRefused("This change would use an ad account other than the one selected for the workspace. Nothing was sent.",
+    # P1-24: any ad account an Admin selected for this workspace (and still granted); never another one.
+    if account and account not in business.ad_account_ids(db, row):
+        raise AdWriteRefused("This change would use an ad account that is not selected for the workspace. Nothing was sent.",
                              details={"reason": "ad_account_mismatch", "credential": credential_kind})
+    account = account or row.ad_account_id
     if credential_kind == "instagram":
         return  # the Instagram token's own ads_management grant is checked by the IG path; the business tasks describe another token
-    tasks = next((set(a.get("tasks") or []) for a in row.ad_accounts or [] if a.get("id") == row.ad_account_id), set())
+    tasks = next((set(a.get("tasks") or []) for a in row.ad_accounts or [] if a.get("id") == account), set())
     if not tasks:
         raise AdWriteRefused("NADIA cannot confirm the ADVERTISE task on the selected ad account (Meta sent no task list), so it "
                              "will not change ads. Nothing was sent.", details={"reason": "tasks_unknown"})
@@ -125,7 +127,7 @@ def check_credential(db: Session, workspace_id: str, *, credential_kind: str | N
         raise AdWriteRefused("The selected ad account does not grant the ADVERTISE task. Nothing was sent.",
                              details={"reason": "task_missing"})
     granular = row.granular_scopes or {}
-    if "ads_management" not in (row.scopes or []) or ("ads_management" in granular and row.ad_account_id not in granular["ads_management"]):
+    if "ads_management" not in (row.scopes or []) or ("ads_management" in granular and account not in granular["ads_management"]):
         raise AdWriteRefused("Meta did not grant ads_management for the selected ad account. Nothing was sent.",
                              details={"reason": "scope_missing"})
 

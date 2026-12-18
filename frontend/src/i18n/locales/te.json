@@ -3990,5 +3990,18 @@
   "The end time must be after the start time (and in the future).": "ముగింపు సమయం ప్రారంభం తర్వాత (భవిష్యత్తులో) ఉండాలి.",
   "This will start the ad on Meta and spend up to {amount} per day until {end} or until you pause it.": "ఇది Meta‌లో ప్రకటనను ప్రారంభించి {end} వరకు లేదా మీరు ఆపే వరకు రోజుకు {amount} వరకు ఖర్చు చేస్తుంది.",
   "This will start the ad on Meta. It can spend at most {total} in total (a lifetime budget, about {amount} per day), ending {end}.": "ఇది Meta‌లో ప్రకటనను ప్రారంభిస్తుంది. ఇది మొత్తం గరిష్టంగా {total} ఖర్చు చేయవచ్చు (లైఫ్‌టైమ్ బడ్జెట్, రోజుకు సుమారు {amount}), {end}న ముగుస్తుంది.",
-  "Video feeds": "వీడియో ఫీడ్‌లు"
+  "Video feeds": "వీడియో ఫీడ్‌లు",
+  "Ad accounts": "ప్రకటన ఖాతాలు",
+  "Add ad account": "ప్రకటన ఖాతాను జోడించు",
+  "Add an ad account": "ఒక ప్రకటన ఖాతాను జోడించండి",
+  "Default": "డిఫాల్ట్",
+  "Label": "లేబుల్",
+  "Label as production": "ప్రొడక్షన్‌గా లేబుల్ చేయి",
+  "Label as sandbox": "శాండ్‌బాక్స్‌గా లేబుల్ చేయి",
+  "Production": "ప్రొడక్షన్",
+  "Reports read every account listed here. Each ad is published to one account, chosen when the ad is created. The label is yours: it does not change what NADIA may do.": "నివేదికలు ఇక్కడ ఉన్న ప్రతి ఖాతాను చదువుతాయి. ప్రతి ప్రకటన ఒకే ఖాతాలో ప్రచురించబడుతుంది, దాన్ని ప్రకటన సృష్టించేటప్పుడు ఎంచుకుంటారు. లేబుల్ మీ సొంతం: NADIA ఏమి చేయగలదో అది మార్చదు.",
+  "Sandbox": "శాండ్‌బాక్స్",
+  "Stop using": "ఉపయోగించడం ఆపు",
+  "The ad is published to this account only. A Meta Pixel is used with the default account only.": "ప్రకటన ఈ ఖాతాలో మాత్రమే ప్రచురించబడుతుంది. Meta Pixel డిఫాల్ట్ ఖాతాతో మాత్రమే ఉపయోగించబడుతుంది.",
+  "Unlabelled": "లేబుల్ లేదు"
 }

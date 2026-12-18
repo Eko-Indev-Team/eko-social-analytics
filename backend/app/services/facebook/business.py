@@ -3,14 +3,14 @@
 from datetime import UTC, datetime
 
 from pydantic import SecretStr
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.core.errors import ConflictError
 from app.models.facebook import FacebookPage
-from app.models.facebook_business import FacebookBusinessConnection
+from app.models.facebook_business import FacebookBusinessAsset, FacebookBusinessConnection
 from app.services.common import utcnow
 from app.services.instagram.crypto import TokenCipher, TokenDecryptError
 
@@ -128,6 +128,10 @@ def onboard(db: Session, settings: Settings, client, cipher: TokenCipher, ctx, t
         if row.business_id == business_id:
             previous_selection = (row.page_id, row.ad_account_id, row.instagram_actor_id)
             previous_pixel = row.pixel_id
+        # P1-24: another business (or an account it no longer grants) keeps none of the selected ad accounts.
+        kept = {str(a["id"]) for a in accounts} if row.business_id == business_id else set()
+        db.execute(delete(FacebookBusinessAsset).where(FacebookBusinessAsset.workspace_id == workspace_id,
+                                                       FacebookBusinessAsset.asset_id.not_in(kept or {""})))
         drop_page_token(db, row)
     bump_generation(row)
     row.credential_attempt_at = attempt_at
@@ -208,6 +212,7 @@ def select_assets(db: Session, settings: Settings, client, ctx, page_id: str, ad
         row.instagram_actors, row.instagram_actor_id = [], None
     scopes = [s for s in row.scopes if s not in row.granular_scopes or page_id in row.granular_scopes[s]]
     forms = _assets(client.lead_forms(str(page["access_token"]), page_id)) if "leads_retrieval" in scopes else []
+    _replace_default_account(db, row, ad_account_id, member_id=ctx.member_id)
     row.page_id, row.ad_account_id, row.forms = page_id, ad_account_id, forms
     # ADS-OAUTH-3: a new Page selection starts a new discovery history (forms of the old Page are not carried over).
     row.forms_sync = {"refreshedAt": utcnow().isoformat(), "trigger": "select", "added": 0, "partial": False, "error": None} \
@@ -215,6 +220,87 @@ def select_assets(db: Session, settings: Settings, client, ctx, page_id: str, ad
     flush_assets(db)
     save_page(db, settings, TokenCipher.from_settings(settings), workspace_id=ctx.workspace_id,
               member_id=ctx.member_id, now=utcnow(), data=page, scopes=scopes)
+
+
+# ------------------------------------------------------------------------------------ P1-24: several ad accounts
+AD_ACCOUNT = "ad_account"
+ENVIRONMENTS = ("production", "sandbox")
+
+
+def _asset(db: Session, workspace_id: str, account: str) -> FacebookBusinessAsset | None:
+    return db.get(FacebookBusinessAsset, (workspace_id, AD_ACCOUNT, account))
+
+
+def _replace_default_account(db: Session, row: FacebookBusinessConnection, account: str | None, *, member_id: str | None) -> None:
+    """The default ad account is also a selected one: a new default replaces the previous one (as before P1-24)."""
+    if row.ad_account_id and row.ad_account_id != account:
+        stale = _asset(db, row.workspace_id, row.ad_account_id)
+        if stale is not None:
+            db.delete(stale)
+    if account and _asset(db, row.workspace_id, account) is None:
+        # D-3: the unique (asset_type, asset_id) constraint refuses an account another workspace selected (flush_assets).
+        db.add(FacebookBusinessAsset(workspace_id=row.workspace_id, asset_type=AD_ACCOUNT, asset_id=account,
+                                     environment="unlabelled", selected_by=member_id))
+
+
+def selected_ad_accounts(db: Session, row: FacebookBusinessConnection) -> list[FacebookBusinessAsset]:
+    """The workspace's selected ad accounts that the business connection still grants, the default first."""
+    granted = {str(a["id"]) for a in row.ad_accounts or []}
+    rows = db.scalars(select(FacebookBusinessAsset).where(FacebookBusinessAsset.workspace_id == row.workspace_id,
+                                                          FacebookBusinessAsset.asset_type == AD_ACCOUNT)).all()
+    return sorted((a for a in rows if a.asset_id in granted), key=lambda a: (a.asset_id != row.ad_account_id, a.asset_id))
+
+
+def ad_account_ids(db: Session, row: FacebookBusinessConnection) -> list[str]:
+    ids = [a.asset_id for a in selected_ad_accounts(db, row)]
+    if row.ad_account_id and row.ad_account_id not in ids:
+        ids.insert(0, row.ad_account_id)
+    return ids
+
+
+def resolve_ad_account(db: Session, row: FacebookBusinessConnection, requested: str | None) -> str:
+    """The account a read or write uses: the one asked for when it is selected for this workspace, else the default."""
+    account = (requested or "").removeprefix("act_") or row.ad_account_id
+    if not account:
+        raise BusinessAccessError("This Facebook connection is Page-only. Authorize and select an ad account to use Ads.")
+    if account not in ad_account_ids(db, row):
+        raise BusinessAccessError("This ad account is not selected for the workspace. An Admin selects it in Facebook settings.")
+    return account
+
+
+def add_ad_account(db: Session, settings: Settings, client, ctx, ad_account_id: str, environment: str) -> None:
+    """Select one more ad account (or relabel one). It must be granted by this business connection and still listed by
+    Meta (GET only); D-3: never an account another workspace selected (the unique constraint; the refusal names no workspace)."""
+    if environment not in ENVIRONMENTS:
+        raise BusinessAccessError("Label the ad account as production or sandbox.")
+    row = connection(db, ctx.workspace_id, lock=True)
+    if row is None or not row.page_id:
+        raise BusinessAccessError("Connect a Facebook business and select its Page first.")
+    if not row.ad_account_id:
+        raise BusinessAccessError("Select the default ad account first.")
+    existing = _asset(db, ctx.workspace_id, ad_account_id)
+    if existing is None:
+        if ad_account_id not in {str(a["id"]) for a in row.ad_accounts or []}:
+            raise BusinessAccessError("Select assets authorized by this Facebook business connection.")
+        token = credential(row, settings, ADS_SCOPE)
+        if ad_account_id not in {a["id"] for a in _assets(client.business_ad_accounts(token), accounts=True)}:
+            raise BusinessAccessError("Meta no longer grants access to one of the selected assets.")
+        existing = FacebookBusinessAsset(workspace_id=ctx.workspace_id, asset_type=AD_ACCOUNT, asset_id=ad_account_id)
+        db.add(existing)
+    existing.environment, existing.selected_by = environment, ctx.member_id
+    flush_assets(db)
+
+
+def remove_ad_account(db: Session, ctx, ad_account_id: str) -> None:
+    row = connection(db, ctx.workspace_id, lock=True)
+    if row is None:
+        raise BusinessAccessError("Connect a Facebook business first.")
+    if ad_account_id == row.ad_account_id:
+        raise BusinessAccessError("This is the workspace's default ad account. Choose another default before removing it.")
+    existing = _asset(db, ctx.workspace_id, ad_account_id)
+    if existing is not None:
+        db.delete(existing)
+        db.flush()
 
 
 def mark_expired(db: Session, row: FacebookBusinessConnection) -> None:
@@ -292,8 +378,12 @@ def disconnect_business(db: Session, workspace_id: str) -> None:
         # Preserve selected IDs so subsequent webhooks cannot fall back to the server token.
 
 
-def ads_settings(db: Session, settings: Settings, workspace_id: str, *, lock: bool = False, publish: bool = False) -> Settings | None:
-    """Return None only when the workspace has never configured OAuth business Ads."""
+def ads_settings(db: Session, settings: Settings, workspace_id: str, *, lock: bool = False, publish: bool = False,
+                 ad_account_id: str | None = None) -> Settings | None:
+    """Return None only when the workspace has never configured OAuth business Ads.
+
+    P1-24: ``ad_account_id`` names one of the workspace's selected ad accounts (default when None). A read without a
+    named account covers every selected account the credential may read (sync); a write always uses exactly one."""
     row = connection(db, workspace_id, lock=lock)
     if row is None:
         return None
@@ -301,22 +391,37 @@ def ads_settings(db: Session, settings: Settings, workspace_id: str, *, lock: bo
         raise BusinessAccessError("Select a Facebook Page and ad account before using Ads.")
     if not row.ad_account_id:
         raise BusinessAccessError("This Facebook connection is Page-only. Authorize and select an ad account to use Ads.")
-    tasks = next((set(a.get("tasks", [])) for a in row.ad_accounts if a["id"] == row.ad_account_id), set())
+    account = resolve_ad_account(db, row, ad_account_id)
     allowed_tasks = {"ADVERTISE", "MANAGE"} if publish else {"ANALYZE", "ADVERTISE", "MANAGE"}
-    if publish and not tasks:  # B8: no task list → the ADVERTISE task cannot be confirmed; reads stay allowed
-        raise BusinessAccessError("NADIA cannot confirm the ADVERTISE task on the selected ad account, so it will not change ads.")
-    if tasks and not tasks.intersection(allowed_tasks):
-        raise BusinessAccessError("The selected ad account does not grant the required task.")
     required = "ads_management" if publish else "ads_read"
-    if required in row.granular_scopes and row.ad_account_id not in row.granular_scopes[required]:
-        raise BusinessAccessError("Meta did not grant this permission for the selected ad account.")
+
+    def check(acct: str) -> None:
+        tasks = next((set(a.get("tasks", [])) for a in row.ad_accounts if a["id"] == acct), set())
+        if publish and not tasks:  # B8: no task list → the ADVERTISE task cannot be confirmed; reads stay allowed
+            raise BusinessAccessError("NADIA cannot confirm the ADVERTISE task on the selected ad account, so it will not change ads.")
+        if tasks and not tasks.intersection(allowed_tasks):
+            raise BusinessAccessError("The selected ad account does not grant the required task.")
+        if required in row.granular_scopes and acct not in row.granular_scopes[required]:
+            raise BusinessAccessError("Meta did not grant this permission for the selected ad account.")
+
+    check(account)
+    accounts = [account]
+    if not publish and ad_account_id is None:
+        for other in ad_account_ids(db, row):
+            try:
+                if other != account:
+                    check(other)
+                    accounts.append(other)
+            except BusinessAccessError:
+                continue  # an additional account the credential may not read is left out of the sync, never guessed
     token = credential(row, settings, required)
+    # ADS-OAUTH-2: only a Pixel selected for this workspace's default ad account (never the legacy META_ADS_PIXEL_ID);
+    # another account has no Pixel here, so website-conversion ads on it stay unavailable.
+    pixel = row.pixel_id if account == row.ad_account_id and row.pixel_id and row.pixel_id in {p.get("id") for p in row.pixels or []} else None
     return settings.model_copy(update={
         "meta_ads_access_token": SecretStr(token), "meta_ads_workspace_id": workspace_id,
-        "meta_ads_account_ids": [f"act_{row.ad_account_id}"], "meta_ads_publish_account_id": f"act_{row.ad_account_id}",
-        "meta_ads_page_id": row.page_id,
-        # ADS-OAUTH-2: only a Pixel selected for this workspace's ad account (never the legacy META_ADS_PIXEL_ID).
-        "meta_ads_pixel_id": row.pixel_id if row.pixel_id and row.pixel_id in {p.get("id") for p in row.pixels or []} else None,
+        "meta_ads_account_ids": [f"act_{a}" for a in accounts], "meta_ads_publish_account_id": f"act_{account}",
+        "meta_ads_page_id": row.page_id, "meta_ads_pixel_id": pixel,
     })
 
 

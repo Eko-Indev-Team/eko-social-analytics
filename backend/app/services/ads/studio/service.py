@@ -277,9 +277,19 @@ def delivery_settings(targeting_in: dict) -> dict:
     return out
 
 
+def chosen_ad_account(db: Session, workspace_id: str, requested: str | None) -> str | None:
+    """P1-24: the ad account a new draft uses. None = the workspace default (decided at publish, as before)."""
+    if not requested:
+        return None
+    row = business.connection(db, workspace_id)
+    if row is None:
+        raise UnprocessableError("Choosing an ad account needs the Facebook business connection.", details={"field": "adAccountId"})
+    return business.resolve_ad_account(db, row, requested)
+
+
 def create_draft(db: Session, settings: Settings, *, member_id: str, brief: dict, copy: dict, targeting_in: dict, destination: dict,
                  target_cpa: float | None, platform: str | None = None, campaign_id: str | None = None,
-                 lead_form: dict | None = None) -> AdsStudioDraft:
+                 lead_form: dict | None = None, ad_account_id: str | None = None) -> AdsStudioDraft:
     campaign: Campaign | None = None
     if campaign_id:
         campaign = db.get(Campaign, campaign_id)
@@ -313,7 +323,7 @@ def create_draft(db: Session, settings: Settings, *, member_id: str, brief: dict
     draft = AdsStudioDraft(id=f"ads_{secrets.token_hex(8)}", brief=brief, copy=copy, targeting=targeting, mode="dry_run", status="built",
                            guardrails={"max_daily_spend": targeting["daily_budget"], "target_cpa": target_cpa}, platform=platform,
                            campaign_id=campaign.id if campaign is not None else None,
-                           result={}, meta_ids={}, created_by_member_id=member_id, error=None)
+                           result={}, meta_ids={}, created_by_member_id=member_id, error=None, ad_account_id=ad_account_id)
     _rebuild_payload(draft, settings, db)
     db.add(draft)
     db.flush()
@@ -406,11 +416,14 @@ def _client_for(db: Session, settings: Settings, draft: AdsStudioDraft, transpor
     if via.get("instagram_account_id"):
         cfg, _ = instagram_meta_config(db, settings, via["instagram_account_id"], ad_account_id=via.get("ad_account_id"), transport=transport)
         return MetaStudioClient(cfg, transport=transport)
-    scoped = ads_sync.credentials(db, settings, draft.workspace_id, lock=True, publish=write)
     expected = via.get("facebook_business")
+    scoped = ads_sync.credentials(db, settings, draft.workspace_id, lock=True, publish=write,
+                                  ad_account_id=(expected or {}).get("ad_account_id") or draft.ad_account_id)
     if expected:
         row = business.connection(db, draft.workspace_id)
-        if row is None or expected != {"business_id": row.business_id, "page_id": row.page_id, "ad_account_id": row.ad_account_id}:
+        # P1-24: same business and Page; the ad account it was published with must still be selected for the workspace.
+        if (row is None or (expected.get("business_id"), expected.get("page_id")) != (row.business_id, row.page_id)
+                or expected.get("ad_account_id") not in business.ad_account_ids(db, row)):
             raise business.BusinessAccessError("The draft belongs to a different Facebook asset selection.")
     elif business.connection(db, draft.workspace_id) is not None:
         raise business.BusinessAccessError("This legacy draft was published with a different credential.")

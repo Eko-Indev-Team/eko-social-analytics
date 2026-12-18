@@ -119,7 +119,7 @@ def _iso(value) -> str:
 def _summary_fields(d: AdsStudioDraft, names: dict[str, str]) -> dict:
     has_image = d.image_content_type is not None
     return dict(
-        id=d.id, platform=d.platform or "both", campaign_id=d.campaign_id,
+        id=d.id, ad_account_id=d.ad_account_id, platform=d.platform or "both", campaign_id=d.campaign_id,
         destination_type="lead_form" if service.destination_of(d).get("type") == "lead_form" else "website",
         status=d.status, mode=d.mode, created_at=_iso(d.created_at), updated_at=_iso(d.updated_at),
         created_by_name=names.get(d.created_by_member_id or ""), headline=(d.copy or {}).get("headline") or "",
@@ -130,10 +130,18 @@ def _summary_fields(d: AdsStudioDraft, names: dict[str, str]) -> dict:
         meta_ids=s.MetaIdsOut(**{k: v for k, v in (d.meta_ids or {}).items() if k in s.MetaIdsOut.model_fields}), error=d.error)
 
 
-def _studio_settings(request: Request, db, ctx):
+def _ad_account_choices(db, workspace_id: str) -> list[dict]:
+    """P1-24: the selected ad accounts a draft may name, as {id, name, environment, isDefault}."""
+    from app.services.facebook import business, queries
+
+    row = business.connection(db, workspace_id)
+    return [] if row is None or not row.ad_account_id else [a.model_dump(by_alias=True) for a in queries.selected_ad_accounts_out(db, row)]
+
+
+def _studio_settings(request: Request, db, ctx, ad_account_id: str | None = None):
     settings = _settings(request)
     try:
-        return service.ads_sync.credentials(db, settings, ctx.workspace_id, publish=True)
+        return service.ads_sync.credentials(db, settings, ctx.workspace_id, publish=True, ad_account_id=ad_account_id)
     except service.business.BusinessAccessError:
         # ADS-OAUTH-4: no publish credential, but a selected Page still names the dry-run preview (never an env Page).
         identity = service.business.ad_identity(db, ctx.workspace_id)
@@ -237,6 +245,7 @@ def studio_options(request: Request, db: DB, ctx: Ctx):
         spending_policy=ads_eligibility.policy_out(policy, service.member_names(db, {policy.updated_by_member_id} if policy is not None
                                                                                 and policy.updated_by_member_id else set())),
         workspace_demo=is_demo_workspace(db, ctx.workspace_id),
+        ad_accounts=_ad_account_choices(db, ctx.workspace_id),
         angles=[s.OptionItem(id=a, label=rules.ANGLE_LABELS[a], description=rules.ANGLE_GUIDANCE[a]) for a in rules.APPROVED_ANGLES],
         ctas=[s.CtaOut(text=c, meta_type=rules.CTA_TO_META_TYPE[c]) for c in rules.APPROVED_CTAS],
         banned_phrases=list(rules.BANNED_PHRASES),
@@ -309,7 +318,8 @@ def studio_targeting(db: DB, body: s.TargetingIn):
 # ------------------------------------------------------------------------------------------------ drafts
 @router.post("/drafts", response_model=s.DraftOut, status_code=status.HTTP_201_CREATED, dependencies=[require("write")])
 def create_draft(request: Request, db: DB, ctx: Ctx, body: s.DraftCreateIn):
-    draft = service.create_draft(db, _studio_settings(request, db, ctx), member_id=ctx.member_id, brief=body.brief.model_dump(), copy=body.copy_.model_dump(),
+    account = service.chosen_ad_account(db, ctx.workspace_id, body.ad_account_id)
+    draft = service.create_draft(db, _studio_settings(request, db, ctx, account), ad_account_id=account, member_id=ctx.member_id, brief=body.brief.model_dump(), copy=body.copy_.model_dump(),
                                  targeting_in=body.targeting.model_dump(), destination=body.destination.model_dump(), target_cpa=body.target_cpa,
                                  platform=body.platform, campaign_id=body.campaign_id,
                                  lead_form=body.lead_form.model_dump() if body.lead_form else None)

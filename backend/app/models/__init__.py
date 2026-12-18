@@ -20,7 +20,7 @@ from .publishing import InstagramPublication, InstagramPublishAsset
 from .privacy import DataRetentionPolicy, LegalHold
 from .credentials import CredentialHealth, CredentialRevocation
 from .facebook import FacebookComment, FacebookPage, FacebookPageDaily, FacebookPost, FacebookSyncJob
-from .facebook_business import FacebookBusinessConnection
+from .facebook_business import FacebookBusinessAsset, FacebookBusinessConnection
 from .intelligence import ActivityActor, ActivityEvent, Insight, Notification, NotificationDelivery, NotificationPreference, RecommendedAction, Report, ReportCampaign, ReportContentItem
 from .webhooks import MetaWebhookEvent
 from .workspace import ReferenceDocument, TeamMember, Workspace, WorkspaceDocument, WorkspaceSettings
@@ -34,7 +34,7 @@ __all__ = [
     "InstagramAccountInsight", "InstagramComment", "InstagramConnection", "InstagramDataDeletionRequest", "InstagramMedia",
     "InstagramMediaInsight", "InstagramOAuthState", "InstagramSyncRun", "InstagramToken", "WorkerHeartbeat",
     "InstagramPublication", "InstagramPublishAsset", "DataRetentionPolicy", "LegalHold",
-    "CredentialHealth", "CredentialRevocation", "FacebookBusinessConnection", "FacebookComment", "FacebookPage", "FacebookPageDaily", "FacebookPost", "FacebookSyncJob", "MetaWebhookEvent",
+    "CredentialHealth", "CredentialRevocation", "FacebookBusinessAsset", "FacebookBusinessConnection", "FacebookComment", "FacebookPage", "FacebookPageDaily", "FacebookPost", "FacebookSyncJob", "MetaWebhookEvent",
     "AccountDailyMetric", "AccountKpi", "AccountReportingPeriod", "AccountTelemetry", "ActivityActor", "ActivityEvent",
     "AudienceBreakdown", "AudienceSnapshot", "Base", "Campaign", "CampaignDetailExtras", "CampaignLeadChannel",
     "CampaignLeadFunnelStage", "CampaignMetrics", "Comment", "CommentPeriodSummary", "CommentSentimentDaily",

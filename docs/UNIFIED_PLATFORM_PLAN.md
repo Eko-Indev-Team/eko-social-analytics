@@ -368,3 +368,23 @@ ad placement or the Facebook Page is a **Facebook lead**.
   a `permissions` event does so for every connected business, because NADIA does not store the Meta user id.
 - **Not done in this batch:** P1-6 (live-control screens beyond the existing pause, resume and budget controls), P1-8 CBO,
   P1-10 (interests and delivery estimate), P1-11 (audiences), P1-12 (Meta previews), P1-13 (editing live objects, copies).
+
+## Several ad accounts per workspace, Batch 7 (2026-12-19)
+
+- **What changed (P1-24, ad accounts only).** A workspace's Facebook business connection keeps one default ad account and
+  may select more of the accounts that connection grants (`facebook_business_assets`, migration `f2c4a6b8d0e1`; the existing
+  default is copied in as `unlabelled`). Owners and Admins add one with `PUT /facebook/business/ad-accounts/{id}` (it must be
+  granted by the connection and still listed by Meta, read with a GET) and stop using one with `DELETE` (the default is
+  refused: choose another default first).
+- **One workspace per account (D-3).** The `(asset_type, asset_id)` unique constraint refuses an account another workspace
+  selected, as a 409 that names no workspace. No cross-workspace read was added.
+- **Production and sandbox.** Each account carries the Admin's label (`production`, `sandbox`, or `unlabelled` for the
+  copied default). The label is shown on the Facebook settings card and the ad wizard; it changes no check, and NADIA does not
+  read Meta's own sandbox flag.
+- **Reads and writes.** Reads without a named account cover every selected account the credential may read (an account
+  missing the read task is skipped). Every write uses exactly one selected account: the draft's chosen account, else the
+  account a live draft was published with, else the default. The task and permission checks run for that account; an
+  unselected or no-longer-granted account is refused (`ad_account_mismatch`) before anything is sent. A Pixel is used with the
+  default account only, so a website-conversion ad on another account is not available.
+- **Not done:** several Pages per workspace (the second half of AC-P1-24b). Lead forms, the Instagram identity, the Pixel and
+  Page webhooks still follow the one selected Page. Not verified against Meta.

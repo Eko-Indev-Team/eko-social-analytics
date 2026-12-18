@@ -78,6 +78,7 @@ export function useStudioForm(options: StudioOptions) {
   const [url, setUrl] = useState(d.destinationUrl);
   const [phone, setPhone] = useState('');
   const [targetCpa, setTargetCpa] = useState<number>(d.targetCpa);
+  const [adAccountId, setAdAccountId] = useState('');
   const [leadForm, setLeadForm] = useState<LeadFormSpec>(() => defaultLeadForm());
   const [serverViolations, setServerViolations] = useState<string[]>([]);
   // X-13: the category the ad is meant for (adapts the controls only; an Owner/Admin declares it on the ad, D-12).
@@ -167,6 +168,7 @@ export function useStudioForm(options: StudioOptions) {
       platform: extra.platform,
       campaignId: extra.campaignId,
       leadForm: destination === 'lead_form' ? { ...leadForm, questions: leadForm.questions.map((q) => ({ ...q, options: q.options?.filter((o) => o.trim()) })) } : null,
+      ...(adAccountId ? { adAccountId } : {}),
     };
   };
 
@@ -233,6 +235,8 @@ export function useStudioForm(options: StudioOptions) {
     setPhone,
     targetCpa,
     setTargetCpa,
+    adAccountId,
+    setAdAccountId,
     leadForm,
     setLeadForm,
     serverViolations,
@@ -760,6 +764,19 @@ export function StudioDestinationStep({ form }: { form: StudioForm }) {
       <Field label={t('Target cost per lead (₹)')} htmlFor="dest-cpa" hint={t('Used for the advice after the ad runs.')} className="max-w-xs">
         <TextInput id="dest-cpa" type="number" min={1} value={form.targetCpa} onChange={(e) => form.setTargetCpa(Number(e.target.value))} />
       </Field>
+      {(form.options.adAccounts?.length ?? 0) > 1 && (
+        <Field label={t('Ad account')} htmlFor="dest-ad-account" className="max-w-xs"
+          hint={t('The ad is published to this account only. A Meta Pixel is used with the default account only.')}>
+          <Select id="dest-ad-account" value={form.adAccountId} onChange={(e) => form.setAdAccountId(e.target.value)}>
+            {form.options.adAccounts!.map((a) => (
+              <option key={a.id} value={a.isDefault ? '' : a.id}>
+                {a.name} · {a.environment === 'production' ? t('Production') : a.environment === 'sandbox' ? t('Sandbox') : t('Unlabelled')}
+                {a.isDefault ? ` · ${t('Default')}` : ''}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      )}
     </div>
   );
 }
