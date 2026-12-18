@@ -35,6 +35,11 @@ from app.api.routes import ads_studio  # noqa: E402
 
 api_router.include_router(ads_studio.router, dependencies=[Depends(require_auth)])
 
+# ADS-DATA-1 full hierarchy (/ads/data …): before the /ads/{adId} catch-all.
+from app.api.routes import ads_data  # noqa: E402
+
+api_router.include_router(ads_data.router, dependencies=[Depends(require_auth)])
+
 # Ads core (/ads, /ads/status, /ads/{adId} …). Must stay LAST of the /ads routers: ``/ads/{adId}`` is a catch-all
 # segment and would otherwise shadow /ads/performance, /ads/studio/… .
 from app.api.routes import ads  # noqa: E402

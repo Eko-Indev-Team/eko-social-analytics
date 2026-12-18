@@ -784,6 +784,38 @@ Route: `GET /api/v1/ads/performance` (`websiteStates`, Website-channel ads; `app
 | `WebsiteStateOut.impressions` | calculated | Σ region breakdown `impressions`, `app/services/ads/reports/performance.py:469,587` | Σ over Website ads | Lifetime@sync | additive | 0 when absent |
 | `WebsiteStateOut.spend` | calculated | Σ region breakdown `spend`, `app/services/ads/reports/performance.py:468,587` | `round(Σ, 2)` INR | Lifetime@sync | additive | 0 when absent |
 
+### RangeMetricsOut (ADS-DATA-1)
+Routes: `GET /api/v1/ads/data`, `GET /api/v1/ads/data/{level}/{id}` (`app/api/routes/ads_data.py`; `hierarchy.range_metrics`). One account, campaign, ad set or ad, summed over the stored days in `since`..`until`. The whole object is null when no day of the range is stored for it (missing, not zero); `AdsDataAccountOut.coverage` says whether the stored days cover the range.
+
+| Field | Status | Source | Calculation | Period | Aggregation | Null means |
+|---|---|---|---|---|---|---|
+| `RangeMetricsOut.impressions` | actual | `ads_insights_daily` (`app/services/ads/hierarchy.py` `sync_insights`: `act_<id>/insights`, `level`, `time_increment=1`, `time_range`) `impressions` | Σ of the stored days | Daily rows in the requested range (account time zone dates as Meta returns them) | additive | Never null |
+| `RangeMetricsOut.clicks` | actual | `ads_insights_daily` (`app/services/ads/hierarchy.py` `sync_insights`: `act_<id>/insights`, `level`, `time_increment=1`, `time_range`) `clicks` (all clicks) | Σ of the stored days | Daily rows in the requested range (account time zone dates as Meta returns them) | additive | Never null |
+| `RangeMetricsOut.linkClicks` | actual | `ads_insights_daily` (`app/services/ads/hierarchy.py` `sync_insights`: `act_<id>/insights`, `level`, `time_increment=1`, `time_range`) `inline_link_clicks` | Σ of the stored days | Daily rows in the requested range (account time zone dates as Meta returns them) | additive | Never null |
+| `RangeMetricsOut.leads` | actual | `ads_insights_daily` (`app/services/ads/hierarchy.py` `sync_insights`: `act_<id>/insights`, `level`, `time_increment=1`, `time_range`) `actions`: the first present of `lead`, `onsite_conversion.lead_grouped`, `offsite_conversion.fb_pixel_lead` (`leads_of`), never their sum | Σ of the stored days | Daily rows in the requested range (account time zone dates as Meta returns them) | additive | Never null. Meta's insights count, not stored lead submissions |
+| `RangeMetricsOut.spend` | actual | `ads_insights_daily` (`app/services/ads/hierarchy.py` `sync_insights`: `act_<id>/insights`, `level`, `time_increment=1`, `time_range`) `spend`, Numeric(14,2) | Σ of the stored days, in the account's currency (`AdsDataAccountOut.currency`) | Daily rows in the requested range (account time zone dates as Meta returns them) | additive | Never null |
+| `RangeMetricsOut.ctr` | calculated | clicks ÷ impressions (`hierarchy.derived`) | `round(100 × clicks / impressions, 2)` % | Daily rows in the requested range (account time zone dates as Meta returns them) | non-additive; ratio of sums | null when impressions = 0 |
+| `RangeMetricsOut.cpc` | calculated | spend ÷ clicks (`hierarchy.derived`) | `round(spend / clicks, 2)` | Daily rows in the requested range (account time zone dates as Meta returns them) | non-additive; ratio of sums | null when clicks = 0 |
+| `RangeMetricsOut.cpm` | calculated | spend ÷ impressions × 1000 (`hierarchy.derived`) | `round(1000 × spend / impressions, 2)` | Daily rows in the requested range (account time zone dates as Meta returns them) | non-additive; ratio of sums | null when impressions = 0 |
+| `RangeMetricsOut.cpl` | calculated | spend ÷ leads (`hierarchy.derived`) | `round(spend / leads, 2)` | Daily rows in the requested range (account time zone dates as Meta returns them) | non-additive; ratio of sums | null when leads = 0 |
+| `RangeMetricsOut.reach` | actual | `ads_insights_daily` (`app/services/ads/hierarchy.py` `sync_insights`: `act_<id>/insights`, `level`, `time_increment=1`, `time_range`) `reach` | the day's value (one-day range only) | One day | non-additive: unique people; never summed over days | null for a range longer than one day (`reachStatus` = `not_additive`) or when Meta sent no reach (`unavailable`) |
+
+### AdsDataDayOut (ADS-DATA-1)
+Route: `GET /api/v1/ads/data/{level}/{id}` (`days`, `hierarchy.daily_series`). One stored day.
+
+| Field | Status | Source | Calculation | Period | Aggregation | Null means |
+|---|---|---|---|---|---|---|
+| `AdsDataDayOut.impressions` | actual | `ads_insights_daily` (`app/services/ads/hierarchy.py` `sync_insights`: `act_<id>/insights`, `level`, `time_increment=1`, `time_range`) `impressions` | the stored day | One day | additive | Never null |
+| `AdsDataDayOut.clicks` | actual | `ads_insights_daily` (`app/services/ads/hierarchy.py` `sync_insights`: `act_<id>/insights`, `level`, `time_increment=1`, `time_range`) `clicks` (all clicks) | the stored day | One day | additive | Never null |
+| `AdsDataDayOut.linkClicks` | actual | `ads_insights_daily` (`app/services/ads/hierarchy.py` `sync_insights`: `act_<id>/insights`, `level`, `time_increment=1`, `time_range`) `inline_link_clicks` | the stored day | One day | additive | Never null |
+| `AdsDataDayOut.leads` | actual | `ads_insights_daily` (`app/services/ads/hierarchy.py` `sync_insights`: `act_<id>/insights`, `level`, `time_increment=1`, `time_range`) `actions`: the first present of `lead`, `onsite_conversion.lead_grouped`, `offsite_conversion.fb_pixel_lead` (`leads_of`), never their sum | the stored day | One day | additive | Never null. Meta's insights count, not stored lead submissions |
+| `AdsDataDayOut.spend` | actual | `ads_insights_daily` (`app/services/ads/hierarchy.py` `sync_insights`: `act_<id>/insights`, `level`, `time_increment=1`, `time_range`) `spend`, Numeric(14,2) | the stored day, in the account's currency (`AdsDataAccountOut.currency`) | One day | additive | Never null |
+| `AdsDataDayOut.ctr` | calculated | clicks ÷ impressions (`hierarchy.derived`) | `round(100 × clicks / impressions, 2)` % | One day | non-additive; ratio of sums | null when impressions = 0 |
+| `AdsDataDayOut.cpc` | calculated | spend ÷ clicks (`hierarchy.derived`) | `round(spend / clicks, 2)` | One day | non-additive; ratio of sums | null when clicks = 0 |
+| `AdsDataDayOut.cpm` | calculated | spend ÷ impressions × 1000 (`hierarchy.derived`) | `round(1000 × spend / impressions, 2)` | One day | non-additive; ratio of sums | null when impressions = 0 |
+| `AdsDataDayOut.cpl` | calculated | spend ÷ leads (`hierarchy.derived`) | `round(spend / leads, 2)` | One day | non-additive; ratio of sums | null when leads = 0 |
+| `AdsDataDayOut.reach` | actual | `ads_insights_daily` (`app/services/ads/hierarchy.py` `sync_insights`: `act_<id>/insights`, `level`, `time_increment=1`, `time_range`) `reach` | as reported | One day | non-additive (unique people) | null when Meta sent no reach |
+
 ### Not metrics (ads)
 
 | Field | Why it is not a metric |
@@ -802,6 +834,8 @@ Route: `GET /api/v1/ads/performance` (`websiteStates`, Website-channel ads; `app
 | `PerformanceOut.minResults` | A threshold constant `MIN_RESULTS_FOR_COST_AWARD` = 10 (`app/services/ads/reports/performance.py:28,657`). |
 | `PerformanceOut.signupsConfigured` | A configuration flag (`_flags`, `app/api/routes/ads_reports.py:30-33`). |
 | `SignupsOut.signups` | A list of signup records (identity, verdict and UTM fields), not a number (`app/api/routes/ads_reports.py:88`, `_signup_out`). |
+| `AdsDataListOut.total` | A row count for paging: how many campaigns / ad sets / ads match the level and parent (`app/api/routes/ads_data.py`). |
+| `RangeMetricsOut.reachStatus` | A label: `reported` (one-day range), `not_additive` (longer range; unique people cannot be summed) or `unavailable` (`hierarchy.range_metrics`). |
 | `SignupsOut.signupsConfigured` | A configuration flag (`_flags`, `app/api/routes/ads_reports.py:30-33`). |
 | `SignupsOut.totals` | A container object; its numbers are documented under SignupTotalsOut. |
 | `StudioOptionsOut.spendingPolicy` | A setting: the workspace's `ads_spending_policy.max_daily_budget` with note and metadata (`app/services/ads/eligibility.py:107-114`). |

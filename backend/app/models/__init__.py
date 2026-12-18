@@ -2,7 +2,7 @@
 
 from .ads import (
     AdsCreative, AdsCreativeImage, AdsCreativeLabel, AdsLead, AdsMetaAd, AdsOperation, AdsOptimization, AdsReferenceDataset,
-    AdsSpendingPolicy, AdsStudioDraft, AdsSyncRun, AdsTargetingRecord, AdsWebsiteSignup,
+    AdsDataSyncState, AdsEntity, AdsInsightDaily, AdsSpendingPolicy, AdsStudioDraft, AdsSyncRun, AdsTargetingRecord, AdsWebsiteSignup,
 )
 from .agents import Agent, AgentAction, AgentEvalCase, AgentEvalRun, AgentFeedback, AgentRun
 from .ai import AIAnalysisCache, AIJob, AIResponseCache, AIUsageRecord, CommentClassification, LeadAISummary
@@ -28,7 +28,7 @@ from .workspace import ReferenceDocument, TeamMember, Workspace, WorkspaceDocume
 __all__ = [
     "Agent", "AgentAction", "AgentEvalCase", "AgentEvalRun", "AgentFeedback", "AgentRun",
     "AdsCreative", "AdsCreativeImage", "AdsCreativeLabel", "AdsLead", "AdsMetaAd", "AdsOptimization", "AdsReferenceDataset",
-    "AdsOperation", "AdsSpendingPolicy", "AdsStudioDraft", "AdsSyncRun", "AdsTargetingRecord", "AdsWebsiteSignup",
+    "AdsOperation", "AdsDataSyncState", "AdsEntity", "AdsInsightDaily", "AdsSpendingPolicy", "AdsStudioDraft", "AdsSyncRun", "AdsTargetingRecord", "AdsWebsiteSignup",
     "AuthSession", "Invitation", "PasswordResetToken", "User", "WorkspaceDocument",
     "AIAnalysisCache", "AIJob", "AIResponseCache", "AIUsageRecord", "CommentClassification", "LeadAISummary",
     "InstagramAccountInsight", "InstagramComment", "InstagramConnection", "InstagramDataDeletionRequest", "InstagramMedia",
