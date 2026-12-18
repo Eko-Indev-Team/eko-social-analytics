@@ -50,7 +50,31 @@ function PayloadSummary({ draft }: { draft: Draft }) {
         <Row label={t('Campaign')}>
           {String(p.campaign.name ?? '')} · {String(p.campaign.objective ?? '')} · <Badge tone="paused">{String(p.campaign.status ?? 'PAUSED')}</Badge>
         </Row>
-        <Row label={t('Daily budget')}>{inr(draft.dailyBudget)}</Row>
+        {p.review.budget_type === 'lifetime' ? (
+          <Row label={t('Lifetime budget')}>
+            {t('{total} in total (about {daily} a day)', { total: inr(Number(p.review.lifetime_budget ?? 0)), daily: inr(draft.dailyBudget) })}
+          </Row>
+        ) : (
+          <Row label={t('Daily budget')}>{inr(draft.dailyBudget)}</Row>
+        )}
+        <Row label={t('Schedule')}>
+          <span data-testid="draft-schedule">
+            {p.review.start_time || p.review.end_time
+              ? `${p.review.start_time ? new Date(p.review.start_time).toLocaleString() : t('From publishing')} → ${p.review.end_time ? new Date(p.review.end_time).toLocaleString() : t('No end date')}`
+              : t('No end date')}
+          </span>
+        </Row>
+        <Row label={t('Bid strategy')}>
+          {String(adSet.bid_strategy ?? 'LOWEST_COST_WITHOUT_CAP')}
+          {adSet.bid_amount != null ? ` · ${inr(Number(adSet.bid_amount) / 100)}` : ''}
+        </Row>
+        <Row label={t('Placements')}>
+          {p.review.placements === 'manual'
+            ? ['facebook_positions', 'instagram_positions']
+                .flatMap((k) => ((p.ad_set as { targeting?: Record<string, unknown> }).targeting?.[k] as string[] | undefined) ?? [])
+                .join(', ') || t('Manual placements')
+            : t('Advantage+ placements (Meta chooses)')}
+        </Row>
         <Row label={t('Optimised for')}>{String(adSet.optimization_goal ?? '-')}</Row>
         <Row label={t('Where')}>
           {draft.targeting.districts.length ? draft.targeting.districts.join(', ') : t('All of India')}

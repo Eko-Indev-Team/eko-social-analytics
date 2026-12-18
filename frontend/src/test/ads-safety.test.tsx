@@ -424,3 +424,51 @@ describe('special ad category restrictions in the interface (X-13)', () => {
     expect(screen.getByRole('button', { name: 'Publish (paused)' })).toBeDisabled();
   });
 });
+
+describe('Batch 6: schedule, lifetime budget, bids and placements (P1-7, P1-8, P1-9)', () => {
+  function Harness({ onInput }: { onInput: (v: unknown) => void }) {
+    const form = useStudioForm(options);
+    onInput(form.targetingInput);
+    return <StudioTargetingStep form={form} />;
+  }
+
+  it('the wizard sends manual positions, a lifetime budget with an end time, and a bid cap; it explains what is missing', async () => {
+    mockFetch(() => undefined);
+    let input: Record<string, unknown> = {};
+    renderAt('/', <Harness onInput={(v) => (input = v as Record<string, unknown>)} />);
+    fireEvent.change(await screen.findByLabelText('Budget type'), { target: { value: 'lifetime' } });
+    expect(await screen.findByTestId('delivery-error')).toHaveTextContent('A lifetime budget needs an end time.');
+    expect(screen.getByRole('button', { name: 'Preview targeting' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('End (optional)'), { target: { value: '2030-01-10T18:00' } });
+    fireEvent.change(screen.getByLabelText('Lifetime budget (₹)'), { target: { value: '3000' } });
+    fireEvent.change(screen.getByLabelText('Bid strategy'), { target: { value: 'COST_CAP' } });
+    expect(await screen.findByTestId('delivery-error')).toHaveTextContent('A bid cap or cost cap needs a bid amount.');
+    fireEvent.change(screen.getByLabelText('Bid amount (₹)'), { target: { value: '90' } });
+    fireEvent.change(screen.getByLabelText('Placements'), { target: { value: 'manual' } });
+    expect(await screen.findByTestId('delivery-error')).toHaveTextContent('Manual placements need at least one position.');
+    fireEvent.click(within(screen.getByTestId('positions-instagram')).getByLabelText('Reels'));
+    await waitFor(() => expect(screen.queryByTestId('delivery-error')).not.toBeInTheDocument());
+    expect(input).toMatchObject({
+      budgetType: 'lifetime', lifetimeBudget: 3000, bidStrategy: 'COST_CAP', bidAmount: 90, placements: 'manual',
+      instagramPositions: ['reels'], facebookPositions: null, endTime: new Date('2030-01-10T18:00').toISOString(),
+    });
+  });
+
+  it('the start confirmation states the most a lifetime budget can spend and when it ends', async () => {
+    const lifetime = draft({
+      status: 'built', canPause: false, canActivate: true, dailyBudget: 600,
+      payload: {
+        ...draft().payload,
+        review: { ...draft().payload.review, budget_type: 'lifetime', lifetime_budget: 3000, max_total_spend: 3000, end_time: '2030-01-10T12:30:00+00:00' },
+      },
+    });
+    mockFetch(studioApi({ draft: lifetime }, (url) => (url.includes('/eligibility') ? { body: eligibility(true) } : undefined)));
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Start the ad' }));
+    const dialog = await screen.findByRole('dialog');
+    const text = within(dialog).getByTestId('start-total-spend').textContent ?? '';
+    expect(text).toContain('at most ₹3,000 in total');
+    expect(text).toContain('₹600 per day');
+    expect(within(dialog).queryByText(/There is no end date/)).not.toBeInTheDocument();
+  });
+});

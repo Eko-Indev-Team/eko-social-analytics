@@ -609,11 +609,59 @@ def test_unsupported_fields_are_ignored(factory, db_url):
     assert event(factory, event_id).result_code == "unsupported_field"
 
 
-def test_permission_and_ad_account_events_are_recorded(factory, db_url):
+def test_permission_and_ad_account_events_without_a_connection_are_recorded(factory, db_url):
     body = json.dumps({"object": "ad_account", "entry": [{"id": "act_1", "changes": [
         {"field": "with_issues_ad_objects", "value": {"id": "1", "level": "AD", "error_code": 1, "error_summary": "x"}}]}]}).encode()
     [event_id] = accept(factory, "facebook", body)
     assert run(factory, db_url, event_id) == "processed" and event(factory, event_id).result_code == "recorded"
+
+
+# ---------------------------------------------------------------------------------- X-10 re-checks
+@pytest.fixture
+def business_health(factory):
+    """A connected business (synthetic ids) whose credential check is not due for a day."""
+    from app.models.credentials import CredentialHealth
+    from app.models.facebook_business import FacebookBusinessConnection
+
+    with factory() as db:
+        db.add(FacebookBusinessConnection(workspace_id=DEV_WORKSPACE, business_id="88001", token_ciphertext="synthetic-ciphertext-not-a-token",
+                                          token_key_version=1, token_type="system_user", status="connected", scopes=[], granular_scopes={},
+                                          pages=[], ad_accounts=[], page_id="5550000000000031", ad_account_id="5550000000000042", forms=[],
+                                          forms_sync={}))
+        db.add(CredentialHealth(id="crh_x10", workspace_id=DEV_WORKSPACE, kind="facebook_business", connection_id=DEV_WORKSPACE, status="valid",
+                                next_check_at=utcnow() + timedelta(days=1)))
+        db.commit()
+
+    def due() -> bool:
+        with factory() as db:
+            return db.get(CredentialHealth, "crh_x10").next_check_at <= utcnow()
+    return due
+
+
+def test_an_ad_account_event_makes_that_workspace_credential_check_due(factory, db_url, business_health):
+    assert not business_health()
+    body = json.dumps({"object": "ad_account", "entry": [{"id": "act_5550000000000042", "changes": [
+        {"field": "with_issues_ad_objects", "value": {"id": "1", "level": "AD", "error_code": 1, "error_summary": "x"}}]}]}).encode()
+    [event_id] = accept(factory, "facebook", body)
+    assert run(factory, db_url, event_id) == "processed" and event(factory, event_id).result_code == "recheck_requested"
+    assert business_health()
+
+
+def test_another_ad_account_event_leaves_the_check_alone(factory, db_url, business_health):
+    body = json.dumps({"object": "ad_account", "entry": [{"id": "act_999", "changes": [
+        {"field": "with_issues_ad_objects", "value": {"id": "1", "level": "AD", "error_code": 1, "error_summary": "x"}}]}]}).encode()
+    [event_id] = accept(factory, "facebook", body)
+    assert run(factory, db_url, event_id) == "processed" and event(factory, event_id).result_code == "recorded"
+    assert not business_health()
+
+
+def test_a_permissions_event_rechecks_connected_businesses_and_stores_no_user_id(factory, db_url, business_health):
+    body = json.dumps({"object": "permissions", "entry": [{"id": "1000000000001", "changes": [
+        {"field": "ads_management", "value": {"verb": "revoked"}}]}]}).encode()
+    [event_id] = accept(factory, "facebook", body)
+    assert event(factory, event_id).account_id is None  # the Facebook user id is never stored
+    assert run(factory, db_url, event_id) == "processed" and event(factory, event_id).result_code == "recheck_requested"
+    assert business_health()
 
 
 # ---------------------------------------------------------------------------------- feed

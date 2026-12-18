@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import copy as _copy
 from dataclasses import dataclass, field
+from datetime import datetime
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import targeting as tg
 from .meta import MetaPublishError, MetaStudioClient
@@ -38,6 +40,24 @@ def _resolve_unresolved(client: MetaStudioClient, ad_set: dict, unresolved: list
         raise MetaPublishError(f"Could not resolve these districts to Meta locations: {', '.join(missing)}. Check the spelling or remove them.")
     geo["cities"] = cities
     geo.pop("countries", None)
+
+
+def localize_schedule(client: MetaStudioClient, ad_set: dict) -> str | None:
+    """P1-7: send ``start_time`` / ``end_time`` in the ad account's timezone (same instant, account-local offset). When
+    the timezone cannot be read the stored offset is kept: the instant Meta receives is the same either way."""
+    if not (ad_set.get("start_time") or ad_set.get("end_time")):
+        return None
+    try:
+        tz_name = client.account_timezone()
+        zone = ZoneInfo(tz_name) if tz_name else None
+    except (MetaPublishError, ZoneInfoNotFoundError, ValueError):
+        zone, tz_name = None, None
+    if zone is None:
+        return None
+    for key in ("start_time", "end_time"):
+        if ad_set.get(key):
+            ad_set[key] = datetime.fromisoformat(ad_set[key]).astimezone(zone).isoformat()
+    return tz_name
 
 
 def instagram_only(body: dict, instagram_user_id: str, page_id: str | None) -> None:
@@ -93,6 +113,7 @@ def publish(client: MetaStudioClient, payload: dict, *, image: bytes | None, ima
         _resolve_unresolved(client, body["ad_set"], unresolved)
         if not body["ad_set"]["targeting"].get("geo_locations"):
             raise MetaPublishError("No targetable locations: choose at least one district or village.")
+        localize_schedule(client, body["ad_set"])
 
         if lead_form is not None:
             # The Instant Form lives on the Page; created first so a missing Page permission leaves no paused campaign.

@@ -441,7 +441,22 @@ export function DeliveryControls({ draft }: { draft: Draft }) {
       >
         <div className="space-y-3">
           <p className="text-body-sm text-text-secondary">
-            {t('This will start the ad on Meta and spend up to {amount} per day until you pause it. There is no end date.', { amount: inr(draft.dailyBudget) })}
+            {draft.payload.review.max_total_spend != null ? (
+              <span data-testid="start-total-spend">
+                {t('This will start the ad on Meta. It can spend at most {total} in total (a lifetime budget, about {amount} per day), ending {end}.', {
+                  total: inr(draft.payload.review.max_total_spend),
+                  amount: inr(draft.dailyBudget),
+                  end: draft.payload.review.end_time ? new Date(draft.payload.review.end_time).toLocaleString() : '-',
+                })}
+              </span>
+            ) : draft.payload.review.end_time ? (
+              t('This will start the ad on Meta and spend up to {amount} per day until {end} or until you pause it.', {
+                amount: inr(draft.dailyBudget),
+                end: new Date(draft.payload.review.end_time).toLocaleString(),
+              })
+            ) : (
+              t('This will start the ad on Meta and spend up to {amount} per day until you pause it. There is no end date.', { amount: inr(draft.dailyBudget) })
+            )}
           </p>
           <QueryState query={eligibility} loading={<Skeleton className="h-20" />} error={(err, retry) => <ErrorState error={err} onRetry={retry} />}>
             {(e) => (

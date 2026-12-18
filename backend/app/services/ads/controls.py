@@ -647,6 +647,10 @@ def change_field(db: Session, settings: Settings, draft_id: str, *, name: str | 
         if d.mode != "live" or d.status not in ("built", "active") or not all((d.meta_ids or {}).get(k) for k in STATUS_OBJECTS):
             raise ConflictError("Only an ad that finished publishing can be edited here.", details={"status": d.status})
         if daily_budget is not None:
+            if (d.targeting or {}).get("budget_type") == "lifetime":
+                # P1-8: the ad set has a lifetime budget; sending a daily budget would change its budget type on Meta.
+                raise ConflictError("This ad has a lifetime budget. Change it in Ads Manager; NADIA edits only daily budgets.",
+                                    details={"budgetType": "lifetime"})
             if daily_budget <= 0:
                 raise UnprocessableError("The daily budget must be above ₹0.")
             if float((d.guardrails or {}).get("max_daily_spend") or 0) < daily_budget:
