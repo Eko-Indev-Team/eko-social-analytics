@@ -3920,5 +3920,10 @@
   "Partly synced": "আংশিক সিঙ্ক হয়েছে",
   "Showing {shown} of {total}.": "{total}টির মধ্যে {shown}টি দেখানো হচ্ছে।",
   "Up to date": "হালনাগাদ",
-  "Where you are": "আপনি কোথায় আছেন"
+  "Where you are": "আপনি কোথায় আছেন",
+  "In Meta ad reports": "Meta বিজ্ঞাপন রিপোর্টে",
+  "Meta's ad reports have not caught up yet": "Meta-র বিজ্ঞাপন রিপোর্ট এখনও হালনাগাদ হয়নি",
+  "Meta-attributed": "Meta যুক্ত করেছে",
+  "no mobile, not de-duplicated": "মোবাইল নেই, ডুপ্লিকেট বাদ দেওয়া হয়নি",
+  "People (by mobile)": "মানুষ (মোবাইল অনুযায়ী)"
 }

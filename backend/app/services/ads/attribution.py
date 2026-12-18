@@ -37,8 +37,12 @@ def meta_id(value: object) -> str | None:
     return candidate
 
 
-def apply(row: AdsLead, *, lead_campaign_id: object = None, lead_adset_id: object = None, ad_campaign_id: object = None) -> None:
+def apply(row: AdsLead, *, lead_campaign_id: object = None, lead_adset_id: object = None, ad_campaign_id: object = None,
+          lead_ad_id: object = None) -> None:
     """Fill the lead's attribution from what this read knows. Never blanks a stored value."""
+    ad = meta_id(lead_ad_id)
+    if ad is not None:
+        row.meta_ad_id = ad  # Meta's own lead object named this ad (ADS-LEADS-CAP)
     from_lead = meta_id(lead_campaign_id)
     if from_lead is not None:
         row.meta_campaign_id, row.campaign_attribution = from_lead, "lead"

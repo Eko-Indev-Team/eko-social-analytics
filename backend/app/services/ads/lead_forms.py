@@ -223,11 +223,29 @@ def status_out(db: Session, row: FacebookBusinessConnection) -> dict:
     forms = row.forms or []
     state = row.forms_sync or {}
     ids = [str(f["id"]) for f in forms if f.get("id")]
-    stored = attributed = 0
+    from app.agents.funnel_roi import normalise_phone
+
+    stored = attributed = verified = insights = 0
+    mobiles: set[str] = set()
+    without_mobile = 0
     if ids:
         stored = db.scalar(select(func.count()).select_from(AdsLead).where(AdsLead.form_id.in_(ids))) or 0
         attributed = db.scalar(select(func.count()).select_from(AdsLead).where(
             AdsLead.form_id.in_(ids), AdsLead.ad_id.in_(select(AdsMetaAd.ad_id)))) or 0
+        # ADS-LEADS-CAP counts, kept apart: Meta's lead object itself named the ad or campaign (never inferred).
+        verified = db.scalar(select(func.count()).select_from(AdsLead).where(
+            AdsLead.form_id.in_(ids), (AdsLead.meta_ad_id.is_not(None)) | (AdsLead.campaign_attribution == "lead"))) or 0
+        for metrics in db.scalars(select(AdsMetaAd.metrics).where(AdsMetaAd.lead_form_id.in_(ids))):
+            try:
+                insights += int(float((metrics or {}).get("leads") or 0))
+            except (TypeError, ValueError):
+                pass
+        for phone in db.scalars(select(AdsLead.phone).where(AdsLead.form_id.in_(ids))):
+            mobile = normalise_phone(phone)
+            if mobile:
+                mobiles.add(mobile)
+            else:
+                without_mobile += 1
     pending = db.scalar(select(func.count()).select_from(MetaWebhookEvent).where(
         MetaWebhookEvent.source == "facebook", MetaWebhookEvent.field == "leadgen", MetaWebhookEvent.account_id == row.page_id,
         MetaWebhookEvent.status.in_(("queued", "retrying", "failed")), MetaWebhookEvent.result_code == PENDING_CODE)) or 0 \
@@ -237,4 +255,6 @@ def status_out(db: Session, row: FacebookBusinessConnection) -> dict:
         "last_refreshed_at": _parse(state.get("refreshedAt")), "last_attempted_at": _parse(state.get("attemptedAt")),
         "last_error": state.get("error"), "partial": bool(state.get("partial")), "last_trigger": state.get("trigger"),
         "stored_leads": stored, "unattributed_leads": stored - attributed, "pending_lead_events": pending,
+        "insights_leads": insights, "verified_attributed_leads": verified,
+        "unique_people": len(mobiles), "leads_without_mobile": without_mobile,
     }

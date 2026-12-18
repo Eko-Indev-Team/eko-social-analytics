@@ -63,6 +63,17 @@ export function LeadFormsPanel({ business, canManage, demo }: { business: Facebo
           {status.pendingLeadEvents > 0 && <> · {t('waiting for form check')}: {formatNumber(status.pendingLeadEvents)}</>}
         </p>
       )}
+      {status && status.insightsLeads !== undefined && (
+        <p className="text-body-sm text-text-secondary" data-testid="lead-forms-counts">
+          {t('Meta-attributed')}: {formatNumber(status.verifiedAttributedLeads ?? 0)}
+          {' · '}{t('In Meta ad reports')}: {formatNumber(status.insightsLeads)}
+          {' · '}{t('People (by mobile)')}: {formatNumber(status.uniquePeople ?? 0)}
+          {(status.leadsWithoutMobile ?? 0) > 0 && <> · {t('no mobile, not de-duplicated')}: {formatNumber(status.leadsWithoutMobile ?? 0)}</>}
+          {status.storedLeads - status.unattributedLeads > status.insightsLeads && (
+            <> · {t("Meta's ad reports have not caught up yet")}</>
+          )}
+        </p>
+      )}
       {canManage && !demo && business.status === 'connected' && (
         <Button variant="ghost" loading={refresh.isPending} onClick={() => void refresh.mutate()}>{t('Check for new forms')}</Button>
       )}

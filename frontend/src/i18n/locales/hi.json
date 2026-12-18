@@ -3920,5 +3920,10 @@
   "Partly synced": "आंशिक रूप से सिंक",
   "Showing {shown} of {total}.": "{total} में से {shown} दिखाए जा रहे हैं।",
   "Up to date": "अप टू डेट",
-  "Where you are": "आप कहाँ हैं"
+  "Where you are": "आप कहाँ हैं",
+  "In Meta ad reports": "Meta विज्ञापन रिपोर्ट में",
+  "Meta's ad reports have not caught up yet": "Meta की विज्ञापन रिपोर्ट अभी अपडेट नहीं हुई हैं",
+  "Meta-attributed": "Meta द्वारा जोड़े गए",
+  "no mobile, not de-duplicated": "मोबाइल नहीं, डुप्लिकेट नहीं हटाए गए",
+  "People (by mobile)": "लोग (मोबाइल से)"
 }

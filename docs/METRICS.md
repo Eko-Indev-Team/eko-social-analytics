@@ -173,13 +173,13 @@ Three counts are kept apart and never mixed:
 - **Stored leads**: one `ads_leads` row per Meta lead id (unique per workspace). They are read from every Instant Form of the selected Page, including forms created at Meta after the Page was selected. They are read even when insights report 0. The card's `formsStatus.storedLeads` counts them.
 - **Ad leads**: stored leads whose `ad_id` is a stored ad (X-3). Only these feed `adLeads`, `AdLeadCountsOut`, `qualifiedLeads`, `pincodeQualified` and the dashboard ad-lead counts.
 
-**Assignment to ads is unchanged in this unit.** On the workspace (business) connection, each pulled campaign still gets the leads Meta's own lead object attributes to it (`campaign_id`, or the ad when Meta gives no campaign). As before, it gets at most its insights lead count, newest first (`assign_leads`). So no ad-lead KPI changes, and ad leads never exceed `leads`.
+**No insights cap (ADS-LEADS-CAP, owner decision).** On the workspace (business) connection, each pulled campaign gets every lead Meta's own lead object attributes to it (`campaign_id`, or the ad when Meta gives no campaign). Before this change it got at most its insights lead count; that count lags, so real leads were hidden. Ad leads can therefore exceed the insights `leads` while Meta's reports catch up; the two are shown as separate numbers, never mixed. Nothing is inferred from timing, shares or a campaign having one ad. The legacy (user-token) path still uses the capped rule.
 
 What changed is reading: every form's leads are read and stored, even when insights report 0 or lag.
 
-A new lead not assigned that way is stored without a pulled ad (`formsStatus.unattributedLeads`). If Meta's lead names an ad that NADIA has stored but did not pull in this run (its campaign did not deliver), the lead gets that ad. Otherwise `ad_id` is NULL: the lead may be organic, from another advertiser's campaign, beyond a lagging insights count, or from a form that no stored ad uses. Such a lead is never counted as an ad lead.
+A new lead not assigned that way is stored without a pulled ad (`formsStatus.unattributedLeads`). If Meta's lead names an ad that NADIA has stored but did not pull in this run (its campaign did not deliver), the lead gets that ad. Otherwise `ad_id` is NULL: the lead may be organic, from another advertiser's campaign, or from a form that no stored ad uses. Such a lead is never counted as an ad lead.
 
-A lead already stored is left exactly as it is.
+A lead already stored keeps every field staff entered. A sync only records Meta's own attribution on it (`meta_ad_id`, campaign, ad set; never blanked), and links it to an ad only when it has none and Meta's lead object names an ad NADIA has stored (`relinkedLeads` in the run counts).
 
 Lifting the insights cap is an open owner decision (ADS-OAUTH-3 report). It would let ad leads exceed `leads` while insights lag.
 
@@ -193,6 +193,8 @@ Also returned, as plain counts: `missing` (stored forms with `missingSince`, i.e
 |---|---|---|---|---|---|---|
 | `LeadFormsStatusOut.total` | actual | `facebook_business_connections.forms` (forms of the selected Page, kept append-only by discovery) | Count of stored forms, including those marked `missingSince` | Current state | Within one connection | Never null (0 = no form stored) |
 | `LeadFormsStatusOut.storedLeads` | actual | `ads_leads` rows whose `form_id` is one of those forms | Count (one row per Meta lead id) | All time | Within the workspace | Never null |
+| `LeadFormsStatusOut.insightsLeads` | actual | Σ `leads` in the stored insights of ads whose `lead_form_id` is one of those forms | Sum; Meta's report, which lags. Ad leads are not capped by it | Ads' current insight window | Within the workspace | Never null (0 when no ad uses the forms) |
+| `LeadFormsStatusOut.verifiedAttributedLeads` | count | Same `ads_leads` rows | Rows where Meta's own lead object named an ad (`meta_ad_id`) or a campaign (`campaign_attribution = 'lead'`); never inferred. People: `uniquePeople` = distinct valid Indian mobiles; `leadsWithoutMobile` = rows that cannot be de-duplicated | All time | Within the workspace | Never null |
 | `LeadFormsStatusOut.unattributedLeads` | calculated | Same rows | `storedLeads` − rows whose `ad_id` is a stored ad (X-3); not an ad-lead KPI | All time | Within the workspace | Never null |
 
 ### DashboardLeadsOut

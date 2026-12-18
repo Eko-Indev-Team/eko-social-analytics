@@ -695,10 +695,11 @@ def assign_leads_across_shared_forms(fetcher: AdsFetcher, results: list[dict], *
 
 def fetch_business_form_leads(fetcher: AdsFetcher, results: list[dict], form_ids: set[str]) -> tuple[set[str], dict[str, set[str]], dict[str, list[dict]]]:
     """Business path (ADS-OAUTH-3): read the leads of EVERY stored form of the selected Page, whatever the campaign
-    insights report (0 or delayed), so no real lead is skipped. Assignment to ads is unchanged: each pulled campaign gets
-    the leads Meta's own lead object attributes to it (``campaign_id``, else ``ad_id``), at most its insights lead count
-    (``assign_leads``, the rule before this unit), so ad-lead KPIs (X-3) do not change. Leads not assigned that way are
-    returned separately; the caller stores the new ones with no pulled ad, outside every ad-lead KPI.
+    insights report (0 or delayed), so no real lead is skipped. Each pulled campaign gets EVERY lead Meta's own lead
+    object attributes to it (``campaign_id``, else ``ad_id``). ADS-LEADS-CAP (owner decision): no longer capped at the
+    campaign's insights lead count, which lags; the insights count stays a separate number. Nothing is inferred from
+    timing, shares or a campaign having one ad. Leads not attributed that way are returned separately; the caller
+    stores the new ones with no pulled ad, outside every ad-lead KPI.
     Returns (forms that failed, form → the lead ids assigned this run, form → the leads not assigned)."""
     by_form: dict[str, list[dict]] = {form_id: [] for form_id in form_ids}
     for r in results:
@@ -716,7 +717,12 @@ def fetch_business_form_leads(fetcher: AdsFetcher, results: list[dict], form_ids
         for campaign in campaigns:
             matching = [lead for lead in raw_leads if (lead["meta_campaign_id"] and lead["meta_campaign_id"] == campaign["campaign_id"])
                         or (not lead["meta_campaign_id"] and lead["meta_ad_id"] and lead["meta_ad_id"] == campaign["ad_id"])]
-            assign_leads([campaign], matching)
+            insights_count = campaign.get("_campaign_lead_count", 0)
+            campaign["_campaign_lead_count"] = len(matching)  # every Meta-attributed lead, not min(attributed, insights)
+            try:
+                assign_leads([campaign], matching)
+            finally:
+                campaign["_campaign_lead_count"] = insights_count
         assigned = {str(lead["id"]) for campaign in campaigns for lead in campaign.get("leads_data", [])}
         rest = [lead for lead in raw_leads if str(lead["id"]) not in assigned]
         for lead in rest:
