@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useAuth } from '@/app/AuthContext';
 import { Link } from 'react-router-dom';
 import { Pagination } from '@/components/tables/DataTable';
 import { Badge } from '@/components/ui/Badge';
@@ -6,6 +7,9 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { SearchInput, SegmentedControl, Select } from '@/components/ui/Controls';
 import { Avatar } from '@/components/ui/Misc';
+import { Modal } from '@/components/ui/Overlay';
+import { useToast } from '@/components/ui/Toast';
+import { useMutation } from '@/hooks/useMutation';
 import { ErrorState, Skeleton } from '@/components/ui/States';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useQuery } from '@/hooks/useQuery';
@@ -20,8 +24,78 @@ type Platform = 'all' | 'instagram' | 'facebook';
 type Visibility = 'any' | 'hidden' | 'visible';
 type Thread = NonNullable<SyncedCommentsQuery['thread']>;
 
+const textareaCls =
+  'w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-lg text-sm text-slate-100 placeholder:text-text-subtle focus:outline-none focus:ring-0 focus:border-border-focused';
+
+/** P1-4: reply / hide / delete for an Instagram comment (Editor and above). Nothing changes here until Meta confirms. */
+function InstagramCommentActions({ c }: { c: SyncedComment }) {
+  const t = useT();
+  const toast = useToast();
+  const [replying, setReplying] = useState(false);
+  const [text, setText] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const opts = (title: string) => ({
+    invalidate: ['synced:comments'],
+    onSuccess: () => toast({ tone: 'success' as const, title }),
+    onError: (e: Error) => toast({ tone: 'error' as const, title: t('Instagram did not accept the change'), description: e.message }),
+  });
+  const reply = useMutation((message: string) => syncedService.replyInstagram(c.id, message), {
+    ...opts(t('Reply sent')),
+    onSuccess: () => (setReplying(false), setText(''), toast({ tone: 'success', title: t('Reply sent') })),
+  });
+  const hide = useMutation((hidden: boolean) => syncedService.hideInstagram(c.id, hidden), opts(c.hidden ? t('Comment shown again') : t('Comment hidden')));
+  const del = useMutation(() => syncedService.deleteInstagram(c.id), {
+    invalidate: ['synced:comments'],
+    onSuccess: () => (setConfirmDelete(false), toast({ tone: 'success', title: t('Comment deleted') })),
+    onError: (e: Error) => (setConfirmDelete(false), toast({ tone: 'error', title: t('Instagram did not accept the change'), description: e.message })),
+  });
+  return (
+    <div className="space-y-2" data-testid="ig-comment-actions">
+      <div className="flex items-center gap-2 flex-wrap">
+        {!c.isReply && (
+          <Button size="xs" icon="reply" onClick={() => setReplying((v) => !v)}>
+            {t('Reply')}
+          </Button>
+        )}
+        <Button size="xs" icon={c.hidden ? 'visibility' : 'visibility_off'} loading={hide.isPending} onClick={() => void hide.mutate(!c.hidden)}>
+          {c.hidden ? t('Unhide') : t('Hide')}
+        </Button>
+        <Button size="xs" variant="ghost" icon="delete" onClick={() => setConfirmDelete(true)}>
+          {t('Delete')}
+        </Button>
+      </div>
+      {replying && (
+        <div className="space-y-2">
+          <textarea aria-label={t('Reply text')} rows={2} maxLength={2200} className={textareaCls} value={text} onChange={(e) => setText(e.target.value)} />
+          <Button size="xs" variant="primary" loading={reply.isPending} disabled={!text.trim()} onClick={() => void reply.mutate(text)}>
+            {t('Send reply')}
+          </Button>
+        </div>
+      )}
+      <Modal
+        open={confirmDelete}
+        onClose={() => setConfirmDelete(false)}
+        icon="delete"
+        size="sm"
+        title={t('Delete this comment?')}
+        footer={
+          <>
+            <Button onClick={() => setConfirmDelete(false)}>{t('Cancel')}</Button>
+            <Button variant="danger" icon="delete" loading={del.isPending} onClick={() => void del.mutate()}>
+              {t('Yes, delete')}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-body-sm text-text-secondary">{t('The comment and its replies are removed from Instagram. This cannot be undone.')}</p>
+      </Modal>
+    </div>
+  );
+}
+
 function CommentItem({ c }: { c: SyncedComment }) {
   const t = useT();
+  const { can } = useAuth();
   const author = c.author ?? (c.platform === 'facebook' ? t('Facebook user') : t('Instagram user'));
   return (
     <li className="p-4 flex gap-3" data-testid="synced-comment" data-platform={c.platform}>
@@ -54,6 +128,7 @@ function CommentItem({ c }: { c: SyncedComment }) {
             </Link>
           )}
         </div>
+        {c.platform === 'instagram' && !c.fromAccount && can('write') && <InstagramCommentActions c={c} />}
       </div>
     </li>
   );
@@ -61,7 +136,8 @@ function CommentItem({ c }: { c: SyncedComment }) {
 
 /**
  * Comments of a live workspace (Unit 10, P1-2 slice B): the synced Instagram and Facebook comments in one read-only
- * list, filtered and paged by the server. No AI summary and no reply / hide / delete here.
+ * list, filtered and paged by the server. Instagram comments can be replied to, hidden or deleted (P1-4, Editor and above);
+ * Facebook comments keep their actions on the Facebook page. No AI summary here.
  */
 export function LiveComments({ platform, onPlatform, postId, onClearPost }: { platform: Platform; onPlatform: (p: Platform) => void; postId?: string; onClearPost?: () => void }) {
   const t = useT();

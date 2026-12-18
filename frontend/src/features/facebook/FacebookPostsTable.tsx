@@ -31,6 +31,9 @@ const TYPE_ICON: Record<string, string> = {
 };
 
 /** Posts on the Page with their numbers, a status filter and delete (with a confirmation). */
+const textareaCls =
+  'w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-lg text-sm text-slate-100 placeholder:text-text-subtle focus:outline-none focus:ring-0 focus:border-border-focused';
+
 export function FacebookPostsTable({ page, canDelete }: { page: FacebookPage; canDelete: boolean }) {
   const t = useT();
   const toast = useToast();
@@ -38,9 +41,24 @@ export function FacebookPostsTable({ page, canDelete }: { page: FacebookPage; ca
   const [pageNo, setPageNo] = useState(1);
   const [toDelete, setToDelete] = useState<FacebookPost | null>(null);
   const [typed, setTyped] = useState('');
+  const [toEdit, setToEdit] = useState<FacebookPost | null>(null);
+  const [draft, setDraft] = useState('');
+  const editExternal = !!toEdit && !isDemoMode && toEdit.createdInNadia === false;
   const external = !!toDelete && !isDemoMode && toDelete.createdInNadia === false;
   const q = useQuery(`facebook:posts:${page.id}:${filter}:${pageNo}`, () => facebookService.posts(page.id, filter, pageNo), {
     isEmpty: (d) => d.items.length === 0,
+  });
+
+  const save = useMutation((id: string, message: string) => facebookService.editPost(id, message), {
+    invalidate: ['facebook:posts'],
+    onSuccess: () => {
+      setToEdit(null);
+      toast({ tone: isDemoMode ? 'demo' : 'success', title: t('Post updated'), description: isDemoMode ? t('Changed in the sample data only.') : t('Facebook confirmed the new text.') });
+    },
+    onError: (e) => {
+      refreshOnPageStateError(e);
+      toast({ tone: 'error', title: t('Could not edit the post'), description: e.message });
+    },
   });
 
   const del = useMutation((id: string, confirm?: string) => facebookService.deletePost(id, confirm), {
@@ -160,6 +178,16 @@ export function FacebookPostsTable({ page, canDelete }: { page: FacebookPage; ca
                                 <Icon name="arrow_outward" className="text-[1rem]" />
                               </a>
                             )}
+                            {canDelete && p.status === 'published' && (
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                icon="edit"
+                                aria-label={t('Edit post')}
+                                title={t('Edit post')}
+                                onClick={() => (setToEdit(p), setDraft(p.message ?? ''))}
+                              />
+                            )}
                             {canDelete && (
                               <Button
                                 size="icon"
@@ -191,6 +219,43 @@ export function FacebookPostsTable({ page, canDelete }: { page: FacebookPage; ca
           );
         }}
       </QueryState>
+
+      <Modal
+        open={!!toEdit}
+        onClose={() => setToEdit(null)}
+        icon="edit"
+        size="sm"
+        title={t('Edit post')}
+        footer={
+          <>
+            <Button onClick={() => setToEdit(null)}>{t('Cancel')}</Button>
+            <Button
+              variant="primary"
+              loading={save.isPending}
+              disabled={!draft.trim() || draft.trim() === (toEdit?.message ?? '').trim()}
+              onClick={() => toEdit && void save.mutate(toEdit.id, draft)}
+            >
+              {t('Save on Facebook')}
+            </Button>
+          </>
+        }
+      >
+        <Field label={t('Post text')} htmlFor="fb-edit-message">
+          <textarea
+            id="fb-edit-message"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            rows={5}
+            maxLength={63206}
+            className={textareaCls}
+          />
+        </Field>
+        <p className="mt-2 text-body-sm text-text-secondary">
+          {editExternal
+            ? t('This post was not created in NADIA. It can be edited only if the Owner allows NADIA to fully manage content created outside NADIA.')
+            : t('The text changes in NADIA only after Facebook confirms the edit.')}
+        </p>
+      </Modal>
 
       <Modal
         open={!!toDelete}

@@ -3942,5 +3942,19 @@
   "Today's spend ({date}, {timezone}): {spend} of {cap} daily limit": "இன்றைய செலவு ({date}, {timezone}): {cap} தினசரி வரம்பில் {spend}",
   "Totals since the ad started": "விளம்பரம் தொடங்கியதிலிருந்து மொத்தம்",
   "Type DELETE to confirm": "உறுதிப்படுத்த DELETE என்று தட்டச்சு செய்யவும்",
-  "Whether NADIA may change campaigns that were not created in NADIA. Checked again when each change is sent. NADIA never deletes ads.": "NADIA-வில் உருவாக்கப்படாத பிரச்சாரங்களை NADIA மாற்றலாமா. ஒவ்வொரு மாற்றமும் அனுப்பப்படும்போது மீண்டும் சரிபார்க்கப்படும். NADIA ஒருபோதும் விளம்பரங்களை நீக்காது."
+  "Whether NADIA may change campaigns that were not created in NADIA. Checked again when each change is sent. NADIA never deletes ads.": "NADIA-வில் உருவாக்கப்படாத பிரச்சாரங்களை NADIA மாற்றலாமா. ஒவ்வொரு மாற்றமும் அனுப்பப்படும்போது மீண்டும் சரிபார்க்கப்படும். NADIA ஒருபோதும் விளம்பரங்களை நீக்காது.",
+  "Changed in the sample data only.": "மாதிரித் தரவில் மட்டும் மாற்றப்பட்டது.",
+  "Comment shown again": "கருத்து மீண்டும் காட்டப்பட்டது",
+  "Could not edit the post": "இடுகையைத் திருத்த முடியவில்லை",
+  "Deferred: Instagram's daily publishing limit for this account is reached. Nothing was sent; NADIA will try again at the scheduled time.": "ஒத்திவைக்கப்பட்டது: இந்தக் கணக்கின் Instagram தினசரி வெளியீட்டு வரம்பு நிரம்பியது. எதுவும் அனுப்பப்படவில்லை; திட்டமிட்ட நேரத்தில் NADIA மீண்டும் முயலும்.",
+  "Edit post": "இடுகையைத் திருத்து",
+  "Facebook confirmed the new text.": "Facebook புதிய உரையை உறுதிப்படுத்தியது.",
+  "Instagram did not accept the change": "Instagram மாற்றத்தை ஏற்கவில்லை",
+  "Post text": "இடுகை உரை",
+  "Post updated": "இடுகை புதுப்பிக்கப்பட்டது",
+  "Reply text": "பதில் உரை",
+  "Save on Facebook": "Facebook-இல் சேமி",
+  "The comment and its replies are removed from Instagram. This cannot be undone.": "கருத்தும் அதன் பதில்களும் Instagram-இலிருந்து நீக்கப்படும். இதைத் திரும்பப் பெற முடியாது.",
+  "The text changes in NADIA only after Facebook confirms the edit.": "Facebook திருத்தத்தை உறுதிப்படுத்திய பிறகே NADIA-வில் உரை மாறும்.",
+  "This post was not created in NADIA. It can be edited only if the Owner allows NADIA to fully manage content created outside NADIA.": "இந்த இடுகை NADIA-வில் உருவாக்கப்படவில்லை. வெளியே உருவான உள்ளடக்கத்தை முழுமையாக நிர்வகிக்க Owner NADIA-வுக்கு அனுமதித்தால் மட்டுமே இதைத் திருத்த முடியும்."
 }

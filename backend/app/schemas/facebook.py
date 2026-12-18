@@ -215,6 +215,10 @@ class CommentsPageOut(ApiModel):
     page_size: int
 
 
+class EditPostIn(ApiModel):
+    message: str = Field(min_length=1, max_length=63_206)
+
+
 class ReplyIn(ApiModel):
     message: str = Field(min_length=1, max_length=8000)
 

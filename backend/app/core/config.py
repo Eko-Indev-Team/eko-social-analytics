@@ -219,7 +219,7 @@ class Settings(BaseSettings):
     facebook_http_max_retries: int = Field(default=2, ge=0, le=5)
     facebook_retry_backoff_seconds: float = Field(default=0.5, ge=0, le=10)
     facebook_sync_interval_minutes: int = Field(default=60, ge=5, le=7 * 24 * 60)  # posts + comments; insights once a day
-    facebook_sync_max_posts: int = Field(default=50, ge=1, le=100)
+    facebook_sync_max_posts: int = Field(default=200, ge=1, le=2000)  # P1-21a: paged, 100 per request
     facebook_sync_max_post_insights: int = Field(default=25, ge=0, le=100)
     facebook_sync_comment_posts: int = Field(default=15, ge=0, le=100)
     # SYNC-1: durable Facebook Page sync jobs (one active job per Page, leases, bounded retries).

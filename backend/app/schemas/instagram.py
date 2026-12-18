@@ -117,6 +117,14 @@ class InstagramCommentOut(ApiModel):
     commented_at: datetime | None
 
 
+class CommentReplyIn(ApiModel):
+    message: str = Field(min_length=1, max_length=2200)
+
+
+class CommentHideIn(ApiModel):
+    hidden: bool = True
+
+
 class SyncWarningOut(ApiModel):
     code: str
     message: str
