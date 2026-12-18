@@ -347,3 +347,24 @@ ad placement or the Facebook Page is a **Facebook lead**.
 - **Not done in this batch:** P1-3 (demographics, Reels and Stories insights: metric names must be verified for v26 first),
   P1-5 (mentions and tags), P1-21b (Facebook video upload), P2-13 (Instagram resumable video upload).
 
+
+## Ad Studio delivery settings, Batch 6 (2026-12-19)
+
+- **Schedule (P1-7).** `start_time` and `end_time` must carry a timezone offset; an end before the start or in the past is a
+  422. At publish, both are converted to the ad account's `timezone_name` (same instant; an unreadable timezone keeps the stored
+  offset). Draft review and the start confirmation show the window.
+- **Lifetime budget and bid strategy (P1-8, partial).** `budget_type=lifetime` needs an end time and an amount; the ad set
+  is sent with `lifetime_budget` instead of `daily_budget`. The draft's `daily_budget` becomes the lifetime amount divided by
+  the run's days (rounded up), so the spending limit, eligibility and spend checks apply to that daily rate. The start
+  confirmation states the most the ad can spend in total. A lifetime-budget ad's budget is not edited from NADIA (409).
+  Bid strategies: `LOWEST_COST_WITHOUT_CAP`, `LOWEST_COST_WITH_BID_CAP` and `COST_CAP` (the last two need `bid_amount`).
+  `MIN_ROAS` is not offered (no value-optimised goal). Campaign budget optimisation (CBO) is not done.
+- **Placements (P1-9).** Advantage+ sends no positions. Manual placements send `facebook_positions` and
+  `instagram_positions`, only for the platforms the ad runs on (an Instagram-only ad sends no Facebook positions). The
+  position names must be checked against the pinned Graph API version before live use.
+- **Currency (P2-11).** Budgets and bids are converted to minor units for INR only; any other account currency is refused
+  before anything is sent.
+- **Account and permission webhooks (X-10).** An `ad_account` event makes that workspace's Facebook credential check due now;
+  a `permissions` event does so for every connected business, because NADIA does not store the Meta user id.
+- **Not done in this batch:** P1-6 (live-control screens beyond the existing pause, resume and budget controls), P1-8 CBO,
+  P1-10 (interests and delivery estimate), P1-11 (audiences), P1-12 (Meta previews), P1-13 (editing live objects, copies).

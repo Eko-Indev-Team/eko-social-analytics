@@ -22,6 +22,40 @@ PLACEHOLDER_ADSET_ID = "<ad set id from Meta>"
 PLACEHOLDER_IMAGE_HASH = "<image hash from Meta upload>"
 PLACEHOLDER_CREATIVE_ID = "<creative id from Meta>"
 PUBLISHER_PLATFORMS = {"facebook": ["facebook"], "instagram": ["instagram"], "both": ["facebook", "instagram"]}
+# P2-11: Meta takes budgets and bids in the account currency's minor units (its "offset"). Only currencies listed here
+# are converted; any other is refused rather than guessed. NADIA budgets are entered in rupees, and publishing an INR
+# budget to a non-INR account is refused separately by the eligibility check (``ads/eligibility.py``).
+CURRENCY_OFFSETS = {"INR": 100}
+BUDGET_CURRENCY = "INR"
+
+
+def minor_units(amount: float, currency: str = BUDGET_CURRENCY) -> int:
+    offset = CURRENCY_OFFSETS.get((currency or "").upper())
+    if offset is None:
+        raise ValueError(f"NADIA cannot convert budgets to {currency or 'an unknown currency'}: only INR is supported.")
+    return int(round(float(amount) * offset))
+
+
+def delivery_fields(targeting: dict, platforms: list[str]) -> tuple[dict, dict]:
+    """(ad set fields, targeting fields) for the P1-7/8/9 delivery settings stored on the draft's targeting."""
+    ad_set: dict = {}
+    if targeting.get("budget_type") == "lifetime":
+        ad_set["lifetime_budget"] = minor_units(targeting["lifetime_budget"])
+    else:
+        ad_set["daily_budget"] = minor_units(targeting["daily_budget"])
+    ad_set["bid_strategy"] = targeting.get("bid_strategy") or "LOWEST_COST_WITHOUT_CAP"
+    if targeting.get("bid_amount") is not None and ad_set["bid_strategy"] != "LOWEST_COST_WITHOUT_CAP":
+        ad_set["bid_amount"] = minor_units(targeting["bid_amount"])
+    for key in ("start_time", "end_time"):
+        if targeting.get(key):
+            ad_set[key] = targeting[key]
+    positions: dict = {}
+    if targeting.get("placements") == "manual":  # Advantage+ placements send no positions (AC-P1-9a)
+        for platform in ("facebook", "instagram"):
+            chosen = targeting.get(f"{platform}_positions")
+            if platform in platforms and chosen:
+                positions[f"{platform}_positions"] = list(chosen)
+    return ad_set, positions
 
 
 def normalize_url(url: str | None) -> str:
@@ -50,14 +84,15 @@ def build(*, brief: dict, copy: dict, targeting: dict, destination: dict, page_i
     # P0-9: one validated table decides objective, optimisation goal, billing event, destination type and promoted object.
     combo = compatibility.evaluate(brief.get("objective") or "leads", "lead_form" if is_lead_form else "website", pixel_configured=bool(pixel_id))
     objective = combo.meta_objective or rules.OBJECTIVE_MAP.get(brief.get("objective") or "leads", "OUTCOME_TRAFFIC")
-    meta_targeting = {**targeting["meta_targeting"], "publisher_platforms": list(PUBLISHER_PLATFORMS.get(platform, PUBLISHER_PLATFORMS["both"]))}
+    platforms = list(PUBLISHER_PLATFORMS.get(platform, PUBLISHER_PLATFORMS["both"]))
+    budget_fields, positions = delivery_fields(targeting, platforms)
+    meta_targeting = {**targeting["meta_targeting"], "publisher_platforms": platforms, **positions}
     ad_set: dict = {
         "name": f"{product} - AdSet 1",
         "campaign_id": PLACEHOLDER_CAMPAIGN_ID,
-        "daily_budget": int(round(float(targeting["daily_budget"]) * 100)),  # minor units (paise)
+        **budget_fields,  # minor units (paise); daily or lifetime, bid strategy, schedule
         "billing_event": combo.billing_event,
         "optimization_goal": combo.optimization_goal or "<not supported>",
-        "bid_strategy": "LOWEST_COST_WITHOUT_CAP",
         "targeting": meta_targeting,
         "status": "PAUSED",
     }
@@ -117,7 +152,17 @@ def build(*, brief: dict, copy: dict, targeting: dict, destination: dict, page_i
             "unresolved_districts": targeting.get("unresolved_districts", []),
             "placements": targeting.get("placements"),
             "schedule_days": targeting.get("schedule_days"),
-            "schedule_note": "Run length is for your planning only: like AdMarketer, no end date is sent to Meta. Pause the ad when you are done.",
+            "schedule_note": ("The ad set runs between the chosen start and end times (sent in the ad account's timezone)."
+                              if targeting.get("end_time") else
+                              "Run length is for your planning only: no end date is sent to Meta. Pause the ad when you are done."),
+            "start_time": targeting.get("start_time"),
+            "end_time": targeting.get("end_time"),
+            "budget_type": targeting.get("budget_type") or "daily",
+            "lifetime_budget": targeting.get("lifetime_budget"),
+            "daily_equivalent": targeting.get("daily_budget"),
+            # AC-P1-8c: the most this ad set can spend; None = open-ended (daily budget with no end time).
+            "max_total_spend": (targeting.get("lifetime_budget") if targeting.get("budget_type") == "lifetime" else None),
+            "bid_strategy": ad_set["bid_strategy"],
             "call_whatsapp_number": destination.get("number"),
             "platform": platform,
             "destination": "lead_form" if is_lead_form else "website",

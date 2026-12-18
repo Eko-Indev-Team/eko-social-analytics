@@ -303,7 +303,7 @@ def studio_copy(request: Request, db: DB, ctx: Ctx, body: s.CopyRequestIn):
 def studio_targeting(db: DB, body: s.TargetingIn):
     if body.age_min > body.age_max:
         raise UnprocessableError("Minimum age must not be above maximum age.")
-    return _targeting_out(tg.resolve(service.load_datasets(db), **body.model_dump()))
+    return _targeting_out(tg.resolve(service.load_datasets(db), **body.model_dump(exclude=set(service.DELIVERY_KEYS))))
 
 
 # ------------------------------------------------------------------------------------------------ drafts

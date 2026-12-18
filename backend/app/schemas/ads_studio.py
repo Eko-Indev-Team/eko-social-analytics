@@ -5,9 +5,10 @@ Meta request bodies (``payload``, ``metaTargeting``) are passed through as-is: t
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from .base import ApiModel, optional
 
@@ -15,6 +16,12 @@ Angle = Literal["general_opportunity", "women_first", "shop_owner"]
 Objective = Literal["leads", "sales", "traffic", "awareness", "engagement"]
 Gender = Literal["all", "male", "female"]
 Placements = Literal["advantage", "manual"]
+# P1-9: Meta Marketing API position values offered for manual placements (Messenger / Audience Network are not offered).
+FacebookPosition = Literal["feed", "story", "facebook_reels", "marketplace", "video_feeds", "search", "right_hand_column", "instream_video"]
+InstagramPosition = Literal["stream", "story", "reels", "explore", "explore_home", "profile_feed"]
+BudgetType = Literal["daily", "lifetime"]
+# P1-8: LOWEST_COST_WITH_MIN_ROAS needs a value-optimised (purchase) goal, which Ad Studio does not offer yet.
+BidStrategy = Literal["LOWEST_COST_WITHOUT_CAP", "LOWEST_COST_WITH_BID_CAP", "COST_CAP"]
 CopySource = Literal["locked_caption", "ai", "locked_caption_fallback", "custom"]
 Platform = Literal["facebook", "instagram", "both"]
 DestinationType = Literal["website", "lead_form"]
@@ -63,6 +70,43 @@ class TargetingIn(ApiModel):
     daily_budget: float = Field(default=500, gt=0, le=1_000_000)
     schedule_days: int = Field(default=7, ge=1, le=90)
     placements: Placements = "advantage"
+    # P1-9: positions per platform, used only with manual placements.
+    facebook_positions: list[FacebookPosition] | None = Field(default=None, max_length=8)
+    instagram_positions: list[InstagramPosition] | None = Field(default=None, max_length=6)
+    # P1-7: the ad set's run window, with a UTC offset; sent in the ad account's timezone.
+    start_time: datetime | None = None
+    end_time: datetime | None = None
+    # P1-8: a lifetime budget is spread over the run window; ``daily_budget`` then holds the daily-equivalent rate.
+    budget_type: BudgetType = "daily"
+    lifetime_budget: float | None = Field(default=None, gt=0, le=100_000_000, allow_inf_nan=False)
+    bid_strategy: BidStrategy = "LOWEST_COST_WITHOUT_CAP"
+    bid_amount: float | None = Field(default=None, gt=0, le=1_000_000, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def _check(self) -> TargetingIn:
+        for name in ("start_time", "end_time"):
+            value = getattr(self, name)
+            if value is not None and value.tzinfo is None:
+                raise ValueError(f"{name} needs a timezone offset, for example 2027-01-05T09:00:00+05:30")
+        if self.end_time is not None:
+            if self.end_time <= (self.start_time or datetime.now(timezone.utc)):
+                raise ValueError("The end time must be after the start time (and in the future).")
+        if self.budget_type == "lifetime":
+            if self.end_time is None:
+                raise ValueError("A lifetime budget needs an end time.")
+            if self.lifetime_budget is None:
+                raise ValueError("Enter the lifetime budget.")
+        elif self.lifetime_budget is not None:
+            raise ValueError("A lifetime budget is set but the budget type is daily.")
+        if self.bid_strategy == "LOWEST_COST_WITHOUT_CAP" and self.bid_amount is not None:
+            raise ValueError("A bid amount is used only with a bid cap or cost cap.")
+        if self.bid_strategy != "LOWEST_COST_WITHOUT_CAP" and self.bid_amount is None:
+            raise ValueError("A bid cap or cost cap needs a bid amount.")
+        if self.placements == "advantage" and (self.facebook_positions or self.instagram_positions):
+            raise ValueError("Positions are chosen only with manual placements.")
+        if self.placements == "manual" and not (self.facebook_positions or self.instagram_positions):
+            raise ValueError("Manual placements need at least one position.")
+        return self
 
 
 class DestinationIn(ApiModel):

@@ -15,13 +15,18 @@ import type {
   DraftCreateInput,
   LeadFormSpec,
   StudioAngle,
+  StudioBidStrategy,
+  StudioBudgetType,
   StudioDestination,
   StudioGender,
   StudioObjective,
   StudioOptions,
+  StudioPlacements,
   StudioTargeting,
   StudioVillage,
+  TargetingInput,
 } from '@/types/adStudio';
+import { FACEBOOK_POSITIONS, INSTAGRAM_POSITIONS } from '@/types/adStudio';
 import type { Platform } from '@/types/platform';
 import { defaultLeadForm, leadFormProblems } from './leadFormDefaults';
 import { LeadFormEditor } from './LeadFormEditor';
@@ -57,6 +62,16 @@ export function useStudioForm(options: StudioOptions) {
   const [gender, setGender] = useState<StudioGender>(d.targeting.gender);
   const [dailyBudget, setDailyBudget] = useState(d.targeting.dailyBudget);
   const [scheduleDays, setScheduleDays] = useState(d.targeting.scheduleDays);
+  // Batch 6 (P1-7, P1-8, P1-9): run window, budget type, bid and placements.
+  const [placements, setPlacements] = useState<StudioPlacements>(d.targeting.placements);
+  const [facebookPositions, setFacebookPositions] = useState<string[]>([]);
+  const [instagramPositions, setInstagramPositions] = useState<string[]>([]);
+  const [startTime, setStartTime] = useState('');
+  const [endTime, setEndTime] = useState('');
+  const [budgetType, setBudgetType] = useState<StudioBudgetType>('daily');
+  const [lifetimeBudget, setLifetimeBudget] = useState(0);
+  const [bidStrategy, setBidStrategy] = useState<StudioBidStrategy>('LOWEST_COST_WITHOUT_CAP');
+  const [bidAmount, setBidAmount] = useState(0);
   const [preview, setPreview] = useState<StudioTargeting | null>(null);
 
   const [destination, setDestination] = useState<StudioDestination>('website');
@@ -69,7 +84,18 @@ export function useStudioForm(options: StudioOptions) {
   const [intendedCategory, setIntendedCategory] = useState<string>('');
 
   const brief = { product, description, objective, language, angle, tone: d.brief.tone, visualStyle: d.brief.visual_style, destination };
-  const targetingInput = { districts, villageCodes, ageMin, ageMax, gender, dailyBudget, scheduleDays, placements: d.targeting.placements };
+  const iso = (local: string) => (local ? new Date(local).toISOString() : null);
+  const targetingInput: TargetingInput = {
+    districts, villageCodes, ageMin, ageMax, gender, dailyBudget, scheduleDays, placements,
+    facebookPositions: placements === 'manual' && facebookPositions.length ? facebookPositions : null,
+    instagramPositions: placements === 'manual' && instagramPositions.length ? instagramPositions : null,
+    startTime: iso(startTime),
+    endTime: iso(endTime),
+    budgetType,
+    lifetimeBudget: budgetType === 'lifetime' ? lifetimeBudget : null,
+    bidStrategy,
+    bidAmount: bidStrategy === 'LOWEST_COST_WITHOUT_CAP' ? null : bidAmount,
+  };
 
   const copyMut = useMutation(adStudioService.copy, {
     onSuccess: (c) => {
@@ -82,7 +108,19 @@ export function useStudioForm(options: StudioOptions) {
 
   const localViolations = useMemo(() => (copy ? checkCopy(copy, angle) : []), [copy, angle]);
   const ageError = ageMin > ageMax ? t('Minimum age must not be above maximum age.') : ageMin < 18 || ageMax > 65 ? t('Ages must be between 18 and 65.') : undefined;
-  const budgetError = !(dailyBudget > 0) ? t('Enter a daily budget above 0.') : undefined;
+  const budgetError = budgetType === 'daily' && !(dailyBudget > 0) ? t('Enter a daily budget above 0.') : undefined;
+  const deliveryError =
+    startTime && endTime && new Date(endTime) <= new Date(startTime)
+      ? t('The end time must be after the start time (and in the future).')
+      : budgetType === 'lifetime' && !endTime
+        ? t('A lifetime budget needs an end time.')
+        : budgetType === 'lifetime' && !(lifetimeBudget > 0)
+          ? t('Enter the lifetime budget.')
+          : bidStrategy !== 'LOWEST_COST_WITHOUT_CAP' && !(bidAmount > 0)
+            ? t('A bid cap or cost cap needs a bid amount.')
+            : placements === 'manual' && !facebookPositions.length && !instagramPositions.length
+              ? t('Manual placements need at least one position.')
+              : undefined;
   const urlError = destination === 'website' && !/^(https?:\/\/)?[^\s/]+\.[^\s]+/i.test(url.trim()) ? t('Enter a website address, e.g. https://eko.in/csp') : undefined;
   const leadFormErrors = destination === 'lead_form' ? leadFormProblems(leadForm, { serverPrivacyUrl: !!options.capabilities.leadFormPrivacyUrlConfigured }) : [];
 
@@ -165,6 +203,25 @@ export function useStudioForm(options: StudioOptions) {
     setDailyBudget,
     scheduleDays,
     setScheduleDays,
+    placements,
+    setPlacements,
+    facebookPositions,
+    setFacebookPositions,
+    instagramPositions,
+    setInstagramPositions,
+    startTime,
+    setStartTime,
+    endTime,
+    setEndTime,
+    budgetType,
+    setBudgetType,
+    lifetimeBudget,
+    setLifetimeBudget,
+    bidStrategy,
+    setBidStrategy,
+    bidAmount,
+    setBidAmount,
+    deliveryError,
     preview,
     targetingInput,
     targetingMut,
@@ -444,6 +501,86 @@ function SpecialCategoryPicker({ form }: { form: StudioForm }) {
 }
 
 /** Step "Where and who": districts (and villages), ages, gender, daily budget and planning days. */
+const POSITION_LABELS: Record<string, string> = {
+  feed: msg('Feed'), story: msg('Stories'), facebook_reels: msg('Reels'), marketplace: msg('Marketplace'), video_feeds: msg('Video feeds'),
+  search: msg('Search results'), right_hand_column: msg('Right column'), instream_video: msg('In-stream videos'), stream: msg('Feed'),
+  reels: msg('Reels'), explore: msg('Explore'), explore_home: msg('Explore home'), profile_feed: msg('Profile feed'),
+};
+
+/** Batch 6: when the ad set runs, how its budget and bid work, and where it is shown (P1-7, P1-8, P1-9). */
+function DeliverySettings({ form }: { form: StudioForm }) {
+  const t = useT();
+  const toggle = (list: string[], set: (v: string[]) => void, value: string) => set(list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);
+  const positions = (label: string, all: readonly string[], list: string[], set: (v: string[]) => void, id: string) => (
+    <fieldset className="space-y-1" data-testid={id}>
+      <legend className="text-body-sm font-medium">{label}</legend>
+      <div className="flex flex-wrap gap-3">
+        {all.map((p) => (
+          <label key={p} className="flex items-center gap-1 text-body-sm">
+            <input type="checkbox" checked={list.includes(p)} onChange={() => toggle(list, set, p)} />
+            {t(POSITION_LABELS[p] ?? p)}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+  return (
+    <div className="space-y-3" data-testid="delivery-settings">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Field label={t('Start (optional)')} htmlFor="t-start">
+          <TextInput id="t-start" type="datetime-local" value={form.startTime} onChange={(e) => form.setStartTime(e.target.value)} />
+        </Field>
+        <Field label={t('End (optional)')} htmlFor="t-end">
+          <TextInput id="t-end" type="datetime-local" value={form.endTime} onChange={(e) => form.setEndTime(e.target.value)} />
+        </Field>
+        <Field label={t('Budget type')} htmlFor="t-budget-type">
+          <Select id="t-budget-type" value={form.budgetType} onChange={(e) => form.setBudgetType(e.target.value as StudioBudgetType)}>
+            <option value="daily">{t('Daily budget')}</option>
+            <option value="lifetime">{t('Lifetime budget')}</option>
+          </Select>
+        </Field>
+        {form.budgetType === 'lifetime' && (
+          <Field label={t('Lifetime budget (₹)')} htmlFor="t-lifetime">
+            <TextInput id="t-lifetime" type="number" min={1} value={form.lifetimeBudget} onChange={(e) => form.setLifetimeBudget(Number(e.target.value))} />
+          </Field>
+        )}
+        <Field label={t('Bid strategy')} htmlFor="t-bid">
+          <Select id="t-bid" value={form.bidStrategy} onChange={(e) => form.setBidStrategy(e.target.value as StudioBidStrategy)}>
+            <option value="LOWEST_COST_WITHOUT_CAP">{t('Lowest cost (no cap)')}</option>
+            <option value="LOWEST_COST_WITH_BID_CAP">{t('Bid cap')}</option>
+            <option value="COST_CAP">{t('Cost per result cap')}</option>
+          </Select>
+        </Field>
+        {form.bidStrategy !== 'LOWEST_COST_WITHOUT_CAP' && (
+          <Field label={t('Bid amount (₹)')} htmlFor="t-bid-amount">
+            <TextInput id="t-bid-amount" type="number" min={1} value={form.bidAmount} onChange={(e) => form.setBidAmount(Number(e.target.value))} />
+          </Field>
+        )}
+        <Field label={t('Placements')} htmlFor="t-placements">
+          <Select id="t-placements" value={form.placements} onChange={(e) => form.setPlacements(e.target.value as StudioPlacements)}>
+            <option value="advantage">{t('Advantage+ placements (Meta chooses)')}</option>
+            <option value="manual">{t('Manual placements')}</option>
+          </Select>
+        </Field>
+      </div>
+      {form.budgetType === 'lifetime' && (
+        <p className="text-body-sm text-text-secondary">{t('A lifetime budget is checked against the daily spending limit as an average per day over the run.')}</p>
+      )}
+      {form.placements === 'manual' && (
+        <div className="space-y-2">
+          {positions(t('Facebook positions'), FACEBOOK_POSITIONS, form.facebookPositions, form.setFacebookPositions, 'positions-facebook')}
+          {positions(t('Instagram positions'), INSTAGRAM_POSITIONS, form.instagramPositions, form.setInstagramPositions, 'positions-instagram')}
+        </div>
+      )}
+      {form.deliveryError && (
+        <p role="alert" className="text-body-sm text-danger" data-testid="delivery-error">
+          {form.deliveryError}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function StudioTargetingStep({ form }: { form: StudioForm }) {
   const t = useT();
   const { options, preview } = form;
@@ -505,11 +642,12 @@ export function StudioTargetingStep({ form }: { form: StudioForm }) {
           <TextInput id="t-days" type="number" min={1} max={90} value={form.scheduleDays} onChange={(e) => form.setScheduleDays(Number(e.target.value))} />
         </Field>
       </div>
+      <DeliverySettings form={form} />
       <div className="flex flex-wrap items-center gap-2">
         <Button
           icon="map"
           loading={form.targetingMut.isPending}
-          disabled={!!form.ageError || !!form.budgetError}
+          disabled={!!form.ageError || !!form.budgetError || !!form.deliveryError}
           onClick={() => void form.targetingMut.mutate(form.targetingInput)}
         >
           {t('Preview targeting')}

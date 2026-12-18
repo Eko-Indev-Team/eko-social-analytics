@@ -15,9 +15,14 @@
     comment remove → deleted; hide / unhide → flag. A comment on a post NADIA has not synced yet, and post changes,
     ask for a normal Page sync (debounced). Nothing is ever replied to automatically.
 
-``permissions`` / ``ad_account`` — recorded only. Permission events name a Facebook *user*, which NADIA does not store,
-so they cannot be mapped to a Page; an expired or revoked token is detected when it is next used (the Page is then marked
-expired, see ``_lead_client``). Ad performance keeps coming from the scheduled Marketing API sync.
+``permissions`` / ``ad_account`` — re-check, never act on the payload (X-10). An ad account event names the ad account
+selected for a workspace: that workspace's business credential check becomes due now. A permissions event names a
+Facebook *user*, whose id is never stored (``intake``), so it cannot be matched to one connection: every connected
+business credential's check becomes due instead (a read-only ``debug_token`` call each, in the checker's normal batches).
+The scheduled credential check (P1-20) then asks Meta again and marks a connection for reconnection if a permission is
+gone. The ad account's own health is never
+cached: it is read from Meta before every spending action (``ads/eligibility.py``). An event that matches no connection
+is recorded only.
 """
 
 from __future__ import annotations
@@ -38,6 +43,7 @@ from app.services.ads.meta.all_ads import AdsFetcher, LEAD_FIELDS, answers_from_
 from app.services.ads.meta.client import MetaAdsClient, MetaApiError
 from app.services import notification_events
 from app.services.common import utcnow
+from app.models.credentials import CredentialHealth
 from app.models.facebook_business import FacebookBusinessConnection
 from app.services.facebook import business
 from app.services.facebook import connections as fb_conn
@@ -362,10 +368,34 @@ def handle_recorded(ctx: Context) -> Outcome:
     return Outcome("processed", "recorded")
 
 
+def _request_recheck(ctx: Context, rows: list[FacebookBusinessConnection]) -> Outcome:
+    if not rows:
+        return Outcome("processed", "recorded")
+    now = utcnow()
+    for row in rows:
+        bind_workspace(ctx.db, row.workspace_id)
+        ctx.db.execute(update(CredentialHealth).where(CredentialHealth.kind == "facebook_business",
+                                                      CredentialHealth.connection_id == row.workspace_id).values(next_check_at=now))
+    ctx.db.flush()
+    return Outcome("processed", "recheck_requested", rows[0].workspace_id)
+
+
+def handle_permissions(ctx: Context) -> Outcome:
+    rows = list(ctx.db.scalars(select(FacebookBusinessConnection).where(FacebookBusinessConnection.status == "connected")
+                               .order_by(FacebookBusinessConnection.workspace_id)))
+    return _request_recheck(ctx, rows)
+
+
+def handle_ad_account(ctx: Context) -> Outcome:
+    account = str(ctx.event.account_id or "").removeprefix("act_")
+    rows = list(ctx.db.scalars(select(FacebookBusinessConnection).where(FacebookBusinessConnection.ad_account_id == account))) if account else []
+    return _request_recheck(ctx, rows)
+
+
 HANDLERS = {
     ("facebook", "page", "leadgen"): handle_leadgen,
     ("facebook", "page", "feed"): handle_feed,
     ("facebook", "page", "messages"): handle_recorded,
-    ("facebook", "permissions", "*"): handle_recorded,
-    ("facebook", "ad_account", "*"): handle_recorded,
+    ("facebook", "permissions", "*"): handle_permissions,
+    ("facebook", "ad_account", "*"): handle_ad_account,
 }

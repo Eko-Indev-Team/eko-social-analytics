@@ -20,6 +20,7 @@ back), and sends people to a website or to a Meta lead form (Instant Form, ``lea
 
 from __future__ import annotations
 
+import math
 import secrets
 from datetime import datetime, timezone
 
@@ -253,6 +254,29 @@ def _rebuild_payload(draft: AdsStudioDraft, settings: Settings, db: Session | No
             draft.payload["ad_creative"]["object_story_spec"]["instagram_user_id"] = actor
 
 
+DELIVERY_KEYS = ("facebook_positions", "instagram_positions", "start_time", "end_time", "budget_type", "lifetime_budget", "bid_strategy",
+                 "bid_amount")
+
+
+def delivery_settings(targeting_in: dict) -> dict:
+    """Pop the P1-7/8/9 delivery settings off the validated input (schema ``TargetingIn``) into JSON-safe values. For a
+    lifetime budget, ``daily_equivalent`` is the lifetime amount spread over the run window's days (rounded up to the paisa),
+    so every daily spending guard (P0-3, M-27, the workspace limit) applies to it unchanged (AC-P1-8b)."""
+    out = {k: targeting_in.pop(k, None) for k in DELIVERY_KEYS}
+    start, end = out["start_time"], out["end_time"]
+    out["start_time"] = start.isoformat() if start is not None else None
+    out["end_time"] = end.isoformat() if end is not None else None
+    out["budget_type"] = out["budget_type"] or "daily"
+    out["bid_strategy"] = out["bid_strategy"] or "LOWEST_COST_WITHOUT_CAP"
+    out["daily_equivalent"] = None
+    if out["budget_type"] == "lifetime":
+        seconds = (end - (start or datetime.now(timezone.utc))).total_seconds()
+        days = max(1, math.ceil(seconds / 86_400))
+        out["run_days"] = days
+        out["daily_equivalent"] = math.ceil(float(out["lifetime_budget"]) * 100 / days) / 100
+    return out
+
+
 def create_draft(db: Session, settings: Settings, *, member_id: str, brief: dict, copy: dict, targeting_in: dict, destination: dict,
                  target_cpa: float | None, platform: str | None = None, campaign_id: str | None = None,
                  lead_form: dict | None = None) -> AdsStudioDraft:
@@ -280,7 +304,12 @@ def create_draft(db: Session, settings: Settings, *, member_id: str, brief: dict
     brief["destination"] = dest
     if targeting_in["age_min"] > targeting_in["age_max"]:
         raise UnprocessableError("Minimum age must not be above maximum age.")
+    targeting_in = dict(targeting_in)
+    extras = delivery_settings(targeting_in)
+    if extras["budget_type"] == "lifetime":
+        targeting_in["daily_budget"] = extras["daily_equivalent"]
     targeting = tg.resolve(load_datasets(db), **targeting_in)
+    targeting.update({k: v for k, v in extras.items() if k != "daily_equivalent"})
     draft = AdsStudioDraft(id=f"ads_{secrets.token_hex(8)}", brief=brief, copy=copy, targeting=targeting, mode="dry_run", status="built",
                            guardrails={"max_daily_spend": targeting["daily_budget"], "target_cpa": target_cpa}, platform=platform,
                            campaign_id=campaign.id if campaign is not None else None,
