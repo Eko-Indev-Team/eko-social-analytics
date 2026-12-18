@@ -36,6 +36,27 @@ class FacebookBusinessAssetOut(ApiModel):
     tasks: list[str]
 
 
+class FacebookLeadFormOut(FacebookBusinessAssetOut):
+    status: str | None = None          # Meta's form status (ACTIVE, ARCHIVED, …) as last read
+    discovered_at: str | None = None   # set for forms found after the Page was selected (ADS-OAUTH-3)
+    source: str | None = None          # sync | webhook | manual: what found it
+    missing_since: str | None = None   # Meta stopped listing it; kept, never removed
+
+
+class LeadFormsStatusOut(ApiModel):
+    """ADS-OAUTH-3: the selected Page's lead forms and their leads, as counts (no lead content)."""
+    total: int
+    missing: int
+    last_refreshed_at: datetime | None
+    last_attempted_at: datetime | None
+    last_error: str | None             # permission_missing | page_token_unavailable | token_expired | meta_error | pagination_incomplete
+    partial: bool
+    last_trigger: str | None
+    stored_leads: int                  # every stored lead of these forms (one row per Meta lead id)
+    unattributed_leads: int            # of which assigned to no stored ad: outside every ad-lead KPI
+    pending_lead_events: int           # lead notifications waiting for their form to be confirmed
+
+
 class FacebookBusinessAssetsIn(ApiModel):
     page_id: str = Field(pattern=r"^[0-9]{1,32}$")
     # Omitted / null = Page only (organic features; Ads stay unavailable until an ad account is selected).
@@ -62,7 +83,8 @@ class FacebookBusinessOut(ApiModel):
     missing_scopes: list[str]
     pages: list[FacebookBusinessAssetOut]
     ad_accounts: list[FacebookBusinessAssetOut]
-    forms: list[FacebookBusinessAssetOut]
+    forms: list[FacebookLeadFormOut]
+    forms_status: LeadFormsStatusOut | None = None
     page_id: str | None
     ad_account_id: str | None
     ads_available: bool = False  # a Page and an ad account are selected and ads_read is granted

@@ -86,6 +86,8 @@ class PullResult:
     targeting_changed: set[str] = field(default_factory=set)
     # form id → every lead id Meta returned for it this run (lets the caller tell "re-attributed" from "aged out").
     form_lead_ids: dict[str, set[str]] = field(default_factory=dict)
+    # Business path (ADS-OAUTH-3): form id → leads this run assigned to no pulled ad (new ones are stored without one).
+    unattributed_leads: dict[str, list[dict]] = field(default_factory=dict)
 
 
 def channel_for(objective: str | None) -> str:
@@ -691,6 +693,39 @@ def assign_leads_across_shared_forms(fetcher: AdsFetcher, results: list[dict], *
     return failed, seen
 
 
+def fetch_business_form_leads(fetcher: AdsFetcher, results: list[dict], form_ids: set[str]) -> tuple[set[str], dict[str, set[str]], dict[str, list[dict]]]:
+    """Business path (ADS-OAUTH-3): read the leads of EVERY stored form of the selected Page, whatever the campaign
+    insights report (0 or delayed), so no real lead is skipped. Assignment to ads is unchanged: each pulled campaign gets
+    the leads Meta's own lead object attributes to it (``campaign_id``, else ``ad_id``), at most its insights lead count
+    (``assign_leads``, the rule before this unit), so ad-lead KPIs (X-3) do not change. Leads not assigned that way are
+    returned separately; the caller stores the new ones with no pulled ad, outside every ad-lead KPI.
+    Returns (forms that failed, form → the lead ids assigned this run, form → the leads not assigned)."""
+    by_form: dict[str, list[dict]] = {form_id: [] for form_id in form_ids}
+    for r in results:
+        form_id = r.get("_lead_form_id")
+        if form_id in by_form:
+            by_form[form_id].append(r)
+    failed: set[str] = set()
+    seen: dict[str, set[str]] = {}
+    unassigned: dict[str, list[dict]] = {}
+    for form_id, campaigns in sorted(by_form.items()):
+        raw_leads = fetcher.readable_leads(form_id, include_attribution=True)
+        if raw_leads is None:
+            failed.add(form_id)
+            continue
+        for campaign in campaigns:
+            matching = [lead for lead in raw_leads if (lead["meta_campaign_id"] and lead["meta_campaign_id"] == campaign["campaign_id"])
+                        or (not lead["meta_campaign_id"] and lead["meta_ad_id"] and lead["meta_ad_id"] == campaign["ad_id"])]
+            assign_leads([campaign], matching)
+        assigned = {str(lead["id"]) for campaign in campaigns for lead in campaign.get("leads_data", [])}
+        rest = [lead for lead in raw_leads if str(lead["id"]) not in assigned]
+        for lead in rest:
+            lead["submitted_pincode"] = extract_pincode(lead.get("answers", {}))
+        unassigned[form_id] = rest
+        seen[form_id] = assigned
+    return failed, seen, unassigned
+
+
 def get_all_real_ads(client: MetaAdsClient, *, targeting_db: dict[str, dict], markers: Markers,
                      account_ids: list[str] | None = None, lead_client: MetaAdsClient | None = None,
                      allowed_form_ids: set[str] | None = None) -> PullResult:
@@ -727,9 +762,12 @@ def get_all_real_ads(client: MetaAdsClient, *, targeting_db: dict[str, dict], ma
                 results.append(row)
 
     restore_targeting_from_db(results, db)
-    lead_rows = results if allowed_form_ids is None else [r for r in results if r.get("_lead_form_id") in allowed_form_ids]
     lead_fetcher = AdsFetcher(lead_client) if lead_client is not None else fetcher
-    failed_forms, form_lead_ids = assign_leads_across_shared_forms(lead_fetcher, lead_rows, verify_attribution=allowed_form_ids is not None)
+    unattributed: dict[str, list[dict]] = {}
+    if allowed_form_ids is None:  # legacy server credential: unchanged (shared-form assignment by insights count)
+        failed_forms, form_lead_ids = assign_leads_across_shared_forms(lead_fetcher, results)
+    else:
+        failed_forms, form_lead_ids, unattributed = fetch_business_form_leads(lead_fetcher, results, allowed_form_ids)
     changed = update_ad_pincode_db(results, db)
     remark_qualified_with_ad_pincode_db(results, db, markers)
 
@@ -744,4 +782,4 @@ def get_all_real_ads(client: MetaAdsClient, *, targeting_db: dict[str, dict], ma
 
     results.sort(key=lambda r: r.get("created_time") or "", reverse=True)
     return PullResult(error=None, ads=results, failed_forms=failed_forms, optimization=optimization, targeting_db=db,
-                      targeting_changed=changed, form_lead_ids=form_lead_ids)
+                      targeting_changed=changed, form_lead_ids=form_lead_ids, unattributed_leads=unattributed)

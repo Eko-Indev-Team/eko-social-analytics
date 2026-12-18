@@ -3873,5 +3873,19 @@
   "Not subscribed by NADIA": "NADIA ne subscribe nahi kiya",
   "Read-only mode: NADIA does not subscribe or unsubscribe webhooks. A subscription already set up at Meta stays as it is.": "Read-only mode: NADIA webhooks subscribe ya unsubscribe nahi karta. Meta par pehle se bani subscription jaisi hai waisi rehti hai.",
   "Blocked — Read-only mode": "Roka gaya — Read-only mode",
-  "Not sent to Instagram: NADIA was in read-only mode. The caption, media and schedule are kept. It will not be published automatically; schedule it again once NADIA is live.": "Instagram par nahi bheja gaya: NADIA read-only mode mein tha. Caption, media aur schedule surakshit hain. Yeh apne aap publish nahi hoga; NADIA live hone par ise dobara schedule karein."
+  "Not sent to Instagram: NADIA was in read-only mode. The caption, media and schedule are kept. It will not be published automatically; schedule it again once NADIA is live.": "Instagram par nahi bheja gaya: NADIA read-only mode mein tha. Caption, media aur schedule surakshit hain. Yeh apne aap publish nahi hoga; NADIA live hone par ise dobara schedule karein.",
+  "Check for new forms": "Naye forms check karein",
+  "Forms last checked": "Forms aakhri baar check hue",
+  "Lead forms": "Lead forms",
+  "Leads stored from these forms": "In forms se save hui leads",
+  "Meta did not answer the last form check. The forms already known are kept.": "Meta ne pichhli form check ka jawab nahi diya. Pehle se pata forms bane rahenge.",
+  "NADIA lacks the lead permission (leads_retrieval) for this Page. Reconnect Facebook and grant it.": "Is Page ke liye NADIA ke paas lead permission (leads_retrieval) nahi hai. Facebook dobara connect karein aur yeh permission dein.",
+  "No longer listed by Meta (kept with their leads)": "Meta ki list mein ab nahi (apni leads ke saath rakhe gaye)",
+  "not linked to an ad": "kisi ad se nahi judi",
+  "Not yet": "Abhi nahi",
+  "The last form check did not complete. The forms already known are kept.": "Pichhli form check poori nahi hui. Pehle se pata forms bane rahenge.",
+  "The Page authorization expired. Reconnect Facebook.": "Page ki authorization expire ho gayi. Facebook dobara connect karein.",
+  "The selected Page needs to be reconnected before its forms can be read.": "Iske forms padhne se pehle chune gaye Page ko dobara connect karna hoga.",
+  "This Page has more forms than NADIA reads at once. The forms read so far are kept.": "Is Page par utne se zyada forms hain jitne NADIA ek baar mein padhta hai. Ab tak padhe gaye forms bane rahenge.",
+  "waiting for form check": "form check ke intezaar mein"
 }

@@ -166,6 +166,35 @@ Route: `GET /api/v1/dashboard/metrics` (`ads[]`, one per account currency).
 | `AdsCurrencyKpisOut.adLeads` | count | `ads_leads` assigned to those lead ads (filtered by `platform` for facebook/instagram) | COUNT DISTINCT | All stored leads of these ads (lifetime, as their spend) | Count | `no_lead_ads` |
 | `AdsCurrencyKpisOut.costPerAdLead` | calculated | leadAdSpend and adLeads | leadAdSpend ÷ adLeads (M-23: traffic-ad spend excluded) | Lifetime | Within one currency | `no_lead_ads`, or `no_leads` (0 leads) |
 
+### How ad leads enter `ads_leads` on the business path (ADS-OAUTH-3)
+Three counts are kept apart and never mixed:
+
+- **Lead submissions reported by Meta**: `AdsSummary.leads` and `AdMetrics.leads` are Meta insights `actions` (lead). They can be 0 or late.
+- **Stored leads**: one `ads_leads` row per Meta lead id (unique per workspace). They are read from every Instant Form of the selected Page, including forms created at Meta after the Page was selected. They are read even when insights report 0. The card's `formsStatus.storedLeads` counts them.
+- **Ad leads**: stored leads whose `ad_id` is a stored ad (X-3). Only these feed `adLeads`, `AdLeadCountsOut`, `qualifiedLeads`, `pincodeQualified` and the dashboard ad-lead counts.
+
+**Assignment to ads is unchanged in this unit.** On the workspace (business) connection, each pulled campaign still gets the leads Meta's own lead object attributes to it (`campaign_id`, or the ad when Meta gives no campaign). As before, it gets at most its insights lead count, newest first (`assign_leads`). So no ad-lead KPI changes, and ad leads never exceed `leads`.
+
+What changed is reading: every form's leads are read and stored, even when insights report 0 or lag.
+
+A new lead not assigned that way is stored without a pulled ad (`formsStatus.unattributedLeads`). If Meta's lead names an ad that NADIA has stored but did not pull in this run (its campaign did not deliver), the lead gets that ad. Otherwise `ad_id` is NULL: the lead may be organic, from another advertiser's campaign, beyond a lagging insights count, or from a form that no stored ad uses. Such a lead is never counted as an ad lead.
+
+A lead already stored is left exactly as it is.
+
+Lifting the insights cap is an open owner decision (ADS-OAUTH-3 report). It would let ad leads exceed `leads` while insights lag.
+
+The legacy server-credential path is unchanged.
+
+### LeadFormsStatusOut
+Route: `GET /api/v1/facebook/status` and the `/facebook/business/*` responses (`formsStatus`), including `POST /facebook/business/forms/refresh`. Counts for the workspace's business connection; computed when the card is read. No lead content.
+Also returned, as plain counts: `missing` (stored forms with `missingSince`, i.e. absent from Meta's last complete read) and `pendingLeadEvents` (leadgen webhook events of the selected Page in queued / retrying / failed with `result_code = lead_form_pending_check`, waiting for their form to be discovered; kept until processed or purged by `meta_webhook_events` retention).
+
+| Field | Status | Source | Calculation | Period | Aggregation | Null means |
+|---|---|---|---|---|---|---|
+| `LeadFormsStatusOut.total` | actual | `facebook_business_connections.forms` (forms of the selected Page, kept append-only by discovery) | Count of stored forms, including those marked `missingSince` | Current state | Within one connection | Never null (0 = no form stored) |
+| `LeadFormsStatusOut.storedLeads` | actual | `ads_leads` rows whose `form_id` is one of those forms | Count (one row per Meta lead id) | All time | Within the workspace | Never null |
+| `LeadFormsStatusOut.unattributedLeads` | calculated | Same rows | `storedLeads` − rows whose `ad_id` is a stored ad (X-3); not an ad-lead KPI | All time | Within the workspace | Never null |
+
 ### DashboardLeadsOut
 Route: `GET /api/v1/dashboard/metrics` (`leads`). Leads that became leads in the period: ad leads dated by Meta's
 `created_time` (else the stored time), Instagram leads by `leads.created_at`, in the workspace timezone. Ad leads are the

@@ -120,6 +120,35 @@ def _targeted_pincodes(ctx: Context, ad_id: str | None) -> set[str]:
     return pins
 
 
+def _known_form_or_pending(ctx: Context, authorization: FacebookBusinessConnection, form_id: str) -> FacebookBusinessConnection | None:
+    """ADS-OAUTH-3: a lead of a form NADIA does not know yet. The selected Page's forms are read again (GET, at most once
+    per 10 minutes per workspace). If the form is now listed, the lead is processed. Otherwise the event waits
+    (``lead_form_pending_check``, retried with backoff, then kept as failed with that code) and is queued again when a
+    later refresh finds the form. Nothing of the lead is read from Meta before its form is known: the event holds only
+    identifiers. A lead for a Page other than the selected one never gets here (``page_not_selected``).
+
+    The refresh's outcome is committed at once, so the rate limit holds even when this event is retried. The business
+    row is then locked again and re-checked, because a disconnect may have happened in between. Returns the re-locked
+    row, or None when the connection no longer authorizes this Page."""
+    from app.services.ads import lead_forms
+
+    if form_id and form_id in lead_forms.known_form_ids(authorization):
+        return authorization
+    workspace_id, page_id = authorization.workspace_id, authorization.page_id
+    refreshed = lead_forms.refresh(ctx.db, ctx.settings, workspace_id, trigger="webhook", min_interval=lead_forms.WEBHOOK_INTERVAL,
+                                   client_factory=ctx.clients.get("meta_ads"))
+    ctx.db.commit()
+    authorization = business.connection(ctx.db, workspace_id, lock=True)
+    if authorization is None or authorization.page_id != page_id or business.status(authorization) != "connected" \
+            or "leads_retrieval" not in authorization.scopes:
+        return None
+    if form_id and form_id in lead_forms.known_form_ids(authorization):
+        return authorization
+    detail = {"throttled": "The Page's forms were read less than 10 minutes ago."}.get(
+        refreshed.status, f"The form is not (yet) listed for the selected Page ({refreshed.error or 'read complete'}).")
+    raise RetryLater(lead_forms.PENDING_CODE, detail, retry_after=int(lead_forms.WEBHOOK_INTERVAL.total_seconds()))
+
+
 def handle_leadgen(ctx: Context) -> Outcome:
     value = ctx.event.payload or {}
     leadgen_id = value.get("leadgen_id")
@@ -151,8 +180,11 @@ def handle_leadgen(ctx: Context) -> Outcome:
     if authorization is not None:
         if own_page is None or "leads_retrieval" not in own_page.granted_scopes:
             return Outcome("ignored", "lead_access_missing", workspace_id)
-        if str(value.get("form_id") or "") not in {form["id"] for form in authorization.forms}:
-            return Outcome("ignored", "form_not_authorized", workspace_id)
+        if not str(value.get("form_id") or ""):
+            return Outcome("ignored", "form_not_authorized", workspace_id)  # no form named: nothing to wait for
+        authorization = _known_form_or_pending(ctx, authorization, str(value.get("form_id")))
+        if authorization is None:
+            return Outcome("ignored", "business_not_authorized", workspace_id)
         lead_context = Context(db=ctx.db, event=ctx.event, clients=ctx.clients, dispatcher=ctx.dispatcher,
                                settings=ctx.settings.model_copy(update={"meta_ads_access_token": None}))
     client, uses_page_token = _lead_client(lead_context, own_page)
