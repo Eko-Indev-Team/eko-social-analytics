@@ -8,6 +8,9 @@ Authenticated (mounted with ``require_auth``; tenant-scoped):
     GET  /integrations/instagram/accounts/{id}/media
     GET  /integrations/instagram/accounts/{id}/insights
     GET  /integrations/instagram/accounts/{id}/comments
+    POST   /integrations/instagram/comments/{id}/reply           write (Editor+), CSRF — P1-4
+    POST   /integrations/instagram/comments/{id}/hide            write (Editor+), CSRF
+    DELETE /integrations/instagram/comments/{id}                 write (Editor+), CSRF
     GET  /integrations/instagram/accounts/{id}/sync-history      recent background jobs
     GET  /integrations/instagram/accounts/{id}/sync-status       last success, current job, next scheduled run
     GET  /integrations/instagram/accounts/{id}/history           daily series from stored observations (gaps = null)
@@ -46,6 +49,7 @@ from app.services.common import utcnow
 from app.services.demo_policy import ensure_provider_writes_allowed, provider_writes, provider_writes_allowed
 from app.services.instagram.crypto import TokenCipher, TokenDecryptError
 from app.services.instagram.provider import InstagramClient, ProviderError
+from app.services.instagram import actions as ig_actions
 from app.services.instagram import jobs
 
 router = APIRouter(prefix="/integrations/instagram", tags=["instagram integration"])
@@ -168,6 +172,50 @@ def unsubscribe_webhooks(request: Request, db: DB, ctx: Ctx, account_id: str = A
         client.close()
     account.webhook_status, account.webhook_fields, account.webhook_checked_at = "unsubscribed", [], utcnow()
     return commit(db, {"subscribedFields": [], "webhookStatus": "unsubscribed"})
+
+
+def CommentId():  # noqa: N802
+    return Path(min_length=6, max_length=64, pattern=r"^igcm_[A-Za-z0-9_-]+$")
+
+
+def _comment_out(comment) -> s.InstagramCommentOut:
+    return s.InstagramCommentOut.model_validate(comment, from_attributes=True)
+
+
+@router.post("/comments/{comment_id}/reply", response_model=s.InstagramCommentOut, summary="Reply to an Instagram comment as the account")
+def reply_comment(request: Request, db: DB, body: s.CommentReplyIn, comment_id: str = CommentId(), _perm=require("write")):
+    conn.ensure_enabled(request.app.state.settings)
+    comment = ig_actions.get_comment(db, comment_id)
+    client = make_client(request)
+    try:
+        row = ig_actions.reply(db, make_cipher(request), client, comment, body.message)
+    finally:
+        client.close()
+    return commit(db, _comment_out(row))
+
+
+@router.post("/comments/{comment_id}/hide", response_model=s.InstagramCommentOut, summary="Hide or unhide an Instagram comment")
+def hide_comment(request: Request, db: DB, body: s.CommentHideIn, comment_id: str = CommentId(), _perm=require("write")):
+    conn.ensure_enabled(request.app.state.settings)
+    comment = ig_actions.get_comment(db, comment_id)
+    client = make_client(request)
+    try:
+        ig_actions.set_hidden(db, make_cipher(request), client, comment, body.hidden)
+    finally:
+        client.close()
+    return commit(db, _comment_out(comment))
+
+
+@router.delete("/comments/{comment_id}", summary="Delete an Instagram comment")
+def delete_comment(request: Request, db: DB, comment_id: str = CommentId(), _perm=require("write")):
+    conn.ensure_enabled(request.app.state.settings)
+    comment = ig_actions.get_comment(db, comment_id)
+    client = make_client(request)
+    try:
+        ig_actions.delete(db, make_cipher(request), client, comment)
+    finally:
+        client.close()
+    return commit(db, {"ok": True, "id": comment_id})
 
 
 @router.get("/accounts/{account_id}/media", response_model=list[s.InstagramMediaOut], summary="Synced media with the latest insight snapshot")

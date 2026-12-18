@@ -219,6 +219,42 @@ describe('live Comments', () => {
     await waitFor(() => expect(syncedCalls(calls).at(-1)!.searchParams.get('postId')).toBeNull());
   });
 
+  it('lets an Editor reply to, hide and delete an Instagram comment; a Viewer and Facebook rows get no actions (P1-4)', async () => {
+    const sent: { method: string; path: string; body: unknown }[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/auth/me')) return json(200, { ...me(false), role: 'Editor', permissions: ['read', 'write'] });
+      if (url.pathname.endsWith('/comments/synced')) return json(200, page([COMMENT, FB_COMMENT], { pageSize: 25 }));
+      if (url.pathname.includes('/integrations/instagram/comments/')) {
+        sent.push({ method: init?.method ?? 'GET', path: url.pathname, body: init?.body ? JSON.parse(String(init.body)) : null });
+        return json(200, { ok: true });
+      }
+      if (url.pathname.endsWith('/connections')) return json(200, { connections: [], connected: 0, synced: 0 });
+      if (/\/(campaigns|notifications|content|comments)$/.test(url.pathname)) return json(200, []);
+      return json(404, { error: { code: 'not_found', message: 'Not found' } });
+    }));
+    renderRoute('/comments');
+    const items = await screen.findAllByTestId('synced-comment');
+    expect(within(items[1]).queryByTestId('ig-comment-actions')).not.toBeInTheDocument();
+    const actions = within(items[0]).getByTestId('ig-comment-actions');
+    fireEvent.click(within(actions).getByRole('button', { name: 'Hide' }));
+    await waitFor(() => expect(sent.at(-1)).toEqual({ method: 'POST', path: '/api/v1/integrations/instagram/comments/igcm_1/hide', body: { hidden: true } }));
+    fireEvent.click(within(actions).getByRole('button', { name: 'Reply' }));
+    fireEvent.change(within(actions).getByLabelText('Reply text'), { target: { value: 'Visit the block office' } });
+    fireEvent.click(within(actions).getByRole('button', { name: 'Send reply' }));
+    await waitFor(() => expect(sent.at(-1)!.body).toEqual({ message: 'Visit the block office' }));
+    fireEvent.click(within(actions).getByRole('button', { name: 'Delete' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Yes, delete' }));
+    await waitFor(() => expect(sent.at(-1)!.method).toBe('DELETE'));
+  });
+
+  it('shows no Instagram comment actions to a Viewer', async () => {
+    mockFetch(false, (u) => (u.pathname.endsWith('/comments/synced') ? { body: page([COMMENT], { pageSize: 25 }) } : undefined));
+    renderRoute('/comments');
+    await screen.findAllByTestId('synced-comment');
+    expect(screen.queryByTestId('ig-comment-actions')).not.toBeInTheDocument();
+  });
+
   it('shows an honest empty state when no comments are synced', async () => {
     mockFetch(false, (u) => (u.pathname.endsWith('/comments/synced') ? { body: { ...page([]), counts: { all: 0, instagram: 0, facebook: 0 }, sources: [IG_SOURCE] } } : undefined));
     renderRoute('/comments');

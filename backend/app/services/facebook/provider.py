@@ -202,8 +202,15 @@ class FacebookClient:
         return self._get(page_id, token, {"fields": PAGE_FIELDS})
 
     def posts(self, token: str, page_id: str, *, limit: int) -> list[dict[str, Any]]:
-        rows, _ = self._page(self._get(f"{page_id}/posts", token, {"fields": POST_FIELDS, "limit": str(min(limit, 100))}))
-        return rows[:limit]
+        """P1-21a: newest first, following the ``after`` cursor page by page until ``limit`` posts or the last page."""
+        params = {"fields": POST_FIELDS, "limit": str(min(limit, 100))}
+        rows: list[dict[str, Any]] = []
+        while True:
+            batch, after = self._page(self._get(f"{page_id}/posts", token, params))
+            rows.extend(batch)
+            if not after or len(rows) >= limit:
+                return rows[:limit]
+            params = {**params, "after": after}
 
     def scheduled_posts(self, token: str, page_id: str, *, limit: int = 100) -> list[dict[str, Any]]:
         rows, _ = self._page(self._get(f"{page_id}/scheduled_posts", token, {"fields": SCHEDULED_FIELDS, "limit": str(min(limit, 100))}))
@@ -240,6 +247,13 @@ class FacebookClient:
         body = self._post(f"{page_id}/photos", token, data, files={"source": ("photo.jpg", image, content_type)})
         post_id = body.get("post_id")
         return str(post_id) if isinstance(post_id, str | int) and str(post_id) else self._id(body)
+
+    def edit_post_message(self, token: str, post_id: str, message: str) -> None:
+        """P1-21c: ``POST /<POST_ID>`` with ``message``; Meta answers ``{"success": true}``."""
+        _guard_write("facebook.edit_post")
+        body = self._post(post_id, token, {"message": message})
+        if body.get("success") is not True:
+            raise FacebookError("bad_response")
 
     def delete_object(self, token: str, object_id: str) -> None:
         _guard_write("facebook.delete_object")

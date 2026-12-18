@@ -3942,5 +3942,19 @@
   "Today's spend ({date}, {timezone}): {spend} of {cap} daily limit": "నేటి ఖర్చు ({date}, {timezone}): {cap} రోజువారీ పరిమితిలో {spend}",
   "Totals since the ad started": "ప్రకటన ప్రారంభమైనప్పటి నుండి మొత్తం",
   "Type DELETE to confirm": "నిర్ధారించడానికి DELETE అని టైప్ చేయండి",
-  "Whether NADIA may change campaigns that were not created in NADIA. Checked again when each change is sent. NADIA never deletes ads.": "NADIA‌లో సృష్టించని ప్రచారాలను NADIA మార్చవచ్చా. ప్రతి మార్పు పంపేటప్పుడు మళ్లీ తనిఖీ చేయబడుతుంది. NADIA ఎప్పుడూ ప్రకటనలను తొలగించదు."
+  "Whether NADIA may change campaigns that were not created in NADIA. Checked again when each change is sent. NADIA never deletes ads.": "NADIA‌లో సృష్టించని ప్రచారాలను NADIA మార్చవచ్చా. ప్రతి మార్పు పంపేటప్పుడు మళ్లీ తనిఖీ చేయబడుతుంది. NADIA ఎప్పుడూ ప్రకటనలను తొలగించదు.",
+  "Changed in the sample data only.": "నమూనా డేటాలో మాత్రమే మార్చబడింది.",
+  "Comment shown again": "వ్యాఖ్య మళ్లీ చూపబడింది",
+  "Could not edit the post": "పోస్ట్‌ను సవరించలేకపోయాం",
+  "Deferred: Instagram's daily publishing limit for this account is reached. Nothing was sent; NADIA will try again at the scheduled time.": "వాయిదా: ఈ ఖాతా Instagram రోజువారీ ప్రచురణ పరిమితి పూర్తయింది. ఏదీ పంపలేదు; నిర్ణీత సమయంలో NADIA మళ్లీ ప్రయత్నిస్తుంది.",
+  "Edit post": "పోస్ట్‌ను సవరించండి",
+  "Facebook confirmed the new text.": "Facebook కొత్త వచనాన్ని నిర్ధారించింది.",
+  "Instagram did not accept the change": "Instagram మార్పును అంగీకరించలేదు",
+  "Post text": "పోస్ట్ వచనం",
+  "Post updated": "పోస్ట్ నవీకరించబడింది",
+  "Reply text": "జవాబు వచనం",
+  "Save on Facebook": "Facebook‌లో సేవ్ చేయండి",
+  "The comment and its replies are removed from Instagram. This cannot be undone.": "వ్యాఖ్య మరియు దాని జవాబులు Instagram నుండి తొలగించబడతాయి. దీన్ని రద్దు చేయలేరు.",
+  "The text changes in NADIA only after Facebook confirms the edit.": "Facebook సవరణను నిర్ధారించిన తర్వాతే NADIA‌లో వచనం మారుతుంది.",
+  "This post was not created in NADIA. It can be edited only if the Owner allows NADIA to fully manage content created outside NADIA.": "ఈ పోస్ట్ NADIA‌లో సృష్టించబడలేదు. బయట సృష్టించిన కంటెంట్‌ను పూర్తిగా నిర్వహించడానికి Owner NADIA‌కు అనుమతిస్తేనే దీన్ని సవరించవచ్చు."
 }

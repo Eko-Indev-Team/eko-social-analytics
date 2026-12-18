@@ -80,8 +80,15 @@ class FakePublishMeta(FakeUnifiedMeta):
             return httpx.Response(200, json={"permalink": "https://www.instagram.com/p/TEST123/", "id": "17900000000000001"})
         if path == f"/v26.0/{IG_ID}/content_publishing_limit":
             self.calls.append(request)
-            return httpx.Response(200, json={"data": [{"quota_usage": 3, "config": {"quota_total": 50, "quota_duration": 86400}}]})
+            return httpx.Response(200, json={"data": [{"quota_usage": getattr(self, "quota_usage", 3), "config": {"quota_total": 50, "quota_duration": 86400}}]})
         return super().handle(request)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_quota_cache():
+    publishing._quota_cache.clear()  # the cache is per process; never carry one test's quota into another
+    yield
+    publishing._quota_cache.clear()
 
 
 @pytest.fixture
@@ -209,6 +216,47 @@ def test_photo_post_is_published_in_the_background(owner, account, meta, connect
     with Session(bind=connection) as s:
         assert s.scalar(select(ActivityEvent).where(ActivityEvent.title == "Instagram Post Published")) is not None
     assert all("graph.facebook.com" == c.url.host for c in meta.calls)
+
+
+def test_over_quota_posts_are_deferred_never_sent(owner, account, meta, connection):
+    """P1-22 (AC-P1-22a): a full 24-hour quota defers the post with a reason; nothing reaches Meta until it frees up."""
+    meta.quota_usage = 50
+    p = post(owner, accountId=account, kind="image", items=[{"type": "image", "url": "https://cdn.example.com/a.jpg"}]).json()
+    assert step(owner.app, p["id"]) == "scheduled"
+    assert meta.created == [] and meta.published == []
+    got = owner.get(api(f"/integrations/instagram/publications/{p['id']}")).json()
+    assert got["status"] == "scheduled" and got["errorCode"] == "publishing_quota" and "50 posts in 24 hours" in got["errorMessage"]
+    assert got["scheduledAt"] and got["canCancel"]
+    limit_reads = sum(1 for c in meta.calls if c.url.path.endswith("/content_publishing_limit"))
+
+    # Still full when due again: deferred again from the cached limit (no new read inside five minutes), still nothing sent.
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        s.execute(update(InstagramPublication).where(InstagramPublication.id == p["id"]).values(scheduled_at=utcnow() - timedelta(seconds=1)))
+        s.commit()
+    publishing.dispatch_due(owner.app.state.session_factory(), lambda *_a: None)
+    make_due(connection, p["id"])
+    assert step(owner.app, p["id"]) == "scheduled" and meta.created == []
+    assert sum(1 for c in meta.calls if c.url.path.endswith("/content_publishing_limit")) == limit_reads
+
+    # Quota frees up (cache expired): the post is sent once and the deferral reason is cleared.
+    meta.quota_usage = 10
+    publishing._quota_cache.clear()
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        s.execute(update(InstagramPublication).where(InstagramPublication.id == p["id"]).values(status="queued"))
+        s.commit()
+    done = run_until_done(owner, connection, p["id"])
+    assert done["status"] == "published" and done["errorCode"] is None and meta.published == ["c1"]
+
+
+def test_an_unreadable_quota_does_not_block_publishing(owner, account, meta, connection, monkeypatch):
+    from app.services.instagram.provider import ProviderError
+
+    def broken(*_a, **_k):
+        raise ProviderError("unavailable")
+
+    monkeypatch.setattr(InstagramClient, "publishing_limit", broken)
+    p = post(owner, accountId=account, kind="image", items=[{"type": "image", "url": "https://cdn.example.com/a.jpg"}]).json()
+    assert run_until_done(owner, connection, p["id"])["status"] == "published"
 
 
 def test_carousel_and_reel_containers(owner, account, meta, connection):

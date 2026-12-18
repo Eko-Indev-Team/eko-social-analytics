@@ -33,4 +33,14 @@ describe('Publication list in read-only mode', () => {
     expect(screen.queryByText('NADIA is in read-only integration mode.')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
   });
+
+  it('shows a post deferred by the publishing quota with its reason, not as a failure (P1-22)', async () => {
+    vi.spyOn(instagramPublishingService, 'publications').mockResolvedValue([
+      { ...base, status: 'scheduled', errorCode: 'publishing_quota', errorMessage: 'quota', canCancel: true },
+    ]);
+    render(<PublicationList usernames={{}} />);
+    expect(await screen.findByTestId('publication-deferred')).toHaveTextContent('daily publishing limit');
+    expect(screen.getByText(/Scheduled for/)).toBeInTheDocument();
+    expect(screen.queryByText('Failed')).not.toBeInTheDocument();
+  });
 });

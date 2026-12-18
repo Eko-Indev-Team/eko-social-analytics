@@ -25,6 +25,8 @@ const STATUS: Record<PublicationStatus, { label: string; tone: Tone }> = {
 /** Wave 0 B5: a post stopped by read-only integration mode is a safety restriction, not a publishing failure. It is never
  * retried or published later by itself; a person schedules it again once NADIA is live. */
 const READ_ONLY_BLOCKED = { label: msg('Blocked — Read-only mode'), tone: 'paused' as Tone };
+/** P1-22: the worker put the post back on the schedule because the 24-hour quota was used up. */
+export const isQuotaDeferred = (p: Publication) => p.status === 'scheduled' && p.errorCode === 'publishing_quota';
 export const isReadOnlyBlocked = (p: Publication) => p.status === 'failed' && p.errorCode === 'integration_read_only';
 
 export const POLL_MS = 10_000;
@@ -83,6 +85,10 @@ function Row({ p, usernames }: { p: Publication; usernames: Record<string, strin
         {blocked ? (
           <p className="text-[0.75rem] text-text-secondary" data-testid="publication-read-only">
             {t('Not sent to Instagram: NADIA was in read-only mode. The caption, media and schedule are kept. It will not be published automatically; schedule it again once NADIA is live.')}
+          </p>
+        ) : isQuotaDeferred(p) ? (
+          <p className="text-[0.75rem] text-text-secondary" data-testid="publication-deferred">
+            {t("Deferred: Instagram's daily publishing limit for this account is reached. Nothing was sent; NADIA will try again at the scheduled time.")}
           </p>
         ) : (
           p.status === 'failed' && p.errorMessage && <p className="text-[0.75rem] text-error">{p.errorMessage}</p>

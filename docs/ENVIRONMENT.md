@@ -66,6 +66,7 @@ Frontend build-time variables: `VITE_DATA_SOURCE` (`demo` | `api`) and `VITE_API
 | `FACEBOOK_CONFIG_ID` | Unset | Facebook Login for Business configuration ID. If unset, OAuth uses `FACEBOOK_OAUTH_SCOPES`. |
 | `FACEBOOK_WEBHOOK_VERIFY_TOKEN`, `INSTAGRAM_WEBHOOK_VERIFY_TOKEN` | Unset | Use different random values, each at least 16 characters. Leave unset to disable that receiver. |
 | `INSTAGRAM_WEBHOOK_APP_SECRET` | Unset | Optional event webhook signing secret. Defaults to `INSTAGRAM_APP_SECRET`. |
+| `FACEBOOK_SYNC_MAX_POSTS` | `200` | Page posts stored per sync (1–2000). The sync follows Meta's paging cursor, 100 posts per request (P1-21a). |
 | `META_WEBHOOK_MAX_RETRIES` | `5` | Retries after the initial attempt. |
 | `META_WEBHOOK_RETRY_BASE_SECONDS`, `META_WEBHOOK_RETRY_MAX_SECONDS` | `30`, `3600` | Exponential retry delay and cap. |
 | `META_WEBHOOK_RETENTION_DAYS` | `30` | Retention for finished events, measured from receipt. |

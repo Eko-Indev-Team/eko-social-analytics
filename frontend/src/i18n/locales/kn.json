@@ -3942,5 +3942,19 @@
   "Today's spend ({date}, {timezone}): {spend} of {cap} daily limit": "ಇಂದಿನ ಖರ್ಚು ({date}, {timezone}): {cap} ದೈನಂದಿನ ಮಿತಿಯಲ್ಲಿ {spend}",
   "Totals since the ad started": "ಜಾಹೀರಾತು ಆರಂಭವಾದಾಗಿನಿಂದ ಒಟ್ಟು",
   "Type DELETE to confirm": "ದೃಢೀಕರಿಸಲು DELETE ಎಂದು ಟೈಪ್ ಮಾಡಿ",
-  "Whether NADIA may change campaigns that were not created in NADIA. Checked again when each change is sent. NADIA never deletes ads.": "NADIA ನಲ್ಲಿ ರಚಿಸದ ಅಭಿಯಾನಗಳನ್ನು NADIA ಬದಲಿಸಬಹುದೇ. ಪ್ರತಿ ಬದಲಾವಣೆ ಕಳುಹಿಸುವಾಗ ಮತ್ತೆ ಪರಿಶೀಲಿಸಲಾಗುತ್ತದೆ. NADIA ಎಂದಿಗೂ ಜಾಹೀರಾತುಗಳನ್ನು ಅಳಿಸುವುದಿಲ್ಲ."
+  "Whether NADIA may change campaigns that were not created in NADIA. Checked again when each change is sent. NADIA never deletes ads.": "NADIA ನಲ್ಲಿ ರಚಿಸದ ಅಭಿಯಾನಗಳನ್ನು NADIA ಬದಲಿಸಬಹುದೇ. ಪ್ರತಿ ಬದಲಾವಣೆ ಕಳುಹಿಸುವಾಗ ಮತ್ತೆ ಪರಿಶೀಲಿಸಲಾಗುತ್ತದೆ. NADIA ಎಂದಿಗೂ ಜಾಹೀರಾತುಗಳನ್ನು ಅಳಿಸುವುದಿಲ್ಲ.",
+  "Changed in the sample data only.": "ಮಾದರಿ ಡೇಟಾದಲ್ಲಿ ಮಾತ್ರ ಬದಲಿಸಲಾಗಿದೆ.",
+  "Comment shown again": "ಕಾಮೆಂಟ್ ಮತ್ತೆ ತೋರಿಸಲಾಗಿದೆ",
+  "Could not edit the post": "ಪೋಸ್ಟ್ ಸಂಪಾದಿಸಲು ಆಗಲಿಲ್ಲ",
+  "Deferred: Instagram's daily publishing limit for this account is reached. Nothing was sent; NADIA will try again at the scheduled time.": "ಮುಂದೂಡಲಾಗಿದೆ: ಈ ಖಾತೆಯ Instagram ದೈನಂದಿನ ಪ್ರಕಟಣೆ ಮಿತಿ ತಲುಪಿದೆ. ಏನನ್ನೂ ಕಳುಹಿಸಿಲ್ಲ; ನಿಗದಿತ ಸಮಯದಲ್ಲಿ NADIA ಮತ್ತೆ ಪ್ರಯತ್ನಿಸುತ್ತದೆ.",
+  "Edit post": "ಪೋಸ್ಟ್ ಸಂಪಾದಿಸಿ",
+  "Facebook confirmed the new text.": "Facebook ಹೊಸ ಪಠ್ಯವನ್ನು ದೃಢಪಡಿಸಿದೆ.",
+  "Instagram did not accept the change": "Instagram ಬದಲಾವಣೆಯನ್ನು ಸ್ವೀಕರಿಸಲಿಲ್ಲ",
+  "Post text": "ಪೋಸ್ಟ್ ಪಠ್ಯ",
+  "Post updated": "ಪೋಸ್ಟ್ ನವೀಕರಿಸಲಾಗಿದೆ",
+  "Reply text": "ಉತ್ತರದ ಪಠ್ಯ",
+  "Save on Facebook": "Facebook ನಲ್ಲಿ ಉಳಿಸಿ",
+  "The comment and its replies are removed from Instagram. This cannot be undone.": "ಕಾಮೆಂಟ್ ಮತ್ತು ಅದರ ಉತ್ತರಗಳನ್ನು Instagram ನಿಂದ ತೆಗೆದುಹಾಕಲಾಗುತ್ತದೆ. ಇದನ್ನು ರದ್ದುಗೊಳಿಸಲು ಸಾಧ್ಯವಿಲ್ಲ.",
+  "The text changes in NADIA only after Facebook confirms the edit.": "Facebook ಸಂಪಾದನೆಯನ್ನು ದೃಢಪಡಿಸಿದ ನಂತರವೇ NADIA ನಲ್ಲಿ ಪಠ್ಯ ಬದಲಾಗುತ್ತದೆ.",
+  "This post was not created in NADIA. It can be edited only if the Owner allows NADIA to fully manage content created outside NADIA.": "ಈ ಪೋಸ್ಟ್ ಅನ್ನು NADIA ನಲ್ಲಿ ರಚಿಸಲಾಗಿಲ್ಲ. ಹೊರಗೆ ರಚಿಸಿದ ವಿಷಯವನ್ನು ಸಂಪೂರ್ಣವಾಗಿ ನಿರ್ವಹಿಸಲು Owner NADIA ಗೆ ಅನುಮತಿಸಿದರೆ ಮಾತ್ರ ಇದನ್ನು ಸಂಪಾದಿಸಬಹುದು."
 }

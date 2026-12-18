@@ -330,3 +330,20 @@ ad placement or the Facebook Page is a **Facebook lead**.
 - Lead rows and drawers: a platform chip "Facebook lead" / "Instagram lead". When Meta did not say the platform, say
   "Platform not known" (never guess).
 - The Facebook vs Instagram cost comparison uses the same words ("Facebook leads", "Instagram leads").
+
+## Organic Facebook and Instagram, Batch 5 (2026-12-19)
+
+- **Instagram publishing quota (P1-22).** Before creating containers, the worker reads `/content_publishing_limit` (cached for
+  5 minutes per account). A full 24-hour quota puts the post back on the schedule (`status=scheduled`,
+  `errorCode=publishing_quota`) at the time the oldest post NADIA published in the window leaves it (or one hour later when
+  none is known). Nothing is sent to Meta while deferred. An unreadable limit does not block: Meta refuses over-quota posts itself.
+- **Facebook posts (P1-21a, P1-21c).** The posts sync follows the paging cursor up to `FACEBOOK_SYNC_MAX_POSTS`.
+  `PATCH /facebook/posts/{id}` (`facebook:publish`) edits a published post's text; the stored text changes only after Meta
+  answers `success: true`. A post made outside NADIA needs the Owner's external-content setting `full`.
+- **Instagram comments (P1-4).** `POST /integrations/instagram/comments/{id}/reply`, `POST …/hide` and
+  `DELETE /integrations/instagram/comments/{id}` (permission `write`: Editor and above). Each checks read-only and demo
+  mode, the connection and the comments permission, then calls Meta; the row changes only after Meta confirms. A rejected token
+  marks the account for reconnection. The live Comments page shows the actions on Instagram comments.
+- **Not done in this batch:** P1-3 (demographics, Reels and Stories insights: metric names must be verified for v26 first),
+  P1-5 (mentions and tags), P1-21b (Facebook video upload), P2-13 (Instagram resumable video upload).
+

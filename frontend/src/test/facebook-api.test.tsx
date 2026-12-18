@@ -517,6 +517,25 @@ describe('Facebook posts and comments (api mode)', () => {
     expect(calls.find((c) => c.init?.method === 'DELETE')!.url).not.toContain('confirm=');
   });
 
+  it('edits a published post with PATCH and shows the new text only after the server confirms (P1-21c)', async () => {
+    const calls = mockFetch(
+      api([post({ createdInNadia: true })], (url, init) =>
+        init?.method === 'PATCH' && url.includes('/facebook/posts/fbpost_1') ? { body: post({ createdInNadia: true, message: 'Changed text' }) } : undefined,
+      ),
+      ADMIN,
+    );
+    renderAt('/facebook/posts', <FacebookPostsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit post' }));
+    const dialog = await screen.findByRole('dialog');
+    const save = within(dialog).getByRole('button', { name: 'Save on Facebook' });
+    expect(save).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText('Post text'), { target: { value: 'Changed text' } });
+    fireEvent.click(save);
+    await waitFor(() => expect(calls.some((c) => c.init?.method === 'PATCH')).toBe(true));
+    const sent = calls.find((c) => c.init?.method === 'PATCH')!;
+    expect(JSON.parse(String(sent.init?.body))).toEqual({ message: 'Changed text' });
+  });
+
   it('the server can switch posting off with canPublish: false', async () => {
     mockFetch(
       api([], (url) => (url.endsWith('/facebook/status') ? { body: status({ canPublish: false }) } : undefined)),

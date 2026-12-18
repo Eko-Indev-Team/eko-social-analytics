@@ -3942,5 +3942,19 @@
   "Today's spend ({date}, {timezone}): {spend} of {cap} daily limit": "आज का खर्च ({date}, {timezone}): {cap} की दैनिक सीमा में से {spend}",
   "Totals since the ad started": "विज्ञापन शुरू होने से अब तक का कुल",
   "Type DELETE to confirm": "पुष्टि के लिए DELETE लिखें",
-  "Whether NADIA may change campaigns that were not created in NADIA. Checked again when each change is sent. NADIA never deletes ads.": "क्या NADIA उन अभियानों को बदल सकता है जो NADIA में नहीं बनाए गए। हर बदलाव भेजते समय फिर से जाँचा जाता है। NADIA कभी विज्ञापन नहीं हटाता।"
+  "Whether NADIA may change campaigns that were not created in NADIA. Checked again when each change is sent. NADIA never deletes ads.": "क्या NADIA उन अभियानों को बदल सकता है जो NADIA में नहीं बनाए गए। हर बदलाव भेजते समय फिर से जाँचा जाता है। NADIA कभी विज्ञापन नहीं हटाता।",
+  "Changed in the sample data only.": "केवल नमूना डेटा में बदला गया।",
+  "Comment shown again": "टिप्पणी फिर से दिखाई गई",
+  "Could not edit the post": "पोस्ट संपादित नहीं हो सकी",
+  "Deferred: Instagram's daily publishing limit for this account is reached. Nothing was sent; NADIA will try again at the scheduled time.": "टाला गया: इस खाते की Instagram की दैनिक प्रकाशन सीमा पूरी हो गई है। कुछ नहीं भेजा गया; NADIA तय समय पर फिर कोशिश करेगा।",
+  "Edit post": "पोस्ट संपादित करें",
+  "Facebook confirmed the new text.": "Facebook ने नए टेक्स्ट की पुष्टि की।",
+  "Instagram did not accept the change": "Instagram ने बदलाव स्वीकार नहीं किया",
+  "Post text": "पोस्ट का टेक्स्ट",
+  "Post updated": "पोस्ट अपडेट हुई",
+  "Reply text": "जवाब का टेक्स्ट",
+  "Save on Facebook": "Facebook पर सहेजें",
+  "The comment and its replies are removed from Instagram. This cannot be undone.": "टिप्पणी और उसके जवाब Instagram से हटा दिए जाते हैं। इसे वापस नहीं किया जा सकता।",
+  "The text changes in NADIA only after Facebook confirms the edit.": "Facebook के संपादन की पुष्टि करने के बाद ही NADIA में टेक्स्ट बदलता है।",
+  "This post was not created in NADIA. It can be edited only if the Owner allows NADIA to fully manage content created outside NADIA.": "यह पोस्ट NADIA में नहीं बनाई गई थी। इसे तभी संपादित किया जा सकता है जब Owner NADIA को बाहर बनाई गई सामग्री को पूरी तरह संभालने की अनुमति दे।"
 }
