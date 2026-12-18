@@ -188,7 +188,7 @@ export const facebookService = {
       { method: 'post', path: `${page(id)}/posts`, body },
     ),
 
-  deletePost: (postId: string) =>
+  deletePost: (postId: string, confirm?: string) =>
     mutateSource<void>(
       () => {
         const found = posts.find((p) => p.id === postId);
@@ -197,7 +197,7 @@ export const facebookService = {
       },
       {
         method: 'delete',
-        path: `/facebook/posts/${encodeURIComponent(postId)}`,
+        path: `/facebook/posts/${encodeURIComponent(postId)}${confirm ? `?confirm=${encodeURIComponent(confirm)}` : ''}`,
       },
     ),
 

@@ -361,3 +361,50 @@ def test_a_disconnected_business_connection_never_falls_back_to_the_env_token(ws
                          meta_ads_account_ids=["9990000000000002"])
     with pytest.raises(business.BusinessAccessError):
         sync.credentials(ws, owned, DEV_WORKSPACE)
+
+
+# ------------------------------------------------------------------------------------------- Wave 0 B7 / B8
+def test_an_empty_task_list_refuses_ad_writes_but_not_reads(ws, db_url):
+    """B8: Meta sent no task list for the selected ad account → ADVERTISE cannot be confirmed → no ad write."""
+    from app.services.ads import write_policy
+    from app.services.facebook import business
+
+    row = add_business(ws, scopes=("ads_read", "ads_management", "business_management"))
+    row.ad_accounts = [{"id": "5550000000000042", "tasks": []}]
+    ws.flush()
+    with pytest.raises(business.BusinessAccessError, match="cannot confirm the ADVERTISE task"):
+        business.ads_settings(ws, settings_for(db_url), DEV_WORKSPACE, publish=True)
+    assert business.ads_settings(ws, settings_for(db_url), DEV_WORKSPACE, publish=False) is not None  # reads still work
+    with pytest.raises(write_policy.AdWriteRefused) as refused:
+        write_policy.check_credential(ws, DEV_WORKSPACE, credential_kind="facebook_business", ad_account_id="act_5550000000000042")
+    assert refused.value.details["reason"] == "tasks_unknown"
+
+
+@pytest.mark.parametrize(("tasks", "scopes", "account", "reason"), [
+    (["ANALYZE"], ("ads_management",), "act_5550000000000042", "task_missing"),
+    (["ADVERTISE"], ("ads_read",), "act_5550000000000042", "scope_missing"),
+    (["ADVERTISE"], ("ads_management",), "act_999", "ad_account_mismatch"),
+    (None, ("ads_management",), "act_5550000000000042", None),
+])
+def test_business_credential_writes_need_the_selected_account_task_and_scope(ws, tasks, scopes, account, reason):
+    from app.services.ads import write_policy
+
+    add_business(ws, scopes=scopes, tasks=tasks or ["MANAGE"])
+    call = lambda: write_policy.check_credential(ws, DEV_WORKSPACE, credential_kind="facebook_business", ad_account_id=account)  # noqa: E731
+    if reason is None:
+        call()
+        return
+    with pytest.raises(write_policy.AdWriteRefused) as refused:
+        call()
+    assert refused.value.details["reason"] == reason
+
+
+def test_an_instagram_token_write_must_use_the_workspace_ad_account(ws):
+    """B7: with a business identity, an Instagram-token write to any other ad account is refused (no env fallback)."""
+    from app.services.ads import write_policy
+
+    add_business(ws, scopes=("ads_read",), tasks=["ANALYZE"])
+    write_policy.check_credential(ws, DEV_WORKSPACE, credential_kind="instagram", ad_account_id="act_5550000000000042")
+    with pytest.raises(write_policy.AdWriteRefused) as refused:
+        write_policy.check_credential(ws, DEV_WORKSPACE, credential_kind="instagram", ad_account_id="act_777")
+    assert refused.value.details["reason"] == "ad_account_mismatch"

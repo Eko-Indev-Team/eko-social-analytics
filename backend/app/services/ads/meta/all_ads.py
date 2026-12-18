@@ -27,6 +27,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.services import qualification as q
+from app.services.ads.lead_actions import LEAD_ACTION_TYPES, lead_count
 
 from .client import TOKEN_EXPIRED, MetaAdsClient, MetaApiError, clean_error
 
@@ -104,7 +105,10 @@ def extract_creative(creative: dict | None) -> dict:
     creative = creative or {}
     spec = creative.get("object_story_spec") or {}
     out = {"type": "unknown", "primary_text": "", "headline": "", "description": "", "cta": "",
-           "image_hash": "", "image_url": creative.get("image_url") or "", "thumbnail_url": creative.get("thumbnail_url") or ""}
+           "image_hash": "", "image_url": creative.get("image_url") or "", "thumbnail_url": creative.get("thumbnail_url") or "",
+           # B6: the Page post an ad runs (an existing post used as the ad), so that post is never deleted under it.
+           "effective_object_story_id": str(creative.get("effective_object_story_id") or ""),
+           "object_story_id": str(creative.get("object_story_id") or "")}
     ld = spec.get("link_data")
     vd = spec.get("video_data")
     pd = spec.get("photo_data")
@@ -221,8 +225,8 @@ def extract_lead_form_id(ad: dict) -> str | None:
 
 
 def extract_actions(actions: Iterable[dict] | None) -> dict[str, int]:
-    """``lead`` and ``onsite_conversion.lead_grouped`` are the same conversions: max, never summed."""
-    dedup_groups = {"leads": {"lead", "onsite_conversion.lead_grouped"}}
+    """``lead`` and ``onsite_conversion.lead_grouped`` are the same conversions: the shared ``lead_count`` (max, never
+    summed, M-17), the same function Ad Studio insights use."""
     single_keys = {
         "link_click": "link_clicks",
         "landing_page_view": "landing_page_views",
@@ -230,16 +234,14 @@ def extract_actions(actions: Iterable[dict] | None) -> dict[str, int]:
         "video_view": "video_views",
     }
     out: dict[str, int] = {}
-    for a in actions or []:
+    actions = list(actions or [])
+    for a in actions:
         action_type = a.get("action_type")
-        value = int(float(a.get("value", 0)))
         if action_type in single_keys:
             key = single_keys[action_type]
-            out[key] = out.get(key, 0) + value
-        else:
-            for key, members in dedup_groups.items():
-                if action_type in members:
-                    out[key] = max(out.get(key, 0), value)
+            out[key] = out.get(key, 0) + int(float(a.get("value", 0)))
+    if any(isinstance(a, dict) and a.get("action_type") in LEAD_ACTION_TYPES for a in actions):
+        out["leads"] = lead_count(actions)
     return out
 
 
@@ -481,7 +483,7 @@ class AdsFetcher:
 
     def list_ads_for_campaign(self, campaign_id: str) -> list[dict]:
         return self.client.get(f"{campaign_id}/ads", {
-            "fields": "id,name,status,effective_status,creative{thumbnail_url,image_url,object_story_spec}", "limit": 50,
+            "fields": "id,name,status,effective_status,creative{thumbnail_url,image_url,object_story_spec,object_story_id,effective_object_story_id}", "limit": 50,
         }).get("data", [])
 
     def get_adset(self, campaign_id: str) -> dict:

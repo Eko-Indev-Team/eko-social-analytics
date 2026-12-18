@@ -283,6 +283,12 @@ export interface InsightAdvice {
   text: string;
 }
 
+/** Wave 0 B3: whether NADIA may change campaigns created outside NADIA (Ads Manager). Only the Owner changes it. */
+export interface ExternalControl {
+  externalAdsControl: 'off' | 'pause_only' | 'full';
+  canChange: boolean;
+}
+
 export interface DraftInsights {
   draftId: string;
   mode: DraftMode;
@@ -304,6 +310,19 @@ export interface DraftInsights {
   guardrails: { maxDailySpend: number | null; targetCpa: number | null };
   fetchedAt: string | null;
   note: string;
+  /** M-19: 'unavailable' = Meta sent no row (never shown as zeros, no advice). */
+  metricsStatus?: 'ok' | 'unavailable' | 'none';
+  metricsWindow?: 'maximum' | null;
+  capturedAt?: string | null;
+  /** M-27: today's spend in the ad account's timezone against the max daily spend. */
+  dailyCheck?: {
+    status: 'within' | 'over' | 'unavailable' | 'not_set';
+    window: 'today';
+    timezone: string | null;
+    date: string | null;
+    spend: number | null;
+    reason: string | null;
+  } | null;
 }
 
 export interface StudioOptionItem {

@@ -303,6 +303,8 @@ def ads_settings(db: Session, settings: Settings, workspace_id: str, *, lock: bo
         raise BusinessAccessError("This Facebook connection is Page-only. Authorize and select an ad account to use Ads.")
     tasks = next((set(a.get("tasks", [])) for a in row.ad_accounts if a["id"] == row.ad_account_id), set())
     allowed_tasks = {"ADVERTISE", "MANAGE"} if publish else {"ANALYZE", "ADVERTISE", "MANAGE"}
+    if publish and not tasks:  # B8: no task list → the ADVERTISE task cannot be confirmed; reads stay allowed
+        raise BusinessAccessError("NADIA cannot confirm the ADVERTISE task on the selected ad account, so it will not change ads.")
     if tasks and not tasks.intersection(allowed_tasks):
         raise BusinessAccessError("The selected ad account does not grant the required task.")
     required = "ads_management" if publish else "ads_read"

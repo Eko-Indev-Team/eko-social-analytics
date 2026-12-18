@@ -3925,5 +3925,22 @@
   "Meta's ad reports have not caught up yet": "Meta ಜಾಹೀರಾತು ವರದಿಗಳು ಇನ್ನೂ ನವೀಕರಿಸಲ್ಪಟ್ಟಿಲ್ಲ",
   "Meta-attributed": "Meta ಜೋಡಿಸಿದವು",
   "no mobile, not de-duplicated": "ಮೊಬೈಲ್ ಇಲ್ಲ, ನಕಲುಗಳನ್ನು ತೆಗೆದಿಲ್ಲ",
-  "People (by mobile)": "ಜನರು (ಮೊಬೈಲ್ ಮೂಲಕ)"
+  "People (by mobile)": "ಜನರು (ಮೊಬೈಲ್ ಮೂಲಕ)",
+  "Campaigns created in Ads Manager": "Ads Manager ನಲ್ಲಿ ರಚಿಸಿದ ಅಭಿಯಾನಗಳು",
+  "Could not save the setting": "ಸೆಟ್ಟಿಂಗ್ ಉಳಿಸಲು ಆಗಲಿಲ್ಲ",
+  "External campaign created in Ads Manager": "Ads Manager ನಲ್ಲಿ ರಚಿಸಿದ ಬಾಹ್ಯ ಅಭಿಯಾನ",
+  "Full: pause, resume, budget and name (spending checks still apply)": "ಪೂರ್ಣ: ನಿಲ್ಲಿಸುವುದು, ಮತ್ತೆ ಆರಂಭ, ಬಜೆಟ್ ಮತ್ತು ಹೆಸರು (ಖರ್ಚಿನ ಪರಿಶೀಲನೆ ಆದರೂ ಅನ್ವಯಿಸುತ್ತದೆ)",
+  "I am the Owner and I approve this setting": "ನಾನು Owner, ಈ ಸೆಟ್ಟಿಂಗ್ ಅನ್ನು ಅನುಮೋದಿಸುತ್ತೇನೆ",
+  "NADIA does not resume external ads: resume it in Ads Manager if needed.": "NADIA ಬಾಹ್ಯ ಜಾಹೀರಾತುಗಳನ್ನು ಮತ್ತೆ ಆರಂಭಿಸುವುದಿಲ್ಲ: ಅಗತ್ಯವಿದ್ದರೆ Ads Manager ನಲ್ಲಿ ಆರಂಭಿಸಿ.",
+  "NADIA reads these ids from Meta (read only) and checks the ad account, the campaign / ad set / ad order and the reference in their names before recording them.": "ದಾಖಲಿಸುವ ಮೊದಲು NADIA ಈ ids ಅನ್ನು Meta ದಿಂದ ಓದುತ್ತದೆ (ಓದುವುದು ಮಾತ್ರ) ಮತ್ತು ಜಾಹೀರಾತು ಖಾತೆ, ಅಭಿಯಾನ / ಜಾಹೀರಾತು ಸೆಟ್ / ಜಾಹೀರಾತಿನ ಕ್ರಮ ಮತ್ತು ಅವುಗಳ ಹೆಸರಿನ ಉಲ್ಲೇಖವನ್ನು ಪರಿಶೀಲಿಸುತ್ತದೆ.",
+  "Off: NADIA never changes them": "ಆಫ್: NADIA ಇವುಗಳನ್ನು ಎಂದಿಗೂ ಬದಲಿಸುವುದಿಲ್ಲ",
+  "Pause only: NADIA may pause them for safety": "ನಿಲ್ಲಿಸುವುದು ಮಾತ್ರ: ಸುರಕ್ಷತೆಗಾಗಿ NADIA ಇವುಗಳನ್ನು ನಿಲ್ಲಿಸಬಹುದು",
+  "Save setting": "ಸೆಟ್ಟಿಂಗ್ ಉಳಿಸಿ",
+  "Setting saved": "ಸೆಟ್ಟಿಂಗ್ ಉಳಿಸಲಾಗಿದೆ",
+  "These objects were created in Ads Manager, not by this operation (external)": "ಇವುಗಳನ್ನು Ads Manager ನಲ್ಲಿ ರಚಿಸಲಾಗಿದೆ, ಈ ಪ್ರಕ್ರಿಯೆಯಿಂದ ಅಲ್ಲ (ಬಾಹ್ಯ)",
+  "This post was not created in NADIA. It can be deleted only if the Owner allows NADIA to fully manage content created outside NADIA.": "ಈ ಪೋಸ್ಟ್ ಅನ್ನು NADIA ನಲ್ಲಿ ರಚಿಸಲಾಗಿಲ್ಲ. ಹೊರಗೆ ರಚಿಸಿದ ವಿಷಯವನ್ನು ಸಂಪೂರ್ಣವಾಗಿ ನಿರ್ವಹಿಸಲು Owner NADIA ಗೆ ಅನುಮತಿಸಿದರೆ ಮಾತ್ರ ಇದನ್ನು ಅಳಿಸಬಹುದು.",
+  "Today's spend ({date}, {timezone}): {spend} of {cap} daily limit": "ಇಂದಿನ ಖರ್ಚು ({date}, {timezone}): {cap} ದೈನಂದಿನ ಮಿತಿಯಲ್ಲಿ {spend}",
+  "Totals since the ad started": "ಜಾಹೀರಾತು ಆರಂಭವಾದಾಗಿನಿಂದ ಒಟ್ಟು",
+  "Type DELETE to confirm": "ದೃಢೀಕರಿಸಲು DELETE ಎಂದು ಟೈಪ್ ಮಾಡಿ",
+  "Whether NADIA may change campaigns that were not created in NADIA. Checked again when each change is sent. NADIA never deletes ads.": "NADIA ನಲ್ಲಿ ರಚಿಸದ ಅಭಿಯಾನಗಳನ್ನು NADIA ಬದಲಿಸಬಹುದೇ. ಪ್ರತಿ ಬದಲಾವಣೆ ಕಳುಹಿಸುವಾಗ ಮತ್ತೆ ಪರಿಶೀಲಿಸಲಾಗುತ್ತದೆ. NADIA ಎಂದಿಗೂ ಜಾಹೀರಾತುಗಳನ್ನು ಅಳಿಸುವುದಿಲ್ಲ."
 }

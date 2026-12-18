@@ -38,7 +38,7 @@ from app.services.audit import record_user_change
 from app.services.common import utcnow
 from app.services.demo_policy import ensure_provider_writes_allowed, provider_writes
 
-from . import eligibility, operations
+from . import eligibility, operations, write_policy
 from .studio import compatibility, special_categories
 from .studio.meta import MetaConfig, MetaPublishError, MetaStudioClient
 
@@ -248,6 +248,8 @@ def _prepare(db: Session, settings: Settings, draft: AdsStudioDraft, *, operatio
             return operations.Begun(operations._replayed(existing, operations.intent_fingerprint(target, intent)), True), {}
     operations.ensure_no_open(db, target)
     precheck(draft)
+    snapshot = credential_snapshot(db, settings, draft, instagram_account_id=instagram_account_id)
+    _authorize(db, draft, operation, actor, snapshot)  # Wave 0: one policy check before anything is recorded or read live
     if eligibility_action:
         eligibility.evaluate(db, settings, draft, workspace_id=draft.workspace_id, action=eligibility_action, daily_budget=daily_budget,
                              transport=transport, instagram_account_id=instagram_account_id).raise_if_blocked()
@@ -256,7 +258,6 @@ def _prepare(db: Session, settings: Settings, draft: AdsStudioDraft, *, operatio
         # (the lock is held only for this database work and released by the commit below).
         eligibility.lock_workspace_spending(db, draft.workspace_id)
         _spending_or_raise(db, draft, daily_budget)
-    snapshot = credential_snapshot(db, settings, draft, instagram_account_id=instagram_account_id)
     begun = operations.begin(db, workspace_id=draft.workspace_id, operation=operation, target_key=target, draft_id=draft.id,
                              request=request, idempotency_key=idempotency_key, member_id=actor.member_id, initiated_by=actor.initiated_by,
                              agent_action_id=actor.agent_action_id, credential=snapshot, intent=intent)
@@ -277,20 +278,20 @@ def _spending_or_raise(db: Session, draft: AdsStudioDraft, daily_budget: float |
         raise eligibility.NotEligible(check.message, details={"check": check.as_dict()})
 
 
-def _still_authorized(db: Session, actor: Actor, workspace_id: str) -> None:
-    """Re-checked right before sending: the member (or the approving member of an agent action) still has ``ads:manage``
-    in this workspace and is active (a role change or suspension after the request was accepted stops it)."""
-    from app.models import TeamMember
-    from app.services.permissions import has_permission
+def _authorize(db: Session, draft: AdsStudioDraft, operation: str, actor: Actor | None, snapshot: dict,
+               ad_account_id: str | None = None) -> None:
+    """Wave 0 write policy for a draft's Meta objects (read-only mode, credential/account/task, external target, person)."""
+    actor = actor or Actor(None)
+    write_policy.authorize_ad_write(
+        db, workspace_id=draft.workspace_id, action=operation, target=write_policy.classify(db, draft=draft),
+        credential_kind=snapshot.get("kind"), ad_account_id=ad_account_id or snapshot.get("ad_account_id"),
+        member_id=actor.member_id, initiated_by=actor.initiated_by)
 
-    if not actor.member_id:
-        return  # system work: reconciliation never writes; agent ad tools always carry their approving member
-    member = db.get(TeamMember, actor.member_id)
-    access = getattr(getattr(member, "access", None), "value", getattr(member, "access", None))
-    status = getattr(getattr(member, "status", None), "value", getattr(member, "status", None))
-    if member is None or member.workspace_id != workspace_id or status != "active" or not has_permission(str(access), "ads:manage"):
-        raise ConflictError("Your permission to change ads changed after this request was accepted. Nothing was sent.",
-                            details={"reason": "authorization_changed"})
+
+def _still_authorized(db: Session, actor: Actor, workspace_id: str) -> None:
+    """Re-checked right before sending: the member (or the approving member of an agent action, B4) still has
+    ``ads:manage`` in this workspace and is active (a role change or suspension after the request was accepted stops it)."""
+    write_policy.check_member(db, workspace_id, actor.member_id, actor.initiated_by)
 
 
 def _abort(db: Session, op: AdsOperation, error_class: str, message: str) -> None:
@@ -326,8 +327,8 @@ def _begin_execute(db: Session, settings: Settings, op_id: str, draft_id: str, a
             precheck(draft)
             # Execution-time guards: still a live workspace, still authorized, still within the spending policy.
             ensure_provider_writes_allowed(db, draft.workspace_id, f"ads.{op.operation}")
-            if actor is not None:
-                _still_authorized(db, actor, draft.workspace_id)
+            # B3/B4/B7/B8 again at send time: a setting, role or credential change after approval stops a queued change.
+            _authorize(db, draft, op.operation, actor, fresh, ad_account_id=client.cfg.account_id)
             if spend_budget is not None:
                 _spending_or_raise(db, draft, spend_budget)
         except ApiError as exc:
@@ -709,7 +710,10 @@ def _owned_synced_ad(db: Session, ad_id: str) -> AdsMetaAd:
 def pause_synced_ad(db: Session, settings: Settings, workspace_id: str, ad_id: str, *, transport=None, idempotency_key: str | None = None,
                     actor: Actor | None = None) -> AdsOperation:
     """Pause one Meta ad the workspace's own sync found under its authorized ad account (a safety action: no spending
-    check). Journalled like every other mutation; the workspace credential only (never another workspace's)."""
+    check). Journalled like every other mutation; the workspace credential only (never another workspace's).
+
+    B2/B3: an ad no NADIA operation created is *external* (made in Ads Manager): it is paused only when the workspace's
+    ``external_ads_control`` is ``pause_only`` or ``full``, checked here and again right before sending."""
     from app.services.ads import sync as ads_sync
 
     actor = actor or Actor(None)
@@ -722,8 +726,16 @@ def pause_synced_ad(db: Session, settings: Settings, workspace_id: str, ad_id: s
     if not account or not snapshot.get("ad_account_id") or account != str(snapshot["ad_account_id"]).removeprefix("act_"):
         raise ConflictError("This ad does not belong to the workspace's selected ad account, so NADIA will not change it.")
     owner_draft = draft_for_meta_object(db, campaign_id=row.campaign_id) or draft_for_meta_object(db, ad_id=ad_id)
+    kind = write_policy.classify(db, draft=owner_draft) if owner_draft is not None else "external"
+
+    def authorize() -> None:
+        write_policy.authorize_ad_write(db, workspace_id=workspace_id, action="pause", target=kind,
+                                        credential_kind=snapshot.get("kind"), ad_account_id=account, member_id=actor.member_id,
+                                        initiated_by=actor.initiated_by)
+
+    authorize()
     target = canonical_target(db, campaign_id=row.campaign_id, ad_id=ad_id)
-    request = {"status": "PAUSED", "previous_status": "ACTIVE", "objects": {"ad_id": ad_id}}
+    request = {"status": "PAUSED", "previous_status": "ACTIVE", "objects": {"ad_id": ad_id}, "target": kind}
     begun = operations.begin(db, workspace_id=workspace_id, operation="pause", target_key=target,
                              draft_id=owner_draft.id if owner_draft is not None else None, request=request,
                              idempotency_key=idempotency_key, member_id=actor.member_id, initiated_by=actor.initiated_by,
@@ -741,7 +753,7 @@ def pause_synced_ad(db: Session, settings: Settings, workspace_id: str, ad_id: s
     try:
         cfg = _config(db, settings, snapshot, publish=True, transport=transport)
         ensure_provider_writes_allowed(db, workspace_id, "ads.pause")  # execution-time guards (as for drafts)
-        _still_authorized(db, actor, workspace_id)
+        authorize()  # B3/B4/B7/B8 again at send time
     except ApiError as exc:
         _abort(db, op, "not_sent", exc.message)
         raise

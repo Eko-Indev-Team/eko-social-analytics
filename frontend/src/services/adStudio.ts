@@ -14,6 +14,7 @@ import type {
   DraftInsights,
   DraftSummary,
   Eligibility,
+  ExternalControl,
   SpendingPolicy,
   StudioDestination,
   StudioOptions,
@@ -479,8 +480,26 @@ export const adStudioService = {
     metaWrite<{ decided: boolean; message: string; operation: AdsOperation }>(`/ads/studio/operations/${encodeURIComponent(operationId)}/reconcile`),
 
   /** An Owner/Admin records what Meta Ads Manager shows (human evidence, never shown as Meta's). */
-  resolve: (operationId: string, outcome: string, statement: string, providerIds: Record<string, string> = {}) =>
-    metaWrite<AdsOperation>(`/ads/studio/operations/${encodeURIComponent(operationId)}/resolve`, { outcome, statement, providerIds, confirm: true }),
+  resolve: (operationId: string, outcome: string, statement: string, providerIds: Record<string, string> = {}, external = false) =>
+    metaWrite<AdsOperation>(`/ads/studio/operations/${encodeURIComponent(operationId)}/resolve`, {
+      outcome,
+      statement,
+      providerIds,
+      external,
+      confirm: true,
+    }),
+
+  /** Wave 0 B3: may NADIA change campaigns created in Ads Manager? Sample data: always off. */
+  externalControl: () =>
+    fromSource<ExternalControl>(() => ({ externalAdsControl: 'off', canChange: false }), '/ads/studio/external-control'),
+
+  setExternalControl: (value: ExternalControl['externalAdsControl']) =>
+    mutateSource<ExternalControl>(
+      () => {
+        throw new ApiError('Sample data: this setting is changed in a live workspace.', 409, 'demo_workspace');
+      },
+      { method: 'put', path: '/ads/studio/external-control', body: { externalAdsControl: value, confirm: true } },
+    ),
 
   spendingPolicy: () =>
     fromSource<SpendingPolicy>(

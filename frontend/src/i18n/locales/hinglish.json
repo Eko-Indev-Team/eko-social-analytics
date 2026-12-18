@@ -3925,5 +3925,22 @@
   "Meta's ad reports have not caught up yet": "Meta ki ad reports abhi update nahi hui hain",
   "Meta-attributed": "Meta ne joda",
   "no mobile, not de-duplicated": "mobile nahi, duplicate nahi hataye",
-  "People (by mobile)": "Log (mobile se)"
+  "People (by mobile)": "Log (mobile se)",
+  "Campaigns created in Ads Manager": "Ads Manager mein bane campaigns",
+  "Could not save the setting": "Setting save nahi ho saki",
+  "External campaign created in Ads Manager": "Ads Manager mein bana external campaign",
+  "Full: pause, resume, budget and name (spending checks still apply)": "Full: pause, resume, budget aur naam (kharch ki jaanch phir bhi lagu hoti hai)",
+  "I am the Owner and I approve this setting": "Main Owner hoon aur is setting ko approve karta/karti hoon",
+  "NADIA does not resume external ads: resume it in Ads Manager if needed.": "NADIA external ads ko resume nahi karta: zaroorat ho to Ads Manager mein resume karein.",
+  "NADIA reads these ids from Meta (read only) and checks the ad account, the campaign / ad set / ad order and the reference in their names before recording them.": "Record karne se pehle NADIA in ids ko Meta se padhta hai (sirf padhna) aur ad account, campaign / ad set / ad ka kram aur unke naam mein reference jaanchta hai.",
+  "Off: NADIA never changes them": "Off: NADIA inhe kabhi nahi badalta",
+  "Pause only: NADIA may pause them for safety": "Sirf pause: suraksha ke liye NADIA inhe pause kar sakta hai",
+  "Save setting": "Setting save karein",
+  "Setting saved": "Setting save ho gayi",
+  "These objects were created in Ads Manager, not by this operation (external)": "Ye objects Ads Manager mein bane the, is operation se nahi (external)",
+  "This post was not created in NADIA. It can be deleted only if the Owner allows NADIA to fully manage content created outside NADIA.": "Yeh post NADIA mein nahi bani thi. Ise tabhi delete kiya ja sakta hai jab Owner NADIA ko bahar bane content ko poori tarah manage karne de.",
+  "Today's spend ({date}, {timezone}): {spend} of {cap} daily limit": "Aaj ka kharch ({date}, {timezone}): {cap} ki daily limit mein se {spend}",
+  "Totals since the ad started": "Ad shuru hone se ab tak ka total",
+  "Type DELETE to confirm": "Confirm karne ke liye DELETE likhein",
+  "Whether NADIA may change campaigns that were not created in NADIA. Checked again when each change is sent. NADIA never deletes ads.": "Kya NADIA un campaigns ko badal sakta hai jo NADIA mein nahi bane. Har badlav bhejte samay phir se jaancha jata hai. NADIA kabhi ads delete nahi karta."
 }

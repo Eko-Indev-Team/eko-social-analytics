@@ -16,11 +16,12 @@ from dataclasses import dataclass, field
 
 import httpx
 
+from app.services.ads.lead_actions import LEAD_ACTION_TYPES, lead_count  # noqa: F401  (re-exported)
+
 logger = logging.getLogger("nadia.ads.studio")
 
 GRAPH_BASE = "https://graph.facebook.com"
-INSIGHT_FIELDS = "reach,impressions,frequency,clicks,ctr,cpc,cpm,spend,actions"
-LEAD_ACTION_TYPES = ("lead", "onsite_conversion.lead_grouped")
+INSIGHT_FIELDS = "date_start,date_stop,reach,impressions,frequency,clicks,ctr,cpc,cpm,spend,actions"
 
 
 class MetaPublishError(Exception):
@@ -203,23 +204,25 @@ class MetaStudioClient:
         return [row for row in data.get("data", []) if isinstance(row, dict) and row.get("account_id")]
 
     # ------------------------------------------------------------------ insights
-    def campaign_insights(self, campaign_id: str) -> dict | None:
-        data = self._request("GET", f"/{campaign_id}/insights", params={"fields": INSIGHT_FIELDS})
+    def campaign_insights(self, campaign_id: str, *, date_preset: str = "maximum") -> dict | None:
+        """One campaign's insights over an explicit window (``maximum`` = since the ad started, ``today`` = today in the
+        ad account's own timezone). Never Meta's unnamed default window (M-27)."""
+        data = self._request("GET", f"/{campaign_id}/insights", params={"fields": INSIGHT_FIELDS, "date_preset": date_preset})
         rows = data.get("data") or []
         return rows[0] if rows and isinstance(rows[0], dict) else None
 
+    def account_timezone(self) -> str | None:
+        """The ad account's ``timezone_name`` (Meta's ``today`` is a day in this timezone). Absent → None, never guessed."""
+        value = self._request("GET", f"/{self.account}", params={"fields": "timezone_name"}).get("timezone_name")
+        return str(value) if value else None
 
-def parse_insights(row: dict | None) -> dict:
-    """AdMarketer ``insights.get_insights`` live branch (no data yet → zeros, as Meta reports none)."""
+
+def parse_insights(row: dict | None) -> dict | None:
+    """Meta insights row → metrics. No row → ``None`` (unavailable), never zeros: "Meta sent nothing" and "spent 0" are
+    different facts (M-19). Leads use the shared :func:`lead_count` (larger of the two lead types, never the sum, M-17)."""
     if not row:
-        return {"reach": 0, "impressions": 0, "frequency": 0.0, "clicks": 0, "ctr": 0.0, "cpc": 0.0, "cpm": 0.0, "spend": 0.0, "leads": 0, "cpa": None}
-    leads = 0
-    for action in row.get("actions") or []:
-        if isinstance(action, dict) and action.get("action_type") in LEAD_ACTION_TYPES:
-            try:
-                leads += int(float(action.get("value", 0)))
-            except (TypeError, ValueError):
-                pass
+        return None
+    leads = lead_count(row.get("actions"))
 
     def f(key: str) -> float:
         try:

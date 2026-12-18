@@ -342,11 +342,12 @@ def create_post(request: Request, db: DB, ctx: Ctx, page_id: PageId, body: s.Cre
 
 
 @router.delete("/posts/{post_id}", response_model=s.OkOut, summary="Delete a post on Facebook")
-def delete_post(request: Request, db: DB, post_id: PostId, _perm=require("facebook:publish")):
+def delete_post(request: Request, db: DB, post_id: PostId, _perm=require("facebook:publish"),
+                confirm: str | None = Query(default=None, max_length=20)):
     post = actions.get_post(db, post_id)
     conn.ensure_configured(request.app.state.settings)
     with _Provider(request) as p:
-        actions.delete_post(db, p.client, p.cipher, post)
+        actions.delete_post(db, p.client, p.cipher, post, confirm_text=confirm)
     return commit(db, s.OkOut(id=post_id))
 
 

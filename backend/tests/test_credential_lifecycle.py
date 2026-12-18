@@ -284,7 +284,7 @@ def business_row(owner, connection):
         scopes = sorted(set(business.REQUIRED_SCOPES) | {business.ADS_SCOPE})
         s.add(FacebookBusinessConnection(workspace_id=DEV_WORKSPACE, business_id="80012", token_ciphertext=ct, token_key_version=kv,
                                          token_type="system_user", status="connected", scopes=scopes, granular_scopes={},
-                                         pages=[], ad_accounts=[], forms=[], page_id=PAGE_ID, ad_account_id="42"))
+                                         pages=[], ad_accounts=[{"id": "42", "tasks": ["ADVERTISE"]}], forms=[], page_id=PAGE_ID, ad_account_id="42"))
         pct, pkv = cipher.encrypt(PAGE_TOKEN)
         s.add(FacebookPage(id="fbpg_biz0001", workspace_id=DEV_WORKSPACE, page_id=PAGE_ID, name="Business Page", status="connected",
                            connected_at=utcnow(), granted_scopes=ALL_PAGE_SCOPES, token_ciphertext=pct, token_key_version=pkv))
@@ -998,4 +998,4 @@ def test_migration_keeps_credentials_and_refuses_to_downgrade_over_unresolved_ad
             c.execute(text("DELETE FROM ads_studio_drafts WHERE id = :d"), {"d": draft})
     command.check(cfg)
     with engine.connect() as c:
-        assert c.execute(text("SELECT version_num FROM alembic_version")).scalar() == "d7f9b3e5a2c8"
+        assert c.execute(text("SELECT version_num FROM alembic_version")).scalar() == "e8a1c4f7b2d9"

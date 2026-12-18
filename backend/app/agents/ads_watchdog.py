@@ -27,7 +27,7 @@ from typing import Any
 
 from sqlalchemy import func, select
 
-from app.models import AdsLead, AdsMetaAd, AdsOptimization, AdsSyncRun, AgentRun
+from app.models import AdsLead, AdsMetaAd, AdsOptimization, AdsStudioDraft, AdsSyncRun, AgentRun
 from app.services.ads import platform_split
 from app.services.common import IST
 
@@ -122,6 +122,13 @@ class AdsWatchdog(Agent):
         lead_totals = {ad_id: int(n) for ad_id, n in db.execute(
             select(AdsLead.ad_id, func.count()).where(AdsLead.ad_id.is_not(None)).group_by(AdsLead.ad_id))}
         by_platform = platform_split.lead_counts(db)
+        # B2: which ads NADIA created (published by an Ad Studio draft not marked external); every other ad is external.
+        nadia_campaigns, nadia_ads = set(), set()
+        for meta_ids, result in db.execute(select(AdsStudioDraft.meta_ids, AdsStudioDraft.result).where(AdsStudioDraft.mode == "live")):
+            if (result or {}).get("external_objects"):
+                continue
+            nadia_campaigns.add(str((meta_ids or {}).get("campaign_id") or ""))
+            nadia_ads.add(str((meta_ids or {}).get("ad_id") or ""))
         ads = []
         for a in rows:
             m = a.metrics or {}
@@ -131,6 +138,7 @@ class AdsWatchdog(Agent):
                         "campaignName": a.campaign_name, "status": (a.status or "").upper(), "channel": a.channel,
                         "firstImpressionDate": a.first_impression_date, "spend": round(_f(m.get("spend")), 2),
                         "impressions": int(_f(m.get("impressions"))), "reach": int(_f(m.get("reach"))), "clicks": int(_f(m.get("clicks"))),
+                        "external": not (a.ad_id in nadia_ads or a.campaign_id in nadia_campaigns),
                         "leads": leads, "platforms": {p: {"spend": v["spend"], "leads": v["leads"], "cpl": v["cpl"]} for p, v in split.items()}})
         if not ads:
             notes.append("No Meta ads data in NADIA yet: nothing to check.")
@@ -212,12 +220,16 @@ class AdsWatchdog(Agent):
                 kind="pause_ad", fingerprint=f"ads_pause:{a['adId']}", risk="medium", confidence=0.8 if prev is not None else 0.7,
                 target_type="meta_ad", target_id=a["adId"],
                 rationale=(f"\"{a['adName']}\" costs {cpl_text} per lead over the {basis}, above {cfg['cplThresholdPct']:g}% of the account "
-                           f"median of {_money(median)} (threshold {_money(threshold)}). Pausing it stops the spend; Undo resumes it."),
+                           f"median of {_money(median)} (threshold {_money(threshold)}). Pausing it stops the spend; "
+                           + ("this is an external campaign created in Ads Manager: NADIA pauses it only if the Owner allows "
+                              "changing external campaigns, and does not resume it (resume it in Ads Manager)."
+                              if a.get("external") else "Undo resumes it (with spending checks).")),
                 evidence=[_ev("Ad", a["adName"], src), _ev("Campaign", a.get("campaignName") or a["campaignId"], src),
                           _ev(f"CPL ({basis})", cpl_text, src), _ev(f"Spend ({basis})", round(spend, 2), src), _ev(f"Leads ({basis})", leads, src),
                           _ev("Account median CPL", round(median, 2), src), _ev("Threshold", round(threshold, 2), "ads_watchdog settings"),
                           _ev("Lifetime spend / leads", f"{_money(a['spend'])} / {a['leads']}", src), *ad_platforms, *platform_rows],
                 payload={"title": f"Pause \"{a['adName']}\"", "adId": a["adId"], "adName": a["adName"], "campaignId": a["campaignId"],
+                         "external": bool(a.get("external")),
                          "campaignName": a.get("campaignName"), "cpl": round(cpl, 2) if cpl is not None else None, "spend": round(spend, 2),
                          "leads": leads, "basis": basis, "medianCpl": round(median, 2)},
             ))
