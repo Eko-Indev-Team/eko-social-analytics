@@ -104,6 +104,32 @@ is added without an entry there. Known accuracy issues in the existing ad metric
 CTR definitions, missing values stored as 0, campaign-level "ad" metrics, …) are listed in METRICS.md §5 (M-16 to M-29)
 and tracked as METRICS-1. No ad behaviour changed in Unit 10.
 
+## Full hierarchy and daily history (ADS-DATA-1)
+
+The legacy pull (`meta/all_ads.py`, one record per campaign, lifetime numbers) is unchanged and still feeds the existing
+reports. Beside it, every Meta sync now also runs `app/services/ads/hierarchy.py` (inside a SAVEPOINT after the legacy
+pull; an error there never fails the sync and is recorded per ad account):
+
+- **Every object.** `act_<id>/campaigns`, `act_<id>/adsets` and `act_<id>/ads`, all pages (`paging.cursors.after`),
+  into `ads_entities`. Campaigns without ads are kept. A list longer than `MAX_PAGES` (50 × 200) is stored as far as it
+  was read and the account is marked `partial`.
+- **Daily insights at four levels.** `act_<id>/insights` with `level` = account / campaign / adset / ad,
+  `time_increment=1` and `time_range`, into `ads_insights_daily` (one row per object per day). A re-read of a window
+  replaces its days (idempotent); a failed or truncated read never deletes stored days.
+- **Backfill and resume.** Default 90 days back, read oldest first in 30-day windows, at most four windows a run; the
+  last 3 days are always read again. `ads_data_sync_states.insights_through` advances only over contiguous windows, so a
+  failure is retried next run and never leaves a silent gap.
+- **States.** Per ad account: `never`, `complete`, `partial` (some page or level failed, the rest is stored), `failed`
+  (nothing read), and `stale` (derived: no complete sync for 26 hours). Ranges report `coverage` = full / partial / none.
+- **Non-additive numbers.** Reach is kept per day and returned only for a one-day range; ratios (CTR, CPC, CPM, CPL)
+  are computed from summed numerators and denominators. See METRICS.md, RangeMetricsOut.
+- **API and page.** `GET /api/v1/ads/data` (one level, `since`/`until`, `parentId`) and `GET /api/v1/ads/data/{level}/{id}`
+  (daily series), read-only for every signed-in role; Ads → Campaign data in the app.
+
+Mock-tested only (synthetic ids). To verify on the sandbox ad account before trusting the numbers: the field names
+returned with `level=adset`/`level=ad`, cursor paging on insights, the time zone of `date_start`, and that account
+spend equals the sum of campaign spend within Meta's rounding (AC-P1-14c).
+
 ## Not verified live
 
 Nothing in this unit was verified against the real Marketing API, and no real ad, budget or status was changed. (One read request with a synthetic test token reached `graph.facebook.com` from a test during development and was refused by Meta; the cause was fixed and the test suite now blocks every non-loopback connection: see the Unit 5 report.) To verify on a Meta test app and test ad account (staging): the `filtering` syntax on `/act_X/campaigns` and `/act_X/adcreatives`; status read-back fields; the ad-account health fields and `spend_cap` units; the compatibility table; `special_ad_categories: ["NONE"]`, `special_ad_category_country` and the restriction errors; the classification of timeouts after a write.

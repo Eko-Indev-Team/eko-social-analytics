@@ -35,6 +35,7 @@ const AdsPerformancePage = lazy(() => import('@/pages/ads/AdsPerformancePage'));
 const AdsExperimentsPage = lazy(() => import('@/pages/ads/AdsExperimentsPage'));
 const AdsSignupsPage = lazy(() => import('@/pages/ads/AdsSignupsPage'));
 const AdsOverviewPage = lazy(() => import('@/pages/ads/AdsOverviewPage'));
+const AdsDataPage = lazy(() => import('@/pages/ads/AdsDataPage'));
 const AgentsPage = lazy(() => import('@/pages/agents/AgentsPage'));
 const AgentsInboxPage = lazy(() => import('@/pages/agents/AgentsInboxPage'));
 const AgentsRunsPage = lazy(() => import('@/pages/agents/AgentsRunsPage'));
@@ -98,6 +99,7 @@ export const routes: RouteObject[] = [
       { path: 'ads/experiments', element: <AdsExperimentsPage /> },
       { path: 'ads/signups', element: <AdsSignupsPage /> },
       { path: 'ads/overview', element: <AdsOverviewPage /> },
+      { path: 'ads/data', element: <AdsDataPage /> },
       { path: 'ads/studio', element: <AdStudioRedirect /> },
       { path: 'ai-insights', element: <AiInsightsPage /> },
       { path: 'ai-insights/:insightId', element: <AiInsightDetailPage /> },
