@@ -3873,5 +3873,19 @@
   "Not subscribed by NADIA": "NADIA সাবস্ক্রাইব করেনি",
   "Read-only mode: NADIA does not subscribe or unsubscribe webhooks. A subscription already set up at Meta stays as it is.": "শুধু-পড়ার মোড: NADIA ওয়েবহুক সাবস্ক্রাইব বা আনসাবস্ক্রাইব করে না। Meta-তে আগে থেকে থাকা সাবস্ক্রিপশন যেমন আছে তেমনই থাকে।",
   "Blocked — Read-only mode": "আটকানো — শুধু-পড়ার মোড",
-  "Not sent to Instagram: NADIA was in read-only mode. The caption, media and schedule are kept. It will not be published automatically; schedule it again once NADIA is live.": "Instagram-এ পাঠানো হয়নি: NADIA শুধু-পড়ার মোডে ছিল। ক্যাপশন, মিডিয়া ও সময়সূচি রাখা আছে। এটি নিজে থেকে প্রকাশিত হবে না; NADIA লাইভ হলে আবার সময়সূচি দিন।"
+  "Not sent to Instagram: NADIA was in read-only mode. The caption, media and schedule are kept. It will not be published automatically; schedule it again once NADIA is live.": "Instagram-এ পাঠানো হয়নি: NADIA শুধু-পড়ার মোডে ছিল। ক্যাপশন, মিডিয়া ও সময়সূচি রাখা আছে। এটি নিজে থেকে প্রকাশিত হবে না; NADIA লাইভ হলে আবার সময়সূচি দিন।",
+  "Check for new forms": "নতুন ফর্ম দেখুন",
+  "Forms last checked": "ফর্ম শেষবার যাচাই হয়েছে",
+  "Lead forms": "লিড ফর্ম",
+  "Leads stored from these forms": "এই ফর্মগুলি থেকে সংরক্ষিত লিড",
+  "Meta did not answer the last form check. The forms already known are kept.": "Meta শেষ ফর্ম যাচাইয়ের উত্তর দেয়নি। আগে থেকে জানা ফর্মগুলি থাকবে।",
+  "NADIA lacks the lead permission (leads_retrieval) for this Page. Reconnect Facebook and grant it.": "এই Page-এর জন্য NADIA-র লিড অনুমতি (leads_retrieval) নেই। Facebook আবার সংযুক্ত করে অনুমতিটি দিন।",
+  "No longer listed by Meta (kept with their leads)": "Meta-র তালিকায় আর নেই (তাদের লিডসহ রাখা হয়েছে)",
+  "not linked to an ad": "কোনো বিজ্ঞাপনের সাথে যুক্ত নয়",
+  "Not yet": "এখনও নয়",
+  "The last form check did not complete. The forms already known are kept.": "শেষ ফর্ম যাচাই সম্পূর্ণ হয়নি। আগে থেকে জানা ফর্মগুলি থাকবে।",
+  "The Page authorization expired. Reconnect Facebook.": "Page-এর অনুমোদনের মেয়াদ শেষ হয়েছে। Facebook আবার সংযুক্ত করুন।",
+  "The selected Page needs to be reconnected before its forms can be read.": "এর ফর্মগুলি পড়ার আগে নির্বাচিত Page আবার সংযুক্ত করতে হবে।",
+  "This Page has more forms than NADIA reads at once. The forms read so far are kept.": "NADIA একবারে যত ফর্ম পড়ে, এই Page-এ তার চেয়ে বেশি ফর্ম আছে। এ পর্যন্ত পড়া ফর্মগুলি থাকবে।",
+  "waiting for form check": "ফর্ম যাচাইয়ের অপেক্ষায়"
 }

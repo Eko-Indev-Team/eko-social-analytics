@@ -3873,5 +3873,19 @@
   "Not subscribed by NADIA": "NADIA એ સબ્સ્ક્રાઇબ કર્યું નથી",
   "Read-only mode: NADIA does not subscribe or unsubscribe webhooks. A subscription already set up at Meta stays as it is.": "ફક્ત-વાંચન મોડ: NADIA વેબહૂક સબ્સ્ક્રાઇબ કે અનસબ્સ્ક્રાઇબ કરતું નથી. Meta પર પહેલેથી બનેલું સબ્સ્ક્રિપ્શન જેમ છે તેમ રહે છે.",
   "Blocked — Read-only mode": "રોક્યું — ફક્ત-વાંચન મોડ",
-  "Not sent to Instagram: NADIA was in read-only mode. The caption, media and schedule are kept. It will not be published automatically; schedule it again once NADIA is live.": "Instagram પર મોકલ્યું નથી: NADIA ફક્ત-વાંચન મોડમાં હતું. કૅપ્શન, મીડિયા અને શેડ્યૂલ સચવાયેલા છે. તે આપમેળે પ્રકાશિત નહીં થાય; NADIA લાઇવ થાય ત્યારે તેને ફરી શેડ્યૂલ કરો."
+  "Not sent to Instagram: NADIA was in read-only mode. The caption, media and schedule are kept. It will not be published automatically; schedule it again once NADIA is live.": "Instagram પર મોકલ્યું નથી: NADIA ફક્ત-વાંચન મોડમાં હતું. કૅપ્શન, મીડિયા અને શેડ્યૂલ સચવાયેલા છે. તે આપમેળે પ્રકાશિત નહીં થાય; NADIA લાઇવ થાય ત્યારે તેને ફરી શેડ્યૂલ કરો.",
+  "Check for new forms": "નવા ફોર્મ તપાસો",
+  "Forms last checked": "ફોર્મ છેલ્લે તપાસાયા",
+  "Lead forms": "લીડ ફોર્મ",
+  "Leads stored from these forms": "આ ફોર્મમાંથી સાચવેલી લીડ",
+  "Meta did not answer the last form check. The forms already known are kept.": "Meta એ છેલ્લી ફોર્મ તપાસનો જવાબ આપ્યો નહીં. પહેલેથી જાણીતા ફોર્મ રહેશે.",
+  "NADIA lacks the lead permission (leads_retrieval) for this Page. Reconnect Facebook and grant it.": "આ Page માટે NADIA પાસે લીડ પરવાનગી (leads_retrieval) નથી. Facebook ફરી જોડો અને તે પરવાનગી આપો.",
+  "No longer listed by Meta (kept with their leads)": "Meta ની યાદીમાં હવે નથી (તેમની લીડ સાથે રાખ્યા છે)",
+  "not linked to an ad": "કોઈ જાહેરાત સાથે જોડાયેલ નથી",
+  "Not yet": "હજી નહીં",
+  "The last form check did not complete. The forms already known are kept.": "છેલ્લી ફોર્મ તપાસ પૂરી થઈ નહીં. પહેલેથી જાણીતા ફોર્મ રહેશે.",
+  "The Page authorization expired. Reconnect Facebook.": "Page ની અધિકૃતતા સમાપ્ત થઈ ગઈ. Facebook ફરી જોડો.",
+  "The selected Page needs to be reconnected before its forms can be read.": "તેના ફોર્મ વાંચતા પહેલાં પસંદ કરેલું Page ફરી જોડવું પડશે.",
+  "This Page has more forms than NADIA reads at once. The forms read so far are kept.": "NADIA એક સાથે વાંચે તેના કરતાં આ Page પર વધુ ફોર્મ છે. અત્યાર સુધી વાંચેલા ફોર્મ રહેશે.",
+  "waiting for form check": "ફોર્મ તપાસની રાહમાં"
 }

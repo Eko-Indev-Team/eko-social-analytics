@@ -3873,5 +3873,19 @@
   "Not subscribed by NADIA": "NADIA சந்தா செய்யவில்லை",
   "Read-only mode: NADIA does not subscribe or unsubscribe webhooks. A subscription already set up at Meta stays as it is.": "படிக்க-மட்டும் பயன்முறை: NADIA வெப்ஹூக்குகளுக்குச் சந்தா செய்வதோ நீக்குவதோ இல்லை. Meta-வில் ஏற்கனவே உள்ள சந்தா அப்படியே இருக்கும்.",
   "Blocked — Read-only mode": "தடுக்கப்பட்டது — படிக்க-மட்டும் பயன்முறை",
-  "Not sent to Instagram: NADIA was in read-only mode. The caption, media and schedule are kept. It will not be published automatically; schedule it again once NADIA is live.": "Instagram-க்கு அனுப்பப்படவில்லை: NADIA படிக்க-மட்டும் பயன்முறையில் இருந்தது. தலைப்பு, மீடியா மற்றும் அட்டவணை வைக்கப்பட்டுள்ளன. இது தானாக வெளியிடப்படாது; NADIA நேரலைக்கு வந்ததும் மீண்டும் அட்டவணையிடுங்கள்."
+  "Not sent to Instagram: NADIA was in read-only mode. The caption, media and schedule are kept. It will not be published automatically; schedule it again once NADIA is live.": "Instagram-க்கு அனுப்பப்படவில்லை: NADIA படிக்க-மட்டும் பயன்முறையில் இருந்தது. தலைப்பு, மீடியா மற்றும் அட்டவணை வைக்கப்பட்டுள்ளன. இது தானாக வெளியிடப்படாது; NADIA நேரலைக்கு வந்ததும் மீண்டும் அட்டவணையிடுங்கள்.",
+  "Check for new forms": "புதிய படிவங்களைச் சரிபார்க்கவும்",
+  "Forms last checked": "படிவங்கள் கடைசியாகச் சரிபார்க்கப்பட்டது",
+  "Lead forms": "லீட் படிவங்கள்",
+  "Leads stored from these forms": "இந்தப் படிவங்களிலிருந்து சேமித்த லீட்கள்",
+  "Meta did not answer the last form check. The forms already known are kept.": "கடைசி படிவச் சரிபார்ப்புக்கு Meta பதிலளிக்கவில்லை. ஏற்கெனவே தெரிந்த படிவங்கள் வைக்கப்படும்.",
+  "NADIA lacks the lead permission (leads_retrieval) for this Page. Reconnect Facebook and grant it.": "இந்த Page-க்கு NADIA-விடம் லீட் அனுமதி (leads_retrieval) இல்லை. Facebook-ஐ மீண்டும் இணைத்து அதை வழங்கவும்.",
+  "No longer listed by Meta (kept with their leads)": "Meta பட்டியலில் இனி இல்லை (அவற்றின் லீட்களுடன் வைக்கப்பட்டுள்ளன)",
+  "not linked to an ad": "எந்த விளம்பரத்துடனும் இணைக்கப்படவில்லை",
+  "Not yet": "இன்னும் இல்லை",
+  "The last form check did not complete. The forms already known are kept.": "கடைசி படிவச் சரிபார்ப்பு முடியவில்லை. ஏற்கெனவே தெரிந்த படிவங்கள் வைக்கப்படும்.",
+  "The Page authorization expired. Reconnect Facebook.": "Page அங்கீகாரம் காலாவதியானது. Facebook-ஐ மீண்டும் இணைக்கவும்.",
+  "The selected Page needs to be reconnected before its forms can be read.": "அதன் படிவங்களைப் படிக்கும் முன் தேர்ந்தெடுத்த Page-ஐ மீண்டும் இணைக்க வேண்டும்.",
+  "This Page has more forms than NADIA reads at once. The forms read so far are kept.": "NADIA ஒரே முறையில் படிப்பதை விட இந்த Page-இல் அதிக படிவங்கள் உள்ளன. இதுவரை படித்த படிவங்கள் வைக்கப்படும்.",
+  "waiting for form check": "படிவச் சரிபார்ப்புக்காகக் காத்திருக்கிறது"
 }

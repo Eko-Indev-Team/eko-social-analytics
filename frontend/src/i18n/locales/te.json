@@ -3873,5 +3873,19 @@
   "Not subscribed by NADIA": "NADIA సబ్‌స్క్రైబ్ చేయలేదు",
   "Read-only mode: NADIA does not subscribe or unsubscribe webhooks. A subscription already set up at Meta stays as it is.": "చదవడానికి-మాత్రమే మోడ్: NADIA వెబ్‌హుక్‌లను సబ్‌స్క్రైబ్ లేదా అన్‌సబ్‌స్క్రైబ్ చేయదు. Meta‌లో ఇప్పటికే ఉన్న సబ్‌స్క్రిప్షన్ అలాగే ఉంటుంది.",
   "Blocked — Read-only mode": "నిలిపివేయబడింది — చదవడానికి-మాత్రమే మోడ్",
-  "Not sent to Instagram: NADIA was in read-only mode. The caption, media and schedule are kept. It will not be published automatically; schedule it again once NADIA is live.": "Instagram‌కు పంపలేదు: NADIA చదవడానికి-మాత్రమే మోడ్‌లో ఉంది. క్యాప్షన్, మీడియా మరియు షెడ్యూల్ భద్రంగా ఉన్నాయి. ఇది స్వయంచాలకంగా ప్రచురించబడదు; NADIA లైవ్ అయ్యాక మళ్లీ షెడ్యూల్ చేయండి."
+  "Not sent to Instagram: NADIA was in read-only mode. The caption, media and schedule are kept. It will not be published automatically; schedule it again once NADIA is live.": "Instagram‌కు పంపలేదు: NADIA చదవడానికి-మాత్రమే మోడ్‌లో ఉంది. క్యాప్షన్, మీడియా మరియు షెడ్యూల్ భద్రంగా ఉన్నాయి. ఇది స్వయంచాలకంగా ప్రచురించబడదు; NADIA లైవ్ అయ్యాక మళ్లీ షెడ్యూల్ చేయండి.",
+  "Check for new forms": "కొత్త ఫారమ్‌లను తనిఖీ చేయండి",
+  "Forms last checked": "ఫారమ్‌లను చివరిగా తనిఖీ చేసింది",
+  "Lead forms": "లీడ్ ఫారమ్‌లు",
+  "Leads stored from these forms": "ఈ ఫారమ్‌ల నుండి సేవ్ చేసిన లీడ్‌లు",
+  "Meta did not answer the last form check. The forms already known are kept.": "చివరి ఫారమ్ తనిఖీకి Meta సమాధానం ఇవ్వలేదు. ఇప్పటికే తెలిసిన ఫారమ్‌లు ఉంటాయి.",
+  "NADIA lacks the lead permission (leads_retrieval) for this Page. Reconnect Facebook and grant it.": "ఈ Page కోసం NADIA వద్ద లీడ్ అనుమతి (leads_retrieval) లేదు. Facebook ని మళ్లీ కనెక్ట్ చేసి దాన్ని ఇవ్వండి.",
+  "No longer listed by Meta (kept with their leads)": "Meta జాబితాలో ఇక లేవు (వాటి లీడ్‌లతో ఉంచబడ్డాయి)",
+  "not linked to an ad": "ఏ ప్రకటనకూ లింక్ కాలేదు",
+  "Not yet": "ఇంకా లేదు",
+  "The last form check did not complete. The forms already known are kept.": "చివరి ఫారమ్ తనిఖీ పూర్తి కాలేదు. ఇప్పటికే తెలిసిన ఫారమ్‌లు ఉంటాయి.",
+  "The Page authorization expired. Reconnect Facebook.": "Page అధికారం గడువు ముగిసింది. Facebook ని మళ్లీ కనెక్ట్ చేయండి.",
+  "The selected Page needs to be reconnected before its forms can be read.": "దాని ఫారమ్‌లను చదవడానికి ముందు ఎంచుకున్న Page ని మళ్లీ కనెక్ట్ చేయాలి.",
+  "This Page has more forms than NADIA reads at once. The forms read so far are kept.": "NADIA ఒకేసారి చదివే దానికంటే ఈ Page లో ఎక్కువ ఫారమ్‌లు ఉన్నాయి. ఇప్పటివరకు చదివిన ఫారమ్‌లు ఉంటాయి.",
+  "waiting for form check": "ఫారమ్ తనిఖీ కోసం వేచి ఉంది"
 }

@@ -16,6 +16,7 @@ import { isDemoMode } from '@/lib/config';
 import { formatNumber } from '@/lib/format';
 import { FACEBOOK_QUERY_PREFIX, facebookService } from '@/services/facebook';
 import type { FacebookPage } from '@/types/facebook';
+import { LeadFormsPanel } from './LeadFormsPanel';
 import { SetupGuideLink, useCanManageFacebook, useFacebookConnect } from './FacebookStates';
 import { FacebookMark, facebookCallbackReasons, facebookUiState, fbCardStyle, formatFbDateTime, pageStateMeta, useFacebookPage } from './facebookMeta';
 
@@ -323,7 +324,7 @@ export function FacebookConnectSection() {
                 )}
               </>
             )}
-            {business.forms.length > 0 && <p className="text-body-sm text-text-secondary">{t('Instant Forms')}: {business.forms.map((form) => form.name).join(', ')}</p>}
+            <LeadFormsPanel business={business} canManage={canManage} demo={isDemoMode} />
             {canManage && business.status !== 'disconnected' && (
               confirmBusinessDisconnect ? <DisconnectDialog kind="facebook_business" id="current"
                 title={t('Disconnect Facebook business')} close={() => setConfirmBusinessDisconnect(false)}

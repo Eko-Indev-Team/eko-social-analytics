@@ -26,7 +26,7 @@ import { clearQueryCache } from '@/hooks/useQuery';
 import { setCsrfToken } from '@/lib/api/client';
 import FacebookPage from '@/pages/facebook/FacebookPage';
 import FacebookPostsPage from '@/pages/facebook/FacebookPostsPage';
-import type { FacebookComment, FacebookPage as FbPage, FacebookPost, FacebookStatus } from '@/types/facebook';
+import type { FacebookBusiness, FacebookComment, FacebookPage as FbPage, FacebookPost, FacebookStatus } from '@/types/facebook';
 
 configure({ asyncUtilTimeout: 8000 });
 
@@ -151,6 +151,51 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Facebook connect section (api mode)', () => {
+  const formsBusiness = (over: Partial<FacebookBusiness> = {}): FacebookBusiness => ({
+    businessId: '80011', tokenType: 'system_user', status: 'connected', expiresAt: null, dataAccessExpiresAt: null,
+    scopes: ['leads_retrieval', 'pages_manage_metadata'], missingScopes: [],
+    pages: [{ id: '1010', name: 'Kiosk Page' }], adAccounts: [], pageId: '1010', adAccountId: null,
+    forms: [
+      { id: 'f1', name: 'Loan enquiry', status: 'ACTIVE' },
+      { id: 'f2', name: 'Made in Ads Manager', status: 'ACTIVE', discoveredAt: '2026-12-17T08:00:00Z', source: 'sync' },
+      { id: 'f3', name: 'Old form', status: 'ARCHIVED', missingSince: '2026-12-16T08:00:00Z' },
+    ],
+    formsStatus: {
+      total: 3, missing: 1, lastRefreshedAt: '2026-12-17T08:00:00Z', lastAttemptedAt: '2026-12-17T08:00:00Z',
+      lastError: 'pagination_incomplete', partial: true, lastTrigger: 'sync',
+      storedLeads: 12, unattributedLeads: 4, pendingLeadEvents: 2,
+    },
+    ...over,
+  });
+
+  it('shows the Page lead forms with counts and errors, and lets an Admin check for new forms (ADS-OAUTH-3)', async () => {
+    const business = formsBusiness();
+    const calls = mockFetch((url) => {
+      if (url.endsWith('/facebook/status')) return { body: status({ pages: [], business, authTokenType: 'system_user', canManage: true }) };
+      if (url.endsWith('/facebook/business/forms/refresh')) return { body: business };
+    });
+    renderAt('/accounts', <FacebookConnectSection />);
+    const panel = await screen.findByTestId('lead-forms-panel');
+    expect(panel).toHaveTextContent('Instant Forms: 3 (Loan enquiry, Made in Ads Manager)');
+    expect(within(panel).getByTestId('lead-forms-missing')).toHaveTextContent('No longer listed by Meta (kept with their leads): 1');
+    expect(within(panel).getByTestId('lead-forms-error')).toHaveTextContent('more forms than NADIA reads at once');
+    expect(within(panel).getByTestId('lead-forms-leads')).toHaveTextContent('Leads stored from these forms: 12 · not linked to an ad: 4 · waiting for form check: 2');
+    fireEvent.click(within(panel).getByRole('button', { name: 'Check for new forms' }));
+    await waitFor(() => expect(calls.some(({ url, init }) => url.endsWith('/facebook/business/forms/refresh') && init?.method === 'POST')).toBe(true));
+  });
+
+  it('hides the form check from people who cannot manage accounts', async () => {
+    const business = formsBusiness({ formsStatus: { ...formsBusiness().formsStatus!, lastError: null, partial: false, missing: 0, unattributedLeads: 0, pendingLeadEvents: 0 } });
+    mockFetch((url) => {
+      if (url.endsWith('/facebook/status')) return { body: status({ pages: [], business, authTokenType: 'system_user', canManage: false }) };
+    });
+    renderAt('/accounts', <FacebookConnectSection />);
+    const panel = await screen.findByTestId('lead-forms-panel');
+    expect(within(panel).getByTestId('lead-forms-leads')).toHaveTextContent('Leads stored from these forms: 12');
+    expect(within(panel).queryByTestId('lead-forms-error')).not.toBeInTheDocument();
+    expect(within(panel).queryByRole('button', { name: 'Check for new forms' })).not.toBeInTheDocument();
+  });
+
   it('selects delegated Page and ad account for the workspace', async () => {
     const business = {
       businessId: '80011', tokenType: 'system_user', status: 'connected', expiresAt: null, dataAccessExpiresAt: null,

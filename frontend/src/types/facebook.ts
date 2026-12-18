@@ -35,6 +35,35 @@ export interface FacebookPage {
   sync?: PageSync | null;
 }
 
+export interface FacebookLeadForm {
+  id: string;
+  name: string;
+  status?: string | null;
+  /** Set for forms NADIA found after the Page was selected. */
+  discoveredAt?: string | null;
+  source?: 'sync' | 'webhook' | 'manual' | null;
+  /** Meta stopped listing the form; NADIA keeps it and its leads. */
+  missingSince?: string | null;
+}
+
+export type LeadFormsError = 'permission_missing' | 'page_token_unavailable' | 'token_expired' | 'meta_error' | 'pagination_incomplete';
+
+export interface LeadFormsStatus {
+  total: number;
+  missing: number;
+  lastRefreshedAt: string | null;
+  lastAttemptedAt: string | null;
+  lastError: LeadFormsError | string | null;
+  partial: boolean;
+  lastTrigger: string | null;
+  /** Every stored lead of these forms (one per Meta lead id). */
+  storedLeads: number;
+  /** Of which assigned to no stored ad: not counted in any ad-lead figure. */
+  unattributedLeads: number;
+  /** Lead notifications waiting for their form to be confirmed. */
+  pendingLeadEvents: number;
+}
+
 /** GET /facebook/status */
 export interface FacebookBusiness {
   businessId: string;
@@ -46,7 +75,9 @@ export interface FacebookBusiness {
   missingScopes: string[];
   pages: { id: string; name: string }[];
   adAccounts: { id: string; name: string }[];
-  forms: { id: string; name: string }[];
+  forms: FacebookLeadForm[];
+  /** ADS-OAUTH-3: the selected Page's lead forms and their leads, as counts. Null when no Page is selected. */
+  formsStatus?: LeadFormsStatus | null;
   pageId: string | null;
   adAccountId: string | null;
   /** A Page and an ad account are selected and ads_read is granted. False for a Page-only connection. */

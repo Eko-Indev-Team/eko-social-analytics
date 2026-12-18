@@ -3873,5 +3873,19 @@
   "Not subscribed by NADIA": "NADIA ने सबस्क्राइब केलेले नाही",
   "Read-only mode: NADIA does not subscribe or unsubscribe webhooks. A subscription already set up at Meta stays as it is.": "केवळ-वाचन मोड: NADIA वेबहुक सबस्क्राइब किंवा अनसबस्क्राइब करत नाही. Meta वर आधीपासून असलेले सबस्क्रिप्शन जसे आहे तसे राहते.",
   "Blocked — Read-only mode": "रोखले — केवळ-वाचन मोड",
-  "Not sent to Instagram: NADIA was in read-only mode. The caption, media and schedule are kept. It will not be published automatically; schedule it again once NADIA is live.": "Instagram वर पाठवले नाही: NADIA केवळ-वाचन मोडमध्ये होते. कॅप्शन, मीडिया आणि वेळापत्रक जपलेले आहे. हे आपोआप प्रकाशित होणार नाही; NADIA लाइव्ह झाल्यावर पुन्हा शेड्यूल करा."
+  "Not sent to Instagram: NADIA was in read-only mode. The caption, media and schedule are kept. It will not be published automatically; schedule it again once NADIA is live.": "Instagram वर पाठवले नाही: NADIA केवळ-वाचन मोडमध्ये होते. कॅप्शन, मीडिया आणि वेळापत्रक जपलेले आहे. हे आपोआप प्रकाशित होणार नाही; NADIA लाइव्ह झाल्यावर पुन्हा शेड्यूल करा.",
+  "Check for new forms": "नवीन फॉर्म तपासा",
+  "Forms last checked": "फॉर्म शेवटचे तपासले",
+  "Lead forms": "लीड फॉर्म",
+  "Leads stored from these forms": "या फॉर्ममधून जतन केलेल्या लीड",
+  "Meta did not answer the last form check. The forms already known are kept.": "Meta ने मागील फॉर्म तपासणीला उत्तर दिले नाही. आधीपासून माहीत असलेले फॉर्म राहतील.",
+  "NADIA lacks the lead permission (leads_retrieval) for this Page. Reconnect Facebook and grant it.": "या Page साठी NADIA कडे लीड परवानगी (leads_retrieval) नाही. Facebook पुन्हा जोडा आणि ती परवानगी द्या.",
+  "No longer listed by Meta (kept with their leads)": "Meta च्या यादीत आता नाहीत (त्यांच्या लीडसह ठेवले)",
+  "not linked to an ad": "कोणत्याही जाहिरातीशी जोडलेले नाही",
+  "Not yet": "अजून नाही",
+  "The last form check did not complete. The forms already known are kept.": "मागील फॉर्म तपासणी पूर्ण झाली नाही. आधीपासून माहीत असलेले फॉर्म राहतील.",
+  "The Page authorization expired. Reconnect Facebook.": "Page ची अधिकृतता संपली. Facebook पुन्हा जोडा.",
+  "The selected Page needs to be reconnected before its forms can be read.": "त्याचे फॉर्म वाचण्यापूर्वी निवडलेले Page पुन्हा जोडावे लागेल.",
+  "This Page has more forms than NADIA reads at once. The forms read so far are kept.": "NADIA एकाच वेळी वाचते त्यापेक्षा या Page वर जास्त फॉर्म आहेत. आतापर्यंत वाचलेले फॉर्म राहतील.",
+  "waiting for form check": "फॉर्म तपासणीच्या प्रतीक्षेत"
 }

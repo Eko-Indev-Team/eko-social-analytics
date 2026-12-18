@@ -54,7 +54,14 @@ def business_out(row) -> s.FacebookBusinessOut:
         instagram_identities=row.instagram_actors or [], instagram_actor_id=row.instagram_actor_id,
         page_webhook_status=page.webhook_status if page is not None else None,
         credential_health=_business_health(db, row),
+        forms_status=_forms_status(db, row),
     )
+
+
+def _forms_status(db, row):
+    from app.services.ads import lead_forms
+
+    return s.LeadFormsStatusOut(**lead_forms.status_out(db, row)) if db is not None and row.page_id else None
 
 
 def _business_health(db, row):

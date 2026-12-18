@@ -197,6 +197,24 @@ def validate_business(request: Request, db: DB, ctx: Ctx, _perm=require("account
     return commit(db, q.business_out(business.connection(db, ctx.workspace_id)))
 
 
+@router.post("/business/forms/refresh", response_model=s.FacebookBusinessOut,
+             summary="Read the selected Page's lead forms again (Admin; GET at Meta only, at most once a minute)")
+def refresh_business_forms(request: Request, db: DB, ctx: Ctx, _perm=require("accounts:manage")):
+    """ADS-OAUTH-3. Allowed in read-only mode: it only reads from Meta. A demonstration workspace never calls Meta."""
+    from app.services.ads import lead_forms
+    from app.services.demo_policy import ensure_live
+
+    ensure_live(db, ctx.workspace_id)
+    row = business.connection(db, ctx.workspace_id)
+    if row is None or not row.page_id:
+        raise business.BusinessAccessError("Select a Facebook Page first.")
+    transport = getattr(request.app.state, "lead_forms_meta_transport", None)  # tests only; None in a deployment
+    factory = (lambda page_settings: lead_forms.MetaAdsClient(page_settings, transport=transport, sleep=lambda _s: None)) if transport else None
+    lead_forms.refresh(db, request.app.state.settings, ctx.workspace_id, trigger="manual", min_interval=lead_forms.MANUAL_INTERVAL,
+                       client_factory=factory)
+    return commit(db, q.business_out(business.connection(db, ctx.workspace_id)))
+
+
 @router.get("/business/instagram-identities", response_model=list[s.InstagramIdentityOut])
 def instagram_identities(request: Request, db: DB, ctx: Ctx, _perm=require("accounts:manage")):
     try:

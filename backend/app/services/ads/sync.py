@@ -286,8 +286,10 @@ def markers_for(settings: Settings) -> Markers:
                    education=settings.ads_education_question_marker, esaf=settings.ads_esaf_question_marker)
 
 
-def run_meta_sync(db: Session, settings: Settings, client: MetaAdsClient) -> dict[str, Any]:
-    """Pull everything and persist it. Raises :class:`SyncFailed` (nothing written) on a failed or empty pull."""
+def run_meta_sync(db: Session, settings: Settings, client: MetaAdsClient, *,
+                  page_client_factory: Callable[[Settings], MetaAdsClient] | None = None) -> dict[str, Any]:
+    """Pull everything and persist it. Raises :class:`SyncFailed` (nothing written) on a failed or empty pull.
+    ``page_client_factory`` builds the clients that read with the selected Page's token (tests inject a transport)."""
     targeting_db = records.load_targeting_db(db)
     options = {"targeting_db": targeting_db, "markers": markers_for(settings),
                "account_ids": settings.meta_ads_account_ids or None}
@@ -299,7 +301,11 @@ def run_meta_sync(db: Session, settings: Settings, client: MetaAdsClient) -> dic
         from app.services.facebook.queries import connected_business_page
         from app.services.instagram.crypto import TokenCipher, TokenDecryptError
 
-        form_ids = {form["id"] for form in integration.forms}
+        from app.services.ads import lead_forms
+
+        # ADS-OAUTH-3: forms created at Meta since the last read are found before their leads are fetched (GET only).
+        forms_refresh = lead_forms.refresh(db, settings, integration.workspace_id, trigger="sync", client_factory=page_client_factory)
+        form_ids = lead_forms.known_form_ids(integration)
         try:
             page = connected_business_page(db, integration.page_id)
             token = facebook.page_token(TokenCipher.from_settings(settings), page) if "leads_retrieval" in page.granted_scopes else None
@@ -310,7 +316,7 @@ def run_meta_sync(db: Session, settings: Settings, client: MetaAdsClient) -> dic
 
             page_settings = settings.model_copy(update={"meta_ads_access_token": SecretStr(token)})
             secret = settings.facebook_app_secret.get_secret_value() if settings.facebook_app_secret else None
-            with MetaAdsClient(page_settings, app_secret=secret) as lead_client:
+            with (page_client_factory(page_settings) if page_client_factory else MetaAdsClient(page_settings, app_secret=secret)) as lead_client:
                 result = get_all_real_ads(client, **options, lead_client=lead_client, allowed_form_ids=form_ids)
         else:
             result = get_all_real_ads(client, **options, allowed_form_ids=set())
@@ -318,8 +324,19 @@ def run_meta_sync(db: Session, settings: Settings, client: MetaAdsClient) -> dic
         code = TOKEN_EXPIRED if result.error == TOKEN_EXPIRED else "meta_error"
         raise SyncFailed(code, MESSAGES.get(code) if code == TOKEN_EXPIRED else f"Meta API error: {result.error}"[:500])
     if not result.ads:
-        raise SyncFailed("empty_pull")
-    return persist_pull(db, settings, client, result)
+        # Business path (ADS-OAUTH-3): Meta returned no ads, but the selected Page's forms hold leads. Store the leads
+        # (none can be assigned to a pulled ad) and touch no stored ad, so an empty pull still overwrites nothing.
+        if integration is None or not any(result.unattributed_leads.values()):
+            raise SyncFailed("empty_pull")
+        counts = {"ads": 0, "adsEmptyPull": True, "failedLeadForms": len(result.failed_forms),
+                  **persist_leads(db, result, markers_for(settings))}
+        db.flush()
+    else:
+        counts = persist_pull(db, settings, client, result)
+    if integration is not None:
+        counts["leadForms"] = {"total": forms_refresh.total, "added": len(forms_refresh.added), "status": forms_refresh.status,
+                               "error": forms_refresh.error, "partial": forms_refresh.partial}
+    return counts
 
 
 def persist_pull(db: Session, settings: Settings, client: MetaAdsClient | None, result: PullResult) -> dict[str, Any]:
@@ -387,6 +404,22 @@ def persist_leads(db: Session, result: PullResult, markers: Markers) -> dict[str
             reassigned_forms.add(form_id)
         for lead in rec.get("leads_data", []):
             incoming[str(lead["id"])] = (lead, rec["ad_id"], lead.get("_form_id") or form_id)
+    # Business path (ADS-OAUTH-3): leads of the selected Page's forms that this run assigned to no pulled ad. A lead
+    # already stored is left exactly as it is (as before this unit). A new one is stored: with the ad Meta's own lead
+    # object names when NADIA has stored that ad and it was not pulled this run (its campaign did not deliver), otherwise
+    # with no ad, outside every ad-lead KPI (X-3). Nothing is guessed and no pulled ad's count is changed.
+    other = {str(lead["id"]): (form_id, lead) for form_id, leads in result.unattributed_leads.items()
+             if form_id not in result.failed_forms for lead in leads if str(lead["id"]) not in incoming}
+    known = set(db.scalars(select(AdsLead.meta_lead_id).where(AdsLead.meta_lead_id.in_(list(other))))) if other else set()
+    named_ads = {str(lead.get("meta_ad_id")) for _, lead in other.values() if lead.get("meta_ad_id")} - pulled_ad_ids
+    stored_ads = set(db.scalars(select(AdsMetaAd.ad_id).where(AdsMetaAd.ad_id.in_(named_ads)))) if named_ads else set()
+    unattributed: set[str] = set()
+    for lead_id, (form_id, lead) in other.items():
+        if lead_id in known:
+            continue
+        named = str(lead.get("meta_ad_id") or "")
+        incoming[lead_id] = (lead, named if named in stored_ads else None, form_id)
+        unattributed.add(lead_id)
 
     fetched_ids = set(result_form_lead_ids(result))
     form_labels = studio_form_labels(db)
@@ -428,7 +461,11 @@ def persist_leads(db: Session, result: PullResult, markers: Markers) -> dict[str
         requalify(row, effective_targeted_pincodes(rec, result.targeting_db), markers, form_labels.get(row.form_id or ""))
         attribution.apply(row, ad_campaign_id=rec.get("campaign_id"))  # the campaign of the ad this run assigned it to
         assigned += 1
-    return {"leads": assigned, "newLeads": new}
+    # New leads of no pulled ad: qualified on their answers alone (no targeted pincodes), as a webhook lead without an ad is.
+    for lead_id in unattributed:
+        row = stored[lead_id]
+        requalify(row, set(), markers, form_labels.get(row.form_id or ""))
+    return {"leads": assigned, "newLeads": new, "unattributedLeads": sum(1 for i in unattributed if stored[i].ad_id is None)}
 
 
 def studio_form_labels(db: Session) -> dict[str, dict[str, str]]:
