@@ -3887,5 +3887,17 @@
   "The Page authorization expired. Reconnect Facebook.": "Page ki authorization expire ho gayi. Facebook dobara connect karein.",
   "The selected Page needs to be reconnected before its forms can be read.": "Iske forms padhne se pehle chune gaye Page ko dobara connect karna hoga.",
   "This Page has more forms than NADIA reads at once. The forms read so far are kept.": "Is Page par utne se zyada forms hain jitne NADIA ek baar mein padhta hai. Ab tak padhe gaye forms bane rahenge.",
-  "waiting for form check": "form check ke intezaar mein"
+  "waiting for form check": "form check ke intezaar mein",
+  "Ad account {account}": "Ad account {account}",
+  "An admin reconnects the Facebook business on the Facebook page.": "Admin Facebook page par Facebook business ko dobara connect kare.",
+  "Connect Meta Ads: an admin connects a Facebook business and selects an ad account on the Facebook page. Then press \"Sync now\".": "Meta Ads connect karo: admin Facebook page par Facebook business connect kare aur ek ad account chune. Phir \"Sync now\" dabao.",
+  "Showing the ads saved earlier. To get fresh numbers, an admin connects a Facebook business and selects an ad account on the Facebook page.": "Pehle save kiye gaye ads dikh rahe hain. Naye numbers ke liye admin Facebook page par Facebook business connect kare aur ek ad account chune.",
+  "The Meta Ads connection needs attention": "Meta Ads connection par dhyaan dena zaroori hai",
+  "These numbers are from the last import or sync and will not refresh. An admin connects Meta Ads on the Facebook page.": "Ye numbers pichhle import ya sync ke hain aur refresh nahi honge. Admin Facebook page par Meta Ads connect kare.",
+  "Not set up: an admin selects a Facebook Page in Facebook settings. You can still save a dry run.": "Set up nahi hai: admin Facebook settings mein ek Facebook Page chune. Aap phir bhi dry run save kar sakte ho.",
+  "On Instagram, ads run as @{username}.": "Instagram par ads @{username} ke naam se chalte hain.",
+  "Pixel for website-conversion ads": "Website-conversion ads ke liye Pixel",
+  "None (website-conversion ads unavailable; lead-form ads still work)": "Koi nahi (website-conversion ads available nahi; lead-form ads phir bhi chalte hain)",
+  "Find Pixels of this ad account": "Is ad account ke Pixels dhoondho",
+  "Save Pixel": "Pixel save karo"
 }

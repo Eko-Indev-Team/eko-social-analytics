@@ -77,12 +77,24 @@ export function AdsStatusBanner({ status }: { status?: AdsStatus }) {
     </Button>
   ) : null;
 
+  const conn = s.connection;
+  // ADS-OAUTH-1: a business connection that cannot read Ads is never shown as healthy, even with stored ads.
+  if (conn?.status === 'needs_attention') {
+    return (
+      <Shell tone="error" icon="key_off" title={t('The Meta Ads connection needs attention')}>
+        {conn.reason && <>{conn.reason} </>}
+        {s.lastSyncedAt && <>{t('Last good sync: {time}', { time: formatDateTime(s.lastSyncedAt) })} · </>}
+        {t('An admin reconnects the Facebook business on the Facebook page.')}
+      </Shell>
+    );
+  }
+
   if (!s.configured) {
     return (
       <Shell tone="info" icon="link_off" title={t('Meta Ads is not connected yet')}>
         {s.adCount > 0
-          ? t('Showing the ads saved earlier. To get fresh numbers, an admin adds META_ADS_ACCESS_TOKEN to backend/.env and restarts the server.')
-          : t('Connect Meta Ads: an admin adds META_ADS_ACCESS_TOKEN to backend/.env and restarts the server. Then press "Sync now".')}
+          ? t('Showing the ads saved earlier. To get fresh numbers, an admin connects a Facebook business and selects an ad account on the Facebook page.')
+          : t('Connect Meta Ads: an admin connects a Facebook business and selects an ad account on the Facebook page. Then press "Sync now".')}
       </Shell>
     );
   }
@@ -90,9 +102,11 @@ export function AdsStatusBanner({ status }: { status?: AdsStatus }) {
   if (s.tokenExpired || s.lastErrorCode === 'TOKEN_EXPIRED') {
     return (
       <Shell tone="error" icon="key_off" title={t('The Meta token has expired')} action={syncButton}>
-        {t('Numbers are from the last good sync ({time}). An admin needs to put a new META_ADS_ACCESS_TOKEN in backend/.env.', {
-          time: formatDateTime(s.lastSyncedAt),
-        })}
+        {conn?.via === 'server'
+          ? t('Numbers are from the last good sync ({time}). An admin needs to put a new META_ADS_ACCESS_TOKEN in backend/.env.', {
+              time: formatDateTime(s.lastSyncedAt),
+            })
+          : <>{t('Last good sync: {time}', { time: formatDateTime(s.lastSyncedAt) })} · {t('An admin reconnects the Facebook business on the Facebook page.')}</>}
       </Shell>
     );
   }
@@ -114,6 +128,7 @@ export function AdsStatusBanner({ status }: { status?: AdsStatus }) {
       action={syncButton}
     >
       {t('{ads} ads · {leads} leads saved', { ads: s.adCount.toLocaleString('en-IN'), leads: s.leadCount.toLocaleString('en-IN') })}
+      {conn?.accountId && <> · {t('Ad account {account}', { account: conn.accountId })}</>}
     </Shell>
   );
 }

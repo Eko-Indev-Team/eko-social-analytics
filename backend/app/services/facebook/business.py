@@ -120,12 +120,14 @@ def onboard(db: Session, settings: Settings, client, cipher: TokenCipher, ctx, t
             and row.credential_attempt_at > attempt_at):
         return False
     previous_selection: tuple[str | None, str | None, str | None] = (None, None, None)
+    previous_pixel: str | None = None
     if row is None:
         row = FacebookBusinessConnection(workspace_id=workspace_id, instagram_actors=[])
         db.add(row)
     else:
         if row.business_id == business_id:
             previous_selection = (row.page_id, row.ad_account_id, row.instagram_actor_id)
+            previous_pixel = row.pixel_id
         drop_page_token(db, row)
     bump_generation(row)
     row.credential_attempt_at = attempt_at
@@ -148,6 +150,13 @@ def onboard(db: Session, settings: Settings, client, cipher: TokenCipher, ctx, t
                 select_instagram_actor(db, settings, client, ctx.workspace_id, actor_id)
             except (BusinessAccessError, FacebookError):
                 pass  # not restorable now (link removed or Meta unavailable): it must be chosen again
+        if previous_pixel and row.ad_account_id == ad_account_id:
+            from .provider import FacebookError
+
+            try:
+                select_pixel(db, settings, client, ctx.workspace_id, previous_pixel)
+            except (BusinessAccessError, FacebookError):
+                pass  # ADS-OAUTH-2: no longer assigned or Meta unavailable: an Admin chooses it again
     return True
 
 
@@ -190,6 +199,9 @@ def select_assets(db: Session, settings: Settings, client, ctx, page_id: str, ad
     page = next((p for p in client.pages(token) if str(p.get("id")) == page_id and p.get("access_token") and p.get("name")), None)
     if page is None or (ad_account_id and ad_account_id not in {a["id"] for a in _assets(client.business_ad_accounts(token), accounts=True)}):
         raise BusinessAccessError("Meta no longer grants access to one of the selected assets.")
+    if row.ad_account_id != ad_account_id:
+        # ADS-OAUTH-2: a Pixel belongs to the ad account's assignments: another account needs it discovered and chosen again.
+        row.pixels, row.pixel_id, row.pixel_verified_at = [], None, None
     if row.page_id != page_id:
         drop_page_token(db, row)
         # The Instagram ad identity is linked to the Page: a different Page needs it chosen again.
@@ -273,6 +285,7 @@ def disconnect_business(db: Session, workspace_id: str) -> None:
         row.status = "disconnected"
         row.credential_attempt_at = utcnow()
         row.instagram_actors, row.instagram_actor_id = [], None
+        row.pixels, row.pixel_verified_at = [], None
         row.token_ciphertext = row.token_key_version = None
         row.pages, row.ad_accounts, row.forms, row.scopes, row.granular_scopes = [], [], [], [], {}
         row.forms_sync = {}
@@ -300,7 +313,77 @@ def ads_settings(db: Session, settings: Settings, workspace_id: str, *, lock: bo
         "meta_ads_access_token": SecretStr(token), "meta_ads_workspace_id": workspace_id,
         "meta_ads_account_ids": [f"act_{row.ad_account_id}"], "meta_ads_publish_account_id": f"act_{row.ad_account_id}",
         "meta_ads_page_id": row.page_id,
+        # ADS-OAUTH-2: only a Pixel selected for this workspace's ad account (never the legacy META_ADS_PIXEL_ID).
+        "meta_ads_pixel_id": row.pixel_id if row.pixel_id and row.pixel_id in {p.get("id") for p in row.pixels or []} else None,
     })
+
+
+# ------------------------------------------------------------------------------------ ADS-OAUTH-2: Pixel / Dataset
+def _valid_pixels(rows: list[dict]) -> list[dict]:
+    out: dict[str, dict] = {}
+    for row in rows:
+        pixel_id = str(row.get("id") or "")
+        if pixel_id.isascii() and pixel_id.isdigit() and len(pixel_id) <= 32:
+            out[pixel_id] = {"id": pixel_id, "name": str(row.get("name") or pixel_id)[:200]}
+    return sorted(out.values(), key=lambda p: (p["name"].lower(), p["id"]))
+
+
+def discover_pixels(db: Session, settings: Settings, client, workspace_id: str) -> list[dict]:
+    """Read (GET only) the Pixels the selected ad account can use and store them. A selected Pixel Meta no longer lists
+    is cleared: website-conversion ads then become unavailable instead of using a Pixel the account cannot use."""
+    row = connection(db, workspace_id, lock=True)
+    if row is None or not row.ad_account_id:
+        raise BusinessAccessError("Select an ad account before choosing a Pixel.")
+    token = credential(row, settings, "ads_read")
+    pixels = _valid_pixels(client.ad_account_pixels(token, row.ad_account_id))
+    row.pixels = pixels
+    if row.pixel_id and row.pixel_id not in {p["id"] for p in pixels}:
+        row.pixel_id, row.pixel_verified_at = None, None
+    elif row.pixel_id:
+        row.pixel_verified_at = utcnow()
+    return pixels
+
+
+def select_pixel(db: Session, settings: Settings, client, workspace_id: str, pixel_id: str | None) -> None:
+    """Choose (or clear, with None) the Pixel website-conversion ads use; re-read from Meta so only an assigned one is kept."""
+    if pixel_id is None:
+        row = connection(db, workspace_id, lock=True)
+        if row is None:
+            raise BusinessAccessError("Connect a Facebook business first.")
+        row.pixel_id, row.pixel_verified_at = None, None
+        return
+    pixels = discover_pixels(db, settings, client, workspace_id)
+    if pixel_id not in {p["id"] for p in pixels}:
+        raise BusinessAccessError("That Pixel is not available to the selected ad account.")
+    row = connection(db, workspace_id, lock=True)
+    assert row is not None
+    row.pixel_id, row.pixel_verified_at = pixel_id, utcnow()
+
+
+def verified_pixel(db: Session, settings: Settings, client, workspace_id: str) -> str:
+    """The selected Pixel, re-checked live just before a publish that uses it; refuses if Meta no longer lists it."""
+    row = connection(db, workspace_id)
+    chosen = row.pixel_id if row is not None else None
+    if not chosen:
+        raise BusinessAccessError("Choose a Pixel (Facebook settings) before publishing a website-conversion ad.")
+    if chosen not in {p["id"] for p in discover_pixels(db, settings, client, workspace_id)}:
+        raise BusinessAccessError("The selected Pixel is no longer available to this ad account. Choose another one.")
+    return chosen
+
+
+def ad_identity(db: Session, workspace_id: str) -> dict | None:
+    """ADS-OAUTH-4: the workspace's selected ad identity, from the business connection only (no network call, no env value).
+
+    The Page and its linked Instagram account were read from Meta at selection; publishing re-checks them live. None when
+    the workspace has no business connection, it is disconnected, or no Page is selected."""
+    row = connection(db, workspace_id)
+    if row is None or row.status == "disconnected" or not row.page_id:
+        return None
+    page = next((p for p in row.pages or [] if p.get("id") == row.page_id), {})
+    actor = next((a for a in row.instagram_actors or [] if a.get("id") == row.instagram_actor_id), None) if row.instagram_actor_id else None
+    return {"page_id": row.page_id, "page_name": page.get("name"),
+            "ad_account_id": f"act_{row.ad_account_id}" if row.ad_account_id else None,
+            "instagram_actor_id": actor["id"] if actor else None, "instagram_username": (actor or {}).get("username")}
 
 
 # ------------------------------------------------------------------------------------ Instagram ad identity

@@ -59,7 +59,7 @@ export function SourceNotice({ configured, hasData, signupsConfigured, needsSign
     <>
       {!configured && hasData && (
         <Notice tone="warning" title={t('Meta Ads is not connected')}>
-          {t('These numbers are from the last import or sync and will not refresh. Add META_ADS_ACCESS_TOKEN to backend/.env to connect.')}
+          {t('These numbers are from the last import or sync and will not refresh. An admin connects Meta Ads on the Facebook page.')}
         </Notice>
       )}
       {needsSignups && !signupsConfigured && (

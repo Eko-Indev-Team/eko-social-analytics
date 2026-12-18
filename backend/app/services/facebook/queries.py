@@ -52,6 +52,7 @@ def business_out(row) -> s.FacebookBusinessOut:
         pages=row.pages, ad_accounts=row.ad_accounts, forms=row.forms, page_id=row.page_id, ad_account_id=row.ad_account_id,
         ads_available=bool(row.page_id and row.ad_account_id and business.ADS_SCOPE in row.scopes),
         instagram_identities=row.instagram_actors or [], instagram_actor_id=row.instagram_actor_id,
+        pixels=row.pixels or [], pixel_id=row.pixel_id, pixel_verified_at=row.pixel_verified_at,
         page_webhook_status=page.webhook_status if page is not None else None,
         credential_health=_business_health(db, row),
         forms_status=_forms_status(db, row),

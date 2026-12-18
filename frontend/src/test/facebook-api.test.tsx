@@ -263,6 +263,27 @@ describe('Facebook connect section (api mode)', () => {
     });
   });
 
+  it('chooses the Pixel of the selected ad account for website-conversion ads (ADS-OAUTH-2)', async () => {
+    const business = {
+      businessId: '80011', tokenType: 'system_user', status: 'connected', expiresAt: null, dataAccessExpiresAt: null,
+      scopes: ['ads_read'], missingScopes: [], pages: [{ id: '1010', name: 'Kiosk Page' }], adAccounts: [{ id: '42', name: 'Kiosk ads' }],
+      forms: [], pageId: '1010', adAccountId: '42', adsAvailable: true, pixels: [{ id: '5550001', name: 'Kiosk site' }], pixelId: null,
+    };
+    const calls = mockFetch((url) => {
+      if (url.endsWith('/facebook/status')) return { body: status({ pages: [], business, authTokenType: 'system_user' }) };
+      if (url.endsWith('/facebook/business/pixel')) return { body: { ...business, pixelId: '5550001' } };
+    });
+    renderAt('/accounts', <FacebookConnectSection />);
+    const select = await screen.findByRole('combobox', { name: 'Pixel for website-conversion ads' });
+    expect(screen.getByRole('button', { name: 'Save Pixel' })).toBeDisabled();
+    fireEvent.change(select, { target: { value: '5550001' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Pixel' }));
+    await waitFor(() => {
+      const request = calls.find(({ url, init }) => url.endsWith('/facebook/business/pixel') && init?.method === 'PUT');
+      expect(JSON.parse(String(request?.init?.body))).toEqual({ pixelId: '5550001' });
+    });
+  });
+
   it('not set up: shows the missing server settings to an admin, and no connect button', async () => {
     mockFetch((url) => (url.endsWith('/facebook/status') ? { body: { configured: false, pages: [] } } : undefined));
     renderAt('/accounts', <FacebookConnectSection />);

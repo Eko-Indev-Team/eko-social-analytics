@@ -3887,5 +3887,17 @@
   "The Page authorization expired. Reconnect Facebook.": "Page ਦੀ ਅਧਿਕਾਰਤਾ ਖ਼ਤਮ ਹੋ ਗਈ। Facebook ਦੁਬਾਰਾ ਜੋੜੋ।",
   "The selected Page needs to be reconnected before its forms can be read.": "ਇਸਦੇ ਫਾਰਮ ਪੜ੍ਹਨ ਤੋਂ ਪਹਿਲਾਂ ਚੁਣੇ ਗਏ Page ਨੂੰ ਦੁਬਾਰਾ ਜੋੜਨਾ ਪਵੇਗਾ।",
   "This Page has more forms than NADIA reads at once. The forms read so far are kept.": "NADIA ਇੱਕ ਵਾਰ ਵਿੱਚ ਜਿੰਨੇ ਫਾਰਮ ਪੜ੍ਹਦਾ ਹੈ, ਇਸ Page 'ਤੇ ਉਸ ਤੋਂ ਵੱਧ ਫਾਰਮ ਹਨ। ਹੁਣ ਤੱਕ ਪੜ੍ਹੇ ਫਾਰਮ ਰਹਿਣਗੇ।",
-  "waiting for form check": "ਫਾਰਮ ਜਾਂਚ ਦੀ ਉਡੀਕ ਵਿੱਚ"
+  "waiting for form check": "ਫਾਰਮ ਜਾਂਚ ਦੀ ਉਡੀਕ ਵਿੱਚ",
+  "Ad account {account}": "ਇਸ਼ਤਿਹਾਰ ਖਾਤਾ {account}",
+  "An admin reconnects the Facebook business on the Facebook page.": "ਐਡਮਿਨ Facebook ਪੇਜ 'ਤੇ Facebook ਬਿਜ਼ਨਸ ਨੂੰ ਦੁਬਾਰਾ ਜੋੜੇ।",
+  "Connect Meta Ads: an admin connects a Facebook business and selects an ad account on the Facebook page. Then press \"Sync now\".": "Meta Ads ਜੋੜੋ: ਐਡਮਿਨ Facebook ਪੇਜ 'ਤੇ Facebook ਬਿਜ਼ਨਸ ਜੋੜ ਕੇ ਇੱਕ ਇਸ਼ਤਿਹਾਰ ਖਾਤਾ ਚੁਣੇ। ਫਿਰ \"ਹੁਣੇ ਸਿੰਕ ਕਰੋ\" ਦਬਾਓ।",
+  "Showing the ads saved earlier. To get fresh numbers, an admin connects a Facebook business and selects an ad account on the Facebook page.": "ਪਹਿਲਾਂ ਸੰਭਾਲੇ ਇਸ਼ਤਿਹਾਰ ਦਿਖਾਏ ਜਾ ਰਹੇ ਹਨ। ਨਵੇਂ ਅੰਕੜਿਆਂ ਲਈ ਐਡਮਿਨ Facebook ਪੇਜ 'ਤੇ Facebook ਬਿਜ਼ਨਸ ਜੋੜ ਕੇ ਇੱਕ ਇਸ਼ਤਿਹਾਰ ਖਾਤਾ ਚੁਣੇ।",
+  "The Meta Ads connection needs attention": "Meta Ads ਕਨੈਕਸ਼ਨ ਵੱਲ ਧਿਆਨ ਦੇਣ ਦੀ ਲੋੜ ਹੈ",
+  "These numbers are from the last import or sync and will not refresh. An admin connects Meta Ads on the Facebook page.": "ਇਹ ਅੰਕੜੇ ਪਿਛਲੇ ਇੰਪੋਰਟ ਜਾਂ ਸਿੰਕ ਦੇ ਹਨ ਅਤੇ ਅੱਪਡੇਟ ਨਹੀਂ ਹੋਣਗੇ। ਐਡਮਿਨ Facebook ਪੇਜ 'ਤੇ Meta Ads ਜੋੜੇ।",
+  "Not set up: an admin selects a Facebook Page in Facebook settings. You can still save a dry run.": "ਸੈੱਟ ਨਹੀਂ: ਐਡਮਿਨ Facebook ਸੈਟਿੰਗਾਂ ਵਿੱਚ ਇੱਕ Facebook ਪੇਜ ਚੁਣੇ। ਤੁਸੀਂ ਫਿਰ ਵੀ ਡ੍ਰਾਈ ਰਨ ਸੰਭਾਲ ਸਕਦੇ ਹੋ।",
+  "On Instagram, ads run as @{username}.": "Instagram 'ਤੇ ਇਸ਼ਤਿਹਾਰ @{username} ਵਜੋਂ ਚੱਲਦੇ ਹਨ।",
+  "Pixel for website-conversion ads": "ਵੈੱਬਸਾਈਟ-ਕਨਵਰਜ਼ਨ ਇਸ਼ਤਿਹਾਰਾਂ ਲਈ Pixel",
+  "None (website-conversion ads unavailable; lead-form ads still work)": "ਕੋਈ ਨਹੀਂ (ਵੈੱਬਸਾਈਟ-ਕਨਵਰਜ਼ਨ ਇਸ਼ਤਿਹਾਰ ਉਪਲਬਧ ਨਹੀਂ; ਲੀਡ-ਫਾਰਮ ਇਸ਼ਤਿਹਾਰ ਫਿਰ ਵੀ ਚੱਲਦੇ ਹਨ)",
+  "Find Pixels of this ad account": "ਇਸ ਇਸ਼ਤਿਹਾਰ ਖਾਤੇ ਦੇ Pixel ਲੱਭੋ",
+  "Save Pixel": "Pixel ਸੰਭਾਲੋ"
 }

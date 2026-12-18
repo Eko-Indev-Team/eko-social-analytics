@@ -235,6 +235,27 @@ def select_instagram_identity(request: Request, db: DB, ctx: Ctx, body: s.Instag
     return commit(db, q.business_out(business.connection(db, ctx.workspace_id)))
 
 
+@router.get("/business/pixels", response_model=list[s.PixelOut])
+def pixels(request: Request, db: DB, ctx: Ctx, _perm=require("accounts:manage")):
+    """ADS-OAUTH-2: read (GET only) the Pixels / Datasets the selected ad account can use."""
+    try:
+        with _Provider(request) as provider:
+            found = business.discover_pixels(db, request.app.state.settings, provider.client, ctx.workspace_id)
+    except FacebookError as exc:
+        raise business.BusinessAccessError(exc.safe_message) from None
+    return commit(db, found)
+
+
+@router.put("/business/pixel", response_model=s.FacebookBusinessOut)
+def select_pixel(request: Request, db: DB, ctx: Ctx, body: s.PixelIn, _perm=require("accounts:manage")):
+    try:
+        with _Provider(request) as provider:
+            business.select_pixel(db, request.app.state.settings, provider.client, ctx.workspace_id, body.pixel_id)
+    except FacebookError as exc:
+        raise business.BusinessAccessError(exc.safe_message) from None
+    return commit(db, q.business_out(business.connection(db, ctx.workspace_id)))
+
+
 def _selected_page(request: Request, db, ctx):
     row = business.connection(db, ctx.workspace_id, lock=True)
     if row is None or not row.page_id:

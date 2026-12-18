@@ -133,7 +133,11 @@ def _studio_settings(request: Request, db, ctx):
     try:
         return service.ads_sync.credentials(db, settings, ctx.workspace_id, publish=True)
     except service.business.BusinessAccessError:
-        return settings.model_copy(update={"meta_ads_access_token": None, "meta_ads_publish_account_id": None, "meta_ads_page_id": None})
+        # ADS-OAUTH-4: no publish credential, but a selected Page still names the dry-run preview (never an env Page).
+        identity = service.business.ad_identity(db, ctx.workspace_id)
+        return settings.model_copy(update={"meta_ads_access_token": None, "meta_ads_publish_account_id": None,
+                                           "meta_ads_page_id": identity["page_id"] if identity else None,
+                                           "meta_ads_pixel_id": None})
 
 
 def _draft_out(request: Request, db, ctx, d: AdsStudioDraft) -> s.DraftOut:
@@ -216,7 +220,7 @@ def studio_options(request: Request, db: DB, ctx: Ctx):
     if ig_accounts:
         notes.append("You can also publish with a connected Instagram account: the ad then uses that account's ad account and runs on "
                      "Instagram only." + ("" if settings.meta_ads_page_id else " Meta's guide asks for a Facebook Page too; without "
-                                          "META_ADS_PAGE_ID Meta may reject the ad."))
+                                          "a selected Page Meta may reject the ad."))
     if not datasets:
         notes.append("Reference location data has not been imported, so districts have no map anchors. Run "
                      "`python -m scripts.import_admarketer_reference <dir>` on the server.")
@@ -250,10 +254,27 @@ def studio_options(request: Request, db: DB, ctx: Ctx):
             live_publish=not missing or bool(ig_accounts), live_publish_missing=missing,
             instagram_publish_accounts=[s.InstagramPublishAccountOut(id=c.id, username=c.username) for c in ig_accounts],
             can_edit=ctx.can("write"), can_publish=ctx.can("ads:manage"),
-            facebook_page=s.FacebookPageRefOut(id=settings.meta_ads_page_id) if settings.meta_ads_page_id else None,
+            facebook_page=_page_ref(db, ctx, settings),
+            instagram_identity=_instagram_identity(db, ctx),
+            ad_account_id=settings.meta_ads_publish_account_id,
             lead_form_publish=bool(settings.meta_ads_page_id) and (not missing or bool(ig_accounts)),
             lead_form_privacy_url_configured=bool(settings.meta_ads_lead_form_privacy_url)),
         notes=notes)
+
+
+def _page_ref(db, ctx, settings) -> s.FacebookPageRefOut | None:
+    if not settings.meta_ads_page_id:
+        return None
+    identity = service.business.ad_identity(db, ctx.workspace_id)
+    name = identity["page_name"] if identity and identity["page_id"] == settings.meta_ads_page_id else None
+    return s.FacebookPageRefOut(id=settings.meta_ads_page_id, name=name)
+
+
+def _instagram_identity(db, ctx) -> s.InstagramIdentityRefOut | None:
+    identity = service.business.ad_identity(db, ctx.workspace_id)
+    if not identity or not identity["instagram_actor_id"]:
+        return None
+    return s.InstagramIdentityRefOut(id=identity["instagram_actor_id"], username=identity["instagram_username"])
 
 
 @router.get("/villages", response_model=list[s.VillageOut])
@@ -286,7 +307,7 @@ def studio_targeting(db: DB, body: s.TargetingIn):
 # ------------------------------------------------------------------------------------------------ drafts
 @router.post("/drafts", response_model=s.DraftOut, status_code=status.HTTP_201_CREATED, dependencies=[require("write")])
 def create_draft(request: Request, db: DB, ctx: Ctx, body: s.DraftCreateIn):
-    draft = service.create_draft(db, _settings(request), member_id=ctx.member_id, brief=body.brief.model_dump(), copy=body.copy_.model_dump(),
+    draft = service.create_draft(db, _studio_settings(request, db, ctx), member_id=ctx.member_id, brief=body.brief.model_dump(), copy=body.copy_.model_dump(),
                                  targeting_in=body.targeting.model_dump(), destination=body.destination.model_dump(), target_cpa=body.target_cpa,
                                  platform=body.platform, campaign_id=body.campaign_id,
                                  lead_form=body.lead_form.model_dump() if body.lead_form else None)
@@ -328,7 +349,7 @@ async def upload_image(request: Request, db: DB, ctx: Ctx, draft_id: DraftId):
             raise PayloadTooLargeError(f"The picture is too large (max {images.MAX_IMAGE_BYTES // (1024 * 1024)} MB).")
 
     def _store() -> s.DraftOut:  # database work off the event loop
-        draft = service.set_image(db, _settings(request), draft_id, bytes(data), request.headers.get("content-type"), source="upload")
+        draft = service.set_image(db, _studio_settings(request, db, ctx), draft_id, bytes(data), request.headers.get("content-type"), source="upload")
         return commit(db, _draft_out(request, db, ctx, draft))
 
     return await run_in_threadpool(_store)
@@ -336,13 +357,13 @@ async def upload_image(request: Request, db: DB, ctx: Ctx, draft_id: DraftId):
 
 @router.delete("/drafts/{draft_id}/image", response_model=s.DraftOut, dependencies=[require("write")])
 def delete_image(request: Request, db: DB, ctx: Ctx, draft_id: DraftId):
-    draft = service.clear_image(db, _settings(request), draft_id)
+    draft = service.clear_image(db, _studio_settings(request, db, ctx), draft_id)
     return commit(db, _draft_out(request, db, ctx, draft))
 
 
 @router.post("/drafts/{draft_id}/image/generate", response_model=s.DraftOut, dependencies=[require("write")])
 def generate_image(request: Request, db: DB, ctx: Ctx, draft_id: DraftId):
-    draft = service.generate_image(db, _settings(request), draft_id, transport=getattr(request.app.state, "ads_studio_image_transport", None))
+    draft = service.generate_image(db, _studio_settings(request, db, ctx), draft_id, transport=getattr(request.app.state, "ads_studio_image_transport", None))
     return commit(db, _draft_out(request, db, ctx, draft))
 
 
@@ -403,13 +424,13 @@ def draft_eligibility(request: Request, db: DB, ctx: Ctx, draft_id: DraftId,
 
 @router.post("/drafts/{draft_id}/duplicate", response_model=s.DraftOut, status_code=status.HTTP_201_CREATED, dependencies=[require("write")])
 def duplicate_draft(request: Request, db: DB, ctx: Ctx, draft_id: DraftId, body: Annotated[s.DuplicateIn | None, Body()] = None):
-    draft = controls.duplicate_draft(db, _settings(request), draft_id, member_id=ctx.member_id, campaign_id=body.campaign_id if body else None)
+    draft = controls.duplicate_draft(db, _studio_settings(request, db, ctx), draft_id, member_id=ctx.member_id, campaign_id=body.campaign_id if body else None)
     return commit(db, _draft_out(request, db, ctx, draft))
 
 
 @router.post("/drafts/{draft_id}/special-ad-category", response_model=s.DraftOut, dependencies=[require("ads:manage")])
 def declare_special_category(request: Request, db: DB, ctx: Ctx, draft_id: DraftId, body: s.SpecialCategoryIn):
-    draft = controls.declare_special_category(db, _settings(request), draft_id, categories=body.categories, statement=body.statement,
+    draft = controls.declare_special_category(db, _studio_settings(request, db, ctx), draft_id, categories=body.categories, statement=body.statement,
                                               member_id=ctx.member_id, member_name=_member_name(db, ctx))
     return commit(db, _draft_out(request, db, ctx, draft))
 

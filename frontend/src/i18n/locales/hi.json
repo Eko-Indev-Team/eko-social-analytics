@@ -3887,5 +3887,17 @@
   "The Page authorization expired. Reconnect Facebook.": "Page की अनुमति समाप्त हो गई। Facebook दोबारा कनेक्ट करें।",
   "The selected Page needs to be reconnected before its forms can be read.": "इसके फ़ॉर्म पढ़ने से पहले चुने गए Page को दोबारा कनेक्ट करना होगा।",
   "This Page has more forms than NADIA reads at once. The forms read so far are kept.": "इस Page पर उससे ज़्यादा फ़ॉर्म हैं जितने NADIA एक बार में पढ़ता है। अब तक पढ़े गए फ़ॉर्म बने रहेंगे।",
-  "waiting for form check": "फ़ॉर्म जाँच की प्रतीक्षा में"
+  "waiting for form check": "फ़ॉर्म जाँच की प्रतीक्षा में",
+  "Ad account {account}": "विज्ञापन खाता {account}",
+  "An admin reconnects the Facebook business on the Facebook page.": "एडमिन Facebook पेज पर Facebook बिज़नेस को फिर से जोड़े।",
+  "Connect Meta Ads: an admin connects a Facebook business and selects an ad account on the Facebook page. Then press \"Sync now\".": "Meta Ads जोड़ें: एडमिन Facebook पेज पर Facebook बिज़नेस जोड़े और एक विज्ञापन खाता चुने। फिर \"अभी सिंक करें\" दबाएँ।",
+  "Showing the ads saved earlier. To get fresh numbers, an admin connects a Facebook business and selects an ad account on the Facebook page.": "पहले सहेजे गए विज्ञापन दिख रहे हैं। नए आँकड़ों के लिए एडमिन Facebook पेज पर Facebook बिज़नेस जोड़े और एक विज्ञापन खाता चुने।",
+  "The Meta Ads connection needs attention": "Meta Ads कनेक्शन पर ध्यान देना ज़रूरी है",
+  "These numbers are from the last import or sync and will not refresh. An admin connects Meta Ads on the Facebook page.": "ये आँकड़े पिछले इम्पोर्ट या सिंक के हैं और अपडेट नहीं होंगे। एडमिन Facebook पेज पर Meta Ads जोड़े।",
+  "Not set up: an admin selects a Facebook Page in Facebook settings. You can still save a dry run.": "सेट नहीं है: एडमिन Facebook सेटिंग्स में एक Facebook पेज चुने। आप फिर भी ड्राई रन सहेज सकते हैं।",
+  "On Instagram, ads run as @{username}.": "Instagram पर विज्ञापन @{username} के नाम से चलते हैं।",
+  "Pixel for website-conversion ads": "वेबसाइट-कन्वर्ज़न विज्ञापनों के लिए Pixel",
+  "None (website-conversion ads unavailable; lead-form ads still work)": "कोई नहीं (वेबसाइट-कन्वर्ज़न विज्ञापन उपलब्ध नहीं; लीड-फ़ॉर्म विज्ञापन फिर भी चलते हैं)",
+  "Find Pixels of this ad account": "इस विज्ञापन खाते के Pixel खोजें",
+  "Save Pixel": "Pixel सहेजें"
 }

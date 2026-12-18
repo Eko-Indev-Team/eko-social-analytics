@@ -8,9 +8,20 @@ export type QualificationCounts = Record<QualificationStatus, number>;
 
 export type AdsErrorCode = 'TOKEN_EXPIRED' | 'meta_error' | 'empty_pull' | 'not_configured' | 'signups_error' | 'worker_lost' | 'internal_error';
 
+/** ADS-OAUTH-1: this workspace's Ads connection (backend `AdsConnectionOut`). */
+export interface AdsConnection {
+  configured: boolean;
+  via: 'workspace' | 'server' | null;
+  status: 'connected' | 'needs_attention' | 'not_connected';
+  accountId: string | null;
+  reason: string | null;
+}
+
 /** GET /ads/status */
 export interface AdsStatus {
   configured: boolean;
+  /** Absent only in sample data written before ADS-OAUTH-1. */
+  connection?: AdsConnection;
   signupsConfigured: boolean;
   studioPublishConfigured: boolean;
   lastSyncedAt: string | null;

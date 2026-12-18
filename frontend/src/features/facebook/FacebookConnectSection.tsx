@@ -186,6 +186,8 @@ export function FacebookConnectSection() {
   const adAccountId = adChoice || business?.adAccountId || (business?.pageId ? PAGE_ONLY : '');
   const [identityChoice, setIdentityChoice] = useState<string | null>(null);
   const identityId = identityChoice ?? business?.instagramActorId ?? '';
+  const [pixelChoice, setPixelChoice] = useState<string | null>(null);
+  const pixelId = pixelChoice ?? business?.pixelId ?? '';
   const onBusinessError = (error: Error) => toast({ tone: 'error', title: t('Facebook business connection'), description: error.message });
   const saveAssets = useMutation(
     () => facebookService.selectBusinessAssets(pageId, adAccountId === PAGE_ONLY ? null : adAccountId), {
@@ -196,6 +198,12 @@ export function FacebookConnectSection() {
   });
   const saveIdentity = useMutation(() => facebookService.selectInstagramIdentity(identityId || null), {
     invalidate: [FACEBOOK_QUERY_PREFIX], onSuccess: () => setIdentityChoice(null), onError: onBusinessError,
+  });
+  const refreshPixels = useMutation(() => facebookService.pixels(), {
+    invalidate: [FACEBOOK_QUERY_PREFIX], onError: onBusinessError,
+  });
+  const savePixel = useMutation(() => facebookService.selectPixel(pixelId || null), {
+    invalidate: [FACEBOOK_QUERY_PREFIX], onSuccess: () => setPixelChoice(null), onError: onBusinessError,
   });
   const unsubscribe = useMutation(() => facebookService.unsubscribeBusinessPage(), {
     invalidate: [FACEBOOK_QUERY_PREFIX],
@@ -320,6 +328,23 @@ export function FacebookConnectSection() {
                       onClick={() => void refreshIdentities.mutate()}>{t('Find linked Instagram account')}</Button>
                     <Button variant="primary" disabled={identityId === (business.instagramActorId ?? '')} loading={saveIdentity.isPending}
                       onClick={() => void saveIdentity.mutate()}>{t('Save Instagram identity')}</Button>
+                  </div>
+                )}
+                {business.adsAvailable && canManage && (
+                  <div className="flex flex-wrap items-end gap-2" data-testid="facebook-pixel">
+                    <label className="text-body-sm">{t('Pixel for website-conversion ads')}
+                      <select className="mt-1 w-full rounded-md border-border-strong bg-surface-canvas" value={pixelId}
+                        onChange={(event) => setPixelChoice(event.target.value)}>
+                        <option value="">{t('None (website-conversion ads unavailable; lead-form ads still work)')}</option>
+                        {(business.pixels ?? []).map((pixel) => (
+                          <option key={pixel.id} value={pixel.id}>{pixel.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <Button variant="ghost" loading={refreshPixels.isPending}
+                      onClick={() => void refreshPixels.mutate()}>{t('Find Pixels of this ad account')}</Button>
+                    <Button variant="primary" disabled={pixelId === (business.pixelId ?? '')} loading={savePixel.isPending}
+                      onClick={() => void savePixel.mutate()}>{t('Save Pixel')}</Button>
                   </div>
                 )}
               </>

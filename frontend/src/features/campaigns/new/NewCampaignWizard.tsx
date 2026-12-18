@@ -388,11 +388,19 @@ export function NewCampaignWizard({ options }: { options: StudioOptions }) {
                   <div className="min-w-0">
                     <p className="text-label-md font-semibold text-text-primary">{t('Facebook Page')}</p>
                     {pageMissing ? (
-                      <p className="text-body-sm text-status-paused">{t('Not set up: META_ADS_PAGE_ID is missing on the server. You can still save a dry run.')}</p>
+                      <p className="text-body-sm text-status-paused">{t('Not set up: an admin selects a Facebook Page in Facebook settings. You can still save a dry run.')}</p>
                     ) : (
                       <p className="text-body-sm text-text-secondary">
                         {pageName ? t('Ads are sent from {page}.', { page: pageName }) : t('Ads are sent from the Facebook Page set on the server (META_ADS_PAGE_ID).')}
                       </p>
+                    )}
+                    {caps.instagramIdentity && (
+                      <p className="text-body-sm text-text-secondary">
+                        {t('On Instagram, ads run as @{username}.', { username: caps.instagramIdentity.username ?? caps.instagramIdentity.id })}
+                      </p>
+                    )}
+                    {caps.adAccountId && (
+                      <p className="text-body-sm text-text-secondary">{t('Ad account {account}', { account: caps.adAccountId })}</p>
                     )}
                   </div>
                 </div>
