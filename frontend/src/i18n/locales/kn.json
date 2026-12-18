@@ -3920,5 +3920,10 @@
   "Partly synced": "ಭಾಗಶಃ ಸಿಂಕ್ ಆಗಿದೆ",
   "Showing {shown} of {total}.": "{total} ರಲ್ಲಿ {shown} ತೋರಿಸಲಾಗುತ್ತಿದೆ.",
   "Up to date": "ಅಪ್ ಟು ಡೇಟ್",
-  "Where you are": "ನೀವು ಎಲ್ಲಿದ್ದೀರಿ"
+  "Where you are": "ನೀವು ಎಲ್ಲಿದ್ದೀರಿ",
+  "In Meta ad reports": "Meta ಜಾಹೀರಾತು ವರದಿಗಳಲ್ಲಿ",
+  "Meta's ad reports have not caught up yet": "Meta ಜಾಹೀರಾತು ವರದಿಗಳು ಇನ್ನೂ ನವೀಕರಿಸಲ್ಪಟ್ಟಿಲ್ಲ",
+  "Meta-attributed": "Meta ಜೋಡಿಸಿದವು",
+  "no mobile, not de-duplicated": "ಮೊಬೈಲ್ ಇಲ್ಲ, ನಕಲುಗಳನ್ನು ತೆಗೆದಿಲ್ಲ",
+  "People (by mobile)": "ಜನರು (ಮೊಬೈಲ್ ಮೂಲಕ)"
 }

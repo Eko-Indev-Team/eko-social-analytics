@@ -3920,5 +3920,10 @@
   "Partly synced": "Aadha sync hua",
   "Showing {shown} of {total}.": "{total} mein se {shown} dikh rahe hain.",
   "Up to date": "Up to date",
-  "Where you are": "Aap kahan hain"
+  "Where you are": "Aap kahan hain",
+  "In Meta ad reports": "Meta ad reports mein",
+  "Meta's ad reports have not caught up yet": "Meta ki ad reports abhi update nahi hui hain",
+  "Meta-attributed": "Meta ne joda",
+  "no mobile, not de-duplicated": "mobile nahi, duplicate nahi hataye",
+  "People (by mobile)": "Log (mobile se)"
 }

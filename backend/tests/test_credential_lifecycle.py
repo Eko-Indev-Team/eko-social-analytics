@@ -998,4 +998,4 @@ def test_migration_keeps_credentials_and_refuses_to_downgrade_over_unresolved_ad
             c.execute(text("DELETE FROM ads_studio_drafts WHERE id = :d"), {"d": draft})
     command.check(cfg)
     with engine.connect() as c:
-        assert c.execute(text("SELECT version_num FROM alembic_version")).scalar() == "c6e8a2d4f9b1"
+        assert c.execute(text("SELECT version_num FROM alembic_version")).scalar() == "d7f9b3e5a2c8"

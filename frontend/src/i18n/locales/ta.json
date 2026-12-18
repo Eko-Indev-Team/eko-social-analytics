@@ -3920,5 +3920,10 @@
   "Partly synced": "பகுதியளவு ஒத்திசைக்கப்பட்டது",
   "Showing {shown} of {total}.": "{total} இல் {shown} காட்டப்படுகின்றன.",
   "Up to date": "புதுப்பித்த நிலையில்",
-  "Where you are": "நீங்கள் இருக்கும் இடம்"
+  "Where you are": "நீங்கள் இருக்கும் இடம்",
+  "In Meta ad reports": "Meta விளம்பர அறிக்கைகளில்",
+  "Meta's ad reports have not caught up yet": "Meta விளம்பர அறிக்கைகள் இன்னும் புதுப்பிக்கப்படவில்லை",
+  "Meta-attributed": "Meta இணைத்தவை",
+  "no mobile, not de-duplicated": "மொபைல் இல்லை, நகல்கள் நீக்கப்படவில்லை",
+  "People (by mobile)": "நபர்கள் (மொபைல் மூலம்)"
 }
