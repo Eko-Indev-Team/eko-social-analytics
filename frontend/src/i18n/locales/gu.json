@@ -4093,5 +4093,19 @@
   "Media views, 30 days": "મીડિયા વ્યૂઝ, 30 દિવસ",
   "New followers minus unfollows over the period. Shown only when every day was reported.": "સમયગાળામાં નવા ફોલોઅર બાદ અનફોલો. દરેક દિવસની જાણ થઈ હોય ત્યારે જ બતાવાય છે.",
   "Reach is reported per day; see the daily chart.": "રીચ દરરોજ માટે જણાવાય છે; દૈનિક ચાર્ટ જુઓ.",
-  "Views of the Page's posts and media. Views are not impressions.": "પેજની પોસ્ટ અને મીડિયાના વ્યૂઝ. વ્યૂઝ ઇમ્પ્રેશન નથી."
+  "Views of the Page's posts and media. Views are not impressions.": "પેજની પોસ્ટ અને મીડિયાના વ્યૂઝ. વ્યૂઝ ઇમ્પ્રેશન નથી.",
+  "A sync is already in progress": "એક સિંક પહેલેથી ચાલી રહ્યું છે",
+  "Background jobs are not set up on the server, so a sync cannot be queued.": "સર્વર પર બેકગ્રાઉન્ડ જોબ્સ સેટ નથી, તેથી સિંક કતારમાં મૂકી શકાતું નથી.",
+  "Could not refresh the post": "પોસ્ટ રિફ્રેશ થઈ શકી નહીં",
+  "Could not start a sync": "સિંક શરૂ થઈ શક્યું નહીં",
+  "Its numbers and comments were read from Facebook just now.": "તેના આંકડા અને ટિપ્પણીઓ હમણાં જ Facebook પરથી વાંચવામાં આવ્યા.",
+  "Post refreshed": "પોસ્ટ રિફ્રેશ થઈ",
+  "Refresh post from Facebook": "Facebook પરથી પોસ્ટ રિફ્રેશ કરો",
+  "Sample posts have nothing to refresh.": "નમૂના પોસ્ટમાં રિફ્રેશ કરવા જેવું કંઈ નથી.",
+  "Sync queued…": "સિંક કતારમાં…",
+  "The last sync failed ({when}): {error}": "છેલ્લું સિંક નિષ્ફળ ગયું ({when}): {error}",
+  "The Page, its posts, comments and insights are being refreshed. The numbers update when it finishes.": "પેજ, તેની પોસ્ટ, ટિપ્પણીઓ અને ઇનસાઇટ્સ રિફ્રેશ થઈ રહ્યાં છે. પૂર્ણ થયે આંકડા અપડેટ થશે.",
+  "The sample Page has nothing to sync.": "નમૂના પેજમાં સિંક કરવા જેવું કંઈ નથી.",
+  "unknown error": "અજ્ઞાત ભૂલ",
+  "You need permission to publish on Facebook to sync the Page.": "પેજ સિંક કરવા માટે તમને Facebook પર પ્રકાશિત કરવાની પરવાનગી જોઈએ."
 }

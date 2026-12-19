@@ -4093,5 +4093,19 @@
   "Media views, 30 days": "মিডিয়া ভিউ, 30 দিন",
   "New followers minus unfollows over the period. Shown only when every day was reported.": "সময়কালে নতুন ফলোয়ার বিয়োগ আনফলো। প্রতিটি দিনের তথ্য থাকলেই দেখানো হয়।",
   "Reach is reported per day; see the daily chart.": "রিচ প্রতিদিনের জন্য জানানো হয়; দৈনিক চার্ট দেখুন।",
-  "Views of the Page's posts and media. Views are not impressions.": "পেজের পোস্ট ও মিডিয়ার ভিউ। ভিউ ইম্প্রেশন নয়।"
+  "Views of the Page's posts and media. Views are not impressions.": "পেজের পোস্ট ও মিডিয়ার ভিউ। ভিউ ইম্প্রেশন নয়।",
+  "A sync is already in progress": "একটি সিঙ্ক ইতিমধ্যে চলছে",
+  "Background jobs are not set up on the server, so a sync cannot be queued.": "সার্ভারে ব্যাকগ্রাউন্ড জব সেট করা নেই, তাই সিঙ্ক সারিতে রাখা যাবে না।",
+  "Could not refresh the post": "পোস্ট রিফ্রেশ করা যায়নি",
+  "Could not start a sync": "সিঙ্ক শুরু করা যায়নি",
+  "Its numbers and comments were read from Facebook just now.": "এর সংখ্যা ও মন্তব্য এইমাত্র Facebook থেকে পড়া হয়েছে।",
+  "Post refreshed": "পোস্ট রিফ্রেশ হয়েছে",
+  "Refresh post from Facebook": "Facebook থেকে পোস্ট রিফ্রেশ করুন",
+  "Sample posts have nothing to refresh.": "নমুনা পোস্টে রিফ্রেশ করার কিছু নেই।",
+  "Sync queued…": "সিঙ্ক সারিতে…",
+  "The last sync failed ({when}): {error}": "শেষ সিঙ্ক ব্যর্থ হয়েছে ({when}): {error}",
+  "The Page, its posts, comments and insights are being refreshed. The numbers update when it finishes.": "পেজ, এর পোস্ট, মন্তব্য ও ইনসাইট রিফ্রেশ হচ্ছে। শেষ হলে সংখ্যা আপডেট হবে।",
+  "The sample Page has nothing to sync.": "নমুনা পেজে সিঙ্ক করার কিছু নেই।",
+  "unknown error": "অজানা ত্রুটি",
+  "You need permission to publish on Facebook to sync the Page.": "পেজ সিঙ্ক করতে Facebook-এ প্রকাশের অনুমতি প্রয়োজন।"
 }

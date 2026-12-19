@@ -4093,5 +4093,19 @@
   "Media views, 30 days": "ಮೀಡಿಯಾ ವೀಕ್ಷಣೆಗಳು, 30 ದಿನಗಳು",
   "New followers minus unfollows over the period. Shown only when every day was reported.": "ಅವಧಿಯಲ್ಲಿ ಹೊಸ ಫಾಲೋವರ್‌ಗಳು ಕಳೆದು ಅನ್‌ಫಾಲೋಗಳು. ಪ್ರತಿ ದಿನ ವರದಿಯಾದಾಗ ಮಾತ್ರ ತೋರಿಸಲಾಗುತ್ತದೆ.",
   "Reach is reported per day; see the daily chart.": "ರೀಚ್ ಅನ್ನು ಪ್ರತಿದಿನ ವರದಿ ಮಾಡಲಾಗುತ್ತದೆ; ದೈನಂದಿನ ಚಾರ್ಟ್ ನೋಡಿ.",
-  "Views of the Page's posts and media. Views are not impressions.": "ಪುಟದ ಪೋಸ್ಟ್‌ಗಳು ಮತ್ತು ಮೀಡಿಯಾದ ವೀಕ್ಷಣೆಗಳು. ವೀಕ್ಷಣೆಗಳು ಇಂಪ್ರೆಶನ್‌ಗಳಲ್ಲ."
+  "Views of the Page's posts and media. Views are not impressions.": "ಪುಟದ ಪೋಸ್ಟ್‌ಗಳು ಮತ್ತು ಮೀಡಿಯಾದ ವೀಕ್ಷಣೆಗಳು. ವೀಕ್ಷಣೆಗಳು ಇಂಪ್ರೆಶನ್‌ಗಳಲ್ಲ.",
+  "A sync is already in progress": "ಒಂದು ಸಿಂಕ್ ಈಗಾಗಲೇ ನಡೆಯುತ್ತಿದೆ",
+  "Background jobs are not set up on the server, so a sync cannot be queued.": "ಸರ್ವರ್‌ನಲ್ಲಿ ಹಿನ್ನೆಲೆ ಕೆಲಸಗಳನ್ನು ಹೊಂದಿಸಿಲ್ಲ, ಆದ್ದರಿಂದ ಸಿಂಕ್ ಅನ್ನು ಸರದಿಯಲ್ಲಿ ಇಡಲು ಸಾಧ್ಯವಿಲ್ಲ.",
+  "Could not refresh the post": "ಪೋಸ್ಟ್ ರಿಫ್ರೆಶ್ ಮಾಡಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ",
+  "Could not start a sync": "ಸಿಂಕ್ ಪ್ರಾರಂಭಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ",
+  "Its numbers and comments were read from Facebook just now.": "ಇದರ ಸಂಖ್ಯೆಗಳು ಮತ್ತು ಕಾಮೆಂಟ್‌ಗಳನ್ನು ಈಗಷ್ಟೇ Facebook ನಿಂದ ಓದಲಾಗಿದೆ.",
+  "Post refreshed": "ಪೋಸ್ಟ್ ರಿಫ್ರೆಶ್ ಆಯಿತು",
+  "Refresh post from Facebook": "Facebook ನಿಂದ ಪೋಸ್ಟ್ ರಿಫ್ರೆಶ್ ಮಾಡಿ",
+  "Sample posts have nothing to refresh.": "ಮಾದರಿ ಪೋಸ್ಟ್‌ಗಳಲ್ಲಿ ರಿಫ್ರೆಶ್ ಮಾಡಲು ಏನೂ ಇಲ್ಲ.",
+  "Sync queued…": "ಸಿಂಕ್ ಸರದಿಯಲ್ಲಿದೆ…",
+  "The last sync failed ({when}): {error}": "ಕೊನೆಯ ಸಿಂಕ್ ವಿಫಲವಾಯಿತು ({when}): {error}",
+  "The Page, its posts, comments and insights are being refreshed. The numbers update when it finishes.": "ಪುಟ, ಅದರ ಪೋಸ್ಟ್‌ಗಳು, ಕಾಮೆಂಟ್‌ಗಳು ಮತ್ತು ಒಳನೋಟಗಳು ರಿಫ್ರೆಶ್ ಆಗುತ್ತಿವೆ. ಮುಗಿದಾಗ ಸಂಖ್ಯೆಗಳು ಅಪ್‌ಡೇಟ್ ಆಗುತ್ತವೆ.",
+  "The sample Page has nothing to sync.": "ಮಾದರಿ ಪುಟದಲ್ಲಿ ಸಿಂಕ್ ಮಾಡಲು ಏನೂ ಇಲ್ಲ.",
+  "unknown error": "ಅಜ್ಞಾತ ದೋಷ",
+  "You need permission to publish on Facebook to sync the Page.": "ಪುಟವನ್ನು ಸಿಂಕ್ ಮಾಡಲು ನಿಮಗೆ Facebook ನಲ್ಲಿ ಪ್ರಕಟಿಸುವ ಅನುಮತಿ ಬೇಕು."
 }

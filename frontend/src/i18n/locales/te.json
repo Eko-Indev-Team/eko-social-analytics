@@ -4093,5 +4093,19 @@
   "Media views, 30 days": "మీడియా వ్యూస్, 30 రోజులు",
   "New followers minus unfollows over the period. Shown only when every day was reported.": "కాలంలో కొత్త ఫాలోవర్లు మైనస్ అన్‌ఫాలోలు. ప్రతి రోజు నివేదించినప్పుడే చూపబడుతుంది.",
   "Reach is reported per day; see the daily chart.": "రీచ్ రోజువారీగా నివేదించబడుతుంది; రోజువారీ చార్ట్ చూడండి.",
-  "Views of the Page's posts and media. Views are not impressions.": "పేజీ పోస్ట్‌లు మరియు మీడియా వ్యూస్. వ్యూస్ ఇంప్రెషన్లు కావు."
+  "Views of the Page's posts and media. Views are not impressions.": "పేజీ పోస్ట్‌లు మరియు మీడియా వ్యూస్. వ్యూస్ ఇంప్రెషన్లు కావు.",
+  "A sync is already in progress": "ఒక సింక్ ఇప్పటికే జరుగుతోంది",
+  "Background jobs are not set up on the server, so a sync cannot be queued.": "సర్వర్‌లో బ్యాక్‌గ్రౌండ్ జాబ్‌లు సెట్ చేయలేదు, కాబట్టి సింక్‌ను క్యూలో పెట్టలేము.",
+  "Could not refresh the post": "పోస్ట్‌ను రిఫ్రెష్ చేయలేకపోయాము",
+  "Could not start a sync": "సింక్ ప్రారంభించలేకపోయాము",
+  "Its numbers and comments were read from Facebook just now.": "దీని సంఖ్యలు మరియు కామెంట్లు ఇప్పుడే Facebook నుండి చదవబడ్డాయి.",
+  "Post refreshed": "పోస్ట్ రిఫ్రెష్ అయింది",
+  "Refresh post from Facebook": "Facebook నుండి పోస్ట్‌ను రిఫ్రెష్ చేయండి",
+  "Sample posts have nothing to refresh.": "నమూనా పోస్ట్‌లలో రిఫ్రెష్ చేయడానికి ఏమీ లేదు.",
+  "Sync queued…": "సింక్ క్యూలో ఉంది…",
+  "The last sync failed ({when}): {error}": "చివరి సింక్ విఫలమైంది ({when}): {error}",
+  "The Page, its posts, comments and insights are being refreshed. The numbers update when it finishes.": "పేజీ, దాని పోస్ట్‌లు, కామెంట్లు మరియు ఇన్‌సైట్స్ రిఫ్రెష్ అవుతున్నాయి. పూర్తయ్యాక సంఖ్యలు అప్‌డేట్ అవుతాయి.",
+  "The sample Page has nothing to sync.": "నమూనా పేజీలో సింక్ చేయడానికి ఏమీ లేదు.",
+  "unknown error": "తెలియని లోపం",
+  "You need permission to publish on Facebook to sync the Page.": "పేజీని సింక్ చేయడానికి మీకు Facebookలో ప్రచురించే అనుమతి కావాలి."
 }

@@ -4093,5 +4093,19 @@
   "Media views, 30 days": "ਮੀਡੀਆ ਵਿਊਜ਼, 30 ਦਿਨ",
   "New followers minus unfollows over the period. Shown only when every day was reported.": "ਮਿਆਦ ਵਿੱਚ ਨਵੇਂ ਫਾਲੋਅਰ ਘਟਾਓ ਅਨਫਾਲੋ। ਸਿਰਫ਼ ਤਾਂ ਦਿਖਾਇਆ ਜਾਂਦਾ ਹੈ ਜਦੋਂ ਹਰ ਦਿਨ ਦੀ ਰਿਪੋਰਟ ਹੋਵੇ।",
   "Reach is reported per day; see the daily chart.": "ਰੀਚ ਹਰ ਦਿਨ ਲਈ ਰਿਪੋਰਟ ਹੁੰਦੀ ਹੈ; ਰੋਜ਼ਾਨਾ ਚਾਰਟ ਦੇਖੋ।",
-  "Views of the Page's posts and media. Views are not impressions.": "ਪੇਜ ਦੀਆਂ ਪੋਸਟਾਂ ਅਤੇ ਮੀਡੀਆ ਦੇ ਵਿਊਜ਼। ਵਿਊਜ਼ ਇੰਪ੍ਰੈਸ਼ਨ ਨਹੀਂ ਹਨ।"
+  "Views of the Page's posts and media. Views are not impressions.": "ਪੇਜ ਦੀਆਂ ਪੋਸਟਾਂ ਅਤੇ ਮੀਡੀਆ ਦੇ ਵਿਊਜ਼। ਵਿਊਜ਼ ਇੰਪ੍ਰੈਸ਼ਨ ਨਹੀਂ ਹਨ।",
+  "A sync is already in progress": "ਇੱਕ ਸਿੰਕ ਪਹਿਲਾਂ ਹੀ ਚੱਲ ਰਿਹਾ ਹੈ",
+  "Background jobs are not set up on the server, so a sync cannot be queued.": "ਸਰਵਰ 'ਤੇ ਬੈਕਗ੍ਰਾਊਂਡ ਜੌਬ ਸੈੱਟ ਨਹੀਂ ਹਨ, ਇਸ ਲਈ ਸਿੰਕ ਕਤਾਰ ਵਿੱਚ ਨਹੀਂ ਪਾਇਆ ਜਾ ਸਕਦਾ।",
+  "Could not refresh the post": "ਪੋਸਟ ਰਿਫ੍ਰੈਸ਼ ਨਹੀਂ ਹੋ ਸਕੀ",
+  "Could not start a sync": "ਸਿੰਕ ਸ਼ੁਰੂ ਨਹੀਂ ਹੋ ਸਕਿਆ",
+  "Its numbers and comments were read from Facebook just now.": "ਇਸਦੇ ਅੰਕੜੇ ਅਤੇ ਟਿੱਪਣੀਆਂ ਹੁਣੇ Facebook ਤੋਂ ਪੜ੍ਹੀਆਂ ਗਈਆਂ।",
+  "Post refreshed": "ਪੋਸਟ ਰਿਫ੍ਰੈਸ਼ ਹੋਈ",
+  "Refresh post from Facebook": "Facebook ਤੋਂ ਪੋਸਟ ਰਿਫ੍ਰੈਸ਼ ਕਰੋ",
+  "Sample posts have nothing to refresh.": "ਨਮੂਨਾ ਪੋਸਟਾਂ ਵਿੱਚ ਰਿਫ੍ਰੈਸ਼ ਕਰਨ ਲਈ ਕੁਝ ਨਹੀਂ ਹੈ।",
+  "Sync queued…": "ਸਿੰਕ ਕਤਾਰ ਵਿੱਚ…",
+  "The last sync failed ({when}): {error}": "ਪਿਛਲਾ ਸਿੰਕ ਅਸਫਲ ਰਿਹਾ ({when}): {error}",
+  "The Page, its posts, comments and insights are being refreshed. The numbers update when it finishes.": "ਪੇਜ, ਇਸਦੀਆਂ ਪੋਸਟਾਂ, ਟਿੱਪਣੀਆਂ ਅਤੇ ਇਨਸਾਈਟਸ ਰਿਫ੍ਰੈਸ਼ ਹੋ ਰਹੀਆਂ ਹਨ। ਪੂਰਾ ਹੋਣ 'ਤੇ ਅੰਕੜੇ ਅੱਪਡੇਟ ਹੋਣਗੇ।",
+  "The sample Page has nothing to sync.": "ਨਮੂਨਾ ਪੇਜ ਵਿੱਚ ਸਿੰਕ ਕਰਨ ਲਈ ਕੁਝ ਨਹੀਂ ਹੈ।",
+  "unknown error": "ਅਣਜਾਣ ਗਲਤੀ",
+  "You need permission to publish on Facebook to sync the Page.": "ਪੇਜ ਸਿੰਕ ਕਰਨ ਲਈ ਤੁਹਾਨੂੰ Facebook 'ਤੇ ਪ੍ਰਕਾਸ਼ਿਤ ਕਰਨ ਦੀ ਇਜਾਜ਼ਤ ਚਾਹੀਦੀ ਹੈ।"
 }

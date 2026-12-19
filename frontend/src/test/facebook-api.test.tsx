@@ -721,3 +721,71 @@ describe('facebookRoutes', () => {
     expect(facebookRoutes.map((r) => r.path)).toEqual(['/facebook', '/facebook/posts']);
   });
 });
+
+describe('Facebook sync controls (P2-7, api mode)', () => {
+  const job = (status: 'queued' | 'running' | 'succeeded' | 'failed', over = {}) => ({
+    id: 'fsj_1', status, trigger: 'manual', queuedAt: '2026-12-18T10:00:00Z', startedAt: null, finishedAt: status === 'failed' ? '2026-12-18T10:01:00Z' : null,
+    retryCount: 0, maxRetries: 3, nextRetryAt: null, errorCategory: null, errorMessage: null, ...over,
+  });
+
+  it('"Sync now" queues the server job, then follows it until it ends', async () => {
+    let polls = 0;
+    const calls = mockFetch((url, init) => {
+      if (url.endsWith('/facebook/pages/fbp_1/sync') && init?.method === 'POST')
+        return { status: 202, body: { queued: true, pageId: 'fbp_1', jobId: 'fsj_1', status: 'queued', deduplicated: false } };
+      if (url.endsWith('/facebook/status')) {
+        polls += 1;
+        const active = calls.some((c) => c.init?.method === 'POST') && polls <= 3 ? job('running') : null;
+        return { body: status({ canPublish: true, pages: [fbPage({ sync: { active, last: null } })] }) };
+      }
+      return undefined;
+    });
+    renderAt('/facebook', <FacebookPage />);
+    fireEvent.click(await screen.findByTestId('fb-sync-now'));
+    expect(await screen.findByText('Sync queued')).toBeInTheDocument();
+    await waitFor(() => expect(calls.filter((c) => c.url.endsWith('/facebook/pages/fbp_1/sync'))).toHaveLength(1));
+    expect(await screen.findByText('Syncing…')).toBeInTheDocument();
+    expect(screen.getByTestId('fb-sync-now')).toBeDisabled();
+    // The status is re-read while the job is active; once it has no active job the button is back.
+    await waitFor(() => expect(screen.getByTestId('fb-sync-now')).toHaveTextContent('Sync now'), { timeout: 15000 });
+    expect(screen.getByTestId('fb-sync-now')).toBeEnabled();
+  }, 25000);
+
+  it('a member without facebook:publish sees "Sync now" disabled with the reason, and nothing is sent', async () => {
+    const calls = mockFetch((url) => (url.endsWith('/facebook/status') ? { body: status({ canPublish: false }) } : undefined), VIEWER);
+    renderAt('/facebook', <FacebookPage />);
+    const btn = await screen.findByTestId('fb-sync-now');
+    expect(btn).toBeDisabled();
+    expect(btn).toHaveAttribute('title', 'You need permission to publish on Facebook to sync the Page.');
+    fireEvent.click(btn);
+    expect(calls.some((c) => c.url.includes('/sync'))).toBe(false);
+  });
+
+  it('explains a server without background jobs (503 sync_unavailable) and shows the last failed sync', async () => {
+    mockFetch((url, init) => {
+      if (url.endsWith('/facebook/pages/fbp_1/sync') && init?.method === 'POST')
+        return { status: 503, body: { error: { code: 'sync_unavailable', message: 'Background jobs are not configured (REDIS_URL).' } } };
+      if (url.endsWith('/facebook/status'))
+        return { body: status({ canPublish: true, pages: [fbPage({ sync: { active: null, last: job('failed', { errorMessage: 'Token expired' }) } })] }) };
+      return undefined;
+    });
+    renderAt('/facebook', <FacebookPage />);
+    expect(await screen.findByTestId('fb-sync-failed')).toHaveTextContent('Token expired');
+    fireEvent.click(screen.getByTestId('fb-sync-now'));
+    expect(await screen.findByText('Could not start a sync')).toBeInTheDocument();
+    expect(screen.getByText('Background jobs are not set up on the server, so a sync cannot be queued.')).toBeInTheDocument();
+  });
+
+  it('refreshes one published post from Facebook', async () => {
+    const calls = mockFetch((url, init) => {
+      if (url.endsWith('/facebook/posts/fbpost_1/sync') && init?.method === 'POST') return { body: post({ likes: 11 }) };
+      if (url.endsWith('/facebook/status')) return { body: status({ canPublish: true }) };
+      if (url.includes('/facebook/pages/fbp_1/posts')) return { body: { items: [post()], total: 1, page: 1, pageSize: 20 } };
+      return undefined;
+    }, EDITOR);
+    renderAt('/facebook/posts', <FacebookPostsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Refresh post from Facebook' }));
+    expect(await screen.findByText('Post refreshed')).toBeInTheDocument();
+    expect(calls.filter((c) => c.url.endsWith('/facebook/posts/fbpost_1/sync') && c.init?.method === 'POST')).toHaveLength(1);
+  });
+});

@@ -107,12 +107,12 @@ function TopPosts({ pageId }: { pageId: string }) {
   );
 }
 
-function ConnectedBody({ page }: { page: FbPage }) {
+function ConnectedBody({ page, canPublish }: { page: FbPage; canPublish?: boolean }) {
   const t = useT();
   const summary = useQuery(`facebook:summary:${page.id}:30`, () => facebookService.summary(page.id, 30), { isEmpty: () => false });
   return (
     <div className="space-y-6">
-      <FacebookPageHeaderCard page={page} />
+      <FacebookPageHeaderCard page={page} canPublish={canPublish} />
       <QueryState
         query={summary}
         loading={<PageSkeleton kpis={6} />}
@@ -178,7 +178,7 @@ export default function FacebookPage() {
       >
         {(s) =>
           state === 'connected' && page ? (
-            <ConnectedBody page={page} />
+            <ConnectedBody page={page} canPublish={s.canPublish} />
           ) : state && state !== 'connected' ? (
             <FacebookPageGate state={state} page={page} status={s} />
           ) : null

@@ -4093,5 +4093,19 @@
   "Media views, 30 days": "Media views, 30 din",
   "New followers minus unfollows over the period. Shown only when every day was reported.": "Period mein naye followers minus unfollows. Tabhi dikhaya jata hai jab har din report hua ho.",
   "Reach is reported per day; see the daily chart.": "Reach har din ke liye report hoti hai; daily chart dekhein.",
-  "Views of the Page's posts and media. Views are not impressions.": "Page ke posts aur media ke views. Views impressions nahi hain."
+  "Views of the Page's posts and media. Views are not impressions.": "Page ke posts aur media ke views. Views impressions nahi hain.",
+  "A sync is already in progress": "Ek sync pehle se chal raha hai",
+  "Background jobs are not set up on the server, so a sync cannot be queued.": "Server par background jobs set nahi hain, isliye sync queue nahi ho sakta.",
+  "Could not refresh the post": "Post refresh nahi ho saki",
+  "Could not start a sync": "Sync start nahi ho saka",
+  "Its numbers and comments were read from Facebook just now.": "Iske numbers aur comments abhi Facebook se padhe gaye.",
+  "Post refreshed": "Post refresh ho gayi",
+  "Refresh post from Facebook": "Facebook se post refresh karein",
+  "Sample posts have nothing to refresh.": "Sample posts mein refresh karne ko kuch nahi hai.",
+  "Sync queued…": "Sync queue mein…",
+  "The last sync failed ({when}): {error}": "Pichhla sync fail hua ({when}): {error}",
+  "The Page, its posts, comments and insights are being refreshed. The numbers update when it finishes.": "Page, iske posts, comments aur insights refresh ho rahe hain. Poora hone par numbers update honge.",
+  "The sample Page has nothing to sync.": "Sample Page mein sync karne ko kuch nahi hai.",
+  "unknown error": "unknown error",
+  "You need permission to publish on Facebook to sync the Page.": "Page sync karne ke liye aapko Facebook par publish karne ki permission chahiye."
 }
