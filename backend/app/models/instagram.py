@@ -299,3 +299,6 @@ class InstagramDataDeletionRequest(Base):
     # SHA-256 of the verified signed payload: a replayed request returns this receipt and deletes nothing new.
     request_digest: Mapped[str | None] = mapped_column(String(64), unique=True)
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # PRIV-1: when the hourly re-application last looked at this receipt (matched or not); runs take the least recently
+    # checked first, so a backlog of permanently unmatched receipts cannot keep newer ones from being re-checked.
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
