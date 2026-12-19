@@ -4187,5 +4187,6 @@
   "This is the demonstration workspace: NADIA never sends changes to Meta from it (nothing is published, replied to, created, started, paused or changed there). Use a live workspace for real changes.": "এটি ডেমো ওয়ার্কস্পেস: NADIA এখান থেকে Meta-তে কখনো কোনো পরিবর্তন পাঠায় না (সেখানে কিছুই প্রকাশ, উত্তর, তৈরি, শুরু, বিরতি বা বদল করা হয় না)। আসল পরিবর্তনের জন্য একটি লাইভ ওয়ার্কস্পেস ব্যবহার করুন।",
   "This is the workspace's default ad account. Choose another default before removing it.": "এটি ওয়ার্কস্পেসের ডিফল্ট বিজ্ঞাপন অ্যাকাউন্ট। এটি সরানোর আগে অন্য একটি ডিফল্ট বেছে নিন।",
   "Too many attempts. Please wait and try again.": "অনেক বেশি চেষ্টা। অনুগ্রহ করে অপেক্ষা করে আবার চেষ্টা করুন।",
-  "Use a Facebook Login for Business System-user configuration.": "Facebook Login for Business-এর System-user কনফিগারেশন ব্যবহার করুন।"
+  "Use a Facebook Login for Business System-user configuration.": "Facebook Login for Business-এর System-user কনফিগারেশন ব্যবহার করুন।",
+  "No posts with this status.": "এই স্ট্যাটাসের কোনো পোস্ট নেই।"
 }

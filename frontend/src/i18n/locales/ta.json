@@ -4187,5 +4187,6 @@
   "This is the demonstration workspace: NADIA never sends changes to Meta from it (nothing is published, replied to, created, started, paused or changed there). Use a live workspace for real changes.": "இது டெமோ பணியிடம்: NADIA இதிலிருந்து Meta-விற்கு எந்த மாற்றத்தையும் அனுப்புவதில்லை (அங்கு எதுவும் வெளியிடப்படுவதோ, பதிலளிக்கப்படுவதோ, உருவாக்கப்படுவதோ, தொடங்கப்படுவதோ, இடைநிறுத்தப்படுவதோ, மாற்றப்படுவதோ இல்லை). உண்மையான மாற்றங்களுக்கு நேரடிப் பணியிடத்தைப் பயன்படுத்தவும்.",
   "This is the workspace's default ad account. Choose another default before removing it.": "இது பணியிடத்தின் இயல்புநிலை விளம்பரக் கணக்கு. அதை நீக்கும் முன் வேறொரு இயல்புநிலையைத் தேர்ந்தெடுக்கவும்.",
   "Too many attempts. Please wait and try again.": "அதிகமான முயற்சிகள். சற்றுக் காத்திருந்து மீண்டும் முயற்சிக்கவும்.",
-  "Use a Facebook Login for Business System-user configuration.": "Facebook Login for Business-இன் System-user அமைப்பைப் பயன்படுத்தவும்."
+  "Use a Facebook Login for Business System-user configuration.": "Facebook Login for Business-இன் System-user அமைப்பைப் பயன்படுத்தவும்.",
+  "No posts with this status.": "இந்த நிலையில் பதிவுகள் இல்லை."
 }

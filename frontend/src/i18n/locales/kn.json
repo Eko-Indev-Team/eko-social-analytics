@@ -4187,5 +4187,6 @@
   "This is the demonstration workspace: NADIA never sends changes to Meta from it (nothing is published, replied to, created, started, paused or changed there). Use a live workspace for real changes.": "ಇದು ಡೆಮೊ ವರ್ಕ್‌ಸ್ಪೇಸ್: NADIA ಇದರಿಂದ Meta ಗೆ ಎಂದಿಗೂ ಬದಲಾವಣೆಗಳನ್ನು ಕಳುಹಿಸುವುದಿಲ್ಲ (ಅಲ್ಲಿ ಏನನ್ನೂ ಪ್ರಕಟಿಸುವುದಿಲ್ಲ, ಉತ್ತರಿಸುವುದಿಲ್ಲ, ರಚಿಸುವುದಿಲ್ಲ, ಪ್ರಾರಂಭಿಸುವುದಿಲ್ಲ, ನಿಲ್ಲಿಸುವುದಿಲ್ಲ ಅಥವಾ ಬದಲಿಸುವುದಿಲ್ಲ). ನಿಜವಾದ ಬದಲಾವಣೆಗಳಿಗೆ ಲೈವ್ ವರ್ಕ್‌ಸ್ಪೇಸ್ ಬಳಸಿ.",
   "This is the workspace's default ad account. Choose another default before removing it.": "ಇದು ವರ್ಕ್‌ಸ್ಪೇಸ್‌ನ ಡೀಫಾಲ್ಟ್ ಜಾಹೀರಾತು ಖಾತೆ. ಅದನ್ನು ತೆಗೆದುಹಾಕುವ ಮೊದಲು ಇನ್ನೊಂದು ಡೀಫಾಲ್ಟ್ ಆಯ್ಕೆಮಾಡಿ.",
   "Too many attempts. Please wait and try again.": "ತುಂಬಾ ಹೆಚ್ಚು ಪ್ರಯತ್ನಗಳು. ದಯವಿಟ್ಟು ಕಾಯಿರಿ ಮತ್ತು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
-  "Use a Facebook Login for Business System-user configuration.": "Facebook Login for Business ನ System-user ಕಾನ್ಫಿಗರೇಶನ್ ಬಳಸಿ."
+  "Use a Facebook Login for Business System-user configuration.": "Facebook Login for Business ನ System-user ಕಾನ್ಫಿಗರೇಶನ್ ಬಳಸಿ.",
+  "No posts with this status.": "ಈ ಸ್ಥಿತಿಯ ಯಾವುದೇ ಪೋಸ್ಟ್‌ಗಳಿಲ್ಲ."
 }
