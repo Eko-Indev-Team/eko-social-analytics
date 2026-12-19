@@ -403,6 +403,7 @@ def publish_draft(request: Request, db: DB, ctx: Ctx, draft_id: DraftId, idempot
 def update_business_campaign(request: Request, db: DB, ctx: Ctx, draft_id: DraftId, body: s.BusinessDraftUpdateIn,
                              idempotency_key: IdempotencyKey = None):
     draft = service.update_business_draft(db, _settings(request), draft_id, name=body.name, daily_budget=body.daily_budget, pause=body.pause,
+                                          confirm_daily_budget=body.confirm_daily_budget,
                                           transport=_meta_transport(request), idempotency_key=idempotency_key, actor=_actor(ctx))
     return commit(db, _draft_out(request, db, ctx, draft))
 

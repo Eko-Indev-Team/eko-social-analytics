@@ -503,3 +503,87 @@ describe('Batch 7: the ad account a new ad publishes to (P1-24)', () => {
     expect(screen.queryByLabelText('Ad account')).toBeNull();
   });
 });
+
+describe('Batch 12: live ad controls, rename and daily budget (P1-6)', () => {
+  const patches = (calls: { url: string; init?: RequestInit }[]) =>
+    calls.filter((c) => c.init?.method === 'PATCH' && c.url.endsWith('/ads/studio/drafts/ads_abc/business-campaign'));
+  const changeApi = (state: { draft: Draft }, reply: (body: Record<string, unknown>) => { status?: number; body: unknown }) =>
+    studioApi(state, (url, init) => (url.endsWith('/business-campaign') && init?.method === 'PATCH' ? reply(JSON.parse(String(init.body))) : undefined));
+
+  it('renames the campaign and reports success only when Meta confirmed it (AC-P1-6a)', async () => {
+    const state = { draft: draft() };
+    const calls = mockFetch(changeApi(state, () => ({ body: draft({ operation: op({ operation: 'rename' }) }) })));
+    open();
+    const input = await screen.findByLabelText('Campaign name');
+    fireEvent.change(input, { target: { value: 'CSP — December' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Rename on Meta' }));
+    expect(await screen.findByText('Meta confirmed the new campaign name')).toBeInTheDocument();
+    expect(patches(calls)).toHaveLength(1);
+    expect(JSON.parse(String(patches(calls)[0].init?.body))).toEqual({ name: 'CSP — December' });
+    expect(header(patches(calls)[0].init, 'Idempotency-Key')).toMatch(/.{8,}/);
+  });
+
+  it('a budget increase is sent only after the dialog, with the amount repeated (AC-P1-6b)', async () => {
+    const state = { draft: draft() };
+    const calls = mockFetch(changeApi(state, () => ({ body: draft({ dailyBudget: 600, operation: op({ operation: 'budget' }) }) })));
+    open();
+    fireEvent.change(await screen.findByLabelText('Daily budget (₹)'), { target: { value: '600' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Change budget on Meta' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Raise the daily budget?')).toBeInTheDocument();
+    expect(patches(calls)).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole('button', { name: /Yes, raise to/ }));
+    expect(await screen.findByText('Meta confirmed the new daily budget')).toBeInTheDocument();
+    expect(JSON.parse(String(patches(calls)[0].init?.body))).toEqual({ dailyBudget: 600, confirmDailyBudget: 600 });
+  });
+
+  it('cancelling the increase sends nothing; a decrease needs no dialog', async () => {
+    const state = { draft: draft() };
+    const calls = mockFetch(changeApi(state, () => ({ body: draft({ dailyBudget: 300, operation: op({ operation: 'budget' }) }) })));
+    open();
+    const input = await screen.findByLabelText('Daily budget (₹)');
+    fireEvent.change(input, { target: { value: '700' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Change budget on Meta' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    expect(patches(calls)).toHaveLength(0);
+    fireEvent.change(input, { target: { value: '300' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Change budget on Meta' }));
+    await waitFor(() => expect(patches(calls)).toHaveLength(1));
+    expect(JSON.parse(String(patches(calls)[0].init?.body))).toEqual({ dailyBudget: 300 });
+  });
+
+  it('shows a refusal and an unconfirmed change as such, never as success (AC-P1-6c failure)', async () => {
+    const state = { draft: draft() };
+    let n = 0;
+    mockFetch(changeApi(state, () => (n++ === 0
+      ? { status: 409, body: { error: { code: 'not_eligible', message: 'Spending is blocked by the limit.', details: { eligibility: eligibility(false) } } } }
+      : { body: draft({ operation: op({ operation: 'rename', state: 'unknown' }), error: 'Meta did not answer.' }) })));
+    open();
+    fireEvent.change(await screen.findByLabelText('Daily budget (₹)'), { target: { value: '900' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Change budget on Meta' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /Yes, raise to/ }));
+    expect(await screen.findByText('Spending is blocked')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Campaign name'), { target: { value: 'Other name' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Rename on Meta' }));
+    expect(await screen.findByText('Meta did not confirm the change')).toBeInTheDocument();
+    expect(screen.queryByText('Meta confirmed the new campaign name')).not.toBeInTheDocument();
+  });
+
+  it('without ads:manage the controls are disabled and nothing is sent (AC-P1-6c permission denied)', async () => {
+    const calls = mockFetch(studioApi({ draft: draft() }), EDITOR);
+    open();
+    expect(await screen.findByLabelText('Campaign name')).toBeDisabled();
+    expect(screen.getByLabelText('Daily budget (₹)')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Rename on Meta' })).toBeDisabled();
+    expect(screen.getByText('Only an Admin or Owner can change ads on Meta.')).toBeInTheDocument();
+    expect(patches(calls)).toHaveLength(0);
+  });
+
+  it('a lifetime-budget ad offers no daily budget edit', async () => {
+    const d = draft();
+    mockFetch(studioApi({ draft: { ...d, payload: { ...d.payload, review: { ...d.payload.review, budget_type: 'lifetime' } } } }));
+    open();
+    expect(await screen.findByText(/This ad has a lifetime budget/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Daily budget (₹)')).not.toBeInTheDocument();
+  });
+});

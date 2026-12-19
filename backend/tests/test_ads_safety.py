@@ -393,10 +393,15 @@ def test_budget_increases_need_eligibility_and_stay_within_the_limit(studio, ref
     down = admin.patch(api(f"/ads/studio/drafts/{d['id']}/business-campaign"), json={"dailyBudget": 250})  # a decrease: no spending check
     assert down.status_code == 200 and down.json()["dailyBudget"] == 250 and posts(meta) == [("POST", "id_adsets", {"daily_budget": 25000})]
     meta.requests.clear()
-    up = admin.patch(api(f"/ads/studio/drafts/{d['id']}/business-campaign"), json={"dailyBudget": 350})  # above the ₹300 limit
+    # P1-6 (AC-P1-6b): an increase is refused unless the new amount is confirmed; nothing reaches Meta.
+    for confirm in ({}, {"confirmDailyBudget": 299}):
+        unconfirmed = admin.patch(api(f"/ads/studio/drafts/{d['id']}/business-campaign"), json={"dailyBudget": 300, **confirm})
+        assert unconfirmed.status_code == 422 and "Confirm the new daily budget" in unconfirmed.json()["error"]["message"]
+        assert unconfirmed.json()["error"]["details"] == {"dailyBudget": 300, "previousDailyBudget": 250} and not posts(meta)
+    up = admin.patch(api(f"/ads/studio/drafts/{d['id']}/business-campaign"), json={"dailyBudget": 350, "confirmDailyBudget": 350})  # above the ₹300 limit
     assert up.status_code == 409 and up.json()["error"]["code"] == "not_eligible"
     assert "spending_policy" in up.json()["error"]["details"]["eligibility"]["blocking"] and not posts(meta)
-    within = admin.patch(api(f"/ads/studio/drafts/{d['id']}/business-campaign"), json={"dailyBudget": 300})
+    within = admin.patch(api(f"/ads/studio/drafts/{d['id']}/business-campaign"), json={"dailyBudget": 300, "confirmDailyBudget": 300})
     assert within.status_code == 200 and posts(meta) == [("POST", "id_adsets", {"daily_budget": 30000})]
 
 

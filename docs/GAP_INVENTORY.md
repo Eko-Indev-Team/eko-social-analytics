@@ -1,0 +1,61 @@
+# NADIA — open P0/P1 requirements and release blockers (Batch 12, 20 Dec 2026)
+
+Sources: `NADIA_IMPLEMENTATION_TRACKER.md` (status column), `NADIA_COMPLETE_IMPLEMENTATION_PLAN.md` (acceptance criteria),
+`docs/RELEASE_READINESS.md` §8 (gates), `docs/METRICS.md` §5.1 (metric register) and the code on `feat/release-readiness` (`a1e176e`).
+Nothing here is marked complete that the tracker does not record as complete, and no deferred item is removed.
+Batch 12 changes are recorded in the right-hand column; everything else is as found.
+
+**Kind:** **Code** = functionality missing in this repository; **Live** = the code exists (or is not expected to change) and the
+acceptance criterion needs live Meta, a Meta approval or Business admin action; **Decision** = waits for an owner or legal decision.
+
+## 1. P0
+
+| Item | Status found | Kind of what remains | Batch 12 |
+|---|---|---|---|
+| P0-1–P0-3, P0-9 | Done locally (mocked provider); not live verified | Live | — |
+| P0-5, P0-6 | Done locally; D-1 retention not set by legal; not activated | Decision + Live | — |
+| ADS-DATA-1 | Core done (PR #32, mocked provider); live read-only verification on the production account open | Live (+ METRICS-1 ads items: Code) | M-16 / ads part of M-2 fixed in the API (see §3) |
+
+## 2. P1, in dependency order
+
+| # | Item | Depends on | Status found | What remains | Kind | Batch 12 |
+|---|---|---|---|---|---|---|
+| 1 | **X-11** signed-callback identity | staging, both Meta apps | Not started; plan: "live check only; no code change unless the result differs" | One Dashboard test request per app, result recorded (AC-X-11) | Live | Read-only check script + procedure added; AC-X-11 still open |
+| 2 | **P1-6** live ad controls UI | P0-1–P0-3 | Not started (pause/resume UI from P0-1 only; `PATCH …/business-campaign` had no UI) | Rename and budget controls; budget-increase confirmation; FE tests; campaign-detail and ads-table placement | Code (+ Live for 6a) | Draft-detail rename/budget controls + server-side increase confirmation added; campaign detail / ads table not done |
+| 3 | P1-13 edit live objects, `/copies` | P0-2, P1-6 | Not started | Ad-set/ad edits, targeting/creative edits, Meta deep copy | Code + Live | — |
+| 4 | P1-8 lifetime budget, CBO, bid strategies | P0-3, P2-11 | Partial: lifetime, bid cap, cost cap done | CBO; MIN_ROAS where allowed | Code + Live | — |
+| 5 | P1-12 Meta ad previews | Kind M | Not started | `generatepreviews` / `previews`, sandboxed iframe, CSP | Code + Live | — |
+| 6 | P1-10 interests / behaviours | Kind M, X-13 | Not started | Targeting search + X-13 restrictions | Code + Live | — |
+| 7 | P1-11 custom / saved / lookalike audiences | CA terms (Business admin), D-6 | Not started | Audience selection (no list upload) | Code + Live + Decision | — |
+| 8 | P1-2 real-data screens | P0-4 | Partial: content, post details, comments, dashboard KPIs, growth, best posts | Audience, reels metrics, reports, insights overview (campaign metrics → ADS-DATA-1) | Code + Live | — |
+| 9 | P1-3 IG demographics / Reels / Stories | App Review, metric names (AC-P1-3a) | Not started | Metric names must be verified on the pinned Graph version first | Live first, then Code | — |
+| 10 | P1-5 mentions and tags | P1-4 | Not started | Migration + webhook + UI | Code + Live | — |
+| 11 | P1-21 FB posts | Kind M | Partial: paging, edit | Video upload, Facebook Reels (AC-P1-21b) | Code + Live | — |
+| 12 | P1-24 several assets per workspace | Business admin grants | Partial: several ad accounts done | Several Pages / IG accounts per workspace | Code + Live | — |
+
+## 3. Metric accuracy (METRICS-1), High severity only
+
+| M | Found | Kind | Batch 12 |
+|---|---|---|---|
+| M-16 | `GET /ads/summary` added `reach` over every stored ad; the platform split added reach per placement row | Code (period reach from Meta is Live) | Reach is no longer summed: `reach` is the single ad's reach or `null` with `reachStatus` (see METRICS.md §5.1) |
+| M-2 (ads part) | Same summed reach | Code | Same fix |
+| M-18 (Ads screens) | Sync records `insights_status`; Ads screens still treat missing as 0 | Code | Not done |
+| M-9 (ads part) | No date-ranged ad totals on the Ads screens | Code | Not done |
+
+Medium and Low items (M-6, 7, 11, 12, 15, 20–22, 24–26, 28, 29) stay open as recorded in METRICS.md.
+
+## 4. P2 items named in the Batch 12 brief
+
+| Item | Status found | What remains | Kind | Batch 12 |
+|---|---|---|---|---|
+| P2-3 reports | Partial: Excel/CSV export done (AC-P2-3c) | Server-side live figures (3a), scheduled delivery (3b), live `ready` status | Code; depends on P1-2, P1-14 (ADS-DATA-1), P2-2 | Not done |
+| P2-2 notifications | Done; producers pending (NTF-3 partial) | Scheduled-report producer and remaining NTF-3 producers | Code | Not done |
+
+## 5. Review and release blockers
+
+| Blocker | Kind | Batch 12 |
+|---|---|---|
+| Independent tenant-isolation and security review | Process (an independent reviewer) | Code-assisted route scoping review recorded in `docs/ISOLATION_REVIEW.md`; this does not replace the independent review |
+| Meta App Review, Business Verification, admin grants, Lead Access | Live / external | — |
+| D-1 retention, D-2 external AI, privacy/terms/messaging texts | Decision | — |
+| Release gates 1–10 (`RELEASE_READINESS.md` §8) | Mixed | Status unchanged by Batch 12 except where noted above |
