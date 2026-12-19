@@ -18,8 +18,10 @@ import { clearQueryCache } from '@/hooks/useQuery';
 import { setCsrfToken } from '@/lib/api/client';
 import { syncedQueryString } from '@/services/synced';
 import type { SyncedComment, SyncedContentItem, SyncedMetric, SyncSource } from '@/types/synced';
+import { preloadPages } from './preloadPages';
 
 configure({ asyncUtilTimeout: 8000 });
+preloadPages(() => import('@/pages/CommentsPage'));
 
 const me = (isDemo: boolean) => ({
   user: { id: 'usr_1', name: 'Test User', email: 'user@example.test', isPlatformAdmin: false },

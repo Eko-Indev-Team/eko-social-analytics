@@ -27,8 +27,10 @@ import { clearQueryCache, useQuery } from '@/hooks/useQuery';
 import { ApiError, setCsrfToken } from '@/lib/api/client';
 import type { ActivitySummary } from '@/types/activity';
 import type { LiveConnections } from '@/types/connections';
+import { preloadPages } from './preloadPages';
 
 configure({ asyncUtilTimeout: 8000 });
+preloadPages(() => import('@/pages/DashboardPage'));
 
 const me = (isDemo: boolean | undefined) => ({
   user: { id: 'usr_1', name: 'Test User', email: 'user@example.test', isPlatformAdmin: false },

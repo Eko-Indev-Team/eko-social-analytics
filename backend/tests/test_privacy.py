@@ -769,7 +769,7 @@ def test_migration_keeps_policies_holds_and_receipt_outcomes_across_a_rollback(e
             command.downgrade(cfg, "c6e301ae482d")
         with engine.connect() as c:
             # The refused downgrade rolls back as a whole (one transaction), so the database stays at the current head.
-            assert c.execute(text("SELECT version_num FROM alembic_version")).scalar() == "a3d5f7b9c1e2"
+            assert c.execute(text("SELECT version_num FROM alembic_version")).scalar() == "b7e2d4f6a8c1"
         with engine.begin() as c:
             c.execute(text("UPDATE legal_holds SET released_at = now() WHERE id = 'hold-u8-mig'"))
         command.downgrade(cfg, "c6e301ae482d")
@@ -825,3 +825,21 @@ def test_migration_with_nothing_to_keep_leaves_no_holding_tables(engine, db_url)
     finally:
         command.upgrade(cfg, "head")
     command.check(cfg)
+
+
+def test_unmatched_backlog_does_not_starve_newer_receipts(connection, settings):
+    """PRIV-1: with more pending receipts than one run takes, later runs reach the ones not yet checked."""
+    codes = [fb_delete(connection, settings, f"fb-backlog-{i}") for i in range(3)]
+    factory = sessionmaker(bind=connection, join_transaction_mode="create_savepoint")
+
+    def checked() -> set[str]:
+        with session(connection) as s:
+            return {c for c in codes if s.get(InstagramDataDeletionRequest, c).last_checked_at is not None}
+
+    assert reapply.run(factory, settings, limit=2)["checked"] == 2
+    first = checked()
+    assert len(first) == 2
+    assert reapply.run(factory, settings, limit=2)["checked"] == 2
+    assert checked() == set(codes)  # the receipt left out of the first run was checked in the second
+    with session(connection) as s:
+        assert all(s.get(InstagramDataDeletionRequest, c).state == "pending" for c in codes)  # still honestly pending
