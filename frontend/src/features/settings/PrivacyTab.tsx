@@ -33,7 +33,7 @@ function useLabels() {
     provider_credentials: t('Meta access tokens'), provider_identity_links: t('Provider user identifiers'),
     provider_profile: t('Profile data received through the grant'), provider_webhook_payloads: t('Webhook payloads tied to the identity'),
     platform_content: t('Content ingested from Meta'), audience_content: t('Comments and commenter names'),
-    lead_pii: t('Lead and signup contact details'), advertising_journal: t('Advertising operations and drafts'),
+    lead_pii: t('Lead and signup contact details'), messages: t('Customer messages'), advertising_journal: t('Advertising operations and drafts'),
     credential_evidence: t('Revocation journal and credential health'), audit_security: t('Audit trail and sessions'),
     account_people: t('Staff accounts and notifications'), operational: t('Operational records and fixed windows'),
     business_records: t('Business analytics and catalogue'), agents_and_ai: t('Agent runs and AI jobs'),

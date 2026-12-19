@@ -362,7 +362,8 @@ def test_every_gateway_call_states_its_data_class_and_only_aggregates_or_briefs_
                 assert isinstance(kw["data_class"], ast.Constant), f"{rel}:{node.lineno} data_class must be a literal"
                 found.setdefault(kw["data_class"].value, []).append(rel)
     assert sorted(found.get("business", [])) == ["services/ads/studio/adcopy.py", "services/intelligence/insights.py"]
-    assert sorted(found.get("customer", [])) == ["services/intelligence/comments.py", "services/intelligence/leads.py"]
+    assert sorted(found.get("customer", [])) == ["services/intelligence/comments.py", "services/intelligence/leads.py",
+                                                    "services/messaging/drafts.py"]
     assert set(found) <= {"business", "customer"}
 
 

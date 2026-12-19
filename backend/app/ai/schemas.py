@@ -107,3 +107,10 @@ class CopyVariants(_Strict):
 
 class ErrorExplanation(_Strict):
     explanation: str = Field(min_length=10, max_length=300)
+
+
+class MessageReplyDraft(_Strict):
+    """P1-1 d: a suggested reply for a person to review, edit and send (never sent by itself)."""
+
+    reply: str = Field(min_length=1, max_length=1000)
+    uncertainty: Uncertainty

@@ -9,8 +9,9 @@ Intelligence reads that table); for media NADIA has not stored yet, a normal bac
 ``webhook``, deduplicated with any queued sync). Accounts that need reconnection are skipped, so a revoked token never
 causes repeated calls. Nothing is replied to automatically.
 
-``messages`` and other messaging events — NADIA has no inbox module, so they are matched to the account and recorded
-(``messaging_not_enabled``); the message text is never stored. Reach, views, impressions, watch time and audience
+``messages`` and other messaging events — matched to the account; with MESSAGING_ENABLED off they are only recorded
+(``messaging_not_enabled``) and no text is stored. With it on, ``messages`` are fetched by id and stored in the inbox
+(``messaging_events``); the webhook log itself never holds message text. Reach, views, impressions, watch time and audience
 metrics are not delivered by webhooks: the scheduled Insights sync keeps providing them.
 """
 
@@ -95,10 +96,9 @@ def handle_comment(ctx: Context) -> Outcome:
 
 
 def handle_messaging(ctx: Context) -> Outcome:
-    connections = _connections(ctx)
-    if not connections:
-        return Outcome("ignored", "unknown_account")
-    return Outcome("ignored", "messaging_not_enabled", connections[0].workspace_id)
+    from .messaging_events import handle_instagram_message
+
+    return handle_instagram_message(ctx)
 
 
 def handle_mentions(ctx: Context) -> Outcome:

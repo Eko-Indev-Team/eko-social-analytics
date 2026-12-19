@@ -1,6 +1,6 @@
 /** Settings & Workspace Configuration entities (owned by the Settings screen). */
 
-export type SettingsTab = 'general' | 'workspace' | 'instagram' | 'data-sync' | 'ai' | 'notifications' | 'security' | 'privacy';
+export type SettingsTab = 'general' | 'workspace' | 'instagram' | 'data-sync' | 'ai' | 'notifications' | 'security' | 'privacy' | 'webhooks';
 
 export type TimezoneOption = 'Asia/Kolkata' | 'UTC' | 'Asia/Kathmandu';
 export type DateFormatOption = 'MMM DD, YYYY' | 'DD/MM/YYYY' | 'YYYY-MM-DD';
