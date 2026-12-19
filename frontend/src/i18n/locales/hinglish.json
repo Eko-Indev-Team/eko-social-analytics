@@ -4140,5 +4140,10 @@
   "These alert rules are saved, but not applied yet. Who gets which notification is set in": "Ye alert rules saved hain, par abhi apply nahi hote. Kise kaunsi notification mile, yeh yahan set hota hai:",
   "Notifications → Preferences": "Notifications → Preferences",
   "The daily summary is not sent yet, so there is nothing to test.": "Daily summary abhi bheja nahi jaata, isliye test karne ko kuch nahi hai.",
-  "There is no Slack connection yet.": "Abhi koi Slack connection nahi hai."
+  "There is no Slack connection yet.": "Abhi koi Slack connection nahi hai.",
+  "Excel file": "Excel file",
+  "Excel file made in your browser from sample data.": "Sample data se aapke browser mein bani Excel file.",
+  "Excel file made in your browser.": "Aapke browser mein bani Excel file.",
+  "Same data as the CSV": "CSV jaisa hi data",
+  "The same rows as the CSV, in one sheet": "CSV wali hi rows, ek sheet mein"
 }

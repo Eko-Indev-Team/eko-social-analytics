@@ -4140,5 +4140,10 @@
   "These alert rules are saved, but not applied yet. Who gets which notification is set in": "ਇਹ ਅਲਰਟ ਨਿਯਮ ਸੇਵ ਹਨ, ਪਰ ਅਜੇ ਲਾਗੂ ਨਹੀਂ ਹੁੰਦੇ। ਕਿਸਨੂੰ ਕਿਹੜੀ ਸੂਚਨਾ ਮਿਲੇ, ਇਹ ਇੱਥੇ ਤੈਅ ਹੁੰਦਾ ਹੈ:",
   "Notifications → Preferences": "ਸੂਚਨਾਵਾਂ → ਪਸੰਦ",
   "The daily summary is not sent yet, so there is nothing to test.": "ਰੋਜ਼ਾਨਾ ਸਾਰ ਅਜੇ ਭੇਜਿਆ ਨਹੀਂ ਜਾਂਦਾ, ਇਸ ਲਈ ਟੈਸਟ ਕਰਨ ਲਈ ਕੁਝ ਨਹੀਂ।",
-  "There is no Slack connection yet.": "ਅਜੇ ਕੋਈ Slack ਕਨੈਕਸ਼ਨ ਨਹੀਂ ਹੈ।"
+  "There is no Slack connection yet.": "ਅਜੇ ਕੋਈ Slack ਕਨੈਕਸ਼ਨ ਨਹੀਂ ਹੈ।",
+  "Excel file": "Excel ਫ਼ਾਈਲ",
+  "Excel file made in your browser from sample data.": "ਸੈਂਪਲ ਡੇਟਾ ਤੋਂ ਤੁਹਾਡੇ ਬ੍ਰਾਊਜ਼ਰ ਵਿੱਚ ਬਣੀ Excel ਫ਼ਾਈਲ।",
+  "Excel file made in your browser.": "ਤੁਹਾਡੇ ਬ੍ਰਾਊਜ਼ਰ ਵਿੱਚ ਬਣੀ Excel ਫ਼ਾਈਲ।",
+  "Same data as the CSV": "CSV ਵਰਗਾ ਹੀ ਡੇਟਾ",
+  "The same rows as the CSV, in one sheet": "CSV ਵਾਲੀਆਂ ਹੀ ਕਤਾਰਾਂ, ਇੱਕ ਸ਼ੀਟ ਵਿੱਚ"
 }

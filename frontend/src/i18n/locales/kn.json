@@ -4140,5 +4140,10 @@
   "These alert rules are saved, but not applied yet. Who gets which notification is set in": "ಈ ಎಚ್ಚರಿಕೆ ನಿಯಮಗಳನ್ನು ಉಳಿಸಲಾಗಿದೆ, ಆದರೆ ಇನ್ನೂ ಅನ್ವಯಿಸುವುದಿಲ್ಲ. ಯಾರಿಗೆ ಯಾವ ಸೂಚನೆ ಎಂಬುದನ್ನು ಇಲ್ಲಿ ಹೊಂದಿಸಲಾಗುತ್ತದೆ:",
   "Notifications → Preferences": "ಸೂಚನೆಗಳು → ಆದ್ಯತೆಗಳು",
   "The daily summary is not sent yet, so there is nothing to test.": "ದೈನಂದಿನ ಸಾರಾಂಶವನ್ನು ಇನ್ನೂ ಕಳುಹಿಸಲಾಗುವುದಿಲ್ಲ, ಆದ್ದರಿಂದ ಪರೀಕ್ಷಿಸಲು ಏನೂ ಇಲ್ಲ.",
-  "There is no Slack connection yet.": "ಇನ್ನೂ ಯಾವುದೇ Slack ಸಂಪರ್ಕವಿಲ್ಲ."
+  "There is no Slack connection yet.": "ಇನ್ನೂ ಯಾವುದೇ Slack ಸಂಪರ್ಕವಿಲ್ಲ.",
+  "Excel file": "Excel ಫೈಲ್",
+  "Excel file made in your browser from sample data.": "ಮಾದರಿ ಡೇಟಾದಿಂದ ನಿಮ್ಮ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ತಯಾರಾದ Excel ಫೈಲ್.",
+  "Excel file made in your browser.": "ನಿಮ್ಮ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ತಯಾರಾದ Excel ಫೈಲ್.",
+  "Same data as the CSV": "CSV ಯಲ್ಲಿರುವ ಅದೇ ಡೇಟಾ",
+  "The same rows as the CSV, in one sheet": "CSV ಯ ಅದೇ ಸಾಲುಗಳು, ಒಂದೇ ಹಾಳೆಯಲ್ಲಿ"
 }
