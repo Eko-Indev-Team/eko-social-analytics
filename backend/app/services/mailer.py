@@ -1,4 +1,4 @@
-"""Outgoing email over SMTP (transactional messages only, e.g. password reset).
+"""Outgoing email over SMTP (transactional messages only: password reset, workspace invitations).
 
 * Configured with SMTP_HOST / SMTP_PORT / SMTP_USERNAME / SMTP_PASSWORD / SMTP_FROM / SMTP_STARTTLS.
   Port 465 uses implicit TLS; otherwise STARTTLS is used when SMTP_STARTTLS is true (the default).
@@ -92,4 +92,36 @@ def deliver_password_reset(settings: Settings, *, to: str, link: str) -> bool:
             logger.warning("Password reset email not sent: SMTP is not configured.")
         return False
     subject, text, body = password_reset_message(link, settings.password_reset_ttl_minutes)
+    return send_email(settings, to=to, subject=subject, text=text, html_body=body)
+
+
+def invitation_message(link: str, *, workspace_name: str, inviter_name: str, ttl_hours: int) -> tuple[str, str, str]:
+    """(subject, plain text, html) for a workspace invitation (P2-4)."""
+    subject = f"You are invited to {workspace_name} on NADIA"
+    text = (
+        f"{inviter_name} invited you to the {workspace_name} workspace on NADIA.\n\n"
+        f"Open this link to accept. It expires in {ttl_hours} hours and works once:\n\n{link}\n\n"
+        "If you did not expect this invitation, you can ignore this email.\n"
+    )
+    safe, ws, who = html.escape(link, quote=True), html.escape(workspace_name), html.escape(inviter_name)
+    body = (
+        '<!doctype html><html><body style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#1f2937;line-height:1.5">'
+        f"<p>{who} invited you to the <strong>{ws}</strong> workspace on NADIA.</p>"
+        f'<p><a href="{safe}" style="display:inline-block;padding:10px 18px;background:#0284c7;color:#ffffff;'
+        'text-decoration:none;border-radius:6px;font-weight:bold">Accept the invitation</a></p>'
+        f"<p>This link expires in {ttl_hours} hours and works once. If the button does not work, copy this address:<br>"
+        f'<span style="word-break:break-all">{safe}</span></p>'
+        "<p>If you did not expect this invitation, you can ignore this email.</p>"
+        "</body></html>"
+    )
+    return subject, text, body
+
+
+def deliver_invitation(settings: Settings, *, to: str, link: str, workspace_name: str, inviter_name: str) -> bool:
+    """Sends the invitation link (P2-4). False when SMTP is not configured or the send failed: the inviter then copies
+    the link by hand. The link is never logged (it is a one-time credential)."""
+    if not settings.smtp_configured:
+        return False
+    subject, text, body = invitation_message(link, workspace_name=workspace_name, inviter_name=inviter_name,
+                                             ttl_hours=settings.invitation_ttl_hours)
     return send_email(settings, to=to, subject=subject, text=text, html_body=body)

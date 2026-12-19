@@ -373,3 +373,6 @@ class TeamInviteOut(TeamMemberOut):
 
     invite_url: str
     invite_expires_in_hours: int
+    # P2-4: True only when the SMTP server accepted the invitation e-mail; False = no SMTP or the send failed, so the
+    # inviter copies the link (shown once) instead.
+    email_sent: bool = False

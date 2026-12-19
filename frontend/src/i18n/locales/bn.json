@@ -4107,5 +4107,11 @@
   "The Page, its posts, comments and insights are being refreshed. The numbers update when it finishes.": "পেজ, এর পোস্ট, মন্তব্য ও ইনসাইট রিফ্রেশ হচ্ছে। শেষ হলে সংখ্যা আপডেট হবে।",
   "The sample Page has nothing to sync.": "নমুনা পেজে সিঙ্ক করার কিছু নেই।",
   "unknown error": "অজানা ত্রুটি",
-  "You need permission to publish on Facebook to sync the Page.": "পেজ সিঙ্ক করতে Facebook-এ প্রকাশের অনুমতি প্রয়োজন।"
+  "You need permission to publish on Facebook to sync the Page.": "পেজ সিঙ্ক করতে Facebook-এ প্রকাশের অনুমতি প্রয়োজন।",
+  "Could not resend the invitation": "আমন্ত্রণ আবার পাঠানো যায়নি",
+  "Demo only: nothing was sent to {email}.": "শুধু ডেমো: {email}-এ কিছু পাঠানো হয়নি।",
+  "Invitation e-mailed": "আমন্ত্রণ ই-মেল করা হয়েছে",
+  "The link works once and expires in {hours} hours. You can also copy it now; it is shown only once.": "লিংকটি একবার কাজ করে এবং {hours} ঘণ্টায় মেয়াদ শেষ হয়। আপনি এখনই কপি করতে পারেন; এটি একবারই দেখানো হয়।",
+  "The previous invitation link no longer works.": "আগের আমন্ত্রণ লিংক আর কাজ করে না।",
+  "We e-mailed a one-time link to {email}.": "আমরা {email}-এ একবার ব্যবহারযোগ্য লিংক ই-মেল করেছি।"
 }

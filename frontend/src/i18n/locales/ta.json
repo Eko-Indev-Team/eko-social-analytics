@@ -4107,5 +4107,11 @@
   "The Page, its posts, comments and insights are being refreshed. The numbers update when it finishes.": "பக்கம், அதன் பதிவுகள், கருத்துகள் மற்றும் நுண்ணறிவுகள் புதுப்பிக்கப்படுகின்றன. முடிந்ததும் எண்கள் புதுப்பிக்கப்படும்.",
   "The sample Page has nothing to sync.": "மாதிரி பக்கத்தில் ஒத்திசைக்க எதுவும் இல்லை.",
   "unknown error": "தெரியாத பிழை",
-  "You need permission to publish on Facebook to sync the Page.": "பக்கத்தை ஒத்திசைக்க Facebook-இல் வெளியிடும் அனுமதி தேவை."
+  "You need permission to publish on Facebook to sync the Page.": "பக்கத்தை ஒத்திசைக்க Facebook-இல் வெளியிடும் அனுமதி தேவை.",
+  "Could not resend the invitation": "அழைப்பை மீண்டும் அனுப்ப முடியவில்லை",
+  "Demo only: nothing was sent to {email}.": "டெமோ மட்டும்: {email}-க்கு எதுவும் அனுப்பப்படவில்லை.",
+  "Invitation e-mailed": "அழைப்பு மின்னஞ்சலில் அனுப்பப்பட்டது",
+  "The link works once and expires in {hours} hours. You can also copy it now; it is shown only once.": "இணைப்பு ஒருமுறை மட்டுமே செயல்படும், {hours} மணிநேரத்தில் காலாவதியாகும். இப்போது நகலெடுக்கலாம்; இது ஒருமுறை மட்டுமே காட்டப்படும்.",
+  "The previous invitation link no longer works.": "முந்தைய அழைப்பு இணைப்பு இனி செயல்படாது.",
+  "We e-mailed a one-time link to {email}.": "{email}-க்கு ஒருமுறை பயன்படுத்தும் இணைப்பை மின்னஞ்சல் செய்தோம்."
 }

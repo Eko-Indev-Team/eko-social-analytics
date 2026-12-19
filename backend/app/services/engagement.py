@@ -819,7 +819,7 @@ def _actor_ctx(db: Session):
 
 
 def invite_member(db: Session, body: TeamInviteIn, *, settings: Settings) -> s.TeamInviteOut:
-    """Creates a pending membership and a one-time invitation link (no email is sent in this phase)."""
+    """Creates a pending membership and a one-time invitation link (the route e-mails it when SMTP is configured)."""
     from .auth import create_invitation
 
     ctx = _actor_ctx(db)
@@ -845,6 +845,33 @@ def invite_member(db: Session, body: TeamInviteIn, *, settings: Settings) -> s.T
     base = member_out(member).model_dump()
     return s.TeamInviteOut(**base, invite_url=f"{settings.frontend_url.rstrip('/')}/accept-invite#token={token}",
                            invite_expires_in_hours=settings.invitation_ttl_hours)
+
+
+def resend_invitation(db: Session, member_id: str, *, settings: Settings) -> s.TeamInviteOut:
+    """P2-4: a new one-time link for a pending invitation. ``create_invitation`` replaces the stored invitation, so the
+    previous link stops working at once; the expiry restarts."""
+    from .auth import create_invitation
+
+    ctx = _actor_ctx(db)
+    member = _get_member(db, member_id)
+    if member.workspace_id != current_workspace(db).id:
+        raise NotFoundError("Team member", member_id)
+    if member.status != "invited":
+        raise ConflictError(f"{member.email} has no pending invitation to resend.")
+    if not can_grant(ctx.role, ev(member.access)):
+        raise ForbiddenError(f"Your role ({ctx.role}) cannot invite members as {ev(member.access)}.")
+    token = create_invitation(db, settings, member=member, invited_by_member_id=ctx.member_id)
+    _team_event(db, "Workspace Invitation Resent", f"Sent a new invitation link to {member.email}; the previous link no longer works.", member)
+    base = member_out(member).model_dump()
+    return s.TeamInviteOut(**base, invite_url=f"{settings.frontend_url.rstrip('/')}/accept-invite#token={token}",
+                           invite_expires_in_hours=settings.invitation_ttl_hours)
+
+
+def invitation_mail_context(db: Session, member_id: str) -> tuple[str, str]:
+    """(workspace name, inviter name) for the invitation e-mail."""
+    ctx = _actor_ctx(db)
+    inviter = db.get(TeamMember, ctx.member_id) if ctx.member_id else None
+    return current_workspace(db).name, (inviter.name if inviter else "A colleague")
 
 
 def _get_member(db: Session, member_id: str) -> TeamMember:

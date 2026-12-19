@@ -4107,5 +4107,11 @@
   "The Page, its posts, comments and insights are being refreshed. The numbers update when it finishes.": "పేజీ, దాని పోస్ట్‌లు, కామెంట్లు మరియు ఇన్‌సైట్స్ రిఫ్రెష్ అవుతున్నాయి. పూర్తయ్యాక సంఖ్యలు అప్‌డేట్ అవుతాయి.",
   "The sample Page has nothing to sync.": "నమూనా పేజీలో సింక్ చేయడానికి ఏమీ లేదు.",
   "unknown error": "తెలియని లోపం",
-  "You need permission to publish on Facebook to sync the Page.": "పేజీని సింక్ చేయడానికి మీకు Facebookలో ప్రచురించే అనుమతి కావాలి."
+  "You need permission to publish on Facebook to sync the Page.": "పేజీని సింక్ చేయడానికి మీకు Facebookలో ప్రచురించే అనుమతి కావాలి.",
+  "Could not resend the invitation": "ఆహ్వానాన్ని మళ్లీ పంపలేకపోయాము",
+  "Demo only: nothing was sent to {email}.": "డెమో మాత్రమే: {email}కి ఏమీ పంపలేదు.",
+  "Invitation e-mailed": "ఆహ్వానం ఇ-మెయిల్ చేయబడింది",
+  "The link works once and expires in {hours} hours. You can also copy it now; it is shown only once.": "లింక్ ఒకసారి మాత్రమే పనిచేస్తుంది, {hours} గంటల్లో గడువు ముగుస్తుంది. మీరు ఇప్పుడే కాపీ చేయవచ్చు; ఇది ఒకసారి మాత్రమే చూపబడుతుంది.",
+  "The previous invitation link no longer works.": "మునుపటి ఆహ్వాన లింక్ ఇకపై పనిచేయదు.",
+  "We e-mailed a one-time link to {email}.": "మేము {email}కి ఒకసారి ఉపయోగించే లింక్‌ను ఇ-మెయిల్ చేశాము."
 }

@@ -4107,5 +4107,11 @@
   "The Page, its posts, comments and insights are being refreshed. The numbers update when it finishes.": "Page, iske posts, comments aur insights refresh ho rahe hain. Poora hone par numbers update honge.",
   "The sample Page has nothing to sync.": "Sample Page mein sync karne ko kuch nahi hai.",
   "unknown error": "unknown error",
-  "You need permission to publish on Facebook to sync the Page.": "Page sync karne ke liye aapko Facebook par publish karne ki permission chahiye."
+  "You need permission to publish on Facebook to sync the Page.": "Page sync karne ke liye aapko Facebook par publish karne ki permission chahiye.",
+  "Could not resend the invitation": "Invitation dobara nahi bheja ja saka",
+  "Demo only: nothing was sent to {email}.": "Sirf demo: {email} ko kuch nahi bheja gaya.",
+  "Invitation e-mailed": "Invitation e-mail ho gaya",
+  "The link works once and expires in {hours} hours. You can also copy it now; it is shown only once.": "Link ek baar kaam karta hai aur {hours} ghante mein expire hota hai. Aap ise abhi copy bhi kar sakte hain; yeh sirf ek baar dikhaya jata hai.",
+  "The previous invitation link no longer works.": "Pichhla invitation link ab kaam nahi karta.",
+  "We e-mailed a one-time link to {email}.": "Humne {email} ko ek one-time link e-mail kiya."
 }

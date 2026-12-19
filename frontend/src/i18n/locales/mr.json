@@ -4107,5 +4107,11 @@
   "The Page, its posts, comments and insights are being refreshed. The numbers update when it finishes.": "पेज, त्याच्या पोस्ट, कमेंट्स आणि इनसाइट्स रिफ्रेश होत आहेत. पूर्ण झाल्यावर आकडे अपडेट होतील.",
   "The sample Page has nothing to sync.": "नमुना पेजमध्ये सिंक करण्यासारखे काही नाही.",
   "unknown error": "अज्ञात त्रुटी",
-  "You need permission to publish on Facebook to sync the Page.": "पेज सिंक करण्यासाठी तुम्हाला Facebook वर प्रकाशित करण्याची परवानगी हवी."
+  "You need permission to publish on Facebook to sync the Page.": "पेज सिंक करण्यासाठी तुम्हाला Facebook वर प्रकाशित करण्याची परवानगी हवी.",
+  "Could not resend the invitation": "आमंत्रण पुन्हा पाठवता आले नाही",
+  "Demo only: nothing was sent to {email}.": "फक्त डेमो: {email} ला काहीही पाठवले नाही.",
+  "Invitation e-mailed": "आमंत्रण ई-मेल केले",
+  "The link works once and expires in {hours} hours. You can also copy it now; it is shown only once.": "लिंक एकदाच चालते आणि {hours} तासांत कालबाह्य होते. तुम्ही ती आत्ता कॉपीही करू शकता; ती फक्त एकदाच दाखवली जाते.",
+  "The previous invitation link no longer works.": "मागील आमंत्रण लिंक आता चालत नाही.",
+  "We e-mailed a one-time link to {email}.": "आम्ही {email} ला एकदाच वापरण्याची लिंक ई-मेल केली."
 }

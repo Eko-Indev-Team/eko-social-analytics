@@ -285,9 +285,27 @@ def session_info(db: DB):
 
 # --- team ------------------------------------------------------------------------------------
 @team.post("", response_model=s.TeamInviteOut, status_code=status.HTTP_201_CREATED,
-           summary="Invite a member: creates a pending membership + one-time invitation link (no email is sent)")
+           summary="Invite a member: a pending membership + one-time link, e-mailed when SMTP is configured")
 def invite_member(db: DB, body: TeamInviteIn, request: Request, _perm=require("team:manage")):
-    return commit(db, svc.invite_member(db, body, settings=request.app.state.settings))
+    settings_ = request.app.state.settings
+    return _mail_invite(db, settings_, commit(db, svc.invite_member(db, body, settings=settings_)))
+
+
+@team.post("/{member_id}/invitation", response_model=s.TeamInviteOut,
+           summary="Resend a pending invitation: a new one-time link (the previous one stops working), e-mailed when SMTP is configured")
+def resend_invitation(db: DB, request: Request, member_id: str = IdPath(), _perm=require("team:manage")):
+    settings_ = request.app.state.settings
+    return _mail_invite(db, settings_, commit(db, svc.resend_invitation(db, member_id, settings=settings_)))
+
+
+def _mail_invite(db, settings_, out):
+    """After the commit (so the e-mailed link already works): send it; the response says whether SMTP accepted it."""
+    from app.services.mailer import deliver_invitation
+
+    if settings_.smtp_configured:
+        workspace_name, inviter = svc.invitation_mail_context(db, out.id)
+        out.email_sent = deliver_invitation(settings_, to=out.email, link=out.invite_url, workspace_name=workspace_name, inviter_name=inviter)
+    return out
 
 
 @team.patch("/{member_id}", response_model=cs.TeamMemberOut)

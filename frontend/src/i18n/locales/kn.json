@@ -4107,5 +4107,11 @@
   "The Page, its posts, comments and insights are being refreshed. The numbers update when it finishes.": "ಪುಟ, ಅದರ ಪೋಸ್ಟ್‌ಗಳು, ಕಾಮೆಂಟ್‌ಗಳು ಮತ್ತು ಒಳನೋಟಗಳು ರಿಫ್ರೆಶ್ ಆಗುತ್ತಿವೆ. ಮುಗಿದಾಗ ಸಂಖ್ಯೆಗಳು ಅಪ್‌ಡೇಟ್ ಆಗುತ್ತವೆ.",
   "The sample Page has nothing to sync.": "ಮಾದರಿ ಪುಟದಲ್ಲಿ ಸಿಂಕ್ ಮಾಡಲು ಏನೂ ಇಲ್ಲ.",
   "unknown error": "ಅಜ್ಞಾತ ದೋಷ",
-  "You need permission to publish on Facebook to sync the Page.": "ಪುಟವನ್ನು ಸಿಂಕ್ ಮಾಡಲು ನಿಮಗೆ Facebook ನಲ್ಲಿ ಪ್ರಕಟಿಸುವ ಅನುಮತಿ ಬೇಕು."
+  "You need permission to publish on Facebook to sync the Page.": "ಪುಟವನ್ನು ಸಿಂಕ್ ಮಾಡಲು ನಿಮಗೆ Facebook ನಲ್ಲಿ ಪ್ರಕಟಿಸುವ ಅನುಮತಿ ಬೇಕು.",
+  "Could not resend the invitation": "ಆಹ್ವಾನವನ್ನು ಮರುಕಳುಹಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ",
+  "Demo only: nothing was sent to {email}.": "ಡೆಮೊ ಮಾತ್ರ: {email} ಗೆ ಏನನ್ನೂ ಕಳುಹಿಸಲಾಗಿಲ್ಲ.",
+  "Invitation e-mailed": "ಆಹ್ವಾನವನ್ನು ಇ-ಮೇಲ್ ಮಾಡಲಾಗಿದೆ",
+  "The link works once and expires in {hours} hours. You can also copy it now; it is shown only once.": "ಲಿಂಕ್ ಒಮ್ಮೆ ಮಾತ್ರ ಕೆಲಸ ಮಾಡುತ್ತದೆ ಮತ್ತು {hours} ಗಂಟೆಗಳಲ್ಲಿ ಅವಧಿ ಮುಗಿಯುತ್ತದೆ. ನೀವು ಈಗಲೇ ನಕಲಿಸಬಹುದು; ಇದನ್ನು ಒಮ್ಮೆ ಮಾತ್ರ ತೋರಿಸಲಾಗುತ್ತದೆ.",
+  "The previous invitation link no longer works.": "ಹಿಂದಿನ ಆಹ್ವಾನ ಲಿಂಕ್ ಇನ್ನು ಕೆಲಸ ಮಾಡುವುದಿಲ್ಲ.",
+  "We e-mailed a one-time link to {email}.": "ನಾವು {email} ಗೆ ಒಮ್ಮೆ ಬಳಸುವ ಲಿಂಕ್ ಅನ್ನು ಇ-ಮೇಲ್ ಮಾಡಿದ್ದೇವೆ."
 }
