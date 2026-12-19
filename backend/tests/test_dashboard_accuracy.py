@@ -68,9 +68,10 @@ def _page(s: Session, pid: str, name: str, *, synced=SYNC, followers: int | None
     s.flush()
 
 
-def _fb_day(s: Session, pid: str, day: date, *, followers=None, new_followers=None, reach=None, impressions=None, engagements=None, at=SYNC):
+def _fb_day(s: Session, pid: str, day: date, *, followers=None, new_followers=None, reach=None, impressions=None, engagements=None, at=SYNC,
+            unfollows=None, page_views=None):
     s.add(FacebookPageDaily(workspace_id=DEV_WORKSPACE, page_id=pid, date=day, followers=followers, new_followers=new_followers, reach=reach,
-                            impressions=impressions, engagements=engagements, captured_at=at))
+                            impressions=impressions, engagements=engagements, captured_at=at, unfollows=unfollows, page_views=page_views))
     s.flush()
 
 
@@ -435,3 +436,51 @@ def test_another_workspaces_rows_are_never_counted(client, live, connection, oth
 def test_live_dashboard_needs_authentication(anon_client):
     for path in ("/dashboard/metrics", "/dashboard/growth", "/dashboard/best-posts"):
         assert anon_client.get(api(path)).status_code == 401
+
+
+# =================================================================================================== Facebook Page screen (Batch 9)
+def test_facebook_page_summary_uses_the_dashboard_period_and_rules(client, live):
+    """GET /facebook/pages/{id}/summary: M-1, M-2, M-3, M-5, M-9, M-13 on the Facebook Page screen."""
+    start = D_TO - timedelta(days=29)
+
+    def seed(s):
+        _page(s, "fbpg_b9", "Synthetic Page Nine", followers=4000)
+        for i in range(30):
+            _fb_day(s, "fbpg_b9", start + timedelta(days=i), followers=3900 + i, new_followers=3, unfollows=1, reach=100,
+                    impressions=50, engagements=10, page_views=2)
+        # Outside the period: the day before it, and today (still being counted). Neither may be included.
+        for day in (start - timedelta(days=1), D_TO + timedelta(days=1)):
+            _fb_day(s, "fbpg_b9", day, followers=9999, new_followers=500, unfollows=0, reach=9999, impressions=9999, engagements=9999,
+                    page_views=9999)
+    _seed(live, seed)
+    r = client.get(api("/facebook/pages/fbpg_b9/summary?days=30"))
+    assert r.status_code == 200, r.text
+    body = r.json()
+    m = body["metrics"]
+    assert body["period"] == {"days": 30, "dateFrom": start.isoformat(), "dateTo": D_TO.isoformat(), "timezone": "Asia/Kolkata"}
+    assert m["followers"]["value"] == 3929 and m["followers"]["status"] == "reported"  # the last day of the period, not today
+    assert (m["newFollowers"]["value"], m["unfollows"]["value"]) == (90, 30)
+    assert m["netFollowers"] == {**m["netFollowers"], "value": 60, "status": "reported"} and body["followersDelta"] == 60
+    assert m["views"]["value"] == 1500 and m["engagements"]["value"] == 300 and m["pageViews"]["value"] == 60
+    assert all(m[k]["status"] == "reported" for k in ("views", "engagements", "pageViews"))
+    assert m["reach"]["reason"] == m["engagementRate"]["reason"] == "not_additive"  # 30 × 100 = 3000 is never shown
+    assert body["reach"] is None and body["engagementRate"] is None and body["impressions"] is None
+    assert [d["date"] for d in body["daily"]] == [(start + timedelta(days=i)).isoformat() for i in range(30)]
+
+
+def test_facebook_page_summary_with_a_missing_day_has_no_follower_delta(client, live):
+    def seed(s):
+        _page(s, "fbpg_b9b", "Synthetic Page Ten")
+        for i in range(30):
+            if i != 4:
+                _fb_day(s, "fbpg_b9b", D_TO - timedelta(days=i), new_followers=3, unfollows=1, engagements=10)
+    _seed(live, seed)
+    body = client.get(api("/facebook/pages/fbpg_b9b/summary?days=30")).json()
+    m = body["metrics"]
+    assert m["newFollowers"]["status"] == "partial" and m["newFollowers"]["value"] == 87
+    assert m["netFollowers"]["status"] == "unavailable" and body["followersDelta"] is None  # never a partial delta (M-5)
+    assert m["followers"] == {**m["followers"], "value": None, "status": "unavailable"}  # never 0
+    assert m["engagements"]["missing"][0]["reason"] == "not_synced"
+    assert [d for d in body["daily"] if d["engagements"] is None] == [{"date": (D_TO - timedelta(days=4)).isoformat(), "followers": None,
+                                                                       "reach": None, "engagements": None}]
+

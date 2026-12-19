@@ -4084,5 +4084,14 @@
   "When a customer writes to a connected Page or Instagram account, the conversation appears here.": "Jab koi customer jude Page ya Instagram account ko likhta hai, toh baatcheet yahan dikhti hai.",
   "Worker last seen": "Worker last seen",
   "Write a reply…": "Jawab likhein…",
-  "Your role can read conversations but not reply.": "Aapka role baatcheet padh sakta hai par jawab nahi de sakta."
+  "Your role can read conversations but not reply.": "Aapka role baatcheet padh sakta hai par jawab nahi de sakta.",
+  "* Some days are not synced yet.": "* Kuch din abhi sync nahi hue hain.",
+  "Engagements, 30 days": "Engagements, 30 din",
+  "Follower change": "Follower change",
+  "Growth, day by day": "Growth, din-ba-din",
+  "Media views": "Media views",
+  "Media views, 30 days": "Media views, 30 din",
+  "New followers minus unfollows over the period. Shown only when every day was reported.": "Period mein naye followers minus unfollows. Tabhi dikhaya jata hai jab har din report hua ho.",
+  "Reach is reported per day; see the daily chart.": "Reach har din ke liye report hoti hai; daily chart dekhein.",
+  "Views of the Page's posts and media. Views are not impressions.": "Page ke posts aur media ke views. Views impressions nahi hain."
 }

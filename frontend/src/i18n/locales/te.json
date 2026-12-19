@@ -4084,5 +4084,14 @@
   "When a customer writes to a connected Page or Instagram account, the conversation appears here.": "కనెక్ట్ చేసిన Page లేదా Instagram ఖాతాకు కస్టమర్ రాసినప్పుడు సంభాషణ ఇక్కడ కనిపిస్తుంది.",
   "Worker last seen": "వర్కర్ చివరిగా కనిపించింది",
   "Write a reply…": "జవాబు రాయండి…",
-  "Your role can read conversations but not reply.": "మీ పాత్ర సంభాషణలు చదవగలదు కానీ జవాబివ్వలేదు."
+  "Your role can read conversations but not reply.": "మీ పాత్ర సంభాషణలు చదవగలదు కానీ జవాబివ్వలేదు.",
+  "* Some days are not synced yet.": "* కొన్ని రోజులు ఇంకా సింక్ కాలేదు.",
+  "Engagements, 30 days": "ఎంగేజ్‌మెంట్లు, 30 రోజులు",
+  "Follower change": "ఫాలోవర్ల మార్పు",
+  "Growth, day by day": "వృద్ధి, రోజువారీగా",
+  "Media views": "మీడియా వ్యూస్",
+  "Media views, 30 days": "మీడియా వ్యూస్, 30 రోజులు",
+  "New followers minus unfollows over the period. Shown only when every day was reported.": "కాలంలో కొత్త ఫాలోవర్లు మైనస్ అన్‌ఫాలోలు. ప్రతి రోజు నివేదించినప్పుడే చూపబడుతుంది.",
+  "Reach is reported per day; see the daily chart.": "రీచ్ రోజువారీగా నివేదించబడుతుంది; రోజువారీ చార్ట్ చూడండి.",
+  "Views of the Page's posts and media. Views are not impressions.": "పేజీ పోస్ట్‌లు మరియు మీడియా వ్యూస్. వ్యూస్ ఇంప్రెషన్లు కావు."
 }

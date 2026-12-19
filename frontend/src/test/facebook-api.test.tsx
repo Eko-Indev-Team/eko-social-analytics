@@ -481,7 +481,7 @@ describe('Facebook screens without a usable Page (api mode)', () => {
     mockFetch((url) => (url.endsWith('/facebook/status') ? { body: status({ pages: [fbPage({ status: 'action_required' })] }) } : undefined));
     renderAt('/dashboard', <FacebookPageCard />);
     expect(await screen.findByText('Waiting for Meta permission')).toBeInTheDocument();
-    expect(screen.queryByText('Reach, 30 days')).not.toBeInTheDocument();
+    expect(screen.queryByText('Engagements, 30 days')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Go to accounts/ })).toHaveAttribute('href', '/accounts');
   });
 

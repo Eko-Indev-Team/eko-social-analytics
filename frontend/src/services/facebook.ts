@@ -22,7 +22,9 @@ import type {
   FacebookPostInput,
   FacebookStatus,
   FacebookSummary,
+  FacebookSyncQueued,
 } from '@/types/facebook';
+import type { DashMetric } from '@/types/dashboard';
 
 /**
  * Facebook Page (organic). Demo mode uses the clearly-labelled sample Page in `data/facebook.ts` (an in-memory store,
@@ -74,19 +76,41 @@ function demoPageOrThrow(id: string) {
   return demoPage;
 }
 
+const demoMetric = (value: number | null, partial = false): DashMetric =>
+  value === null
+    ? { value: null, status: 'unavailable', stale: false, capturedAt: null, reason: 'not_synced', missing: [] }
+    : { value, status: partial ? 'partial' : 'reported', stale: false, capturedAt: null, reason: null, missing: [] };
+const NOT_ADDITIVE: DashMetric = { value: null, status: 'unavailable', stale: false, capturedAt: null, reason: 'not_additive', missing: [] };
+
+/** Sample figures with the same rules as the server: reach is never added up, so there is no period rate. */
 function demoSummary(days: number): FacebookSummary {
   const daily = demoFacebookDaily.slice(-days);
-  const reach = daily.reduce((s, d) => s + (d.reach ?? 0), 0);
   const engagements = daily.reduce((s, d) => s + (d.engagements ?? 0), 0);
-  const first = daily[0]?.followers ?? 0;
-  const last = daily[daily.length - 1]?.followers ?? 0;
+  const first = daily[0]?.followers ?? null;
+  const last = daily[daily.length - 1]?.followers ?? null;
+  const delta = first !== null && last !== null ? last - first : null;
+  const metrics = {
+    followers: demoMetric(last),
+    newFollowers: demoMetric(null),
+    unfollows: demoMetric(null),
+    netFollowers: demoMetric(delta),
+    reach: NOT_ADDITIVE,
+    views: demoMetric(null),
+    engagements: demoMetric(engagements, daily.length < days),
+    engagementRate: NOT_ADDITIVE,
+    pageViews: demoMetric(demoFacebookPageViews),
+  };
+  const dateFrom = daily[0]?.date ?? '';
+  const dateTo = daily[daily.length - 1]?.date ?? '';
   return {
+    period: { days, dateFrom, dateTo, timezone: 'Asia/Kolkata' },
+    metrics,
     followers: last,
-    followersDelta: last - first,
-    reach,
-    impressions: Math.round(reach * 1.32),
+    followersDelta: delta,
+    reach: null,
+    impressions: null,
     engagements,
-    engagementRate: reach ? Math.round((engagements / reach) * 10_000) / 100 : null,
+    engagementRate: null,
     pageViews: demoFacebookPageViews,
     daily,
   };
@@ -150,6 +174,27 @@ export const facebookService = {
         return demoSummary(days);
       },
       `${page(id)}/summary?days=${days}`,
+    ),
+
+  /**
+   * P2-7: queue a background sync of the Page (202; an active job is returned, `deduplicated`). Progress is the Page's
+   * `sync.active` / `sync.last`. Demo mode has nothing to sync.
+   */
+  syncPage: (id: string) =>
+    mutateSource<FacebookSyncQueued>(
+      () => {
+        throw new ApiError('The sample Page has nothing to sync.', 409, 'demo_workspace');
+      },
+      { method: 'post', path: `${page(id)}/sync` },
+    ),
+
+  /** P2-7: refresh one post (fields, insights, comments) now; returns the refreshed post. */
+  syncPost: (postId: string) =>
+    mutateSource<FacebookPost>(
+      () => {
+        throw new ApiError('Sample posts have nothing to refresh.', 409, 'demo_workspace');
+      },
+      { method: 'post', path: `/facebook/posts/${encodeURIComponent(postId)}/sync` },
     ),
 
   posts: async (id: string, status: FacebookPostFilter = 'all', pageNo = 1): Promise<FacebookPaged<FacebookPost>> => {

@@ -198,4 +198,12 @@ describe('AI intelligence (api mode)', () => {
     expect(aiPollDelay(job({ status: 'running' }), now)).toBe(3000);
     expect(aiPollDelay(job({ status: 'retrying', nextRetryAt: '2026-10-11T10:30:00Z' }), now)).toBe(60000);
   });
+
+  it('X-2: the practice "regenerate" never calls the API in api mode (the server queues a job instead)', async () => {
+    const fn = vi.fn();
+    vi.stubGlobal('fetch', fn);
+    const { insightsService } = await import('@/services/insights');
+    await expect(insightsService.regenerate()).rejects.toThrow(/queues a job/);
+    expect(fn).not.toHaveBeenCalled();
+  });
 });

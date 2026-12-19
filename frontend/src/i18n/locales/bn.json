@@ -4084,5 +4084,14 @@
   "When a customer writes to a connected Page or Instagram account, the conversation appears here.": "কোনো গ্রাহক যুক্ত Page বা Instagram অ্যাকাউন্টে লিখলে কথোপকথন এখানে দেখা যায়।",
   "Worker last seen": "ওয়ার্কার শেষ দেখা",
   "Write a reply…": "উত্তর লিখুন…",
-  "Your role can read conversations but not reply.": "আপনার ভূমিকা কথোপকথন পড়তে পারে কিন্তু উত্তর দিতে পারে না।"
+  "Your role can read conversations but not reply.": "আপনার ভূমিকা কথোপকথন পড়তে পারে কিন্তু উত্তর দিতে পারে না।",
+  "* Some days are not synced yet.": "* কিছু দিন এখনও সিঙ্ক হয়নি।",
+  "Engagements, 30 days": "এনগেজমেন্ট, 30 দিন",
+  "Follower change": "ফলোয়ারের পরিবর্তন",
+  "Growth, day by day": "বৃদ্ধি, দিনে দিনে",
+  "Media views": "মিডিয়া ভিউ",
+  "Media views, 30 days": "মিডিয়া ভিউ, 30 দিন",
+  "New followers minus unfollows over the period. Shown only when every day was reported.": "সময়কালে নতুন ফলোয়ার বিয়োগ আনফলো। প্রতিটি দিনের তথ্য থাকলেই দেখানো হয়।",
+  "Reach is reported per day; see the daily chart.": "রিচ প্রতিদিনের জন্য জানানো হয়; দৈনিক চার্ট দেখুন।",
+  "Views of the Page's posts and media. Views are not impressions.": "পেজের পোস্ট ও মিডিয়ার ভিউ। ভিউ ইম্প্রেশন নয়।"
 }

@@ -4084,5 +4084,14 @@
   "When a customer writes to a connected Page or Instagram account, the conversation appears here.": "ಸಂಪರ್ಕಿತ Page ಅಥವಾ Instagram ಖಾತೆಗೆ ಗ್ರಾಹಕರು ಬರೆದಾಗ ಸಂಭಾಷಣೆ ಇಲ್ಲಿ ಕಾಣುತ್ತದೆ.",
   "Worker last seen": "ವರ್ಕರ್ ಕೊನೆಯದಾಗಿ ಕಂಡದ್ದು",
   "Write a reply…": "ಉತ್ತರ ಬರೆಯಿರಿ…",
-  "Your role can read conversations but not reply.": "ನಿಮ್ಮ ಪಾತ್ರ ಸಂಭಾಷಣೆಗಳನ್ನು ಓದಬಹುದು ಆದರೆ ಉತ್ತರಿಸಲು ಸಾಧ್ಯವಿಲ್ಲ."
+  "Your role can read conversations but not reply.": "ನಿಮ್ಮ ಪಾತ್ರ ಸಂಭಾಷಣೆಗಳನ್ನು ಓದಬಹುದು ಆದರೆ ಉತ್ತರಿಸಲು ಸಾಧ್ಯವಿಲ್ಲ.",
+  "* Some days are not synced yet.": "* ಕೆಲವು ದಿನಗಳು ಇನ್ನೂ ಸಿಂಕ್ ಆಗಿಲ್ಲ.",
+  "Engagements, 30 days": "ಎಂಗೇಜ್‌ಮೆಂಟ್‌ಗಳು, 30 ದಿನಗಳು",
+  "Follower change": "ಫಾಲೋವರ್ ಬದಲಾವಣೆ",
+  "Growth, day by day": "ಬೆಳವಣಿಗೆ, ದಿನದಿಂದ ದಿನಕ್ಕೆ",
+  "Media views": "ಮೀಡಿಯಾ ವೀಕ್ಷಣೆಗಳು",
+  "Media views, 30 days": "ಮೀಡಿಯಾ ವೀಕ್ಷಣೆಗಳು, 30 ದಿನಗಳು",
+  "New followers minus unfollows over the period. Shown only when every day was reported.": "ಅವಧಿಯಲ್ಲಿ ಹೊಸ ಫಾಲೋವರ್‌ಗಳು ಕಳೆದು ಅನ್‌ಫಾಲೋಗಳು. ಪ್ರತಿ ದಿನ ವರದಿಯಾದಾಗ ಮಾತ್ರ ತೋರಿಸಲಾಗುತ್ತದೆ.",
+  "Reach is reported per day; see the daily chart.": "ರೀಚ್ ಅನ್ನು ಪ್ರತಿದಿನ ವರದಿ ಮಾಡಲಾಗುತ್ತದೆ; ದೈನಂದಿನ ಚಾರ್ಟ್ ನೋಡಿ.",
+  "Views of the Page's posts and media. Views are not impressions.": "ಪುಟದ ಪೋಸ್ಟ್‌ಗಳು ಮತ್ತು ಮೀಡಿಯಾದ ವೀಕ್ಷಣೆಗಳು. ವೀಕ್ಷಣೆಗಳು ಇಂಪ್ರೆಶನ್‌ಗಳಲ್ಲ."
 }

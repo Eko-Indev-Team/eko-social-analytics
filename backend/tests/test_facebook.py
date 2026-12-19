@@ -548,10 +548,23 @@ def test_sync_stores_posts_comments_and_daily_insights(synced, connection):
     assert "fb-user-id-not-stored" not in str(comments)
 
     summary = owner.get(api(f"/facebook/pages/{page_id}/summary?days=30")).json()
-    assert summary["followers"] == 5100 and summary["followersDelta"] == (20 + 60 + 55) - (5 + 10 + 5)
-    assert summary["reach"] == 1200 and summary["impressions"] == 3000 and summary["engagements"] == 120 and summary["pageViews"] == 24
-    assert summary["engagementRate"] == 10.0
-    assert len(summary["daily"]) >= 3 and {"date", "followers", "reach", "engagements"} <= set(summary["daily"][0])
+    m = summary["metrics"]
+    # 3 synced days of a 30-day period: sums are partial (never zero-filled), the net change needs every day (M-5).
+    assert summary["followers"] == 5100 and m["followers"]["status"] == "reported"
+    assert m["newFollowers"] == {**m["newFollowers"], "value": 135, "status": "partial"} and m["unfollows"]["value"] == 20
+    assert summary["followersDelta"] is None and m["netFollowers"]["status"] == "unavailable"
+    assert m["views"]["value"] == 3000 and m["views"]["status"] == "partial"  # page_media_view: views, not impressions (M-1)
+    assert m["engagements"]["value"] == 120 and m["pageViews"]["value"] == 24
+    # Daily unique reach is never added up, so no period rate is derived from it (M-2, M-3).
+    assert m["reach"] == {**m["reach"], "value": None, "status": "unavailable", "reason": "not_additive"}
+    assert m["engagementRate"]["reason"] == "not_additive"
+    assert summary["reach"] is None and summary["impressions"] is None and summary["engagementRate"] is None
+    # One explicit period ending yesterday in the workspace timezone; one daily point per day (M-9, M-13).
+    period = summary["period"]
+    assert period["days"] == 30 and period["timezone"] and len(summary["daily"]) == 30
+    assert summary["daily"][0]["date"] == period["dateFrom"] and summary["daily"][-1]["date"] == period["dateTo"]
+    reported = [d for d in summary["daily"] if d["reach"] is not None]
+    assert sorted(d["reach"] for d in reported) == [300, 400, 500]  # the rest are null, not 0
 
 
 def test_sync_is_idempotent(synced, connection, graph):
