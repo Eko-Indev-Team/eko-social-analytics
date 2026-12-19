@@ -265,7 +265,7 @@ function EvalHistory() {
                           <td className="py-2 px-3 text-text-secondary">{formatDateTime(r.startedAt)}</td>
                           <td className="py-2 px-3 font-mono-code text-text-tertiary">{r.agentKey ?? t('All agents')}</td>
                           <td className="py-2 px-3">
-                            <Badge tone={r.status === 'succeeded' && !r.failed ? 'active' : r.status === 'running' ? 'info' : 'error'}>{t(r.status === 'succeeded' ? 'Succeeded' : r.status === 'running' ? 'Running' : 'Failed')}</Badge>
+                            <Badge tone={r.status === 'succeeded' && !r.failed ? 'active' : r.status === 'running' ? 'scheduled' : 'error'}>{t(r.status === 'succeeded' ? 'Succeeded' : r.status === 'running' ? 'Running' : 'Failed')}</Badge>
                           </td>
                           <td className="py-2 px-3 text-right tnum">{r.passed}</td>
                           <td className="py-2 px-3 text-right tnum">{r.failed}</td>

@@ -4122,5 +4122,14 @@
   "Select the text and copy it yourself.": "టెక్స్ట్‌ను ఎంచుకుని మీరే కాపీ చేయండి.",
   "Send removal again": "తొలగింపు అభ్యర్థనను మళ్లీ పంపండి",
   "Started": "ప్రారంభమైంది",
-  "Yes, ask Meta again": "అవును, Meta ని మళ్లీ అడగండి"
+  "Yes, ask Meta again": "అవును, Meta ని మళ్లీ అడగండి",
+  "Another NADIA workspace also receives this Instagram account’s events. Meta keeps one subscription per app and account, so NADIA leaves it in place for them.": "మరొక NADIA వర్క్‌స్పేస్ కూడా ఈ Instagram ఖాతా ఈవెంట్‌లను పొందుతుంది. Meta ప్రతి యాప్, ఖాతాకు ఒకే సబ్‌స్క్రిప్షన్ ఉంచుతుంది, కాబట్టి NADIA వారి కోసం దానిని అలాగే ఉంచుతుంది.",
+  "Meta confirmed the subscription": "Meta సబ్‌స్క్రిప్షన్‌ను నిర్ధారించింది",
+  "Meta refused the last subscription attempt.": "Meta చివరి సబ్‌స్క్రిప్షన్ ప్రయత్నాన్ని తిరస్కరించింది.",
+  "Meta sends comments and mentions to NADIA as they happen, instead of waiting for the next sync.": "తదుపరి సింక్ కోసం వేచి ఉండకుండా, కామెంట్‌లు, మెన్షన్‌లు జరిగిన వెంటనే Meta వాటిని NADIA కు పంపుతుంది.",
+  "Meta stopped delivering events for this account": "Meta ఈ ఖాతా ఈవెంట్‌లను పంపడం ఆపింది",
+  "Not subscribed: Meta does not deliver this account’s events.": "సబ్‌స్క్రైబ్ కాలేదు: Meta ఈ ఖాతా ఈవెంట్‌లను పంపదు.",
+  "Subscribe again": "మళ్లీ సబ్‌స్క్రైబ్ చేయండి",
+  "The account was connected again: subscribe again so Meta keeps delivering its events.": "ఖాతా మళ్లీ కనెక్ట్ అయింది: Meta దాని ఈవెంట్‌లను పంపుతూ ఉండేందుకు మళ్లీ సబ్‌స్క్రైబ్ చేయండి.",
+  "Webhook subscription": "వెబ్‌హుక్ సబ్‌స్క్రిప్షన్"
 }

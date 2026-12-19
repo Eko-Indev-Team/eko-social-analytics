@@ -4122,5 +4122,14 @@
   "Select the text and copy it yourself.": "உரையைத் தேர்ந்தெடுத்து நீங்களே நகலெடுக்கவும்.",
   "Send removal again": "நீக்கக் கோரிக்கையை மீண்டும் அனுப்பு",
   "Started": "தொடங்கியது",
-  "Yes, ask Meta again": "ஆம், Meta-விடம் மீண்டும் கேள்"
+  "Yes, ask Meta again": "ஆம், Meta-விடம் மீண்டும் கேள்",
+  "Another NADIA workspace also receives this Instagram account’s events. Meta keeps one subscription per app and account, so NADIA leaves it in place for them.": "மற்றொரு NADIA பணியிடமும் இந்த Instagram கணக்கின் நிகழ்வுகளைப் பெறுகிறது. Meta ஒவ்வொரு ஆப் மற்றும் கணக்கிற்கும் ஒரே சந்தாவை வைத்திருக்கிறது, எனவே NADIA அவர்களுக்காக அதை அப்படியே விடுகிறது.",
+  "Meta confirmed the subscription": "Meta சந்தாவை உறுதிப்படுத்தியது",
+  "Meta refused the last subscription attempt.": "Meta கடைசி சந்தா முயற்சியை மறுத்தது.",
+  "Meta sends comments and mentions to NADIA as they happen, instead of waiting for the next sync.": "அடுத்த ஒத்திசைவுக்குக் காத்திருக்காமல், கருத்துகளும் குறிப்புகளும் நடக்கும்போதே Meta அவற்றை NADIA-க்கு அனுப்புகிறது.",
+  "Meta stopped delivering events for this account": "Meta இந்தக் கணக்கின் நிகழ்வுகளை அனுப்புவதை நிறுத்தியது",
+  "Not subscribed: Meta does not deliver this account’s events.": "சந்தா இல்லை: Meta இந்தக் கணக்கின் நிகழ்வுகளை அனுப்பாது.",
+  "Subscribe again": "மீண்டும் சந்தா செய்",
+  "The account was connected again: subscribe again so Meta keeps delivering its events.": "கணக்கு மீண்டும் இணைக்கப்பட்டது: Meta அதன் நிகழ்வுகளைத் தொடர்ந்து அனுப்ப மீண்டும் சந்தா செய்யவும்.",
+  "Webhook subscription": "வெப்ஹூக் சந்தா"
 }

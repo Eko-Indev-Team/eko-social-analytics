@@ -4122,5 +4122,14 @@
   "Select the text and copy it yourself.": "ટેક્સ્ટ પસંદ કરીને જાતે કૉપિ કરો.",
   "Send removal again": "દૂર કરવાની વિનંતી ફરી મોકલો",
   "Started": "શરૂ થયું",
-  "Yes, ask Meta again": "હા, Meta ને ફરી કહો"
+  "Yes, ask Meta again": "હા, Meta ને ફરી કહો",
+  "Another NADIA workspace also receives this Instagram account’s events. Meta keeps one subscription per app and account, so NADIA leaves it in place for them.": "બીજું NADIA વર્કસ્પેસ પણ આ Instagram એકાઉન્ટના ઇવેન્ટ મેળવે છે. Meta દરેક એપ અને એકાઉન્ટ માટે એક જ સબ્સ્ક્રિપ્શન રાખે છે, તેથી NADIA તેને તેમના માટે રહેવા દે છે.",
+  "Meta confirmed the subscription": "Meta એ સબ્સ્ક્રિપ્શનની પુષ્ટિ કરી",
+  "Meta refused the last subscription attempt.": "Meta એ છેલ્લો સબ્સ્ક્રિપ્શન પ્રયાસ નકાર્યો.",
+  "Meta sends comments and mentions to NADIA as they happen, instead of waiting for the next sync.": "Meta કોમેન્ટ અને મેન્શન થતાં જ NADIA ને મોકલે છે, આગામી સિંકની રાહ જોયા વિના.",
+  "Meta stopped delivering events for this account": "Meta એ આ એકાઉન્ટના ઇવેન્ટ મોકલવાનું બંધ કર્યું",
+  "Not subscribed: Meta does not deliver this account’s events.": "સબ્સ્ક્રાઇબ નથી: Meta આ એકાઉન્ટના ઇવેન્ટ મોકલતું નથી.",
+  "Subscribe again": "ફરી સબ્સ્ક્રાઇબ કરો",
+  "The account was connected again: subscribe again so Meta keeps delivering its events.": "એકાઉન્ટ ફરી જોડાયું: ફરી સબ્સ્ક્રાઇબ કરો જેથી Meta તેના ઇવેન્ટ મોકલતું રહે.",
+  "Webhook subscription": "વેબહૂક સબ્સ્ક્રિપ્શન"
 }

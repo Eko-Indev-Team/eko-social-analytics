@@ -37,6 +37,17 @@ export interface InstagramConnection {
   commentsAvailable: boolean;
   /** Last scheduled check of the stored token (P1-20). */
   credentialHealth?: CredentialHealth | null;
+  /** "unified" / "instagram_login"; null for connections made before the flow was recorded. */
+  authMode?: 'unified' | 'instagram_login' | null;
+  /** subscribed / resubscribe_required / unsubscribed / failed; null = never subscribed from NADIA (P1-23). */
+  webhookStatus?: 'subscribed' | 'resubscribe_required' | 'unsubscribed' | 'failed' | null;
+  webhookFields?: string[];
+}
+
+/** Meta's answer to a webhook subscribe / unsubscribe, as the server recorded it. */
+export interface InstagramWebhookChange {
+  subscribedFields: string[];
+  webhookStatus: 'subscribed' | 'unsubscribed';
 }
 
 export interface MetricValue {

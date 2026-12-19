@@ -4122,5 +4122,14 @@
   "Select the text and copy it yourself.": "Text select karke khud copy karein.",
   "Send removal again": "Removal request dobara bhejein",
   "Started": "Shuru hua",
-  "Yes, ask Meta again": "Haan, Meta se dobara kahein"
+  "Yes, ask Meta again": "Haan, Meta se dobara kahein",
+  "Another NADIA workspace also receives this Instagram account’s events. Meta keeps one subscription per app and account, so NADIA leaves it in place for them.": "Ek aur NADIA workspace bhi is Instagram account ke events paata hai. Meta har app aur account ke liye ek hi subscription rakhta hai, isliye NADIA use unke liye rehne deta hai.",
+  "Meta confirmed the subscription": "Meta ne subscription confirm kiya",
+  "Meta refused the last subscription attempt.": "Meta ne pichhla subscription attempt reject kiya.",
+  "Meta sends comments and mentions to NADIA as they happen, instead of waiting for the next sync.": "Meta comments aur mentions hote hi NADIA ko bhejta hai, agle sync ka intezaar kiye bina.",
+  "Meta stopped delivering events for this account": "Meta ne is account ke events bhejna band kiya",
+  "Not subscribed: Meta does not deliver this account’s events.": "Subscribed nahi: Meta is account ke events nahi bhejta.",
+  "Subscribe again": "Dobara subscribe karein",
+  "The account was connected again: subscribe again so Meta keeps delivering its events.": "Account dobara connect hua: dobara subscribe karein taaki Meta iske events bhejta rahe.",
+  "Webhook subscription": "Webhook subscription"
 }

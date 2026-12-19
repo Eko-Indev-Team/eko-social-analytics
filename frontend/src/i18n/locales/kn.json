@@ -4122,5 +4122,14 @@
   "Select the text and copy it yourself.": "ಪಠ್ಯವನ್ನು ಆಯ್ಕೆ ಮಾಡಿ ನೀವೇ ನಕಲಿಸಿ.",
   "Send removal again": "ತೆಗೆದುಹಾಕುವ ವಿನಂತಿಯನ್ನು ಮತ್ತೆ ಕಳುಹಿಸಿ",
   "Started": "ಪ್ರಾರಂಭವಾಯಿತು",
-  "Yes, ask Meta again": "ಹೌದು, Meta ಗೆ ಮತ್ತೆ ಕೇಳಿ"
+  "Yes, ask Meta again": "ಹೌದು, Meta ಗೆ ಮತ್ತೆ ಕೇಳಿ",
+  "Another NADIA workspace also receives this Instagram account’s events. Meta keeps one subscription per app and account, so NADIA leaves it in place for them.": "ಇನ್ನೊಂದು NADIA ವರ್ಕ್‌ಸ್ಪೇಸ್ ಕೂಡ ಈ Instagram ಖಾತೆಯ ಈವೆಂಟ್‌ಗಳನ್ನು ಪಡೆಯುತ್ತದೆ. Meta ಪ್ರತಿ ಆ್ಯಪ್ ಮತ್ತು ಖಾತೆಗೆ ಒಂದೇ ಚಂದಾದಾರಿಕೆಯನ್ನು ಇಡುತ್ತದೆ, ಆದ್ದರಿಂದ NADIA ಅದನ್ನು ಅವರಿಗಾಗಿ ಹಾಗೆಯೇ ಬಿಡುತ್ತದೆ.",
+  "Meta confirmed the subscription": "Meta ಚಂದಾದಾರಿಕೆಯನ್ನು ದೃಢಪಡಿಸಿದೆ",
+  "Meta refused the last subscription attempt.": "Meta ಕೊನೆಯ ಚಂದಾದಾರಿಕೆ ಪ್ರಯತ್ನವನ್ನು ನಿರಾಕರಿಸಿದೆ.",
+  "Meta sends comments and mentions to NADIA as they happen, instead of waiting for the next sync.": "ಮುಂದಿನ ಸಿಂಕ್‌ಗೆ ಕಾಯದೆ, ಕಾಮೆಂಟ್‌ಗಳು ಮತ್ತು ಮೆನ್ಷನ್‌ಗಳು ಆದ ತಕ್ಷಣ Meta ಅವುಗಳನ್ನು NADIA ಗೆ ಕಳುಹಿಸುತ್ತದೆ.",
+  "Meta stopped delivering events for this account": "Meta ಈ ಖಾತೆಯ ಈವೆಂಟ್‌ಗಳನ್ನು ಕಳುಹಿಸುವುದನ್ನು ನಿಲ್ಲಿಸಿದೆ",
+  "Not subscribed: Meta does not deliver this account’s events.": "ಚಂದಾದಾರರಾಗಿಲ್ಲ: Meta ಈ ಖಾತೆಯ ಈವೆಂಟ್‌ಗಳನ್ನು ಕಳುಹಿಸುವುದಿಲ್ಲ.",
+  "Subscribe again": "ಮತ್ತೆ ಚಂದಾದಾರರಾಗಿ",
+  "The account was connected again: subscribe again so Meta keeps delivering its events.": "ಖಾತೆಯನ್ನು ಮತ್ತೆ ಸಂಪರ್ಕಿಸಲಾಗಿದೆ: Meta ಅದರ ಈವೆಂಟ್‌ಗಳನ್ನು ಕಳುಹಿಸುತ್ತಿರಲು ಮತ್ತೆ ಚಂದಾದಾರರಾಗಿ.",
+  "Webhook subscription": "ವೆಬ್‌ಹುಕ್ ಚಂದಾದಾರಿಕೆ"
 }

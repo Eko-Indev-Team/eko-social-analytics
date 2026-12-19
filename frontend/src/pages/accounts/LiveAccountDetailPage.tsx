@@ -9,6 +9,7 @@ import { Avatar, ImageWithFallback, Notice } from '@/components/ui/Misc';
 import { EmptyState, ErrorState, PageSkeleton, QueryState, Skeleton } from '@/components/ui/States';
 import { LiveSourceBadge, LiveStateBadge } from '@/features/instagram/LiveConnectionsSection';
 import { connectionUiState, daysUntil, formatDateTime, metricLabels } from '@/features/instagram/liveMeta';
+import { InstagramWebhookPanel } from '@/features/instagram/InstagramWebhookPanel';
 import { HistoryChart, HistoryEmpty, JobBadge, JobProgress, SyncNowButton } from '@/features/instagram/SyncWidgets';
 import { useInstagramActions } from '@/features/instagram/useInstagramActions';
 import { useSyncState } from '@/features/instagram/useSyncState';
@@ -415,6 +416,9 @@ export default function LiveAccountDetailPage() {
                   )
                 }
               </QueryState>
+            </Card>
+            <Card title={t('Webhook subscription')} tip={t('Meta sends comments and mentions to NADIA as they happen, instead of waiting for the next sync.')}>
+              <InstagramWebhookPanel account={c} />
             </Card>
             <MediaHistoryDrawer accountId={c.id} media={historyMedia} onClose={() => setHistoryMedia(null)} />
             {actions.overlays}
