@@ -17,6 +17,7 @@ const LiveContentLibrary = lazy(() => import('@/features/synced/LiveContentLibra
 const LiveContentDetail = lazy(() => import('@/features/synced/LiveContentDetail').then((m) => ({ default: m.LiveContentDetail })));
 const AudiencePage = lazy(() => import('@/pages/AudiencePage'));
 const CommentsPage = lazy(() => import('@/pages/CommentsPage'));
+const MessagesPage = lazy(() => import('@/pages/MessagesPage'));
 const LeadsPage = lazy(() => import('@/pages/LeadsPage'));
 const AiInsightsPage = lazy(() => import('@/pages/ai-insights/AiInsightsPage'));
 const AiInsightDetailPage = lazy(() => import('@/pages/ai-insights/AiInsightDetailPage'));
@@ -92,6 +93,7 @@ export const routes: RouteObject[] = [
       { path: 'content/:contentId', element: <LiveOrSample live={<LiveContentDetail />}><ReelAnalyticsPage /></LiveOrSample> },
       { path: 'audience', element: <SeededPage view="Audience"><AudiencePage /></SeededPage> },
       { path: 'comments', element: <CommentsPage /> },
+      { path: 'messages', element: <MessagesPage /> },
       { path: 'leads', element: <LeadsPage /> },
       { path: 'ads', element: <AdsDashboardPage /> },
       { path: 'ads/leads', element: <AdLeadsRedirect /> },

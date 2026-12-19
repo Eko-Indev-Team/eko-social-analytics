@@ -183,7 +183,27 @@ def _dm_checks(ctx: AgentContext, payload: dict[str, Any]) -> tuple[InstagramCon
         raise ToolError("not_configured: NADIA has no Instagram-scoped recipient id for this lead, so a DM cannot be addressed.")
     if in_quiet_hours(ctx.limits, ctx.now):
         raise ToolError("Quiet hours: no messages are sent now. Approve again after the quiet window.")
+    _dm_messaging_gate(ctx, connection, recipient)
     return connection, recipient, _text(payload, "body", limit=1000)
+
+
+def _dm_messaging_gate(ctx: AgentContext, connection: InstagramConnection, recipient: str) -> None:
+    """Batch 8 (P1-1): an approved agent DM obeys the same server rules as a reply typed in the inbox — MESSAGING_ENABLED
+    must be on and the customer must have written within Meta's 24-hour window (a business cannot start a conversation)."""
+    from app.models import Conversation
+    from app.services.messaging.window import reply_window
+
+    if not ctx.settings.messaging_enabled:
+        raise ToolError("messaging_disabled: MESSAGING_ENABLED is off on this server, so no Instagram DM is sent.")
+    conversation = ctx.db.scalar(select(Conversation).where(
+        Conversation.platform == "instagram", Conversation.account_external_id == connection.ig_user_id,
+        Conversation.participant_id == recipient))
+    if conversation is None:
+        raise ToolError("no_customer_message: this person has not written to the account in the inbox, so a DM cannot start "
+                        "the conversation.")
+    window = reply_window(conversation, ctx.settings, ctx.now)
+    if not window.open:
+        raise ToolError(f"{window.reason}: Meta's reply window for this conversation has closed.")
 
 
 def dm_dry_run(ctx: AgentContext, payload: dict[str, Any]) -> dict[str, Any]:

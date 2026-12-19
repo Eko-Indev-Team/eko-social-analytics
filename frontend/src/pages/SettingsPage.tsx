@@ -15,6 +15,7 @@ import { NotificationsTab } from '@/features/settings/NotificationsTab';
 import { PrivacyTab } from '@/features/settings/PrivacyTab';
 import { SecurityTab } from '@/features/settings/SecurityTab';
 import { TeamTab } from '@/features/settings/TeamTab';
+import { WebhooksTab } from '@/features/settings/WebhooksTab';
 import { sectionLabels, useSettingsDraft } from '@/features/settings/useSettingsDraft';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useQuery } from '@/hooks/useQuery';
@@ -26,7 +27,7 @@ import { settingsService } from '@/services/settings';
 import { workspaceService } from '@/services/workspace';
 import type { SettingsSection, SettingsTab } from '@/types/settings';
 
-const TAB_IDS: SettingsTab[] = ['general', 'workspace', 'instagram', 'data-sync', 'ai', 'notifications', 'security', 'privacy'];
+const TAB_IDS: SettingsTab[] = ['general', 'workspace', 'instagram', 'data-sync', 'ai', 'notifications', 'security', 'privacy', 'webhooks'];
 const sectionForTab: Partial<Record<SettingsTab, SettingsSection>> = { general: 'general', 'data-sync': 'sync', ai: 'ai', notifications: 'notifications' };
 
 function DirtyDot() {
@@ -83,7 +84,8 @@ export default function SettingsPage() {
     const s = sectionForTab[id];
     return !!s && form.dirtySections.includes(s);
   };
-  const canManageSettings = useAuth().can('settings:manage');
+  const { can } = useAuth();
+  const canManageSettings = can('settings:manage');
   const canSave = canManageSettings && form.isDirty && !form.hasErrors && !form.isSaving;
   const accounts = accountsQ.data ?? [];
   const primary = accounts.find((a) => a.isPrimary) ?? accounts[0];
@@ -108,6 +110,7 @@ export default function SettingsPage() {
     { value: 'security' as const, icon: 'lock', label: t('Security') },
     // P0-5 / P0-6: Owners and Admins only (the server enforces it; the tab is hidden from others).
     ...(canManageSettings ? [{ value: 'privacy' as const, icon: 'shield', label: t('Privacy') }] : []),
+    ...(can('webhooks:read') ? [{ value: 'webhooks' as const, icon: 'webhook', label: t('Webhooks') }] : []),
   ];
 
   return (
@@ -170,6 +173,7 @@ export default function SettingsPage() {
                 {tab === 'notifications' && <NotificationsTab s={form.draft} update={form.update} errors={form.errors} />}
                 {tab === 'security' && <SecurityTab session={sessionQ.data} retentionDays={form.draft.sync.retentionDays} />}
                 {tab === 'privacy' && canManageSettings && <PrivacyTab />}
+                {tab === 'webhooks' && can('webhooks:read') && <WebhooksTab />}
                 {form.baseline && (
                   <p className="mt-4 text-[0.6875rem] text-text-tertiary">
                     {t('Last saved {date} by {name}.', { date: form.baseline.updatedAt, name: form.baseline.updatedBy })}

@@ -2,15 +2,17 @@ import { NavLink } from 'react-router-dom';
 import { useWorkspaceMode } from '@/features/live/workspaceMode';
 import { asset } from '@/lib/asset';
 import { useAppUi } from '@/app/AppUiContext';
+import { useAuth } from '@/app/AuthContext';
 import { useQuery } from '@/hooks/useQuery';
 import { cn } from '@/lib/format';
 import { commentsService } from '@/services/comments';
 import { leadService } from '@/services/leads';
+import { messagingService } from '@/services/messaging';
 import { Icon } from '@/components/ui/Icon';
 import { useT } from '@/i18n/I18nContext';
 import { footerNav, mainNav, type NavItem } from './navigation';
 
-type NavCounts = { comments?: number; leads?: number };
+type NavCounts = { comments?: number; leads?: number; messages?: number };
 
 function NavBadge({ item, counts }: { item: NavItem; counts: NavCounts }) {
   if (!item.badge) return null;
@@ -62,7 +64,16 @@ export function Sidebar() {
   const sampleViews = useWorkspaceMode() !== 'live';
   const commentSummary = useQuery('comments:summary', commentsService.summary, { enabled: sampleViews });
   const leadSummary = useQuery('leads:summary', leadService.summary, { enabled: sampleViews });
-  const counts: NavCounts = { comments: commentSummary.data?.needsResponse, leads: leadSummary.data?.qualifiedLeads };
+  const { can } = useAuth();
+  const canReadMessages = can('messages:read');
+  // Unread customer messages: the server's count for this workspace (no badge when there are none).
+  const unread = useQuery('messaging:unread', messagingService.unreadTotal, { enabled: canReadMessages });
+  const counts: NavCounts = {
+    comments: commentSummary.data?.needsResponse,
+    leads: leadSummary.data?.qualifiedLeads,
+    messages: unread.data ? unread.data : undefined,
+  };
+  const visible = (item: NavItem) => !item.permission || can(item.permission);
   const close = () => setMobileNavOpen(false);
 
   const content = (
@@ -92,7 +103,7 @@ export function Sidebar() {
           <span>{t('New campaign')}</span>
         </button>
         <nav className="flex flex-col gap-2 mt-1 overflow-y-auto custom-scrollbar min-h-0" aria-label={t('Main menu')}>
-          {mainNav.flatMap((section) => section.items).map((item) => (
+          {mainNav.flatMap((section) => section.items).filter(visible).map((item) => (
             <SideLink key={item.to} item={item} counts={counts} onNavigate={close} />
           ))}
         </nav>

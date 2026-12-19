@@ -294,11 +294,14 @@ def _selected_page(request: Request, db, ctx):
 def subscribe_business_page(request: Request, db: DB, ctx: Ctx, _perm=require("accounts:manage")):
     ensure_provider_writes_allowed(db, ctx.workspace_id, "facebook.subscribe_page")
     row, page = _selected_page(request, db, ctx)
-    fields = ["feed", "leadgen"] if "leads_retrieval" in page.granted_scopes else ["feed"]
+    leads = "leads_retrieval" in page.granted_scopes
+    # P1-1: the messages field only when messaging is enabled on this server and the Page granted pages_messaging.
+    messages = request.app.state.settings.messaging_enabled and "pages_messaging" in page.granted_scopes
+    fields = ["feed", *(["leadgen"] if leads else []), *(["messages"] if messages else [])]
     try:
         with _Provider(request) as provider, provider_writes(db, ctx.workspace_id, "facebook.subscribe_page"):
-            provider.client.subscribe_page(conn.page_token(provider.cipher, page), row.page_id,
-                                           include_leads="leads_retrieval" in page.granted_scopes)
+            provider.client.subscribe_page(conn.page_token(provider.cipher, page), row.page_id, include_leads=leads,
+                                           include_messages=messages)
     except FacebookError as exc:
         page.webhook_status, page.webhook_checked_at = "failed", utcnow()
         db.commit()

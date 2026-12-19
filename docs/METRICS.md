@@ -851,6 +851,16 @@ Route: `GET /api/v1/ads/data/{level}/{id}` (`days`, `hierarchy.daily_series`). O
 | `ThresholdsOut.minImpressionsForCtrAward` | A threshold constant `MIN_IMPRESSIONS_FOR_CTR_AWARD` = 5000 (`app/services/ads/reports/performance.py:30`). |
 | `ThresholdsOut.minResultsForCostAward` | A threshold constant `MIN_RESULTS_FOR_COST_AWARD` = 10 (`app/services/ads/reports/performance.py:28`). |
 
+### Not metrics (messaging and webhooks)
+
+| Field | Why it is not a metric |
+|---|---|
+| `ConversationPageOut.total` | A pagination count: conversations matching the filters (`app/api/routes/messaging.py:97`). |
+| `ConversationPageOut.unreadTotal` | An inbox badge count: the sum of `conversations.unread_count` in the workspace (`app/api/routes/messaging.py:98`). |
+| `WebhookEventOut.attempts` | An operational counter: processing attempts for one webhook event (`meta_webhook_events.attempts`, `app/models/webhooks.py:52`). |
+| `WebhookEventPageOut.retentionDays` | A configuration value: `META_WEBHOOK_RETENTION_DAYS` (`app/api/routes/webhooks.py:170`). |
+| `WebhookEventPageOut.total` | A pagination count: webhook events matching the filters (`app/api/routes/webhooks.py:161`). |
+
 ## 5. Known accuracy issues in existing metrics (found in Unit 10, not yet fixed)
 
 Found by reading the code while writing this document (Unit 10 adds no metric with these problems and changes none of

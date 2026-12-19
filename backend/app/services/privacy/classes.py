@@ -104,6 +104,24 @@ _FB_COMMENTS = Target(
     kept=("id", "page_id", "post_id", "fb_comment_id", "parent_id", "from_page", "created_time", "like_count",
           "is_hidden", "replied_by_page", "our_reply_id", "workspace_id", "created_at", "updated_at"),
 )
+# P1-1 messaging: the customer's text and identity; a conversation's delete cascades to its messages and attachment types.
+_MESSAGES = Target(
+    table="messages", age_columns=("sent_at",),
+    pii=("text",),
+    kept=("id", "conversation_id", "platform", "provider_message_id", "direction", "origin", "status", "sent_at", "idempotency_key",
+          "sent_by_member_id", "message_tag", "failure_code", "failure_message", "has_attachments", "workspace_id", "created_at",
+          "updated_at"),
+)
+_CONVERSATIONS = Target(
+    table="conversations", age_columns=("last_message_at", "created_at"),
+    pii=("participant_id", "participant_name"),
+    kept=("id", "platform", "account_ref", "account_external_id", "last_inbound_at", "last_message_at", "unread_count",
+          "workspace_id", "created_at", "updated_at"),
+)
+_MESSAGE_ATTACHMENTS = Target(
+    table="message_attachments", age_columns=("created_at",),
+    pii=(), kept=("id", "message_id", "attachment_type", "created_at", "workspace_id"),
+)
 
 CLASSES: tuple[DataClass, ...] = (
     # ---- mandatory (R1.2-7 §7)
@@ -135,6 +153,11 @@ CLASSES: tuple[DataClass, ...] = (
               actions=("retain", "delete", "anonymise"), purgeable=True, targets=(_LEAD_ADS, _LEAD_SIGNUPS, _LEAD_WORKSPACE),
               note="Submitted by prospects, not by the person who connected Meta: a deletion request does not cover them. "
                    "Anonymise keeps qualification and attribution fields. Deleting a lead deletes its AI summary."),
+    DataClass("messages", CONFIGURABLE, "Customer messages (Messenger, Instagram Direct)",
+              ("conversations", "messages", "message_attachments"),
+              actions=("retain", "delete"), purgeable=True, targets=(_MESSAGES, _MESSAGE_ATTACHMENTS, _CONVERSATIONS),
+              note="Written by customers, not by the person who connected Meta: a deletion request does not cover them. "
+                   "Stored only when MESSAGING_ENABLED is on. Deleting a conversation deletes its messages."),
     # ---- protected
     DataClass("advertising_journal", PROTECTED, "Advertising operations and drafts",
               ("ads_operations", "ads_studio_drafts", "ads_sync_runs", "ads_spending_policies"),
