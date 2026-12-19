@@ -4134,5 +4134,11 @@
   "Webhook subscription": "Webhook subscription",
   "AI scripts are not available yet.": "AI scripts abhi available nahi hain.",
   "Open in Comments": "Comments mein kholein",
-  "Suggestion rules are not available yet.": "Suggestion rules abhi available nahi hain."
+  "Suggestion rules are not available yet.": "Suggestion rules abhi available nahi hain.",
+  "Saved, but not applied yet.": "Saved hai, par abhi apply nahi hota.",
+  "Counted from the last sync, never more often than the server allows. Sync now always works.": "Last sync se gina jaata hai, server ki limit se zyada baar kabhi nahi. Sync now hamesha kaam karta hai.",
+  "These alert rules are saved, but not applied yet. Who gets which notification is set in": "Ye alert rules saved hain, par abhi apply nahi hote. Kise kaunsi notification mile, yeh yahan set hota hai:",
+  "Notifications → Preferences": "Notifications → Preferences",
+  "The daily summary is not sent yet, so there is nothing to test.": "Daily summary abhi bheja nahi jaata, isliye test karne ko kuch nahi hai.",
+  "There is no Slack connection yet.": "Abhi koi Slack connection nahi hai."
 }

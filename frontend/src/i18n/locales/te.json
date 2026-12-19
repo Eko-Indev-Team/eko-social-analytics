@@ -4134,5 +4134,11 @@
   "Webhook subscription": "వెబ్‌హుక్ సబ్‌స్క్రిప్షన్",
   "AI scripts are not available yet.": "AI స్క్రిప్ట్‌లు ఇంకా అందుబాటులో లేవు.",
   "Open in Comments": "కామెంట్స్‌లో తెరవండి",
-  "Suggestion rules are not available yet.": "సూచన నియమాలు ఇంకా అందుబాటులో లేవు."
+  "Suggestion rules are not available yet.": "సూచన నియమాలు ఇంకా అందుబాటులో లేవు.",
+  "Saved, but not applied yet.": "సేవ్ అయింది, కానీ ఇంకా అమలు కాదు.",
+  "Counted from the last sync, never more often than the server allows. Sync now always works.": "చివరి సింక్ నుండి లెక్కిస్తారు, సర్వర్ అనుమతించిన దానికంటే తరచుగా ఎప్పుడూ కాదు. ఇప్పుడే సింక్ ఎప్పుడూ పనిచేస్తుంది.",
+  "These alert rules are saved, but not applied yet. Who gets which notification is set in": "ఈ అలర్ట్ నియమాలు సేవ్ అయ్యాయి, కానీ ఇంకా అమలు కావు. ఎవరికి ఏ నోటిఫికేషన్ అనేది ఇక్కడ సెట్ అవుతుంది:",
+  "Notifications → Preferences": "నోటిఫికేషన్లు → ప్రాధాన్యతలు",
+  "The daily summary is not sent yet, so there is nothing to test.": "రోజువారీ సారాంశం ఇంకా పంపబడదు, కాబట్టి పరీక్షించడానికి ఏమీ లేదు.",
+  "There is no Slack connection yet.": "ఇంకా Slack కనెక్షన్ లేదు."
 }

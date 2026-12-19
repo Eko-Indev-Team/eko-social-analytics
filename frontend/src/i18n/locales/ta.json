@@ -4134,5 +4134,11 @@
   "Webhook subscription": "வெப்ஹூக் சந்தா",
   "AI scripts are not available yet.": "AI ஸ்கிரிப்ட்கள் இன்னும் கிடைக்கவில்லை.",
   "Open in Comments": "கமெண்ட்ஸில் திற",
-  "Suggestion rules are not available yet.": "பரிந்துரை விதிகள் இன்னும் கிடைக்கவில்லை."
+  "Suggestion rules are not available yet.": "பரிந்துரை விதிகள் இன்னும் கிடைக்கவில்லை.",
+  "Saved, but not applied yet.": "சேமிக்கப்பட்டது, ஆனால் இன்னும் பயன்படுத்தப்படவில்லை.",
+  "Counted from the last sync, never more often than the server allows. Sync now always works.": "கடைசி ஒத்திசைவிலிருந்து கணக்கிடப்படும், சர்வர் அனுமதிப்பதை விட அடிக்கடி ஒருபோதும் இல்லை. இப்போது ஒத்திசை எப்போதும் வேலை செய்யும்.",
+  "These alert rules are saved, but not applied yet. Who gets which notification is set in": "இந்த எச்சரிக்கை விதிகள் சேமிக்கப்பட்டுள்ளன, ஆனால் இன்னும் பயன்படுத்தப்படவில்லை. யாருக்கு எந்த அறிவிப்பு என்பது இங்கே அமைக்கப்படும்:",
+  "Notifications → Preferences": "அறிவிப்புகள் → விருப்பங்கள்",
+  "The daily summary is not sent yet, so there is nothing to test.": "தினசரி சுருக்கம் இன்னும் அனுப்பப்படவில்லை, எனவே சோதிக்க எதுவும் இல்லை.",
+  "There is no Slack connection yet.": "இன்னும் Slack இணைப்பு இல்லை."
 }

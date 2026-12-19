@@ -4,7 +4,7 @@ import { modeText } from '@/lib/config';
 import { cn } from '@/lib/format';
 import type { AiCategory, AiSettings } from '@/types/settings';
 import type { SectionProps } from './GeneralTab';
-import { FieldError, inputCls, labelCls, SectionTitle, SettingsCard, Switch } from './settingsUi';
+import { FieldError, inputCls, labelCls, NOT_APPLIED_REASON, notApplied, SectionTitle, SettingsCard, Switch } from './settingsUi';
 
 const categories: Array<{ id: AiCategory; label: string; detail: string }> = [
   { id: 'campaignDiagnostics', label: msg('Campaign check-ups'), detail: msg('Finds your best posts and the ones falling behind.') },
@@ -36,7 +36,8 @@ export function AiTab({ s, update, errors }: SectionProps) {
               <label key={c.id} className="flex items-start gap-3 p-3 rounded-xl border border-border-strong cursor-pointer hover:border-ai-border transition-colors">
                 <input
                   type="checkbox"
-                  disabled={!ai.enabled}
+                  disabled={!ai.enabled || (notApplied && c.id === 'fatigueAlerts')}
+                  title={notApplied && c.id === 'fatigueAlerts' ? t(NOT_APPLIED_REASON) : undefined}
                   checked={ai.categories[c.id]}
                   onChange={(e) => update((d) => void (d.ai.categories[c.id] = e.target.checked))}
                   className="rounded text-purple-400 focus:ring-purple-500 mt-1 cursor-pointer"
@@ -57,7 +58,8 @@ export function AiTab({ s, update, errors }: SectionProps) {
               </label>
               <select
                 id="ai-confidence"
-                disabled={!ai.enabled}
+                disabled={!ai.enabled || notApplied}
+                title={notApplied ? t(NOT_APPLIED_REASON) : undefined}
                 className={inputCls}
                 value={ai.confidenceThreshold}
                 onChange={(e) => update((d) => void (d.ai.confidenceThreshold = Number(e.target.value) as AiSettings['confidenceThreshold']))}
@@ -73,7 +75,8 @@ export function AiTab({ s, update, errors }: SectionProps) {
               </label>
               <select
                 id="ai-sample"
-                disabled={!ai.enabled}
+                disabled={!ai.enabled || notApplied}
+                title={notApplied ? t(NOT_APPLIED_REASON) : undefined}
                 className={inputCls}
                 value={ai.minSampleSize}
                 onChange={(e) => update((d) => void (d.ai.minSampleSize = Number(e.target.value) as AiSettings['minSampleSize']))}

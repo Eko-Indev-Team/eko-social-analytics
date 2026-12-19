@@ -4134,5 +4134,11 @@
   "Webhook subscription": "ਵੈਬਹੁੱਕ ਸਬਸਕ੍ਰਿਪਸ਼ਨ",
   "AI scripts are not available yet.": "AI ਸਕ੍ਰਿਪਟਾਂ ਅਜੇ ਉਪਲਬਧ ਨਹੀਂ ਹਨ।",
   "Open in Comments": "ਕਮੈਂਟਸ ਵਿੱਚ ਖੋਲ੍ਹੋ",
-  "Suggestion rules are not available yet.": "ਸੁਝਾਅ ਨਿਯਮ ਅਜੇ ਉਪਲਬਧ ਨਹੀਂ ਹਨ।"
+  "Suggestion rules are not available yet.": "ਸੁਝਾਅ ਨਿਯਮ ਅਜੇ ਉਪਲਬਧ ਨਹੀਂ ਹਨ।",
+  "Saved, but not applied yet.": "ਸੇਵ ਹੈ, ਪਰ ਅਜੇ ਲਾਗੂ ਨਹੀਂ ਹੁੰਦਾ।",
+  "Counted from the last sync, never more often than the server allows. Sync now always works.": "ਪਿਛਲੇ ਸਿੰਕ ਤੋਂ ਗਿਣਿਆ ਜਾਂਦਾ ਹੈ, ਸਰਵਰ ਦੀ ਹੱਦ ਤੋਂ ਵੱਧ ਵਾਰ ਕਦੇ ਨਹੀਂ। ਹੁਣੇ ਸਿੰਕ ਕਰੋ ਹਮੇਸ਼ਾ ਕੰਮ ਕਰਦਾ ਹੈ।",
+  "These alert rules are saved, but not applied yet. Who gets which notification is set in": "ਇਹ ਅਲਰਟ ਨਿਯਮ ਸੇਵ ਹਨ, ਪਰ ਅਜੇ ਲਾਗੂ ਨਹੀਂ ਹੁੰਦੇ। ਕਿਸਨੂੰ ਕਿਹੜੀ ਸੂਚਨਾ ਮਿਲੇ, ਇਹ ਇੱਥੇ ਤੈਅ ਹੁੰਦਾ ਹੈ:",
+  "Notifications → Preferences": "ਸੂਚਨਾਵਾਂ → ਪਸੰਦ",
+  "The daily summary is not sent yet, so there is nothing to test.": "ਰੋਜ਼ਾਨਾ ਸਾਰ ਅਜੇ ਭੇਜਿਆ ਨਹੀਂ ਜਾਂਦਾ, ਇਸ ਲਈ ਟੈਸਟ ਕਰਨ ਲਈ ਕੁਝ ਨਹੀਂ।",
+  "There is no Slack connection yet.": "ਅਜੇ ਕੋਈ Slack ਕਨੈਕਸ਼ਨ ਨਹੀਂ ਹੈ।"
 }

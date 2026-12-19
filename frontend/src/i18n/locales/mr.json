@@ -4134,5 +4134,11 @@
   "Webhook subscription": "वेबहुक सबस्क्रिप्शन",
   "AI scripts are not available yet.": "AI स्क्रिप्ट अजून उपलब्ध नाहीत.",
   "Open in Comments": "कमेंट्समध्ये उघडा",
-  "Suggestion rules are not available yet.": "सूचना नियम अजून उपलब्ध नाहीत."
+  "Suggestion rules are not available yet.": "सूचना नियम अजून उपलब्ध नाहीत.",
+  "Saved, but not applied yet.": "सेव्ह आहे, पण अजून लागू होत नाही.",
+  "Counted from the last sync, never more often than the server allows. Sync now always works.": "मागील सिंकपासून मोजले जाते, सर्व्हरच्या मर्यादेपेक्षा जास्त वेळा कधीच नाही. आता सिंक करा नेहमी काम करते.",
+  "These alert rules are saved, but not applied yet. Who gets which notification is set in": "हे अलर्ट नियम सेव्ह आहेत, पण अजून लागू होत नाहीत. कोणाला कोणती सूचना मिळेल हे येथे ठरते:",
+  "Notifications → Preferences": "सूचना → पसंती",
+  "The daily summary is not sent yet, so there is nothing to test.": "दैनिक सारांश अजून पाठवला जात नाही, त्यामुळे चाचणीसाठी काही नाही.",
+  "There is no Slack connection yet.": "अजून कोणतेही Slack कनेक्शन नाही."
 }

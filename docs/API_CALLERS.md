@@ -29,3 +29,4 @@ removal of Meta access.
 | GET | /platform/workspaces | A platform-operator listing across workspaces; NADIA has no platform-operator screen, and workspace members must not see other workspaces. |
 | POST | /privacy/holds/{hold_id}/release | Switched off until Eko decides who may release a legal hold (see docs/PRIVACY.md); a button would only show an error. |
 | PATCH | /ads/studio/drafts/{draft_id}/business-campaign | Changes a live Meta campaign's name, budget or pause state. Its screen is deferred with the ads-screen items (M-16, M-18, M-20–29) until live Meta ads are verified. |
+| GET | /settings/notification-triggers | Labels for the Settings → Notifications alert rules. The UI ships the same labels, and those rules are saved but not applied yet (P2-1 shows that notice); wire it when the alert rules start working (P2-2). |

@@ -4134,5 +4134,11 @@
   "Webhook subscription": "ವೆಬ್‌ಹುಕ್ ಚಂದಾದಾರಿಕೆ",
   "AI scripts are not available yet.": "AI ಸ್ಕ್ರಿಪ್ಟ್‌ಗಳು ಇನ್ನೂ ಲಭ್ಯವಿಲ್ಲ.",
   "Open in Comments": "ಕಾಮೆಂಟ್ಸ್‌ನಲ್ಲಿ ತೆರೆಯಿರಿ",
-  "Suggestion rules are not available yet.": "ಸಲಹೆ ನಿಯಮಗಳು ಇನ್ನೂ ಲಭ್ಯವಿಲ್ಲ."
+  "Suggestion rules are not available yet.": "ಸಲಹೆ ನಿಯಮಗಳು ಇನ್ನೂ ಲಭ್ಯವಿಲ್ಲ.",
+  "Saved, but not applied yet.": "ಉಳಿಸಲಾಗಿದೆ, ಆದರೆ ಇನ್ನೂ ಅನ್ವಯಿಸುವುದಿಲ್ಲ.",
+  "Counted from the last sync, never more often than the server allows. Sync now always works.": "ಕೊನೆಯ ಸಿಂಕ್‌ನಿಂದ ಎಣಿಸಲಾಗುತ್ತದೆ, ಸರ್ವರ್ ಅನುಮತಿಸುವುದಕ್ಕಿಂತ ಹೆಚ್ಚು ಬಾರಿ ಎಂದಿಗೂ ಇಲ್ಲ. ಈಗ ಸಿಂಕ್ ಮಾಡಿ ಯಾವಾಗಲೂ ಕೆಲಸ ಮಾಡುತ್ತದೆ.",
+  "These alert rules are saved, but not applied yet. Who gets which notification is set in": "ಈ ಎಚ್ಚರಿಕೆ ನಿಯಮಗಳನ್ನು ಉಳಿಸಲಾಗಿದೆ, ಆದರೆ ಇನ್ನೂ ಅನ್ವಯಿಸುವುದಿಲ್ಲ. ಯಾರಿಗೆ ಯಾವ ಸೂಚನೆ ಎಂಬುದನ್ನು ಇಲ್ಲಿ ಹೊಂದಿಸಲಾಗುತ್ತದೆ:",
+  "Notifications → Preferences": "ಸೂಚನೆಗಳು → ಆದ್ಯತೆಗಳು",
+  "The daily summary is not sent yet, so there is nothing to test.": "ದೈನಂದಿನ ಸಾರಾಂಶವನ್ನು ಇನ್ನೂ ಕಳುಹಿಸಲಾಗುವುದಿಲ್ಲ, ಆದ್ದರಿಂದ ಪರೀಕ್ಷಿಸಲು ಏನೂ ಇಲ್ಲ.",
+  "There is no Slack connection yet.": "ಇನ್ನೂ ಯಾವುದೇ Slack ಸಂಪರ್ಕವಿಲ್ಲ."
 }
