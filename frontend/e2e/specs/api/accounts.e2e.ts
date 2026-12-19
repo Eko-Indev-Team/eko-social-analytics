@@ -24,7 +24,7 @@ async function connectFacebook(page: Page) {
   await page.getByRole('button', { name: 'Connect Facebook Page' }).click();
   // E2E-1: the page reads `facebook=connected&pages=2` once and then removes them (replace), so a fast page can clear
   // them before a URL poll sees them. Assert what reading them produces instead (the success notice), then the cleanup.
-  await expect(page.getByText('Facebook Page connected').first()).toBeVisible();
+  await expect(page.getByText('Facebook Page connected', { exact: true }).first()).toBeVisible();
   await expect(page).toHaveURL(/\/accounts(?:\?(?!.*facebook=).*)?$/);
 }
 
