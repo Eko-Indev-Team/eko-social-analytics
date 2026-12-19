@@ -32,7 +32,7 @@ async function connectFacebook(page: Page) {
   });
   await page.goto('/accounts');
   await page.getByRole('button', { name: 'Connect Facebook Page' }).click();
-  await expect(page).toHaveURL(/\/accounts\?facebook=connected/);
+  await expect(page.getByText('Facebook Page connected').first()).toBeVisible(); // E2E-1: not the URL, which the page clears
 }
 
 const receipts = (control: Control) => control.sql<{ n: number }>('select count(*)::int as n from instagram_data_deletion_requests');

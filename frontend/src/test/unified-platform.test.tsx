@@ -12,8 +12,10 @@ import { clearQueryCache } from '@/hooks/useQuery';
 import { demoDashboardSummary } from '@/services/dashboard';
 import { demoUnifiedLeads } from '@/services/unifiedLeads';
 import { leadOrigin } from '@/types/unifiedLeads';
+import { preloadPages } from './preloadPages';
 
 configure({ asyncUtilTimeout: 15000 });
+preloadPages(() => import('@/pages/DashboardPage'));
 
 function renderAt(path: string) {
   const router = createMemoryRouter(withProviders(routes), {
