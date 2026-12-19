@@ -32,7 +32,7 @@ describe('server refusal messages (I18N-SRV-1)', () => {
     render(<I18nProvider initial="hi"><Probe /></I18nProvider>);
     await screen.findByText((hi as Record<string, string>)['Dismiss']);
     respond(READ_ONLY);
-    const error = await apiClient.post('/ads/x', {}).catch((e: unknown) => e as { message: string; code?: string });
+    const error = (await apiClient.post('/ads/x', {}).catch((e: unknown) => e)) as { message: string; code?: string };
     expect(error.code).toBe('integration_read_only');
     expect(error.message).toBe((hi as Record<string, string>)[READ_ONLY]);
   });
@@ -41,7 +41,7 @@ describe('server refusal messages (I18N-SRV-1)', () => {
     render(<I18nProvider initial="hi"><Probe /></I18nProvider>);
     await screen.findByText((hi as Record<string, string>)['Dismiss']);
     respond('Campaign 42 was not found');
-    const error = await apiClient.post('/ads/x', {}).catch((e: unknown) => e as { message: string });
+    const error = (await apiClient.post('/ads/x', {}).catch((e: unknown) => e)) as { message: string };
     expect(error.message).toBe('Campaign 42 was not found');
   });
 });
