@@ -52,7 +52,16 @@ evidence location (private).
 - [ ] **OAuth, Instagram app:** Unified Login (config ID) or legacy flow. Account connected and insights readable.
 - [ ] **Google sign-in** on the target host. The flow cookie path is under `/eko-social-analytics` (PR #15 history).
 - [ ] **Signed-callback identity (X-11):** deauthorize and data-deletion callbacks resolve to the identity NADIA
-      recorded. **Not started; it blocks registering those callbacks.**
+      recorded. **Not started; it blocks registering those callbacks.** Procedure (Batch 12 prepared the tooling only):
+      1. On staging, connect a Meta test user through each flow (Facebook Login for Business, legacy Page login if
+         used, Instagram Login), so NADIA stores that user's identity.
+      2. Note the time, then send the App Dashboard's deauthorize and data-deletion test requests for that test user,
+         one per app.
+      3. Run `python -m scripts.signed_callback_report --since <time>` in the API container. A `matched` line means
+         the signed `user_id` equals the stored identity; `unmatched` (or no deauthorize line) means it does not, and
+         `services/facebook/signed.py` / `services/instagram/connections.py` must be revisited before registering
+         the callbacks.
+      4. Record date, app, flow, test user (not its ID in Git) and the report lines here; that record is AC-X-11.
 - [ ] **Webhooks:** challenge and signed delivery for `feed`, `leadgen`, `comments`, `mentions` (P1-5 not started) and
       `messages` (only if messaging is enabled). Duplicate handling; logs contain no tokens or query values.
 - [ ] **Publishing:** Instagram image, carousel and video; Facebook post and edit (P1-21 partial). The quota deferral
