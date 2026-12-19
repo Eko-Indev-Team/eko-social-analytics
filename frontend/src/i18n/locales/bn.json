@@ -4131,5 +4131,8 @@
   "Not subscribed: Meta does not deliver this account’s events.": "সাবস্ক্রাইব করা নেই: Meta এই অ্যাকাউন্টের ইভেন্ট পাঠায় না।",
   "Subscribe again": "আবার সাবস্ক্রাইব করুন",
   "The account was connected again: subscribe again so Meta keeps delivering its events.": "অ্যাকাউন্টটি আবার যুক্ত হয়েছে: আবার সাবস্ক্রাইব করুন যাতে Meta এর ইভেন্ট পাঠাতে থাকে।",
-  "Webhook subscription": "ওয়েবহুক সাবস্ক্রিপশন"
+  "Webhook subscription": "ওয়েবহুক সাবস্ক্রিপশন",
+  "AI scripts are not available yet.": "AI স্ক্রিপ্ট এখনও উপলব্ধ নয়।",
+  "Open in Comments": "কমেন্টসে খুলুন",
+  "Suggestion rules are not available yet.": "পরামর্শের নিয়ম এখনও উপলব্ধ নয়।"
 }

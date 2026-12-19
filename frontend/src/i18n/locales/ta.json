@@ -4131,5 +4131,8 @@
   "Not subscribed: Meta does not deliver this account’s events.": "சந்தா இல்லை: Meta இந்தக் கணக்கின் நிகழ்வுகளை அனுப்பாது.",
   "Subscribe again": "மீண்டும் சந்தா செய்",
   "The account was connected again: subscribe again so Meta keeps delivering its events.": "கணக்கு மீண்டும் இணைக்கப்பட்டது: Meta அதன் நிகழ்வுகளைத் தொடர்ந்து அனுப்ப மீண்டும் சந்தா செய்யவும்.",
-  "Webhook subscription": "வெப்ஹூக் சந்தா"
+  "Webhook subscription": "வெப்ஹூக் சந்தா",
+  "AI scripts are not available yet.": "AI ஸ்கிரிப்ட்கள் இன்னும் கிடைக்கவில்லை.",
+  "Open in Comments": "கமெண்ட்ஸில் திற",
+  "Suggestion rules are not available yet.": "பரிந்துரை விதிகள் இன்னும் கிடைக்கவில்லை."
 }

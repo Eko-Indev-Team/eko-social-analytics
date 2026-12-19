@@ -1,3 +1,4 @@
+import { isDemoMode } from '@/lib/config';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon } from '@/components/ui/Icon';
@@ -90,6 +91,10 @@ export function CommentsSnapshot({ campaign, snapshot }: { campaign: Campaign; s
                     {c.action === 'reply' ? (
                       <Link to="/comments" className="text-label-md text-text-primary hover:text-primary-container font-semibold shrink-0">
                         {t('Reply')} →
+                      </Link>
+                    ) : !isDemoMode ? (
+                      <Link to="/comments" className="text-label-md text-text-secondary hover:text-text-primary font-semibold shrink-0" data-testid="snapshot-open-comments">
+                        {t('Open in Comments')}
                       </Link>
                     ) : (
                       <button type="button" onClick={() => archive(c.id, c.handle)} className="text-label-md text-text-secondary hover:text-text-primary font-semibold shrink-0">

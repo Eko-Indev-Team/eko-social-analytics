@@ -4131,5 +4131,8 @@
   "Not subscribed: Meta does not deliver this account’s events.": "Subscribed nahi: Meta is account ke events nahi bhejta.",
   "Subscribe again": "Dobara subscribe karein",
   "The account was connected again: subscribe again so Meta keeps delivering its events.": "Account dobara connect hua: dobara subscribe karein taaki Meta iske events bhejta rahe.",
-  "Webhook subscription": "Webhook subscription"
+  "Webhook subscription": "Webhook subscription",
+  "AI scripts are not available yet.": "AI scripts abhi available nahi hain.",
+  "Open in Comments": "Comments mein kholein",
+  "Suggestion rules are not available yet.": "Suggestion rules abhi available nahi hain."
 }

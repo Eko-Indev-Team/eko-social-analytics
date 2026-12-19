@@ -4131,5 +4131,8 @@
   "Not subscribed: Meta does not deliver this account’s events.": "ಚಂದಾದಾರರಾಗಿಲ್ಲ: Meta ಈ ಖಾತೆಯ ಈವೆಂಟ್‌ಗಳನ್ನು ಕಳುಹಿಸುವುದಿಲ್ಲ.",
   "Subscribe again": "ಮತ್ತೆ ಚಂದಾದಾರರಾಗಿ",
   "The account was connected again: subscribe again so Meta keeps delivering its events.": "ಖಾತೆಯನ್ನು ಮತ್ತೆ ಸಂಪರ್ಕಿಸಲಾಗಿದೆ: Meta ಅದರ ಈವೆಂಟ್‌ಗಳನ್ನು ಕಳುಹಿಸುತ್ತಿರಲು ಮತ್ತೆ ಚಂದಾದಾರರಾಗಿ.",
-  "Webhook subscription": "ವೆಬ್‌ಹುಕ್ ಚಂದಾದಾರಿಕೆ"
+  "Webhook subscription": "ವೆಬ್‌ಹುಕ್ ಚಂದಾದಾರಿಕೆ",
+  "AI scripts are not available yet.": "AI ಸ್ಕ್ರಿಪ್ಟ್‌ಗಳು ಇನ್ನೂ ಲಭ್ಯವಿಲ್ಲ.",
+  "Open in Comments": "ಕಾಮೆಂಟ್ಸ್‌ನಲ್ಲಿ ತೆರೆಯಿರಿ",
+  "Suggestion rules are not available yet.": "ಸಲಹೆ ನಿಯಮಗಳು ಇನ್ನೂ ಲಭ್ಯವಿಲ್ಲ."
 }

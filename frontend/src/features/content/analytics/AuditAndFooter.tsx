@@ -7,6 +7,7 @@ import { useT } from '@/i18n/I18nContext';
 import { cn, formatPercent } from '@/lib/format';
 import { rankOf, type AnalyticsPageData } from './model';
 import { UnavailableSection } from './SectionCard';
+import { isDemoMode } from '@/lib/config';
 
 const toneCls = { positive: 'text-emerald-300', neutral: 'text-text-primary', primary: 'text-primary' } as const;
 
@@ -69,8 +70,11 @@ export function PerformanceAuditCard({ data }: { data: AnalyticsPageData }) {
         </div>
         <button
           type="button"
+          disabled={!isDemoMode}
+          title={isDemoMode ? undefined : t('AI scripts are not available yet.')}
+          data-testid="ai-script"
           onClick={() => toast({ tone: 'demo', title: t('Needs the server'), description: t('AI scripts are made on the NADIA server, which is not connected here.') })}
-          className="px-4 py-1.5 bg-primary-container hover:bg-brand-primary-hover text-on-primary-container font-bold text-label-sm rounded-full shrink-0 transition-colors"
+          className="disabled:opacity-50 disabled:cursor-not-allowed px-4 py-1.5 bg-primary-container hover:bg-brand-primary-hover text-on-primary-container font-bold text-label-sm rounded-full shrink-0 transition-colors"
         >
           {t('Write a script')}
         </button>

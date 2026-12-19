@@ -4131,5 +4131,8 @@
   "Not subscribed: Meta does not deliver this account’s events.": "సబ్‌స్క్రైబ్ కాలేదు: Meta ఈ ఖాతా ఈవెంట్‌లను పంపదు.",
   "Subscribe again": "మళ్లీ సబ్‌స్క్రైబ్ చేయండి",
   "The account was connected again: subscribe again so Meta keeps delivering its events.": "ఖాతా మళ్లీ కనెక్ట్ అయింది: Meta దాని ఈవెంట్‌లను పంపుతూ ఉండేందుకు మళ్లీ సబ్‌స్క్రైబ్ చేయండి.",
-  "Webhook subscription": "వెబ్‌హుక్ సబ్‌స్క్రిప్షన్"
+  "Webhook subscription": "వెబ్‌హుక్ సబ్‌స్క్రిప్షన్",
+  "AI scripts are not available yet.": "AI స్క్రిప్ట్‌లు ఇంకా అందుబాటులో లేవు.",
+  "Open in Comments": "కామెంట్స్‌లో తెరవండి",
+  "Suggestion rules are not available yet.": "సూచన నియమాలు ఇంకా అందుబాటులో లేవు."
 }
