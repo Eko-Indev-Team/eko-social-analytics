@@ -76,6 +76,7 @@ def test_without_meta_credentials_everything_is_empty_and_sync_refuses(client):
     assert client.get(api("/ads/leads")).json() == []
     summary = client.get(api("/ads/summary")).json()
     assert summary["spend"] == 0 and summary["costPerLead"] is None and summary["currency"] == "INR"
+    assert summary["reach"] is None and summary["reachStatus"] == "unavailable"  # M-16: no ads, no reach (not 0)
     response = client.post(api("/ads/sync"))
     assert response.status_code == 409 and response.json()["error"]["code"] == "ads_not_configured"
     assert "META_ADS_ACCESS_TOKEN" in response.json()["error"]["message"]
@@ -102,6 +103,8 @@ def test_ads_list_detail_summary_and_image(seeded, ads_as):
     assert summary["adCount"] == 3 and summary["leads"] == 3 and summary["spend"] == 300
     assert summary["qualificationCounts"]["sbi_strong"] == 2 and summary["qualificationCounts"]["not_qualified"] == 1
     assert summary["qualifiedLeads"] == 2 and summary["costPerQualifiedLead"] == 150
+    # M-16 / M-2: three ads' reach is never added up (one person can be reached by several ads).
+    assert summary["reach"] is None and summary["reachStatus"] == "not_additive"
     status = owner.get(api("/ads/status")).json()
     assert status["configured"] is True and status["adCount"] == 3 and status["leadCount"] == 3
 

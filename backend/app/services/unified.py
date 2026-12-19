@@ -216,6 +216,11 @@ def _ads_by_platform(db: Session) -> dict[str, dict[str, Any]] | None:
     for key in ("facebook", "instagram"):
         for field in ("reach", "impressions", "spend"):
             out[key][field] = split[key][field]
+    # M-16 / M-2: unique people are never added across ads or placements; a figure stays only when one row reported it.
+    out["all"]["reach"] = out["all"]["reach"] if len(ads) == 1 and (ads[0].metrics or {}).get("reach") is not None else None
+    for key in ("facebook", "instagram"):
+        if split[key]["reach_rows"] != 1:
+            out[key]["reach"] = None
     shown = {a.ad_id for a in ads}
     lead_rows = db.execute(select(AdsLead.platform, AdsLead.qualification_status, AdsLead.ad_id).where(AdsLead.ad_id.is_not(None))).all()
     for key in out:

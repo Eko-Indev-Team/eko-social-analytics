@@ -382,6 +382,7 @@ def test_dashboard_and_signup_totals():
     assert (t["leads"], t["pincode_qualified_leads"], t["qualified_leads"], t["spend"]) == (140, 17, 10, 6200.0)
     assert t["lead_status_counts"] == ALL_STATUS
     assert (t["active_count"], t["other_count"]) == (3, 1)
+    assert t["reach"] is None and overview.dashboard_totals(make_ads()[:1])["reach"] == 30000  # M-16: never summed
     st = overview.signup_totals(make_signups(), make_ads())
     assert st == {"total_signups": 6, "campaign_matched": 4, "fbclid_only": 1, "not_facebook": 1, "strong_qualify": 3,
                   "facebook_lead_form_leads": 140, "facebook_attributed": 5}

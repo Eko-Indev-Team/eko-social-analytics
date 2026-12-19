@@ -19,7 +19,8 @@ def dashboard_totals(ads: list[dict]) -> dict:
     ads = [normalize_ad(a) for a in ads]
     return {
         "impressions": sum(a["metrics"]["impressions"] for a in ads),
-        "reach": sum(a["metrics"]["reach"] for a in ads),
+        # M-16: unique people are never added across ads; only a single ad's reach is reported.
+        "reach": ads[0]["metrics"]["reach"] if len(ads) == 1 else None,
         "clicks": sum(a["metrics"]["clicks"] for a in ads),
         "link_clicks": sum(a["metrics"]["link_clicks"] for a in ads),
         "landing_page_views": sum(a["metrics"]["landing_page_views"] for a in ads),

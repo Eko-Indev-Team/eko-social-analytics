@@ -131,7 +131,8 @@ function demoSummary(): AdsSummary {
   return {
     spend,
     impressions: sum((a) => a.metrics.impressions),
-    reach: sum((a) => a.metrics.reach),
+    reach: adStore.length === 1 ? adStore[0].metrics.reach : null,
+    reachStatus: adStore.length === 1 ? 'reported' : adStore.length ? 'not_additive' : 'unavailable',
     clicks: sum((a) => a.metrics.clicks),
     linkClicks: sum((a) => a.metrics.linkClicks),
     landingPageViews: sum((a) => a.metrics.landingPageViews),
