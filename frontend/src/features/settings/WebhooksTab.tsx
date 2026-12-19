@@ -5,10 +5,9 @@ import { Card, CardHeader } from '@/components/ui/Card';
 import { Select } from '@/components/ui/Controls';
 import { PlatformBadge } from '@/components/ui/Platform';
 import { EmptyState, QueryState, Skeleton } from '@/components/ui/States';
-import { useToast } from '@/components/ui/Toast';
-import { useMutation } from '@/hooks/useMutation';
 import { useQuery } from '@/hooks/useQuery';
 import { msg, useT } from '@/i18n/I18nContext';
+import { useInstagramWebhook } from '@/features/instagram/useInstagramWebhook';
 import { messagingService, type WebhookEventFilters } from '@/services/messaging';
 import type { MessagingPlatform, WebhookEventStatus, WebhookSubscription } from '@/types/messaging';
 
@@ -39,11 +38,8 @@ function when(iso: string | null) {
 
 function SubscriptionRow({ s }: { s: WebhookSubscription }) {
   const t = useT();
-  const toast = useToast();
   const { can } = useAuth();
-  const opts = { invalidate: ['webhooks:'], onSuccess: () => toast({ tone: 'success' as const, title: t('Subscription updated') }) };
-  const subscribe = useMutation(() => messagingService.subscribeInstagram(s.account ?? ''), opts);
-  const unsubscribe = useMutation(() => messagingService.unsubscribeInstagram(s.account ?? ''), opts);
+  const { subscribe, unsubscribe, error } = useInstagramWebhook(s.account ?? '');
   const subscribed = s.subscribedFields.length > 0;
   return (
     <li className="py-3 flex flex-wrap items-start gap-3 border-b border-border-subtle last:border-0">
@@ -57,6 +53,7 @@ function SubscriptionRow({ s }: { s: WebhookSubscription }) {
         </p>
         {s.refusal && <p className="text-label-sm text-amber-800">{t(REFUSAL[s.refusal] ?? REFUSAL.connection_unavailable)}</p>}
         {s.source === 'facebook' && !s.refusal && <p className="text-label-sm text-text-tertiary">{t('Change the Page subscription on the Facebook Page screen.')}</p>}
+        {error && <p role="alert" className="text-label-sm text-amber-800" data-testid="webhook-subscription-error">{error}</p>}
       </div>
       {s.source === 'instagram' && s.canSubscribe && can('accounts:manage') && (
         <div className="flex gap-2">

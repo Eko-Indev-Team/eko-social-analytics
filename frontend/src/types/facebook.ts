@@ -1,4 +1,5 @@
 import type { CredentialHealth, PageSync } from './credentials';
+import type { DashMetric, DashPeriod } from './dashboard';
 
 /**
  * Facebook Page (organic): connect, growth, posts and comments. Mirrors the `/facebook/*` API in
@@ -145,7 +146,28 @@ export interface FacebookDailyPoint {
 }
 
 /** GET /facebook/pages/{id}/summary?days=30 */
+/** Each Page KPI over `period`, with its status (the live dashboard's rules; docs/METRICS.md M-1/2/3/5/9/13). */
+export interface FacebookSummaryMetrics {
+  followers: DashMetric;
+  newFollowers: DashMetric;
+  unfollows: DashMetric;
+  /** New − unfollows; only when every day of both is reported. */
+  netFollowers: DashMetric;
+  /** Always unavailable (`not_additive`): daily unique reach is never added up. */
+  reach: DashMetric;
+  /** Page media views: views, not impressions. */
+  views: DashMetric;
+  engagements: DashMetric;
+  /** Always unavailable (`not_additive`): it would need a deduplicated period reach. */
+  engagementRate: DashMetric;
+  pageViews: DashMetric;
+}
+
 export interface FacebookSummary {
+  /** Complete days ending yesterday, in the workspace timezone. */
+  period: DashPeriod;
+  metrics: FacebookSummaryMetrics;
+  /** Legacy flat values (null unless reported or partial; reach, impressions and engagementRate are always null). */
   followers: number | null;
   followersDelta: number | null;
   reach: number | null;
@@ -241,3 +263,12 @@ export interface FacebookComment {
 }
 
 export type FacebookCommentFilter = 'unreplied' | 'all';
+
+/** `POST /facebook/pages/{id}/sync`: `queued` means a job exists (queued or running), never that the sync finished. */
+export interface FacebookSyncQueued {
+  queued: boolean;
+  pageId: string;
+  jobId: string | null;
+  status: string | null;
+  deduplicated: boolean;
+}

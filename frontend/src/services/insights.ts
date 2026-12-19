@@ -1,5 +1,6 @@
 import { insights, insightsOverview, recommendedActions } from '@/data/insights';
 import { fromSource, mutateSource, NotFoundError } from '@/lib/api/source';
+import { config } from '@/lib/config';
 import type { ActionStatus, Insight, InsightStatus, RecommendedAction } from '@/types/insights';
 
 /** In-memory stores so review / dismiss / step progress persists for the session (and is shared by overview + detail). */
@@ -74,8 +75,12 @@ export const insightsService = {
     ),
 
   /**
-   * Prototype "regenerate": no model is called. Resolves after the simulated processing run so
-   * the UI can return to the (unchanged) demo insights.
+   * Demo-only practice run: no model is called, and the (unchanged) sample insights stay in place.
+   * The server's `POST /insights/regenerate` queues a job (202 + job id), so api mode uses
+   * `aiService.generateInsights` with `useAiJob` progress instead (X-2). This never calls the API.
    */
-  regenerate: () => mutateSource(() => ({ regeneratedAt: insightsOverview.generatedAt }), { method: 'post', path: '/insights/regenerate' }),
+  regenerate: async (): Promise<{ regeneratedAt: string }> => {
+    if (config.dataSource === 'api') throw new Error('Use aiService.generateInsights in api mode: the server queues a job.');
+    return { regeneratedAt: insightsOverview.generatedAt };
+  },
 };

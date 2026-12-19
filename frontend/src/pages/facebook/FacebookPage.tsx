@@ -2,8 +2,8 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { LinkButton } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { Icon } from '@/components/ui/Icon';
-import { KpiCard } from '@/components/ui/KpiCard';
 import { EmptyState, ErrorState, PageSkeleton, QueryState, Skeleton } from '@/components/ui/States';
+import { Kpi, PeriodLine } from '@/features/dashboard/live/LiveDashboard';
 import { FacebookGrowthChart } from '@/features/facebook/FacebookGrowthChart';
 import { FacebookPageHeaderCard } from '@/features/facebook/FacebookPageHeaderCard';
 import { FacebookPageGate } from '@/features/facebook/FacebookStates';
@@ -12,55 +12,35 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useQuery } from '@/hooks/useQuery';
 import { msg, useT } from '@/i18n/I18nContext';
 import { isDemoMode } from '@/lib/config';
-import { formatCompact, formatNumber, formatPercent } from '@/lib/format';
+import { formatCompact, formatNumber } from '@/lib/format';
 import { facebookService } from '@/services/facebook';
 import type { FacebookPage as FbPage, FacebookPost, FacebookSummary } from '@/types/facebook';
 
 const engagementOf = (p: FacebookPost) => p.engagedUsers ?? (p.likes ?? 0) + (p.comments ?? 0) + (p.shares ?? 0);
 
+/**
+ * The Page's KPIs over one explicit period (complete days, workspace timezone), with the live dashboard's rules:
+ * a missing number says why, a partial sum says so, and daily unique reach is never added up (so there is no
+ * period engagement rate). Page media views are views, not impressions.
+ */
 function Kpis({ s }: { s: FacebookSummary }) {
-  const t = useT();
-  const prevFollowers = s.followers !== null && s.followersDelta !== null ? s.followers - s.followersDelta : null;
-  const followersPct = prevFollowers ? (s.followersDelta! / prevFollowers) * 100 : undefined;
+  const m = s.metrics;
+  const signed = (v: number) => `${v >= 0 ? '+' : '−'}${formatNumber(Math.abs(v))}`;
   return (
-    <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4">
-      <KpiCard
-        label={msg('Followers')}
-        icon="group"
-        tone="facebook"
-        value={formatCompact(s.followers)}
-        delta={followersPct}
-        deltaLabel={msg('Change in the last 30 days')}
-        footnote={
-          s.followersDelta !== null
-            ? t('{delta} in 30 days', {
-                delta: `${s.followersDelta >= 0 ? '+' : '−'}${formatNumber(Math.abs(s.followersDelta))}`,
-              })
-            : undefined
-        }
-      />
-      <KpiCard
-        label={msg('People reached')}
-        icon="visibility"
-        tone="teal"
-        value={formatCompact(s.reach)}
-        hint={msg('Sum of daily reach over the last 30 days.')}
-      />
-      <KpiCard
-        label={msg('Engagements')}
-        icon="thumb_up"
-        tone="success"
-        value={formatCompact(s.engagements)}
-        hint={msg('Reactions, comments, shares and clicks on the Page and its posts.')}
-      />
-      <KpiCard
-        label={msg('Engagement rate')}
-        icon="favorite"
-        tone="ai"
-        value={formatPercent(s.engagementRate)}
-        hint={msg('Engagements as a share of people reached.')}
-      />
-      <KpiCard label={msg('Page views')} icon="pageview" tone="gold" value={formatCompact(s.pageViews)} />
+    <div className="space-y-2">
+      <PeriodLine period={s.period} />
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
+        <Kpi testId="fb-kpi-followers" label={msg('Followers')} icon="group" tone="facebook" metric={m.followers} format={formatCompact} />
+        <Kpi testId="fb-kpi-net-followers" label={msg('Follower change')} icon="trending_up" tone="success" metric={m.netFollowers} format={signed}
+          hint={msg('New followers minus unfollows over the period. Shown only when every day was reported.')} />
+        <Kpi testId="fb-kpi-reach" label={msg('People reached')} icon="visibility" tone="teal" metric={m.reach}
+          hint={msg('Reach is reported per day; see the daily chart.')} />
+        <Kpi testId="fb-kpi-views" label={msg('Media views')} icon="play_circle" tone="ai" metric={m.views} format={formatCompact}
+          hint={msg('Views of the Page\'s posts and media. Views are not impressions.')} />
+        <Kpi testId="fb-kpi-engagements" label={msg('Engagements')} icon="thumb_up" tone="success" metric={m.engagements} format={formatCompact}
+          hint={msg('Reactions, comments, shares and clicks on the Page and its posts.')} />
+        <Kpi testId="fb-kpi-page-views" label={msg('Page views')} icon="pageview" tone="gold" metric={m.pageViews} format={formatCompact} />
+      </div>
     </div>
   );
 }
@@ -127,15 +107,15 @@ function TopPosts({ pageId }: { pageId: string }) {
   );
 }
 
-function ConnectedBody({ page }: { page: FbPage }) {
+function ConnectedBody({ page, canPublish }: { page: FbPage; canPublish?: boolean }) {
   const t = useT();
   const summary = useQuery(`facebook:summary:${page.id}:30`, () => facebookService.summary(page.id, 30), { isEmpty: () => false });
   return (
     <div className="space-y-6">
-      <FacebookPageHeaderCard page={page} />
+      <FacebookPageHeaderCard page={page} canPublish={canPublish} />
       <QueryState
         query={summary}
-        loading={<PageSkeleton kpis={5} />}
+        loading={<PageSkeleton kpis={6} />}
         error={(err, retry) => <ErrorState title={t('Could not load the Page numbers')} error={err} onRetry={retry} />}
       >
         {(s) => (
@@ -144,7 +124,7 @@ function ConnectedBody({ page }: { page: FbPage }) {
             <div className="grid gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
               <section className="bg-surface-card border border-border-strong rounded-xl shadow-card p-5 min-w-0" aria-labelledby="fb-growth-title">
                 <h2 id="fb-growth-title" className="font-heading text-[1.0625rem] font-semibold text-text-primary">
-                  {t('Growth, last 30 days')}
+                  {t('Growth, day by day')}
                 </h2>
                 <p className="text-body-sm text-text-secondary">{t('Followers and people reached, day by day')}</p>
                 <div className="pt-4">
@@ -193,12 +173,12 @@ export default function FacebookPage() {
       />
       <QueryState
         query={status}
-        loading={<PageSkeleton kpis={5} />}
+        loading={<PageSkeleton kpis={6} />}
         error={(err, retry) => <ErrorState title={t('Could not load the Facebook status')} error={err} onRetry={retry} />}
       >
         {(s) =>
           state === 'connected' && page ? (
-            <ConnectedBody page={page} />
+            <ConnectedBody page={page} canPublish={s.canPublish} />
           ) : state && state !== 'connected' ? (
             <FacebookPageGate state={state} page={page} status={s} />
           ) : null

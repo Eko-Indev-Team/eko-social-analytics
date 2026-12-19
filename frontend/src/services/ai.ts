@@ -8,6 +8,8 @@ import type { AIJob, AIStatus, CampaignAnalytics, CommentClassification, Comment
 export const aiService = {
   status: () => apiClient.get<AIStatus>('/ai/status'),
   job: (id: string) => apiClient.get<AIJob>(`/ai/jobs/${encodeURIComponent(id)}`),
+  /** X-6: cancel a queued or running AI job (needs `write`); the server returns the job with its final status. */
+  cancelJob: (id: string) => apiClient.post<AIJob>(`/ai/jobs/${encodeURIComponent(id)}/cancel`),
   jobs: (kind?: AIJob['kind']) => apiClient.get<AIJob[]>(`/ai/jobs${kind ? `?kind=${kind}` : ''}`),
   generateInsights: (period?: { start: string; end: string }) => apiClient.post<EnqueuedAIJob>('/insights/regenerate', period),
   campaignAnalytics: (period?: { start: string; end: string }) =>

@@ -160,7 +160,7 @@ def unsubscribe_webhooks(request: Request, db: DB, ctx: Ctx, account_id: str = A
     account = conn.get_connection(db, account_id, lock=True)
     if conn.shared_with_another_workspace(db, account):
         raise ConflictError("Another workspace also receives this Instagram account's webhooks, so NADIA leaves Meta's "
-                            "subscription in place.")
+                            "subscription in place.", details={"reason": "shared_with_another_workspace"})
     token = _unified_token(request, db, account)
     client = conn.client_for(make_client(request), account)
     try:

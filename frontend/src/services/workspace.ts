@@ -65,6 +65,21 @@ export const workspaceService = {
       { method: 'post', path: '/workspace/members', body: input },
     ),
 
+  /**
+   * P2-4: a new one-time link for a pending invitation (the previous link stops working), e-mailed when the server has
+   * SMTP. Demo mode has no invitations to resend.
+   */
+  resendInvite: (id: string) =>
+    mutateSource<TeamMember & { inviteUrl?: string; inviteExpiresInHours?: number; emailSent?: boolean }>(
+      () => {
+        const member = findMember(id);
+        if (member.status !== 'invited') throw new Error(`${member.email} has no pending invitation to resend.`);
+        logTeamEvent('Workspace Invitation Resent', `Sent a new invitation link to ${member.email}.`, member);
+        return member;
+      },
+      { method: 'post', path: `/workspace/members/${encodeURIComponent(id)}/invitation` },
+    ),
+
   updateMemberAccess: (id: string, access: Exclude<TeamMember['access'], 'Owner'>) =>
     mutateSource(
       () => {
