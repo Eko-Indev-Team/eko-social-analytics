@@ -37,7 +37,7 @@ acceptance criterion needs live Meta, a Meta approval or Business admin action; 
 
 | M | Found | Kind | Batch 12 |
 |---|---|---|---|
-| M-16 | `GET /ads/summary` added `reach` over every stored ad; the platform split added reach per placement row | Code (period reach from Meta is Live) | Reach is no longer summed: `reach` is the single ad's reach or `null` with `reachStatus` (see METRICS.md §5.1) |
+| M-16 | `GET /ads/summary` added `reach` over every stored ad; the platform split added reach per placement row | Code (period reach from Meta is Live) | Reach is no longer summed in the ads summary, platform split, Ads reports totals or the unified dashboard: the single figure Meta reported, otherwise `null` (`reachStatus` on the summary). Account-level period reach from Meta: still open (live) |
 | M-2 (ads part) | Same summed reach | Code | Same fix |
 | M-18 (Ads screens) | Sync records `insights_status`; Ads screens still treat missing as 0 | Code | Not done |
 | M-9 (ads part) | No date-ranged ad totals on the Ads screens | Code | Not done |
