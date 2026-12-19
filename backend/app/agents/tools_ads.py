@@ -205,8 +205,9 @@ def _apply_budget(ctx: AgentContext, campaign_id: str, expected: float, new: flo
     if abs(current - expected) > 0.5:
         raise ToolError(f"The daily budget is now ₹{current:,.2f}, not ₹{expected:,.2f} as when this was proposed. "
                         "Nothing was changed; the next run will propose again from the new budget.")
+    # A person approved this action with the exact new amount in its payload: that approval is the increase confirmation.
     result = _call(lambda: controls.change_field(ctx.db, ctx.settings, draft.id, daily_budget=new, transport=META_TRANSPORT,
-                                                 idempotency_key=_key(ctx, verb), actor=_actor(ctx)))
+                                                 idempotency_key=_key(ctx, verb), actor=_actor(ctx), confirm_daily_budget=new))
     return {"adSetId": str((draft.meta_ids or {}).get("ad_set_id")), "before": current, "draftId": draft.id, **_outcome(result.operation)}
 
 
