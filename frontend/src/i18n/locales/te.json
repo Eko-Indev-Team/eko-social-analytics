@@ -4113,5 +4113,14 @@
   "Invitation e-mailed": "ఆహ్వానం ఇ-మెయిల్ చేయబడింది",
   "The link works once and expires in {hours} hours. You can also copy it now; it is shown only once.": "లింక్ ఒకసారి మాత్రమే పనిచేస్తుంది, {hours} గంటల్లో గడువు ముగుస్తుంది. మీరు ఇప్పుడే కాపీ చేయవచ్చు; ఇది ఒకసారి మాత్రమే చూపబడుతుంది.",
   "The previous invitation link no longer works.": "మునుపటి ఆహ్వాన లింక్ ఇకపై పనిచేయదు.",
-  "We e-mailed a one-time link to {email}.": "మేము {email}కి ఒకసారి ఉపయోగించే లింక్‌ను ఇ-మెయిల్ చేశాము."
+  "We e-mailed a one-time link to {email}.": "మేము {email}కి ఒకసారి ఉపయోగించే లింక్‌ను ఇ-మెయిల్ చేశాము.",
+  "{builtIn} built-in cases, {own} workspace cases": "{builtIn} అంతర్నిర్మిత కేసులు, {own} వర్క్‌స్పేస్ కేసులు",
+  "Copy text": "టెక్స్ట్ కాపీ చేయండి",
+  "Evaluation history": "మూల్యాంకన చరిత్ర",
+  "Nothing more will be generated for this request.": "ఈ అభ్యర్థనకు ఇక ఏమీ రూపొందించబడదు.",
+  "Passed": "ఉత్తీర్ణం",
+  "Select the text and copy it yourself.": "టెక్స్ట్‌ను ఎంచుకుని మీరే కాపీ చేయండి.",
+  "Send removal again": "తొలగింపు అభ్యర్థనను మళ్లీ పంపండి",
+  "Started": "ప్రారంభమైంది",
+  "Yes, ask Meta again": "అవును, Meta ని మళ్లీ అడగండి"
 }

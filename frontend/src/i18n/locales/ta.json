@@ -4113,5 +4113,14 @@
   "Invitation e-mailed": "அழைப்பு மின்னஞ்சலில் அனுப்பப்பட்டது",
   "The link works once and expires in {hours} hours. You can also copy it now; it is shown only once.": "இணைப்பு ஒருமுறை மட்டுமே செயல்படும், {hours} மணிநேரத்தில் காலாவதியாகும். இப்போது நகலெடுக்கலாம்; இது ஒருமுறை மட்டுமே காட்டப்படும்.",
   "The previous invitation link no longer works.": "முந்தைய அழைப்பு இணைப்பு இனி செயல்படாது.",
-  "We e-mailed a one-time link to {email}.": "{email}-க்கு ஒருமுறை பயன்படுத்தும் இணைப்பை மின்னஞ்சல் செய்தோம்."
+  "We e-mailed a one-time link to {email}.": "{email}-க்கு ஒருமுறை பயன்படுத்தும் இணைப்பை மின்னஞ்சல் செய்தோம்.",
+  "{builtIn} built-in cases, {own} workspace cases": "{builtIn} உள்ளமைந்த சோதனைகள், {own} பணியிடச் சோதனைகள்",
+  "Copy text": "உரையை நகலெடு",
+  "Evaluation history": "மதிப்பீட்டு வரலாறு",
+  "Nothing more will be generated for this request.": "இந்தக் கோரிக்கைக்கு இனி எதுவும் உருவாக்கப்படாது.",
+  "Passed": "தேர்ச்சி",
+  "Select the text and copy it yourself.": "உரையைத் தேர்ந்தெடுத்து நீங்களே நகலெடுக்கவும்.",
+  "Send removal again": "நீக்கக் கோரிக்கையை மீண்டும் அனுப்பு",
+  "Started": "தொடங்கியது",
+  "Yes, ask Meta again": "ஆம், Meta-விடம் மீண்டும் கேள்"
 }

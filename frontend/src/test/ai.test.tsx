@@ -123,6 +123,22 @@ describe('AI intelligence (api mode)', () => {
     expect(screen.queryByText(/demo/i, { selector: '[role="status"] *' })).toBeNull();
   }, 20000);
 
+  it('X-6: Cancel stops the running AI job through POST /ai/jobs/{id}/cancel', async () => {
+    let cancelled = false;
+    const fetchMock = stubApi({
+      'POST /insights/regenerate': () => json(202, { job: job({ status: 'running', progress: 30 }), deduplicated: false }),
+      'GET /ai/jobs/aij_aa11': () => json(200, cancelled ? job({ status: 'cancelled', terminal: true }) : job({ status: 'running', progress: 30 })),
+      'POST /ai/jobs/aij_aa11/cancel': () => { cancelled = true; return json(200, job({ status: 'cancelled', terminal: true })); },
+    });
+    renderAt('/ai-insights');
+    fireEvent.click(await screen.findByRole('button', { name: /generate insights/i }));
+    fireEvent.click(await screen.findByTestId('ai-job-cancel'));
+    expect(await screen.findByText('AI job cancelled')).toBeInTheDocument();
+    const post = fetchMock.mock.calls.find(([u, i]) => String(u).endsWith('/ai/jobs/aij_aa11/cancel') && i.method === 'POST')!;
+    expect((post[1].headers as Record<string, string>)['X-CSRF-Token']).toBe('csrf-test-token');
+    await waitFor(() => expect(screen.queryByTestId('ai-job-cancel')).toBeNull());
+  }, 20000);
+
   it('labels AI insights with model and evidence quality, and shows deterministic metrics with definitions', async () => {
     stubApi();
     renderAt('/ai-insights');

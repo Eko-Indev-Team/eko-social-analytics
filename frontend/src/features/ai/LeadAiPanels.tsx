@@ -27,7 +27,7 @@ export function LeadAiSummaryPanel({ leadId }: { leadId: string }) {
           {data ? t('Refresh') : t('Summarise')}
         </Button>
       </div>
-      {job.active && <AiJobProgress job={job.active} />}
+      {job.active && <AiJobProgress job={job.active} onCancel={() => void job.cancel()} />}
       {summary.status === 'loading' ? (
         <Skeleton className="h-12" />
       ) : summary.error ? (

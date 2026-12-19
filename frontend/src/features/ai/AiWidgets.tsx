@@ -45,13 +45,23 @@ export function QualityPill({ quality }: { quality: InsightAI['evidenceQuality']
   );
 }
 
-export function AiJobProgress({ job }: { job: AIJob }) {
+/** Progress of one AI job; with `onCancel` it also offers "Cancel" (X-6: POST /ai/jobs/{id}/cancel). Only members who can
+ * write start jobs, and the server checks `write` again on cancel. */
+export function AiJobProgress({ job, onCancel }: { job: AIJob; onCancel?: () => void }) {
   const t = useT();
+  const cancellable = !!onCancel && (job.status === 'queued' || job.status === 'running' || job.status === 'retrying');
   return (
     <div className="w-full" role="status" aria-live="polite" aria-label={t('AI progress')}>
-      <div className="flex items-center justify-between text-[0.75rem] text-text-secondary mb-1">
+      <div className="flex items-center justify-between gap-2 text-[0.75rem] text-text-secondary mb-1">
         <span>{aiStageLabel(job, t)}</span>
-        <span className="tnum">{job.progress}%</span>
+        <span className="flex items-center gap-2">
+          <span className="tnum">{job.progress}%</span>
+          {cancellable && (
+            <button type="button" className="text-error hover:underline font-medium" onClick={onCancel} data-testid="ai-job-cancel">
+              {t('Cancel')}
+            </button>
+          )}
+        </span>
       </div>
       <div className="h-1.5 rounded-full bg-surface-container overflow-hidden">
         <div className={`h-full rounded-full transition-all ${job.status === 'retrying' ? 'bg-amber-500' : 'bg-ai-accent'}`} style={{ width: `${Math.max(job.progress, 4)}%` }} />

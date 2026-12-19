@@ -4113,5 +4113,14 @@
   "Invitation e-mailed": "ਸੱਦਾ ਈ-ਮੇਲ ਕੀਤਾ ਗਿਆ",
   "The link works once and expires in {hours} hours. You can also copy it now; it is shown only once.": "ਲਿੰਕ ਇੱਕ ਵਾਰ ਕੰਮ ਕਰਦਾ ਹੈ ਅਤੇ {hours} ਘੰਟਿਆਂ ਵਿੱਚ ਖਤਮ ਹੁੰਦਾ ਹੈ। ਤੁਸੀਂ ਇਸਨੂੰ ਹੁਣੇ ਕਾਪੀ ਵੀ ਕਰ ਸਕਦੇ ਹੋ; ਇਹ ਸਿਰਫ਼ ਇੱਕ ਵਾਰ ਦਿਖਾਇਆ ਜਾਂਦਾ ਹੈ।",
   "The previous invitation link no longer works.": "ਪਿਛਲਾ ਸੱਦਾ ਲਿੰਕ ਹੁਣ ਕੰਮ ਨਹੀਂ ਕਰਦਾ।",
-  "We e-mailed a one-time link to {email}.": "ਅਸੀਂ {email} ਨੂੰ ਇੱਕ ਵਾਰ ਵਰਤਣ ਵਾਲਾ ਲਿੰਕ ਈ-ਮੇਲ ਕੀਤਾ।"
+  "We e-mailed a one-time link to {email}.": "ਅਸੀਂ {email} ਨੂੰ ਇੱਕ ਵਾਰ ਵਰਤਣ ਵਾਲਾ ਲਿੰਕ ਈ-ਮੇਲ ਕੀਤਾ।",
+  "{builtIn} built-in cases, {own} workspace cases": "{builtIn} ਬਿਲਟ-ਇਨ ਕੇਸ, {own} ਵਰਕਸਪੇਸ ਕੇਸ",
+  "Copy text": "ਟੈਕਸਟ ਕਾਪੀ ਕਰੋ",
+  "Evaluation history": "ਮੁਲਾਂਕਣ ਇਤਿਹਾਸ",
+  "Nothing more will be generated for this request.": "ਇਸ ਬੇਨਤੀ ਲਈ ਹੁਣ ਹੋਰ ਕੁਝ ਨਹੀਂ ਬਣਾਇਆ ਜਾਵੇਗਾ।",
+  "Passed": "ਪਾਸ",
+  "Select the text and copy it yourself.": "ਟੈਕਸਟ ਚੁਣ ਕੇ ਖੁਦ ਕਾਪੀ ਕਰੋ।",
+  "Send removal again": "ਹਟਾਉਣ ਦੀ ਬੇਨਤੀ ਦੁਬਾਰਾ ਭੇਜੋ",
+  "Started": "ਸ਼ੁਰੂ ਹੋਇਆ",
+  "Yes, ask Meta again": "ਹਾਂ, Meta ਨੂੰ ਦੁਬਾਰਾ ਕਹੋ"
 }

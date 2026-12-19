@@ -4113,5 +4113,14 @@
   "Invitation e-mailed": "Invitation e-mail ho gaya",
   "The link works once and expires in {hours} hours. You can also copy it now; it is shown only once.": "Link ek baar kaam karta hai aur {hours} ghante mein expire hota hai. Aap ise abhi copy bhi kar sakte hain; yeh sirf ek baar dikhaya jata hai.",
   "The previous invitation link no longer works.": "Pichhla invitation link ab kaam nahi karta.",
-  "We e-mailed a one-time link to {email}.": "Humne {email} ko ek one-time link e-mail kiya."
+  "We e-mailed a one-time link to {email}.": "Humne {email} ko ek one-time link e-mail kiya.",
+  "{builtIn} built-in cases, {own} workspace cases": "{builtIn} built-in cases, {own} workspace cases",
+  "Copy text": "Text copy karein",
+  "Evaluation history": "Evaluation history",
+  "Nothing more will be generated for this request.": "Is request ke liye ab aur kuch generate nahi hoga.",
+  "Passed": "Pass hue",
+  "Select the text and copy it yourself.": "Text select karke khud copy karein.",
+  "Send removal again": "Removal request dobara bhejein",
+  "Started": "Shuru hua",
+  "Yes, ask Meta again": "Haan, Meta se dobara kahein"
 }

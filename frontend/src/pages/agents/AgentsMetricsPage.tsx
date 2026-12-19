@@ -222,9 +222,63 @@ export default function AgentsMetricsPage() {
                 )}
               </Card>
             </div>
+            <EvalHistory />
           </div>
         )}
       </QueryState>
     </div>
+  );
+}
+
+/** X-6: the evaluation cases and the recent runs from GET /agents/eval, so earlier runs stay visible after a new one. */
+function EvalHistory() {
+  const t = useT();
+  const query = useQuery('agents:eval', () => agentsService.evalResults());
+  return (
+    <Card className="p-4" data-testid="agents-eval-history">
+      <QueryState query={query}>
+        {(e) => {
+          const builtIn = e.cases.filter((c) => c.builtIn).length;
+          return (
+            <>
+              <CardHeader
+                title={t('Evaluation history')}
+                subtitle={t('{builtIn} built-in cases, {own} workspace cases', { builtIn, own: e.cases.length - builtIn })}
+              />
+              {e.runs.length === 0 ? (
+                <p className="mt-3 text-body-sm text-text-tertiary">{t('No evaluation has been run yet.')}</p>
+              ) : (
+                <div className="overflow-x-auto mt-3">
+                  <table className="w-full text-left border-collapse text-body-sm min-w-[560px]">
+                    <thead>
+                      <tr>
+                        <th className="py-2 px-3">{t('Started')}</th>
+                        <th className="py-2 px-3">{t('Agent')}</th>
+                        <th className="py-2 px-3">{t('Status')}</th>
+                        <th className="py-2 px-3 text-right">{t('Passed')}</th>
+                        <th className="py-2 px-3 text-right">{t('Failed')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {e.runs.map((r) => (
+                        <tr key={r.id} className="border-t border-border-subtle" data-testid="agents-eval-run">
+                          <td className="py-2 px-3 text-text-secondary">{formatDateTime(r.startedAt)}</td>
+                          <td className="py-2 px-3 font-mono-code text-text-tertiary">{r.agentKey ?? t('All agents')}</td>
+                          <td className="py-2 px-3">
+                            <Badge tone={r.status === 'succeeded' && !r.failed ? 'active' : r.status === 'running' ? 'info' : 'error'}>{t(r.status === 'succeeded' ? 'Succeeded' : r.status === 'running' ? 'Running' : 'Failed')}</Badge>
+                          </td>
+                          <td className="py-2 px-3 text-right tnum">{r.passed}</td>
+                          <td className="py-2 px-3 text-right tnum">{r.failed}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
+          );
+        }}
+      </QueryState>
+    </Card>
   );
 }

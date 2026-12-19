@@ -4113,5 +4113,14 @@
   "Invitation e-mailed": "ಆಹ್ವಾನವನ್ನು ಇ-ಮೇಲ್ ಮಾಡಲಾಗಿದೆ",
   "The link works once and expires in {hours} hours. You can also copy it now; it is shown only once.": "ಲಿಂಕ್ ಒಮ್ಮೆ ಮಾತ್ರ ಕೆಲಸ ಮಾಡುತ್ತದೆ ಮತ್ತು {hours} ಗಂಟೆಗಳಲ್ಲಿ ಅವಧಿ ಮುಗಿಯುತ್ತದೆ. ನೀವು ಈಗಲೇ ನಕಲಿಸಬಹುದು; ಇದನ್ನು ಒಮ್ಮೆ ಮಾತ್ರ ತೋರಿಸಲಾಗುತ್ತದೆ.",
   "The previous invitation link no longer works.": "ಹಿಂದಿನ ಆಹ್ವಾನ ಲಿಂಕ್ ಇನ್ನು ಕೆಲಸ ಮಾಡುವುದಿಲ್ಲ.",
-  "We e-mailed a one-time link to {email}.": "ನಾವು {email} ಗೆ ಒಮ್ಮೆ ಬಳಸುವ ಲಿಂಕ್ ಅನ್ನು ಇ-ಮೇಲ್ ಮಾಡಿದ್ದೇವೆ."
+  "We e-mailed a one-time link to {email}.": "ನಾವು {email} ಗೆ ಒಮ್ಮೆ ಬಳಸುವ ಲಿಂಕ್ ಅನ್ನು ಇ-ಮೇಲ್ ಮಾಡಿದ್ದೇವೆ.",
+  "{builtIn} built-in cases, {own} workspace cases": "{builtIn} ಅಂತರ್ನಿರ್ಮಿತ ಪ್ರಕರಣಗಳು, {own} ವರ್ಕ್‌ಸ್ಪೇಸ್ ಪ್ರಕರಣಗಳು",
+  "Copy text": "ಪಠ್ಯ ನಕಲಿಸಿ",
+  "Evaluation history": "ಮೌಲ್ಯಮಾಪನ ಇತಿಹಾಸ",
+  "Nothing more will be generated for this request.": "ಈ ವಿನಂತಿಗೆ ಇನ್ನು ಏನನ್ನೂ ರಚಿಸಲಾಗುವುದಿಲ್ಲ.",
+  "Passed": "ಉತ್ತೀರ್ಣ",
+  "Select the text and copy it yourself.": "ಪಠ್ಯವನ್ನು ಆಯ್ಕೆ ಮಾಡಿ ನೀವೇ ನಕಲಿಸಿ.",
+  "Send removal again": "ತೆಗೆದುಹಾಕುವ ವಿನಂತಿಯನ್ನು ಮತ್ತೆ ಕಳುಹಿಸಿ",
+  "Started": "ಪ್ರಾರಂಭವಾಯಿತು",
+  "Yes, ask Meta again": "ಹೌದು, Meta ಗೆ ಮತ್ತೆ ಕೇಳಿ"
 }

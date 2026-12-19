@@ -167,6 +167,22 @@ export interface AgentEvalResult {
   fingerprints: string[];
 }
 
+/** One evaluation case: the built-in golden set (`builtIn`) and this workspace's own cases. */
+export interface AgentEvalCase {
+  id: string;
+  agentKey: string;
+  name: string;
+  expected: unknown;
+  active: boolean;
+  builtIn: boolean;
+}
+
+/** GET /agents/eval (X-6): the evaluation cases and the 20 most recent evaluation runs, newest first. */
+export interface AgentEvalOverview {
+  cases: AgentEvalCase[];
+  runs: AgentEvalRun[];
+}
+
 export interface AgentEvalRun {
   id: string;
   agentKey: string | null;
