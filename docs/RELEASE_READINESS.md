@@ -173,7 +173,7 @@ See `docs/META_LIVE_VERIFICATION_CHECKLIST.md`. **No item is live verified.**
 Other open items carried forward (not blockers by the plan's definition; recorded so they are not lost):
 - I18N-2 review of the machine translations; I18N-SRV-1 (~400 server messages still English).
 - METRICS-1 ads M-items; ADS-DATA-1.
-- P2-1 remainder; P2-2 notification rules; P2-3 server-side live reports and scheduled delivery.
+- P2-1 remainder; P2-2 notification rules; P2-3 remainder (Batch 15 built saved live reports and scheduled delivery; open: e-mail attachments, XLSX export of live reports).
 - P2-6, P2-12, P2-13, P2-15, P2-16; all P3 items.
 - T-1, LEADS-2, AGENTS-T-1.
 - NPM-1: Vite 5→8 and Vitest 2→4 majors, which need a planned upgrade.
