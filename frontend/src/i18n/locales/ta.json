@@ -4222,5 +4222,14 @@
   "Changes go to Meta; NADIA shows them only after Meta confirms.": "மாற்றங்கள் Meta-க்குச் செல்லும்; Meta உறுதிசெய்த பிறகே NADIA அவற்றைக் காட்டும்.",
   "Could not check whether NADIA manages this ad": "இந்த விளம்பரத்தை NADIA நிர்வகிக்கிறதா என்று சரிபார்க்க முடியவில்லை",
   "Could not load the ad’s Meta controls": "விளம்பரத்தின் Meta கட்டுப்பாடுகளை ஏற்ற முடியவில்லை",
-  "This ad was not published from NADIA, so it can be changed only in Meta Ads Manager.": "இந்த விளம்பரம் NADIA-விலிருந்து வெளியிடப்படவில்லை, எனவே இதை Meta Ads Manager-இல் மட்டுமே மாற்ற முடியும்."
+  "This ad was not published from NADIA, so it can be changed only in Meta Ads Manager.": "இந்த விளம்பரம் NADIA-விலிருந்து வெளியிடப்படவில்லை, எனவே இதை Meta Ads Manager-இல் மட்டுமே மாற்ற முடியும்.",
+  "28 days": "28 நாட்கள்",
+  "Accounts are shown separately and never added together, because one person can follow several accounts. Empty days are days without a sync, not zeros.": "கணக்குகள் தனித்தனியாகக் காட்டப்படும், ஒருபோதும் கூட்டப்படாது, ஏனெனில் ஒருவர் பல கணக்குகளைப் பின்தொடரலாம். வெற்று நாட்கள் ஒத்திசைவு இல்லாத நாட்கள், பூஜ்ஜியம் அல்ல.",
+  "Demographics (age, gender, location) are not synced yet, so no breakdown is shown.": "மக்கள்தொகை விவரங்கள் (வயது, பாலினம், இடம்) இன்னும் ஒத்திசைக்கப்படவில்லை, எனவே பிரிவு எதுவும் காட்டப்படவில்லை.",
+  "Follower change in this period": "இந்தக் காலத்தில் பின்தொடர்பவர் மாற்றம்",
+  "Followers of your connected Instagram accounts, from what NADIA stored at each sync.": "உங்கள் இணைக்கப்பட்ட Instagram கணக்குகளின் பின்தொடர்பவர்கள், ஒவ்வொரு ஒத்திசைவிலும் NADIA சேமித்தவற்றிலிருந்து.",
+  "Needs follower counts from at least two different days in this period.": "இந்தக் காலத்தில் குறைந்தது இரண்டு வெவ்வேறு நாட்களின் பின்தொடர்பவர் எண்ணிக்கை தேவை.",
+  "Not enough syncs yet": "இன்னும் போதுமான ஒத்திசைவுகள் இல்லை",
+  "Not reported": "தெரிவிக்கப்படவில்லை",
+  "Profile read": "சுயவிவரம் படிக்கப்பட்டது"
 }

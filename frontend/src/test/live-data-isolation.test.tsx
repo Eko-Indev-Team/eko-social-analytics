@@ -202,9 +202,9 @@ describe('dashboard', () => {
 });
 
 describe('sample-only screens', () => {
-  // /content and /content/:id read synced data since Unit 10 (src/test/synced-content-comments.test.tsx).
+  // /content and /content/:id read synced data since Unit 10 (src/test/synced-content-comments.test.tsx); /audience since
+  // Batch 14 (src/test/live-audience.test.tsx, which also checks that the sample /audience endpoints are never requested).
   it.each([
-    ['/audience', 'Audience'],
     ['/reports', 'Reports'],
   ])('%s is replaced by an honest state in a live workspace', async (path, title) => {
     const calls = mockFetch(false);

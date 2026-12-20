@@ -4222,5 +4222,14 @@
   "Changes go to Meta; NADIA shows them only after Meta confirms.": "बदलाव Meta को जाते हैं; NADIA उन्हें Meta की पुष्टि के बाद ही दिखाता है।",
   "Could not check whether NADIA manages this ad": "जाँच नहीं हो सकी कि यह विज्ञापन NADIA से चलता है या नहीं",
   "Could not load the ad’s Meta controls": "विज्ञापन के Meta कंट्रोल लोड नहीं हो सके",
-  "This ad was not published from NADIA, so it can be changed only in Meta Ads Manager.": "यह विज्ञापन NADIA से प्रकाशित नहीं हुआ, इसलिए इसे केवल Meta Ads Manager में बदला जा सकता है।"
+  "This ad was not published from NADIA, so it can be changed only in Meta Ads Manager.": "यह विज्ञापन NADIA से प्रकाशित नहीं हुआ, इसलिए इसे केवल Meta Ads Manager में बदला जा सकता है।",
+  "28 days": "28 दिन",
+  "Accounts are shown separately and never added together, because one person can follow several accounts. Empty days are days without a sync, not zeros.": "खाते अलग-अलग दिखाए जाते हैं और कभी जोड़े नहीं जाते, क्योंकि एक व्यक्ति कई खातों को फ़ॉलो कर सकता है। खाली दिन वे दिन हैं जब सिंक नहीं हुआ, शून्य नहीं।",
+  "Demographics (age, gender, location) are not synced yet, so no breakdown is shown.": "जनसांख्यिकी (उम्र, लिंग, स्थान) अभी सिंक नहीं होती, इसलिए कोई ब्योरा नहीं दिखाया जाता।",
+  "Follower change in this period": "इस अवधि में फ़ॉलोअर बदलाव",
+  "Followers of your connected Instagram accounts, from what NADIA stored at each sync.": "आपके जुड़े Instagram खातों के फ़ॉलोअर, हर सिंक पर NADIA द्वारा सहेजे गए आँकड़ों से।",
+  "Needs follower counts from at least two different days in this period.": "इस अवधि में कम से कम दो अलग-अलग दिनों की फ़ॉलोअर संख्या चाहिए।",
+  "Not enough syncs yet": "अभी पर्याप्त सिंक नहीं हुए",
+  "Not reported": "रिपोर्ट नहीं किया गया",
+  "Profile read": "प्रोफ़ाइल पढ़ी गई"
 }

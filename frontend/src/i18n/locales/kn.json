@@ -4222,5 +4222,14 @@
   "Changes go to Meta; NADIA shows them only after Meta confirms.": "ಬದಲಾವಣೆಗಳು Meta ಗೆ ಹೋಗುತ್ತವೆ; Meta ಖಚಿತಪಡಿಸಿದ ನಂತರವೇ NADIA ಅವನ್ನು ತೋರಿಸುತ್ತದೆ.",
   "Could not check whether NADIA manages this ad": "ಈ ಜಾಹೀರಾತನ್ನು NADIA ನಿರ್ವಹಿಸುತ್ತದೆಯೇ ಎಂದು ಪರಿಶೀಲಿಸಲಾಗಲಿಲ್ಲ",
   "Could not load the ad’s Meta controls": "ಜಾಹೀರಾತಿನ Meta ನಿಯಂತ್ರಣಗಳನ್ನು ಲೋಡ್ ಮಾಡಲಾಗಲಿಲ್ಲ",
-  "This ad was not published from NADIA, so it can be changed only in Meta Ads Manager.": "ಈ ಜಾಹೀರಾತು NADIA ಯಿಂದ ಪ್ರಕಟವಾಗಿಲ್ಲ, ಆದ್ದರಿಂದ ಇದನ್ನು Meta Ads Manager ನಲ್ಲಿ ಮಾತ್ರ ಬದಲಿಸಬಹುದು."
+  "This ad was not published from NADIA, so it can be changed only in Meta Ads Manager.": "ಈ ಜಾಹೀರಾತು NADIA ಯಿಂದ ಪ್ರಕಟವಾಗಿಲ್ಲ, ಆದ್ದರಿಂದ ಇದನ್ನು Meta Ads Manager ನಲ್ಲಿ ಮಾತ್ರ ಬದಲಿಸಬಹುದು.",
+  "28 days": "28 ದಿನಗಳು",
+  "Accounts are shown separately and never added together, because one person can follow several accounts. Empty days are days without a sync, not zeros.": "ಖಾತೆಗಳನ್ನು ಪ್ರತ್ಯೇಕವಾಗಿ ತೋರಿಸಲಾಗುತ್ತದೆ ಮತ್ತು ಎಂದಿಗೂ ಕೂಡಿಸಲಾಗುವುದಿಲ್ಲ, ಏಕೆಂದರೆ ಒಬ್ಬ ವ್ಯಕ್ತಿ ಹಲವು ಖಾತೆಗಳನ್ನು ಫಾಲೋ ಮಾಡಬಹುದು. ಖಾಲಿ ದಿನಗಳು ಸಿಂಕ್ ಆಗದ ದಿನಗಳು, ಸೊನ್ನೆ ಅಲ್ಲ.",
+  "Demographics (age, gender, location) are not synced yet, so no breakdown is shown.": "ಜನಸಂಖ್ಯಾ ವಿವರಗಳು (ವಯಸ್ಸು, ಲಿಂಗ, ಸ್ಥಳ) ಇನ್ನೂ ಸಿಂಕ್ ಆಗುವುದಿಲ್ಲ, ಆದ್ದರಿಂದ ಯಾವುದೇ ವಿಭಜನೆ ತೋರಿಸಲಾಗುವುದಿಲ್ಲ.",
+  "Follower change in this period": "ಈ ಅವಧಿಯಲ್ಲಿ ಫಾಲೋವರ್ ಬದಲಾವಣೆ",
+  "Followers of your connected Instagram accounts, from what NADIA stored at each sync.": "ನಿಮ್ಮ ಸಂಪರ್ಕಿತ Instagram ಖಾತೆಗಳ ಫಾಲೋವರ್‌ಗಳು, ಪ್ರತಿ ಸಿಂಕ್‌ನಲ್ಲಿ NADIA ಉಳಿಸಿದ ಮಾಹಿತಿಯಿಂದ.",
+  "Needs follower counts from at least two different days in this period.": "ಈ ಅವಧಿಯಲ್ಲಿ ಕನಿಷ್ಠ ಎರಡು ಬೇರೆ ದಿನಗಳ ಫಾಲೋವರ್ ಸಂಖ್ಯೆಗಳು ಬೇಕು.",
+  "Not enough syncs yet": "ಇನ್ನೂ ಸಾಕಷ್ಟು ಸಿಂಕ್‌ಗಳಾಗಿಲ್ಲ",
+  "Not reported": "ವರದಿ ಮಾಡಿಲ್ಲ",
+  "Profile read": "ಪ್ರೊಫೈಲ್ ಓದಲಾಗಿದೆ"
 }

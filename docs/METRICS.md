@@ -838,6 +838,20 @@ currencies are never added). **Period:** `since`..`until` inclusive, Meta calend
 weakest of the group's accounts (`full` / `partial` / `none`); `metrics` null = no stored day in the range (not zero);
 `complete` is true only when every group is `full` and every account's sync is `complete` (not stale/partial/failed).
 
+### LiveAudienceOut (Batch 14, P1-2)
+Route: `GET /api/v1/audience/live?days=` (`app/services/audience_live.py` `live_audience`). The live workspace's Audience
+screen. One entry per connected Instagram account (disconnected ones are left out); accounts are never added together,
+because one person can follow several accounts. `days` is 7, 28, 30 or 90 UTC days ending today. `syncedAt` is the latest
+successful sync of any listed account. Demographics are not synced (`demographics.status = not_synced`, with a reason), so
+no age, gender or location breakdown is shown in a live workspace.
+
+| Field | Status | Source | Calculation | Period | Aggregation | Null means |
+|---|---|---|---|---|---|---|
+| `LiveAudienceAccountOut.followersCount` | actual | `instagram_connections.followers_count` (profile read at each sync, `profileFetchedAt`) | as stored | Point in time (last sync) | per account; never added across accounts | Never synced, or Instagram did not return it |
+| `LiveAudienceAccountOut.followsCount` | actual | `instagram_connections.follows_count` (profile read at each sync) | as stored | Point in time (last sync) | per account | Never synced, or Instagram did not return it |
+| `LiveAudienceAccountOut.followerSeries` | actual | `instagram_account_insights` `followers_count` snapshots (`app/services/audience_live.py` `live_audience` via `instagram/queries.account_history`) | the last stored follower count of each UTC day | `days` days ending today (UTC) | per account; not additive across days | A point's value is null when no sync stored a count that day (a gap, never filled) |
+| `LiveAudienceAccountOut.followerChange` | calculated | `followerSeries` | last observed day's count − first observed day's count in the period (`fromDate`, `toDate`) | `days` days ending today (UTC) | per account | `status = unavailable` with a reason when fewer than two days have a stored count; never 0 by default |
+
 ### AdsDataDayOut (ADS-DATA-1)
 Route: `GET /api/v1/ads/data/{level}/{id}` (`days`, `hierarchy.daily_series`). One stored day.
 
