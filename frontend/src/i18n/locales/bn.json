@@ -4242,5 +4242,6 @@
   "Performance summary": "পারফরম্যান্স সারাংশ",
   "Same dates, as each ad account reports its days. Amounts in different currencies are never added.": "একই তারিখ, প্রতিটি বিজ্ঞাপন অ্যাকাউন্ট যেভাবে তার দিন গণনা করে। ভিন্ন মুদ্রার অর্থ কখনও যোগ করা হয় না।",
   "Saved, scheduled and e-mailed reports are not available for live workspaces yet. Nothing is sent by e-mail.": "সংরক্ষিত, নির্ধারিত ও ই-মেলে পাঠানো রিপোর্ট এখনও লাইভ ওয়ার্কস্পেসে নেই। ই-মেলে কিছু পাঠানো হয় না।",
-  "Sync settings": "সিঙ্ক সেটিংস"
+  "Sync settings": "সিঙ্ক সেটিংস",
+  "Some Lead Form ads' numbers could not be read from Meta; their leads are left out of this count.": "কিছু Lead Form বিজ্ঞাপনের সংখ্যা Meta থেকে পড়া যায়নি; তাদের লিড এই গণনায় ধরা হয়নি।"
 }

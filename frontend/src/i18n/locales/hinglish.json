@@ -4242,5 +4242,6 @@
   "Performance summary": "Performance summary",
   "Same dates, as each ad account reports its days. Amounts in different currencies are never added.": "Wahi dates, jaise har ad account apne din ginta hai. Alag currencies ki amounts kabhi jodi nahi jaati.",
   "Saved, scheduled and e-mailed reports are not available for live workspaces yet. Nothing is sent by e-mail.": "Saved, scheduled aur e-mail wali reports abhi live workspaces mein available nahi hain. E-mail se kuch nahi bheja jaata.",
-  "Sync settings": "Sync settings"
+  "Sync settings": "Sync settings",
+  "Some Lead Form ads' numbers could not be read from Meta; their leads are left out of this count.": "Kuch Lead Form ads ke numbers Meta se padhe nahi ja sake; unki leads is count mein shaamil nahi hain."
 }

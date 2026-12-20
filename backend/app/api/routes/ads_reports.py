@@ -79,6 +79,7 @@ def ads_experiments(request: Request, db: DB, ctx: Ctx):
         report = performance.build(ads, records.load_signups(db))
         data = experiments.build(report, overview.dashboard_totals(ads), records.load_optimization(db),
                                  records.load_creatives(db), records.load_creative_labels(db))
+        data["insights_missing"] = report["insights_missing"]  # M-18: ads left out of every experiment, named
     else:
         data = experiments.empty()
     for g in data["creative"]["groups"]:

@@ -4242,5 +4242,6 @@
   "Performance summary": "ಕಾರ್ಯಕ್ಷಮತೆ ಸಾರಾಂಶ",
   "Same dates, as each ad account reports its days. Amounts in different currencies are never added.": "ಅದೇ ದಿನಾಂಕಗಳು, ಪ್ರತಿ ಜಾಹೀರಾತು ಖಾತೆ ತನ್ನ ದಿನಗಳನ್ನು ಎಣಿಸುವಂತೆ. ಬೇರೆ ಕರೆನ್ಸಿಗಳ ಮೊತ್ತಗಳನ್ನು ಎಂದಿಗೂ ಕೂಡಿಸಲಾಗುವುದಿಲ್ಲ.",
   "Saved, scheduled and e-mailed reports are not available for live workspaces yet. Nothing is sent by e-mail.": "ಉಳಿಸಿದ, ನಿಗದಿತ ಮತ್ತು ಇ-ಮೇಲ್ ವರದಿಗಳು ಇನ್ನೂ ಲೈವ್ ವರ್ಕ್‌ಸ್ಪೇಸ್‌ಗಳಲ್ಲಿ ಲಭ್ಯವಿಲ್ಲ. ಇ-ಮೇಲ್ ಮೂಲಕ ಏನನ್ನೂ ಕಳುಹಿಸಲಾಗುವುದಿಲ್ಲ.",
-  "Sync settings": "ಸಿಂಕ್ ಸೆಟ್ಟಿಂಗ್‌ಗಳು"
+  "Sync settings": "ಸಿಂಕ್ ಸೆಟ್ಟಿಂಗ್‌ಗಳು",
+  "Some Lead Form ads' numbers could not be read from Meta; their leads are left out of this count.": "ಕೆಲವು Lead Form ಜಾಹೀರಾತುಗಳ ಅಂಕಿಗಳನ್ನು Meta ದಿಂದ ಓದಲಾಗಲಿಲ್ಲ; ಅವುಗಳ ಲೀಡ್‌ಗಳನ್ನು ಈ ಎಣಿಕೆಯಲ್ಲಿ ಸೇರಿಸಲಾಗಿಲ್ಲ."
 }

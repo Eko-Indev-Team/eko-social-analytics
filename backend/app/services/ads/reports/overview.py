@@ -14,21 +14,33 @@ from __future__ import annotations
 from .performance import STATUS_LABELS, is_form, normalize_ad, status_counts
 
 
+def _read(a: dict) -> bool:
+    """M-18: False when the sync could not read this ad's insights; its metric zeros are placeholders, never added."""
+    return a["metrics"].get("insights_status") != "failed"
+
+
+def insights_missing(ads: list[dict]) -> list[dict]:
+    return [{"ad_id": a["ad_id"], "ad_name": a.get("ad_name") or a.get("campaign_name") or None, "status": "failed"}
+            for a in ads if not _read(a)]
+
+
 def dashboard_totals(ads: list[dict]) -> dict:
     """The totals AdMarketer kept in ``_DASHBOARD_TOTALS`` (Experiments reads leads / pincode / qualified)."""
     ads = [normalize_ad(a) for a in ads]
+    read = [a for a in ads if _read(a)]  # M-18: Meta's figures only from ads whose insights were read
     return {
-        "impressions": sum(a["metrics"]["impressions"] for a in ads),
+        "impressions": sum(a["metrics"]["impressions"] for a in read),
         # M-16: unique people are never added across ads; only a single ad's reach is reported.
-        "reach": ads[0]["metrics"]["reach"] if len(ads) == 1 else None,
-        "clicks": sum(a["metrics"]["clicks"] for a in ads),
-        "link_clicks": sum(a["metrics"]["link_clicks"] for a in ads),
-        "landing_page_views": sum(a["metrics"]["landing_page_views"] for a in ads),
-        "leads": sum(a["metrics"]["leads"] for a in ads),
+        "reach": read[0]["metrics"]["reach"] if len(ads) == 1 and len(read) == 1 else None,
+        "clicks": sum(a["metrics"]["clicks"] for a in read),
+        "link_clicks": sum(a["metrics"]["link_clicks"] for a in read),
+        "landing_page_views": sum(a["metrics"]["landing_page_views"] for a in read),
+        "leads": sum(a["metrics"]["leads"] for a in read),
         "pincode_qualified_leads": sum(1 for a in ads for lead in a["leads_data"] if lead.get("pincode_qualified")),
         "qualified_leads": sum(1 for a in ads for lead in a["leads_data"] if lead.get("qualified")),
         "lead_status_counts": status_counts(lead for a in ads for lead in a["leads_data"]),
-        "spend": round(sum(a["metrics"]["spend"] for a in ads), 2),
+        "spend": round(sum(a["metrics"]["spend"] for a in read), 2),
+        "insights_missing": insights_missing(ads),
         "active_count": sum(1 for a in ads if a["status"] == "ACTIVE"),
         "completed_count": sum(1 for a in ads if a["status"] == "COMPLETED"),
         "other_count": sum(1 for a in ads if a["status"] not in ("ACTIVE", "COMPLETED")),
@@ -38,7 +50,7 @@ def dashboard_totals(ads: list[dict]) -> dict:
 def build(ads: list[dict], signups: list[dict]) -> dict:
     ads = [normalize_ad(a) for a in ads]
     form_ads = [a for a in ads if is_form(a)]
-    form_leads = sum(a["metrics"]["leads"] for a in form_ads)
+    form_leads = sum(a["metrics"]["leads"] for a in form_ads if _read(a))  # M-18: failed reads are named, not counted as 0
     form_pincode_qualified = sum(1 for a in form_ads for lead in a["leads_data"] if lead.get("pincode_qualified"))
     form_pincode_checkable = sum(len(a["leads_data"]) for a in form_ads if a["targeting_summary"].get("pincode_check_ok"))
     form_qualified = sum(1 for a in form_ads for lead in a["leads_data"] if lead.get("qualified"))
@@ -61,6 +73,7 @@ def build(ads: list[dict], signups: list[dict]) -> dict:
         "url_strong_qualify": url_strong_qualify,
         "url_not_qualify": url_not_qualify,
         "overall_total": form_leads + url_signups_total,
+        "insights_missing": insights_missing(form_ads),
     }
 
 
@@ -74,7 +87,8 @@ def signup_totals(signups: list[dict], ads: list[dict]) -> dict:
         "fbclid_only": tiers.count("fbclid_only"),
         "not_facebook": tiers.count("none"),
         "strong_qualify": sum(1 for s in signups if s.get("qualification_verdict") == "STRONG_QUALIFY"),
-        "facebook_lead_form_leads": sum(a["metrics"]["leads"] for a in ads if is_form(a)),
+        "facebook_lead_form_leads": sum(a["metrics"]["leads"] for a in ads if is_form(a) and _read(a)),
+        "facebook_lead_form_insights_missing": len(insights_missing([a for a in ads if is_form(a)])),
     }
     totals["facebook_attributed"] = totals["campaign_matched"] + totals["fbclid_only"]
     return totals

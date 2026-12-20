@@ -11,7 +11,7 @@ import { SignupsTable, TIER_LABEL } from '@/features/ads-reports/SignupsTable';
 import { count } from '@/features/ads-reports/reportFormat';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useQuery } from '@/hooks/useQuery';
-import { useT } from '@/i18n/I18nContext';
+import { msg, useT } from '@/i18n/I18nContext';
 import { isDemoMode } from '@/lib/config';
 import { adsReportsService } from '@/services/adsReports';
 import type { AttributionTier } from '@/types/adsReports';
@@ -67,7 +67,13 @@ export default function AdsSignupsPage() {
                   <div className="grid gap-4 grid-cols-2 lg:grid-cols-3">
                     <KpiCard label="From Facebook (all)" value={count(tt.facebookAttributed)} icon="thumb_up" tone="igPurple" />
                     <KpiCard label="Strong qualify (site's verdict)" value={count(tt.strongQualify)} icon="verified" tone="success" />
-                    <KpiCard label="Lead Form leads, for comparison" value={count(tt.facebookLeadFormLeads)} icon="assignment" tone="teal" />
+                    <KpiCard
+                      label="Lead Form leads, for comparison"
+                      value={count(tt.facebookLeadFormLeads)}
+                      icon="assignment"
+                      tone="teal"
+                      hint={tt.facebookLeadFormInsightsMissing ? msg("Some Lead Form ads' numbers could not be read from Meta; their leads are left out of this count.") : undefined}
+                    />
                   </div>
                   <ReportSection
                     icon="list"

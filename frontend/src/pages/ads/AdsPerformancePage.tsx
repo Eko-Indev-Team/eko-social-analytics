@@ -1,9 +1,8 @@
 import { PageHeader } from '@/components/layout/PageHeader';
-import { Notice } from '@/components/ui/Misc';
 import { EmptyState, QueryState } from '@/components/ui/States';
 import { AdsTabs } from '@/features/ads/AdsTabs';
 import { AwardsSection, ChannelCompare, DeliverySection, GroupTables, PincodesSection, RankedAdsTable, StatesSection, VerdictsSection } from '@/features/ads-reports/PerformanceSections';
-import { DemoTitleBadge, ReportSection, SourceNotice, StatusCountsStrip } from '@/features/ads-reports/ReportUi';
+import { DemoTitleBadge, InsightsMissingNotice, ReportSection, SourceNotice, StatusCountsStrip } from '@/features/ads-reports/ReportUi';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useQuery } from '@/hooks/useQuery';
 import { useT } from '@/i18n/I18nContext';
@@ -38,13 +37,7 @@ export default function AdsPerformancePage() {
           ) : (
             <div className="space-y-6">
               <SourceNotice configured={data.configured} hasData={data.hasData} signupsConfigured={data.signupsConfigured} needsSignups />
-              {(data.insightsMissing?.length ?? 0) > 0 && (
-                <Notice tone="warning" icon="warning" title={t('Numbers for {count} ads could not be read from Meta', { count: data.insightsMissing?.length ?? 0 })}>
-                  {t('These ads are left out of the comparison until the next successful refresh: {names}', {
-                    names: (data.insightsMissing ?? []).map((m) => m.adName ?? m.adId).join(', '),
-                  })}
-                </Notice>
-              )}
+              <InsightsMissingNotice missing={data.insightsMissing} />
               <AwardsSection data={data} />
               <ReportSection
                 icon="fact_check"

@@ -331,6 +331,8 @@ class CompetitorOut(ApiModel):
 
 class ExperimentsOut(ApiModel):
     configured: bool
+    # M-18: ads whose insights the sync could not read; their figures are left out (never counted as 0)
+    insights_missing: list[MissingInsightsOut] = Field(default_factory=list)
     signups_configured: bool
     has_data: bool
     experiments: list[ExperimentOut]
@@ -375,6 +377,8 @@ class SignupTotalsOut(ApiModel):
     facebook_attributed: int
     strong_qualify: int
     facebook_lead_form_leads: int
+    # M-18: lead-form ads whose insights could not be read (their leads are not in facebook_lead_form_leads)
+    facebook_lead_form_insights_missing: int = 0
 
 
 class SignupsOut(ApiModel):
@@ -391,6 +395,8 @@ class SignupsOut(ApiModel):
 # ------------------------------------------------------------------------------------ overview
 class OverviewOut(ApiModel):
     configured: bool
+    # M-18: ads whose insights the sync could not read; their figures are left out (never counted as 0)
+    insights_missing: list[MissingInsightsOut] = Field(default_factory=list)
     signups_configured: bool
     has_ad_data: bool
     form_leads: int

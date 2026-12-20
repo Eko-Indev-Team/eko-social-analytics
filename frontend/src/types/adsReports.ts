@@ -280,6 +280,8 @@ export interface Competitor {
 }
 
 export interface ExperimentsOut {
+  /** M-18: ads left out because their insights could not be read. */
+  insightsMissing?: MissingInsights[];
   configured: boolean;
   signupsConfigured: boolean;
   hasData: boolean;
@@ -325,6 +327,8 @@ export interface SignupTotals {
   facebookAttributed: number;
   strongQualify: number;
   facebookLeadFormLeads: number;
+  /** M-18: lead-form ads whose insights could not be read (not in facebookLeadFormLeads). */
+  facebookLeadFormInsightsMissing?: number;
 }
 
 export interface SignupsOut {
@@ -346,6 +350,8 @@ export interface SignupFilters {
 /* --------------------------------- Overview --------------------------------- */
 
 export interface OverviewOut {
+  /** M-18: lead-form ads whose leads are left out of formLeads because their insights could not be read. */
+  insightsMissing?: MissingInsights[];
   configured: boolean;
   signupsConfigured: boolean;
   hasAdData: boolean;

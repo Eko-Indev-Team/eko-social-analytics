@@ -4242,5 +4242,6 @@
   "Performance summary": "పనితీరు సారాంశం",
   "Same dates, as each ad account reports its days. Amounts in different currencies are never added.": "అవే తేదీలు, ప్రతి ప్రకటన ఖాతా తన రోజులను లెక్కించినట్లు. వేర్వేరు కరెన్సీల మొత్తాలు ఎప్పుడూ కలపబడవు.",
   "Saved, scheduled and e-mailed reports are not available for live workspaces yet. Nothing is sent by e-mail.": "సేవ్ చేసిన, షెడ్యూల్ చేసిన మరియు ఇ-మెయిల్ నివేదికలు ఇంకా లైవ్ వర్క్‌స్పేస్‌లలో అందుబాటులో లేవు. ఇ-మెయిల్ ద్వారా ఏమీ పంపబడదు.",
-  "Sync settings": "సింక్ సెట్టింగ్‌లు"
+  "Sync settings": "సింక్ సెట్టింగ్‌లు",
+  "Some Lead Form ads' numbers could not be read from Meta; their leads are left out of this count.": "కొన్ని Lead Form ప్రకటనల సంఖ్యలను Meta నుండి చదవలేకపోయాం; వాటి లీడ్‌లు ఈ లెక్కలో చేర్చబడలేదు."
 }

@@ -4242,5 +4242,6 @@
   "Performance summary": "ਪ੍ਰਦਰਸ਼ਨ ਸਾਰ",
   "Same dates, as each ad account reports its days. Amounts in different currencies are never added.": "ਉਹੀ ਤਾਰੀਖਾਂ, ਜਿਵੇਂ ਹਰ ਇਸ਼ਤਿਹਾਰ ਖਾਤਾ ਆਪਣੇ ਦਿਨ ਗਿਣਦਾ ਹੈ। ਵੱਖਰੀਆਂ ਮੁਦਰਾਵਾਂ ਦੀਆਂ ਰਕਮਾਂ ਕਦੇ ਜੋੜੀਆਂ ਨਹੀਂ ਜਾਂਦੀਆਂ।",
   "Saved, scheduled and e-mailed reports are not available for live workspaces yet. Nothing is sent by e-mail.": "ਸੰਭਾਲੀਆਂ, ਸ਼ਡਿਊਲ ਕੀਤੀਆਂ ਅਤੇ ਈ-ਮੇਲ ਵਾਲੀਆਂ ਰਿਪੋਰਟਾਂ ਅਜੇ ਲਾਈਵ ਵਰਕਸਪੇਸ ਵਿੱਚ ਉਪਲਬਧ ਨਹੀਂ ਹਨ। ਈ-ਮੇਲ ਰਾਹੀਂ ਕੁਝ ਨਹੀਂ ਭੇਜਿਆ ਜਾਂਦਾ।",
-  "Sync settings": "ਸਿੰਕ ਸੈਟਿੰਗਾਂ"
+  "Sync settings": "ਸਿੰਕ ਸੈਟਿੰਗਾਂ",
+  "Some Lead Form ads' numbers could not be read from Meta; their leads are left out of this count.": "ਕੁਝ Lead Form ਇਸ਼ਤਿਹਾਰਾਂ ਦੇ ਅੰਕੜੇ Meta ਤੋਂ ਪੜ੍ਹੇ ਨਹੀਂ ਜਾ ਸਕੇ; ਉਹਨਾਂ ਦੀਆਂ ਲੀਡਾਂ ਇਸ ਗਿਣਤੀ ਵਿੱਚ ਸ਼ਾਮਲ ਨਹੀਂ ਹਨ।"
 }

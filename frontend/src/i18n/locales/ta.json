@@ -4242,5 +4242,6 @@
   "Performance summary": "செயல்திறன் சுருக்கம்",
   "Same dates, as each ad account reports its days. Amounts in different currencies are never added.": "அதே தேதிகள், ஒவ்வொரு விளம்பரக் கணக்கும் தன் நாட்களைக் கணக்கிடுவது போல. வெவ்வேறு நாணயங்களின் தொகைகள் ஒருபோதும் கூட்டப்படாது.",
   "Saved, scheduled and e-mailed reports are not available for live workspaces yet. Nothing is sent by e-mail.": "சேமித்த, திட்டமிட்ட மற்றும் மின்னஞ்சல் அறிக்கைகள் இன்னும் நேரலை பணியிடங்களில் இல்லை. மின்னஞ்சலில் எதுவும் அனுப்பப்படாது.",
-  "Sync settings": "ஒத்திசைவு அமைப்புகள்"
+  "Sync settings": "ஒத்திசைவு அமைப்புகள்",
+  "Some Lead Form ads' numbers could not be read from Meta; their leads are left out of this count.": "சில Lead Form விளம்பரங்களின் எண்களை Meta-விலிருந்து படிக்க முடியவில்லை; அவற்றின் லீட்கள் இந்த எண்ணிக்கையில் சேர்க்கப்படவில்லை."
 }
