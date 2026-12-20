@@ -27,9 +27,11 @@ NOTE = ("Computed when you open it, from the data NADIA synced. Instagram and Fa
         "as unavailable, never as 0.")
 
 
-def live_report(db: Session, *, days: int, now: datetime | None = None) -> s.LiveReportOut:
+def live_report(db: Session, *, days: int, now: datetime | None = None,
+                period: dashboard_live.Period | None = None) -> s.LiveReportOut:
+    """``period`` (P2-3, saved live reports): explicit dates instead of the last ``days`` complete days."""
     now = now or dashboard_live._now()
-    m = dashboard_live.metrics(db, days=days, now=now)
+    m = dashboard_live.metrics(db, days=days, now=now, p=period)
     totals = hierarchy.period_totals(db, m.period.date_from, m.period.date_to, now)
     groups = [AdsPeriodGroupOut(currency=g["currency"], account_ids=g["account_ids"], coverage=g["coverage"],
                                 metrics=RangeMetricsOut(**g["metrics"]) if g["metrics"] else None) for g in totals["groups"]]
