@@ -102,14 +102,15 @@ def _fmt(value: float | int | None, money: bool = False) -> str:
 
 
 def headline(figures: dict) -> tuple[str, tuple[tuple[str, str], ...]]:
-    """The run's headline figures as plain text (the e-mail body) and as notification meta (in-app)."""
+    """The run's headline figures as plain text (the e-mail body) and as notification meta (in-app). ``figures`` is the
+    stored ``LiveReportOut.model_dump(mode="json")`` (field names, not the API's camelCase aliases)."""
     lines: list[str] = []
     meta: list[tuple[str, str]] = []
     for o in figures.get("organic") or []:
-        name = o.get("name") or o.get("accountId") or ""
+        name = o.get("name") or o.get("account_id") or ""
         platform = "Instagram" if o.get("platform") == "instagram" else "Facebook Page"
         parts = [f"{label} {_fmt((o.get(key) or {}).get('value'))}" for key, label in
-                 (("reach", "reach"), ("views", "views"), ("interactions", "interactions"), ("newFollowers", "new followers"))]
+                 (("reach", "reach"), ("views", "views"), ("interactions", "interactions"), ("new_followers", "new followers"))]
         lines.append(f"{platform} {name}: " + ", ".join(parts))
     for g in (figures.get("ads") or {}).get("groups") or []:
         cur = g.get("currency") or "currency not reported"
