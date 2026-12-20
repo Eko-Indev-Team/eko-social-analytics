@@ -90,7 +90,9 @@ def produce_for_workspace(db: Session, workspace: Workspace, *, now: datetime, s
     result = ProduceResult(workspaces=1)
     tz = _zone(workspace.timezone)
     today = now.astimezone(tz).date()
-    reports = db.scalars(select(Report).where(Report.schedule.in_([ReportSchedule.weekly, ReportSchedule.monthly])).order_by(Report.id))
+    # P2-3: live saved reports are generated and delivered by ``live_saved_reports``; this notice is for sample reports.
+    reports = db.scalars(select(Report).where(Report.source == "sample", Report.schedule.in_([ReportSchedule.weekly, ReportSchedule.monthly]))
+                         .order_by(Report.id))
     for report in reports:
         if _value(report.status) in SKIP_STATUSES:
             continue

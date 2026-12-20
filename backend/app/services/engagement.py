@@ -354,7 +354,8 @@ def report_out(r: Report) -> s.ReportOut:
 
 
 def list_reports(db: Session, *, status: str | None = None, type_: str | None = None) -> list[s.ReportOut]:
-    query = select(Report).order_by(Report.generated_at.desc(), Report.id)
+    # P2-3: live saved reports have their own endpoints (``/reports/saved-live``); this list is the sample engine's.
+    query = select(Report).where(Report.source == "sample").order_by(Report.generated_at.desc(), Report.id)
     if status:
         query = query.where(Report.status == status)
     if type_:
@@ -364,7 +365,7 @@ def list_reports(db: Session, *, status: str | None = None, type_: str | None = 
 
 def _get_report(db: Session, report_id: str) -> Report:
     report = db.get(Report, report_id)
-    if report is None:
+    if report is None or str(getattr(report.source, "value", report.source)) != "sample":
         raise NotFoundError("Report", report_id)
     return report
 
