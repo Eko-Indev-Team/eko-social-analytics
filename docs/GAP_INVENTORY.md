@@ -48,7 +48,7 @@ Medium and Low items (M-6, 7, 11, 12, 15, 20–22, 24–26, 28, 29) stay open as
 
 | Item | Status found | What remains | Kind | Batch 12 |
 |---|---|---|---|---|
-| P2-3 reports | Partial: Excel/CSV export done (AC-P2-3c) | Server-side live figures (3a), scheduled delivery (3b), live `ready` status | Code; depends on P1-2, P1-14 (ADS-DATA-1), P2-2 | Not done |
+| P2-3 reports | Partial: Excel/CSV export done (AC-P2-3c) | Server-side live figures (3a), scheduled delivery (3b), live `ready` status | Code; depends on P1-2, P1-14 (ADS-DATA-1), P2-2 | Not done. **Batch 13 dependency check: blocked.** P1-14/ADS-DATA-1 met in code (mocked provider: range sums, day replace, account = Σ campaigns; live verification open); P2-2 producer done; **P1-2 not met**: `/audience`, `/reports`, `/reports/:id`, `/accounts/:id` are still `SeededPage`, and reports are created `ready_demo` (`services/engagement.py`), so audience/reel report figures have no synced source. 3a/3b/`ready` deferred: sending scheduled reports now would deliver sample figures |
 | P2-2 notifications | Done; **Batch 13: scheduled-report producer done** (`report_notifications.run`, hourly beat: one notification per report, period and member; tenant-bound per workspace; failed workspace rolled back and retried; no figures, nothing claimed as e-mailed) | Remaining NTF-3 producers | Code | Partial |
 
 ## 5. Review and release blockers
