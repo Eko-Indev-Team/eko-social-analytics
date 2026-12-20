@@ -49,7 +49,7 @@ Medium and Low items (M-6, 7, 11, 12, 15, 20–22, 24–26, 28, 29) stay open as
 | Item | Status found | What remains | Kind | Batch 12 |
 |---|---|---|---|---|
 | P2-3 reports | Partial: Excel/CSV export done (AC-P2-3c) | Server-side live figures (3a), scheduled delivery (3b), live `ready` status | Code; depends on P1-2, P1-14 (ADS-DATA-1), P2-2 | Not done |
-| P2-2 notifications | Done; producers pending (NTF-3 partial) | Scheduled-report producer and remaining NTF-3 producers | Code | Not done |
+| P2-2 notifications | Done; **Batch 13: scheduled-report producer done** (`report_notifications.run`, hourly beat: one notification per report, period and member; tenant-bound per workspace; failed workspace rolled back and retried; no figures, nothing claimed as e-mailed) | Remaining NTF-3 producers | Code | Partial |
 
 ## 5. Review and release blockers
 

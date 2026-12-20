@@ -24,7 +24,7 @@ from app.services.intelligence import jobs as ai_jobs
 from app.services.webhooks import processing as webhooks
 
 from .celery_app import TASK_MAINTENANCE, TASK_RUN_JOB, TASK_SCHEDULE, celery_app
-from .queue import TASK_AGENTS_EXECUTE, TASK_AGENTS_RUN, TASK_AGENTS_TICK, TASK_ADS_JOB, TASK_ADS_SCHEDULE, TASK_AI_JOB, TASK_AI_SCHEDULE, TASK_ADS_OPERATIONS, TASK_CREDENTIALS_CHECK, TASK_FB_SCHEDULE, TASK_FB_SYNC_PAGE, TASK_NOTIFY_EMAIL, TASK_PRIVACY, TASK_PUBLISH, TASK_WEBHOOK_EVENT, task_for_job
+from .queue import TASK_AGENTS_EXECUTE, TASK_AGENTS_RUN, TASK_AGENTS_TICK, TASK_ADS_JOB, TASK_ADS_SCHEDULE, TASK_AI_JOB, TASK_AI_SCHEDULE, TASK_ADS_OPERATIONS, TASK_CREDENTIALS_CHECK, TASK_FB_SCHEDULE, TASK_FB_SYNC_PAGE, TASK_NOTIFY_EMAIL, TASK_PRIVACY, TASK_REPORT_NOTIFICATIONS, TASK_PUBLISH, TASK_WEBHOOK_EVENT, task_for_job
 
 logger = logging.getLogger("nadia.worker")
 
@@ -195,6 +195,15 @@ def maintenance() -> dict:
 def deliver_notification_emails() -> dict:
     """Optional e-mail channel of the core notifications (P2-2); in-app notifications never wait for it."""
     return notifications_core.deliver_due_emails(_session_factory(), get_settings())
+
+
+@celery_app.task(name=TASK_REPORT_NOTIFICATIONS, ignore_result=True)
+def notify_report_periods() -> dict:
+    """P2-2: tell recipients that a scheduled report's week / month has ended (no figures, nothing e-mailed but the
+    opted-in notification itself); idempotent per report and period, each workspace in its own transaction."""
+    from app.services import report_notifications
+
+    return report_notifications.run(_session_factory(), get_settings())
 
 
 @celery_app.task(name=TASK_WEBHOOK_EVENT, ignore_result=True)
