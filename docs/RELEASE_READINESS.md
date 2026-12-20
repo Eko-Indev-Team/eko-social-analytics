@@ -81,11 +81,17 @@ Merge order is bottom-up. Each PR's base is the one above it; #17 targets `main`
 | #39 | feat/dashboard-reports | Batch 9: dashboard KPIs, settings, controls |
 | #40 | feat/security-quality | Batch 10: test stability, dependencies, OpenAPI, PRIV-1 |
 | #41 | feat/release-readiness | Batch 11: this document, ENV-DOC-1, REL-CFG-1 |
+| #42 | feat/gap-closure | Batch 12: gap inventory, P1-6 draft controls, M-16, X-11 tooling |
+| #43 | feat/ads-accuracy-notifications | Batch 13: P1-6 controls on campaign detail and Ads table, M-18, scheduled-report notifications |
+| #44 | feat/live-data-completion | Batch 14: live Audience, Reports and Instagram account screens (P1-2), live report figures (P2-3a) |
+| #45 | feat/live-reporting | Batch 15: saved live reports, stored runs, scheduled delivery (P2-3) |
+| #46 | feat/reporting-finalization | Batch 16: XLSX export, report e-mail attachments (P2-3c) |
+| (Batch 17) | feat/p1-ads-studio | Batch 17: Ad Studio P1 items (P1-8 CBO, P1-13, P1-12, P1-10) |
 
 Unrelated open PRs targeting `main`: #6 (deploy wrapper manifest fetch) and #7 (deployment user manual). They need a
 separate decision.
 
-## 4. Migrations in this release (18, from `main` head `f1c3d5e7a9b2` to `b7e2d4f6a8c1`)
+## 4. Migrations in this release (20, from `main` head `f1c3d5e7a9b2` to `d5f7a9c1e3b6`; later batches add theirs below)
 
 What happens to data on a schema downgrade, from each migration's `downgrade()`:
 
@@ -109,6 +115,8 @@ What happens to data on a schema downgrade, from each migration's `downgrade()`:
 | f2c4a6b8d0e1 | business_ad_accounts | drops 1 table, 1 column |
 | a3d5f7b9c1e2 | messaging_inbox | drops 3 tables (conversations and messages lost) |
 | b7e2d4f6a8c1 | deletion_receipt_last_checked | drops 1 column |
+| c4e6a8b0d2f5 | live_saved_reports | **refuses while any live saved report exists**; otherwise drops `report_runs` and 2 columns |
+| d5f7a9c1e3b6 | report_attachments | drops the figures-immutability trigger and 4 columns (attachment choice, run digests, delivery attachment records) |
 
 **Rollback policy:** a schema downgrade loses whatever was written after the release to the tables and columns it
 drops. Roll back the **application image** first. Downgrade the schema only when the old release cannot run on the new
@@ -159,13 +167,13 @@ See `docs/META_LIVE_VERIFICATION_CHECKLIST.md`. **No item is live verified.**
 
 | Gate | State | Blocker |
 |---|---|---|
-| 1. P0 and P1 done or deferred in writing | **No** | P1 not started: P1-3, P1-5, P1-6, P1-10, P1-11, P1-12, P1-13. Partial: P1-2, P1-8, P1-21, P1-24. ADS-DATA-1 (P1-14/15) open. Each needs completing or a written deferral |
+| 1. P0 and P1 done or deferred in writing | **No** | Not started: P1-3, P1-5, P1-10, P1-11, P1-12, P1-13. Code-complete, not live verified: P1-6 (Batches 12–13). Partial: P1-2, P1-8, P1-21, P1-24 (current status in GAP_INVENTORY §2). ADS-DATA-1 (P1-14/15) open. The owner deferred P1-3, P1-5, P1-21b and P1-24 Pages **from Batch 17 only** (20 Dec 2026); that is not a written release deferral. Each item still needs completing or a written deferral |
 | 2. No seeded data in non-demo workspaces (crawl evidence) | **No evidence** | P2-16 not started. No automated crawl run yet |
 | 3. App Review Advanced Access; Business Verification | **No** | External (Meta, Eko) |
 | 4. Business admin grants (Pages, ad accounts, Lead Access, Instagram actor) | **No** | External (Eko Business admin) |
 | 5. Legal approval: retention (D-1), privacy/terms, messaging, AI (D-2) | **No** | External (Eko legal). P2-15 legal retention text not started |
 | 6. Live verification on staging | **No** | §7 checklist. X-11 signed-callback identity not started |
-| 7. Suites green; migration rehearsed on a production-like copy, with backup and tested restore | **Partly** | Suites green in CI (the #40 run was 5/5). Rehearsal done on synthetic data only |
+| 7. Suites green; migration rehearsed on a production-like copy, with backup and tested restore | **Partly** | Suites green in CI (latest: #46, run 50611799715, 5/5). Rehearsal done on synthetic data only |
 | 8. Monitoring reaches Admins | **Not verified** | Worker heartbeat, webhook backlog and sync-failure notifications exist in code. Delivery to Admins (SMTP) is not configured or verified |
 | 9. Security review of new routes | **Partly** | RBAC and isolation tests in the suites. No independent review. 6 dev-only npm advisories (NPM-1) |
 | 10. Written release approval | **No** | Eko release process |

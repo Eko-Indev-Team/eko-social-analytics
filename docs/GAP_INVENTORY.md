@@ -1,16 +1,17 @@
-# NADIA — open P0/P1 requirements and release blockers (Batch 12, 20 Dec 2026)
+# NADIA — open P0/P1 requirements and release blockers (Batch 12; refreshed in Batch 17, 20 Dec 2026)
 
 Sources: `NADIA_IMPLEMENTATION_TRACKER.md` (status column), `NADIA_COMPLETE_IMPLEMENTATION_PLAN.md` (acceptance criteria),
 `docs/RELEASE_READINESS.md` §8 (gates), `docs/METRICS.md` §5.1 (metric register) and the code on `feat/release-readiness` (`a1e176e`).
 Nothing here is marked complete that the tracker does not record as complete, and no deferred item is removed.
-Batch 12 changes are recorded in the right-hand column; everything else is as found.
+Changes from Batch 12 onwards are recorded in the right-hand column; everything else is as found. P2-3 (Batches 15–16) is in §4.
+Owner decision (20 Dec 2026, Batch 17 scope): P1-3, P1-5, P1-21b and the Pages half of P1-24 are deferred **from Batch 17 only**; this is not a written release deferral and their gates stay open. MIN_ROAS bidding is deferred until Meta compatibility is verified; D-3, D-6 stand; D-12 stays pending (existing restrictions enforced, fail closed).
 
 **Kind:** **Code** = functionality missing in this repository; **Live** = the code exists (or is not expected to change) and the
 acceptance criterion needs live Meta, a Meta approval or Business admin action; **Decision** = waits for an owner or legal decision.
 
 ## 1. P0
 
-| Item | Status found | Kind of what remains | Batch 12 |
+| Item | Status found | Kind of what remains | Batch 12 onwards |
 |---|---|---|---|
 | P0-1–P0-3, P0-9 | Done locally (mocked provider); not live verified | Live | — |
 | P0-5, P0-6 | Done locally; D-1 retention not set by legal; not activated | Decision + Live | — |
@@ -18,10 +19,10 @@ acceptance criterion needs live Meta, a Meta approval or Business admin action; 
 
 ## 2. P1, in dependency order
 
-| # | Item | Depends on | Status found | What remains | Kind | Batch 12 |
+| # | Item | Depends on | Status found | What remains | Kind | Batch 12 onwards |
 |---|---|---|---|---|---|---|
 | 1 | **X-11** signed-callback identity | staging, both Meta apps | Not started; plan: "live check only; no code change unless the result differs" | One Dashboard test request per app, result recorded (AC-X-11) | Live | Read-only check script + procedure added; AC-X-11 still open |
-| 2 | **P1-6** live ad controls UI | P0-1–P0-3 | Not started (pause/resume UI from P0-1 only; `PATCH …/business-campaign` had no UI) | Rename and budget controls; budget-increase confirmation; FE tests; campaign-detail and ads-table placement | Code (+ Live for 6a) | Draft-detail rename/budget controls + server-side increase confirmation added; **Batch 13: same controls (pause/resume, rename, daily budget, operation status) on campaign detail (by NADIA campaign) and in the Ads table's ad drawer (by Meta ad id, `GET /ads/studio/drafts?metaAdId=`, tenant-filtered)**; ads not published from NADIA say so and get no controls. Live (6a against real Meta) not verified: no live credentials |
+| 2 | **P1-6** live ad controls UI | P0-1–P0-3 | Not started (pause/resume UI from P0-1 only; `PATCH …/business-campaign` had no UI) | Code-complete after Batch 13; only AC-P1-6a against real Meta remains | Live | Draft-detail rename/budget controls + server-side increase confirmation added; **Batch 13: same controls (pause/resume, rename, daily budget, operation status) on campaign detail (by NADIA campaign) and in the Ads table's ad drawer (by Meta ad id, `GET /ads/studio/drafts?metaAdId=`, tenant-filtered)**; ads not published from NADIA say so and get no controls. Live (6a against real Meta) not verified: no live credentials |
 | 3 | P1-13 edit live objects, `/copies` | P0-2, P1-6 | Not started | Ad-set/ad edits, targeting/creative edits, Meta deep copy | Code + Live | — |
 | 4 | P1-8 lifetime budget, CBO, bid strategies | P0-3, P2-11 | Partial: lifetime, bid cap, cost cap done | CBO; MIN_ROAS where allowed | Code + Live | — |
 | 5 | P1-12 Meta ad previews | Kind M | Not started | `generatepreviews` / `previews`, sandboxed iframe, CSP | Code + Live | — |
