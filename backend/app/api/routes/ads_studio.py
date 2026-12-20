@@ -48,7 +48,7 @@ from app.core.errors import ApiError, UnprocessableError
 from app.models import AdsStudioDraft
 from app.schemas import ads_studio as s
 from app.services.ads import controls, copies, edits, eligibility as ads_eligibility, operations as ads_operations, write_policy
-from app.services.ads.studio import adcopy, compatibility, images, leadform, previews, rules, service, special_categories, targeting as tg
+from app.services.ads.studio import adcopy, audience, compatibility, images, leadform, previews, rules, service, special_categories, targeting as tg
 from app.services.demo_policy import is_demo_workspace
 
 router = APIRouter(prefix="/ads/studio", tags=["ads studio"])
@@ -98,7 +98,8 @@ def _targeting_out(t: dict) -> s.TargetingOut:
         anchors=[s.AnchorOut(**a) for a in t.get("anchors", [])], villages=[s.VillageOut(**v) for v in t.get("villages", [])],
         pincodes=t.get("pincodes", []), unresolved_districts=t.get("unresolved_districts", []), age_min=t["age_min"], age_max=t["age_max"],
         gender=t["gender"], daily_budget=t["daily_budget"], schedule_days=t["schedule_days"], placements=t["placements"],
-        meta_targeting=t.get("meta_targeting", {}), notes=t.get("notes", []))
+        meta_targeting=t.get("meta_targeting", {}), notes=t.get("notes", []),
+        detailed_targeting=[s.DetailedTargetingIn(**x) for x in t.get("detailed_targeting") or []])
 
 
 def _lead_form_out(spec: dict | None) -> s.LeadFormOut | None:
@@ -539,6 +540,19 @@ def put_spending_policy(db: DB, ctx: Ctx, body: s.SpendingPolicyIn):
     row = ads_eligibility.set_spending_policy(db, workspace_id=ctx.workspace_id, member_id=ctx.member_id,
                                              max_daily_budget=body.max_daily_budget, note=body.note)
     return commit(db, ads_eligibility.policy_out(row, service.member_names(db, {ctx.member_id})))
+
+
+@router.get("/interests", response_model=s.InterestSearchOut)
+def interest_search(request: Request, db: DB, ctx: Ctx, q: str = Query(..., max_length=100),
+                    kind: Literal["interests", "behaviors"] = "interests"):
+    """P1-10: Meta's interest/behaviour search for this workspace's own connection (a read)."""
+    return audience.search(db, _settings(request), ctx.workspace_id, q=q, kind=kind, transport=_meta_transport(request))
+
+
+@router.get("/drafts/{draft_id}/estimate", response_model=s.AudienceEstimateOut)
+def draft_estimate(request: Request, db: DB, draft_id: DraftId):
+    """P1-10: Meta's delivery estimate for the draft's targeting, or unavailable."""
+    return audience.estimate(db, _settings(request), service.get_draft(db, draft_id), transport=_meta_transport(request))
 
 
 @router.get("/drafts/{draft_id}/preview", response_model=s.PreviewOut)

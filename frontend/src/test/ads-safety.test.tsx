@@ -11,6 +11,7 @@ vi.mock('@/lib/config', () => ({
   modeText: (_demo: string, api: string) => api,
 }));
 
+import { AudiencePicker } from '@/features/ad-studio/AudiencePicker';
 import { act, configure, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { withProviders } from '@/App';
@@ -469,6 +470,29 @@ describe('Batch 6: schedule, lifetime budget, bids and placements (P1-7, P1-8, P
     expect(strategies).toEqual(['LOWEST_COST_WITHOUT_CAP', 'LOWEST_COST_WITH_BID_CAP', 'COST_CAP']); // MIN_ROAS deferred
   });
 
+  it('Batch 17 (P1-10): interests picked from Meta’s search are sent as detailed targeting ids', async () => {
+    mockFetch((url) =>
+      url.includes('/ads/studio/interests?q=finance&kind=interests')
+        ? { body: { q: 'finance', kind: 'interests', available: true, reason: null, note: 'From Meta.',
+            results: [{ kind: 'interests', id: '6003000000001', name: 'Personal finance', path: ['Interests', 'Personal finance'], audienceLower: null, audienceUpper: null }] } }
+        : undefined,
+    );
+    let input: Record<string, unknown> = {};
+    renderAt('/', <Harness onInput={(v) => (input = v as Record<string, unknown>)} />);
+    fireEvent.change(await screen.findByLabelText('Interests and behaviours (optional)'), { target: { value: 'finance' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(input).toMatchObject({ detailedTargeting: [{ kind: 'interests', id: '6003000000001', name: 'Personal finance' }] }));
+    expect(screen.getByTestId('audience-chosen')).toHaveTextContent('Personal finance');
+  });
+
+  it('Batch 17 (P1-10): a special ad category ad offers no interests or behaviours (D-12 fails closed)', async () => {
+    mockFetch(() => undefined);
+    renderAt('/', <AudiencePicker value={[]} onChange={() => undefined} restricted />);
+    expect(await screen.findByTestId('audience-restricted')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Interests and behaviours (optional)')).toBeNull();
+  });
+
   it('the start confirmation states the most a lifetime budget can spend and when it ends', async () => {
     const lifetime = draft({
       status: 'built', canPause: false, canActivate: true, dailyBudget: 600,
@@ -765,5 +789,21 @@ describe('Batch 17: previews (P1-12)', () => {
     open();
     expect(await screen.findByTestId('preview-mockup')).toHaveTextContent('Not a Meta preview');
     expect(screen.queryByTestId('meta-preview-frame')).toBeNull();
+  });
+});
+
+describe('Batch 17: audience estimate (P1-10)', () => {
+  it('shows Meta’s estimate, or says it is unavailable (AC-P1-10b)', async () => {
+    mockFetch(studioApi({ draft: draft() }, (url) => (url.endsWith('/ads/studio/drafts/ads_abc/estimate')
+      ? { body: { lower: 12000, upper: 15000, ready: true, available: true, reason: null, note: 'Meta’s estimate.' } } : undefined)));
+    open();
+    expect(await screen.findByTestId('estimate-value')).toHaveTextContent('12,000 to 15,000 people a month');
+  });
+
+  it('an unreadable estimate is shown as unavailable', async () => {
+    mockFetch(studioApi({ draft: draft() }, (url) => (url.endsWith('/ads/studio/drafts/ads_abc/estimate')
+      ? { body: { lower: null, upper: null, ready: null, available: false, reason: 'unexpected_estimate', note: 'No estimate.' } } : undefined)));
+    open();
+    expect(await screen.findByTestId('estimate-value')).toHaveTextContent('Estimate unavailable');
   });
 });

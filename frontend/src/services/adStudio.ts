@@ -8,6 +8,9 @@ import { matchesPlatform, type PlatformFilter } from '@/types/platform';
 import type {
   AdCopy,
   AdPreview,
+  AudienceEstimate,
+  DetailedTargeting,
+  InterestSearch,
   AdsOperation,
   CopyRequest,
   Draft,
@@ -443,6 +446,20 @@ export const adStudioService = {
     return apiClient.patch<Draft>(`/ads/studio/drafts/${encodeURIComponent(id)}/business-campaign`, change,
       idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : undefined);
   },
+
+  /** P1-10: Meta's interest/behaviour search; sample data never searches Meta. */
+  interests: (q: string, kind: DetailedTargeting['kind']) =>
+    fromSource<InterestSearch>(
+      () => ({ q, kind, results: [], available: false, reason: 'demo', note: 'Sample data: detailed targeting search needs a connected Facebook business.' }),
+      `/ads/studio/interests?q=${encodeURIComponent(q)}&kind=${kind}`,
+    ),
+
+  /** P1-10: Meta's delivery estimate for a draft, or unavailable. */
+  estimate: (id: string) =>
+    fromSource<AudienceEstimate>(
+      () => ({ lower: null, upper: null, ready: null, available: false, reason: 'demo', note: 'Sample data: no estimate from Meta.' }),
+      `/ads/studio/drafts/${encodeURIComponent(id)}/estimate`,
+    ),
 
   /** P1-12: Meta's preview of a published ad; a draft not on Meta (or sample data) gets the labelled mock-up. */
   preview: (id: string, platform: AdPreview['platform'], format: AdPreview['format']) =>

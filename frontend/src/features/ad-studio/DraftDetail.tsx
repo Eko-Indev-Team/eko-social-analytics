@@ -300,6 +300,31 @@ function PublishCard({ draft, options }: { draft: Draft; options: StudioOptions 
   );
 }
 
+/** P1-10: Meta's delivery estimate for the draft's targeting, or "unavailable" (never a guessed number). */
+function EstimateCard({ draft }: { draft: Draft }) {
+  const t = useT();
+  const q = useQuery(`ads:studio:estimate:${draft.id}:${draft.mode}`, () => adStudioService.estimate(draft.id), { isEmpty: () => false });
+  const chosen = draft.targeting.detailedTargeting ?? [];
+  return (
+    <Card className="p-5 space-y-2" data-testid="estimate-card">
+      <CardHeader title={t('Audience estimate')} />
+      {chosen.length > 0 && <p className="text-body-sm text-text-secondary">{chosen.map((c) => c.name).join(', ')}</p>}
+      <QueryState query={q} loading={<Skeleton className="h-10" />} error={(err, retry) => <ErrorState error={err} onRetry={retry} />}>
+        {(e) => (
+          <div data-testid="estimate-value">
+            <p className="text-label-md text-text-primary">
+              {e.available && e.lower !== null && e.upper !== null
+                ? t('{lower} to {upper} people a month', { lower: e.lower.toLocaleString('en-IN'), upper: e.upper.toLocaleString('en-IN') })
+                : t('Estimate unavailable')}
+            </p>
+            <p className="text-[0.75rem] text-text-tertiary">{e.note}</p>
+          </div>
+        )}
+      </QueryState>
+    </Card>
+  );
+}
+
 /** The preview iframe URL only when it is https and on an origin the server allowed (defence in depth with the CSP). */
 function allowedSrc(src: string | null, origins: string[]): string | null {
   if (!src) return null;
@@ -504,6 +529,7 @@ export function DraftDetail({ draft, options, onDeleted }: { draft: Draft; optio
           <ComplianceCard draft={draft} options={options} />
           <SpendingLimitCard options={options} />
           <ExternalControlCard options={options} />
+          <EstimateCard draft={draft} />
           <PreviewCard draft={draft} />
           <InsightsCard draft={draft} />
         </div>

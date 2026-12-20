@@ -4302,5 +4302,15 @@
   "Meta created a paused copy": "Meta એ થોભાવેલી કૉપિ બનાવી",
   "Meta did not confirm the copy": "Meta એ કૉપિની પુષ્ટિ કરી નથી",
   "Meta preview": "Meta પૂર્વાવલોકન",
-  "Not a Meta preview": "Meta પૂર્વાવલોકન નથી"
+  "Not a Meta preview": "Meta પૂર્વાવલોકન નથી",
+  "{lower} to {upper} people a month": "દર મહિને {lower} થી {upper} લોકો",
+  "Add": "ઉમેરો",
+  "Audience estimate": "પ્રેક્ષક અંદાજ",
+  "Behaviours": "વર્તન",
+  "Estimate unavailable": "અંદાજ ઉપલબ્ધ નથી",
+  "Interests and behaviours (optional)": "રુચિઓ અને વર્તન (વૈકલ્પિક)",
+  "Interests and behaviours are not available for a special ad category ad.": "વિશેષ જાહેરાત શ્રેણીની જાહેરાત માટે રુચિઓ અને વર્તન ઉપલબ્ધ નથી.",
+  "No matches": "કોઈ મેળ નથી",
+  "People who match any one of these are reached, within the places chosen above.": "આમાંથી કોઈ એક સાથે મેળ ખાતા લોકો સુધી પહોંચાય છે, ઉપર પસંદ કરેલાં સ્થળોમાં.",
+  "Search in": "આમાં શોધો"
 }

@@ -4302,5 +4302,15 @@
   "Meta created a paused copy": "Meta இடைநிறுத்தப்பட்ட நகலை உருவாக்கியது",
   "Meta did not confirm the copy": "Meta நகலை உறுதிப்படுத்தவில்லை",
   "Meta preview": "Meta முன்னோட்டம்",
-  "Not a Meta preview": "Meta முன்னோட்டம் அல்ல"
+  "Not a Meta preview": "Meta முன்னோட்டம் அல்ல",
+  "{lower} to {upper} people a month": "மாதம் {lower} முதல் {upper} பேர்",
+  "Add": "சேர்",
+  "Audience estimate": "பார்வையாளர் மதிப்பீடு",
+  "Behaviours": "நடத்தைகள்",
+  "Estimate unavailable": "மதிப்பீடு கிடைக்கவில்லை",
+  "Interests and behaviours (optional)": "ஆர்வங்கள் மற்றும் நடத்தைகள் (விருப்பத்தேர்வு)",
+  "Interests and behaviours are not available for a special ad category ad.": "சிறப்பு விளம்பர வகை விளம்பரத்திற்கு ஆர்வங்களும் நடத்தைகளும் கிடைக்காது.",
+  "No matches": "பொருத்தம் இல்லை",
+  "People who match any one of these are reached, within the places chosen above.": "இவற்றில் ஏதேனும் ஒன்றுடன் பொருந்துபவர்கள் சென்றடையப்படுவார்கள், மேலே தேர்ந்தெடுத்த இடங்களுக்குள்.",
+  "Search in": "இதில் தேடு"
 }

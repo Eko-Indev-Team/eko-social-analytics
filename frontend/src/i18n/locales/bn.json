@@ -4302,5 +4302,15 @@
   "Meta created a paused copy": "Meta একটি বিরত কপি তৈরি করেছে",
   "Meta did not confirm the copy": "Meta কপি নিশ্চিত করেনি",
   "Meta preview": "Meta প্রিভিউ",
-  "Not a Meta preview": "Meta প্রিভিউ নয়"
+  "Not a Meta preview": "Meta প্রিভিউ নয়",
+  "{lower} to {upper} people a month": "প্রতি মাসে {lower} থেকে {upper} জন",
+  "Add": "যোগ করুন",
+  "Audience estimate": "দর্শক অনুমান",
+  "Behaviours": "আচরণ",
+  "Estimate unavailable": "অনুমান পাওয়া যাচ্ছে না",
+  "Interests and behaviours (optional)": "আগ্রহ ও আচরণ (ঐচ্ছিক)",
+  "Interests and behaviours are not available for a special ad category ad.": "বিশেষ বিজ্ঞাপন বিভাগের বিজ্ঞাপনে আগ্রহ ও আচরণ পাওয়া যায় না।",
+  "No matches": "কোনো মিল নেই",
+  "People who match any one of these are reached, within the places chosen above.": "এর যেকোনো একটির সঙ্গে মেলে এমন মানুষের কাছে পৌঁছানো হয়, উপরে বাছাই করা জায়গার মধ্যে।",
+  "Search in": "এখানে খুঁজুন"
 }

@@ -4302,5 +4302,15 @@
   "Meta created a paused copy": "Meta ne paused copy banayi",
   "Meta did not confirm the copy": "Meta ne copy confirm nahi ki",
   "Meta preview": "Meta preview",
-  "Not a Meta preview": "Meta preview nahi"
+  "Not a Meta preview": "Meta preview nahi",
+  "{lower} to {upper} people a month": "Har mahine {lower} se {upper} log",
+  "Add": "Add karein",
+  "Audience estimate": "Audience estimate",
+  "Behaviours": "Behaviours",
+  "Estimate unavailable": "Estimate available nahi",
+  "Interests and behaviours (optional)": "Interests aur behaviours (optional)",
+  "Interests and behaviours are not available for a special ad category ad.": "Special ad category ad ke liye interests aur behaviours available nahi hain.",
+  "No matches": "Koi match nahi",
+  "People who match any one of these are reached, within the places chosen above.": "Inmein se kisi ek se match karne wale logon tak pahuncha jata hai, upar chuni gayi jagahon ke andar.",
+  "Search in": "Isme search karein"
 }

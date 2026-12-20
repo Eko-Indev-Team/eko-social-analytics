@@ -16,6 +16,7 @@ import type {
   LeadFormSpec,
   StudioAngle,
   StudioBidStrategy,
+  DetailedTargeting,
   StudioBudgetLevel,
   StudioBudgetType,
   StudioDestination,
@@ -31,6 +32,7 @@ import { FACEBOOK_POSITIONS, INSTAGRAM_POSITIONS } from '@/types/adStudio';
 import type { Platform } from '@/types/platform';
 import { defaultLeadForm, leadFormProblems } from './leadFormDefaults';
 import { LeadFormEditor } from './LeadFormEditor';
+import { AudiencePicker } from './AudiencePicker';
 import { CopySourceBadge, inr } from './studioUi';
 
 /**
@@ -74,6 +76,7 @@ export function useStudioForm(options: StudioOptions) {
   const [budgetLevel, setBudgetLevel] = useState<StudioBudgetLevel>('ad_set');
   const [bidStrategy, setBidStrategy] = useState<StudioBidStrategy>('LOWEST_COST_WITHOUT_CAP');
   const [bidAmount, setBidAmount] = useState(0);
+  const [detailedTargeting, setDetailedTargeting] = useState<DetailedTargeting[]>([]);
   const [preview, setPreview] = useState<StudioTargeting | null>(null);
 
   const [destination, setDestination] = useState<StudioDestination>('website');
@@ -99,6 +102,7 @@ export function useStudioForm(options: StudioOptions) {
     budgetLevel,
     bidStrategy,
     bidAmount: bidStrategy === 'LOWEST_COST_WITHOUT_CAP' ? null : bidAmount,
+    detailedTargeting,
   };
 
   const copyMut = useMutation(adStudioService.copy, {
@@ -228,6 +232,8 @@ export function useStudioForm(options: StudioOptions) {
     setBidStrategy,
     bidAmount,
     setBidAmount,
+    detailedTargeting,
+    setDetailedTargeting,
     deliveryError,
     preview,
     targetingInput,
@@ -663,6 +669,7 @@ export function StudioTargetingStep({ form }: { form: StudioForm }) {
         </Field>
       </div>
       <DeliverySettings form={form} />
+      <AudiencePicker value={form.detailedTargeting} onChange={form.setDetailedTargeting} restricted={form.restricted} />
       <div className="flex flex-wrap items-center gap-2">
         <Button
           icon="map"

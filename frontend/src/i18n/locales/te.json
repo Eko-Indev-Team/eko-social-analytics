@@ -4302,5 +4302,15 @@
   "Meta created a paused copy": "Meta నిలిపివేసిన కాపీని సృష్టించింది",
   "Meta did not confirm the copy": "Meta కాపీని ధృవీకరించలేదు",
   "Meta preview": "Meta ప్రివ్యూ",
-  "Not a Meta preview": "Meta ప్రివ్యూ కాదు"
+  "Not a Meta preview": "Meta ప్రివ్యూ కాదు",
+  "{lower} to {upper} people a month": "నెలకు {lower} నుండి {upper} మంది",
+  "Add": "జోడించు",
+  "Audience estimate": "ప్రేక్షకుల అంచనా",
+  "Behaviours": "ప్రవర్తనలు",
+  "Estimate unavailable": "అంచనా అందుబాటులో లేదు",
+  "Interests and behaviours (optional)": "ఆసక్తులు మరియు ప్రవర్తనలు (ఐచ్ఛికం)",
+  "Interests and behaviours are not available for a special ad category ad.": "ప్రత్యేక ప్రకటన వర్గం ప్రకటనకు ఆసక్తులు మరియు ప్రవర్తనలు అందుబాటులో లేవు.",
+  "No matches": "సరిపోలికలు లేవు",
+  "People who match any one of these are reached, within the places chosen above.": "వీటిలో ఏదో ఒకదానికి సరిపోయే వ్యక్తులను చేరుకుంటారు, పైన ఎంచుకున్న ప్రదేశాల్లోనే.",
+  "Search in": "ఇందులో వెతకండి"
 }

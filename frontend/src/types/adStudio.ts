@@ -101,6 +101,7 @@ export interface StudioTargeting {
   placements: StudioPlacements | string;
   metaTargeting: Record<string, unknown>;
   notes: string[];
+  detailedTargeting?: DetailedTargeting[];
 }
 
 export interface MetaIds {
@@ -457,6 +458,33 @@ export interface DeliveryInput {
   budgetLevel?: StudioBudgetLevel;
   bidStrategy?: StudioBidStrategy;
   bidAmount?: number | null;
+  /** P1-10: interests/behaviours from Meta's search (flexible_spec ids). */
+  detailedTargeting?: DetailedTargeting[];
+}
+
+export interface DetailedTargeting {
+  kind: 'interests' | 'behaviors';
+  id: string;
+  name: string;
+}
+
+export interface InterestSearch {
+  q: string;
+  kind: DetailedTargeting['kind'];
+  results: (DetailedTargeting & { path: string[]; audienceLower: number | null; audienceUpper: number | null })[];
+  available: boolean;
+  reason: string | null;
+  note: string;
+}
+
+/** P1-10: Meta's delivery estimate, or unavailable (never a guessed number). */
+export interface AudienceEstimate {
+  lower: number | null;
+  upper: number | null;
+  ready: boolean | null;
+  available: boolean;
+  reason: string | null;
+  note: string;
 }
 
 export interface TargetingInput extends DeliveryInput {

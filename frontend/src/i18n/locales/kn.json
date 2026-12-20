@@ -4302,5 +4302,15 @@
   "Meta created a paused copy": "Meta ವಿರಾಮದ ನಕಲನ್ನು ರಚಿಸಿದೆ",
   "Meta did not confirm the copy": "Meta ನಕಲನ್ನು ದೃಢೀಕರಿಸಿಲ್ಲ",
   "Meta preview": "Meta ಮುನ್ನೋಟ",
-  "Not a Meta preview": "Meta ಮುನ್ನೋಟವಲ್ಲ"
+  "Not a Meta preview": "Meta ಮುನ್ನೋಟವಲ್ಲ",
+  "{lower} to {upper} people a month": "ತಿಂಗಳಿಗೆ {lower} ರಿಂದ {upper} ಜನರು",
+  "Add": "ಸೇರಿಸಿ",
+  "Audience estimate": "ಪ್ರೇಕ್ಷಕರ ಅಂದಾಜು",
+  "Behaviours": "ನಡವಳಿಕೆಗಳು",
+  "Estimate unavailable": "ಅಂದಾಜು ಲಭ್ಯವಿಲ್ಲ",
+  "Interests and behaviours (optional)": "ಆಸಕ್ತಿಗಳು ಮತ್ತು ನಡವಳಿಕೆಗಳು (ಐಚ್ಛಿಕ)",
+  "Interests and behaviours are not available for a special ad category ad.": "ವಿಶೇಷ ಜಾಹೀರಾತು ವರ್ಗದ ಜಾಹೀರಾತಿಗೆ ಆಸಕ್ತಿಗಳು ಮತ್ತು ನಡವಳಿಕೆಗಳು ಲಭ್ಯವಿಲ್ಲ.",
+  "No matches": "ಹೊಂದಾಣಿಕೆ ಇಲ್ಲ",
+  "People who match any one of these are reached, within the places chosen above.": "ಇವುಗಳಲ್ಲಿ ಯಾವುದಾದರೂ ಒಂದಕ್ಕೆ ಹೊಂದುವ ಜನರನ್ನು ತಲುಪಲಾಗುತ್ತದೆ, ಮೇಲೆ ಆಯ್ಕೆ ಮಾಡಿದ ಸ್ಥಳಗಳೊಳಗೆ.",
+  "Search in": "ಇದರಲ್ಲಿ ಹುಡುಕಿ"
 }

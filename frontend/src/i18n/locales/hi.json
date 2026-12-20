@@ -4302,5 +4302,15 @@
   "Meta created a paused copy": "Meta ने रुकी हुई कॉपी बनाई",
   "Meta did not confirm the copy": "Meta ने कॉपी की पुष्टि नहीं की",
   "Meta preview": "Meta प्रीव्यू",
-  "Not a Meta preview": "Meta प्रीव्यू नहीं"
+  "Not a Meta preview": "Meta प्रीव्यू नहीं",
+  "{lower} to {upper} people a month": "हर महीने {lower} से {upper} लोग",
+  "Add": "जोड़ें",
+  "Audience estimate": "ऑडियंस अनुमान",
+  "Behaviours": "व्यवहार",
+  "Estimate unavailable": "अनुमान उपलब्ध नहीं",
+  "Interests and behaviours (optional)": "रुचियाँ और व्यवहार (वैकल्पिक)",
+  "Interests and behaviours are not available for a special ad category ad.": "विशेष विज्ञापन श्रेणी वाले विज्ञापन के लिए रुचियाँ और व्यवहार उपलब्ध नहीं हैं।",
+  "No matches": "कोई मेल नहीं",
+  "People who match any one of these are reached, within the places chosen above.": "इनमें से किसी एक से मेल खाने वाले लोगों तक पहुँचा जाता है, ऊपर चुनी गई जगहों के भीतर।",
+  "Search in": "इसमें खोजें"
 }

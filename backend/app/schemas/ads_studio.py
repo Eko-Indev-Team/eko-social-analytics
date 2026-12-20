@@ -63,6 +63,13 @@ class AdCopyIn(ApiModel):
     ai_model: str | None = Field(default=None, max_length=120)
 
 
+class DetailedTargetingIn(ApiModel):
+    """P1-10: an interest or behaviour picked from Meta's targeting search (sent as flexible_spec by id)."""
+    kind: Literal["interests", "behaviors"]
+    id: str = Field(pattern=r"^\d{1,20}$")
+    name: str = Field(default="", max_length=200)
+
+
 class TargetingIn(ApiModel):
     districts: list[str] = Field(default_factory=list, max_length=60)
     village_codes: list[str] = Field(default_factory=list, max_length=500)
@@ -84,6 +91,8 @@ class TargetingIn(ApiModel):
     budget_level: BudgetLevel = "ad_set"
     bid_strategy: BidStrategy = "LOWEST_COST_WITHOUT_CAP"
     bid_amount: float | None = Field(default=None, gt=0, le=1_000_000, allow_inf_nan=False)
+    # P1-10: interests/behaviours from search; never exclusions (no documented format) and refused for special categories.
+    detailed_targeting: list[DetailedTargetingIn] = Field(default_factory=list, max_length=50)
 
     @model_validator(mode="after")
     def _check(self) -> TargetingIn:
@@ -154,6 +163,35 @@ class BusinessDraftUpdateIn(ApiModel):
     pause: bool = False
     # P1-6 (AC-P1-6b): a budget increase is sent only when this repeats the new daily budget.
     confirm_daily_budget: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+
+
+class InterestOut(ApiModel):
+    id: str
+    name: str
+    kind: Literal["interests", "behaviors"]
+    path: list[str]
+    audience_lower: int | None = None
+    audience_upper: int | None = None
+
+
+class InterestSearchOut(ApiModel):
+    """P1-10: Meta's targeting search relayed (ids and names only), or unavailable with a reason."""
+    q: str
+    kind: Literal["interests", "behaviors"]
+    results: list[InterestOut]
+    available: bool
+    reason: str | None = None
+    note: str
+
+
+class AudienceEstimateOut(ApiModel):
+    """P1-10: Meta's delivery estimate for the draft's targeting, or unavailable (never a guessed number)."""
+    lower: int | None = None
+    upper: int | None = None
+    ready: bool | None = None
+    available: bool
+    reason: str | None = None
+    note: str
 
 
 class PreviewOut(ApiModel):
@@ -420,6 +458,7 @@ class TargetingOut(ApiModel):
     placements: str
     meta_targeting: dict[str, Any]
     notes: list[str]
+    detailed_targeting: list[DetailedTargetingIn] = Field(default_factory=list)
 
 
 class DestinationOut(ApiModel):
