@@ -86,7 +86,7 @@ Merge order is bottom-up. Each PR's base is the one above it; #17 targets `main`
 | #44 | feat/live-data-completion | Batch 14: live Audience, Reports and Instagram account screens (P1-2), live report figures (P2-3a) |
 | #45 | feat/live-reporting | Batch 15: saved live reports, stored runs, scheduled delivery (P2-3) |
 | #46 | feat/reporting-finalization | Batch 16: XLSX export, report e-mail attachments (P2-3c) |
-| (Batch 17) | feat/p1-ads-studio | Batch 17: Ad Studio P1 items (P1-8 CBO, P1-13, P1-12, P1-10) |
+| (Batch 17) | feat/p1-ads-studio | Batch 17: Ad Studio P1 items (P1-8 CBO, P1-13 edits + PAUSED copies, P1-12 previews, P1-10 detailed targeting); P1-11 not begun |
 
 Unrelated open PRs targeting `main`: #6 (deploy wrapper manifest fetch) and #7 (deployment user manual). They need a
 separate decision.
@@ -117,6 +117,7 @@ What happens to data on a schema downgrade, from each migration's `downgrade()`:
 | b7e2d4f6a8c1 | deletion_receipt_last_checked | drops 1 column |
 | c4e6a8b0d2f5 | live_saved_reports | **refuses while any live saved report exists**; otherwise drops `report_runs` and 2 columns |
 | d5f7a9c1e3b6 | report_attachments | drops the figures-immutability trigger and 4 columns (attachment choice, run digests, delivery attachment records) |
+| e7b9d1f3a5c8 | ads_edit_copy_operations | Batch 17: allows operations `edit` and `copy` in `ck_ads_operations_operation_values`; downgrade refuses while such rows exist |
 
 **Rollback policy:** a schema downgrade loses whatever was written after the release to the tables and columns it
 drops. Roll back the **application image** first. Downgrade the schema only when the old release cannot run on the new
@@ -167,7 +168,7 @@ See `docs/META_LIVE_VERIFICATION_CHECKLIST.md`. **No item is live verified.**
 
 | Gate | State | Blocker |
 |---|---|---|
-| 1. P0 and P1 done or deferred in writing | **No** | Not started: P1-3, P1-5, P1-10, P1-11, P1-12, P1-13. Code-complete, not live verified: P1-6 (Batches 12–13). Partial: P1-2, P1-8, P1-21, P1-24 (current status in GAP_INVENTORY §2). ADS-DATA-1 (P1-14/15) open. The owner deferred P1-3, P1-5, P1-21b and P1-24 Pages **from Batch 17 only** (20 Dec 2026); that is not a written release deferral. Each item still needs completing or a written deferral |
+| 1. P0 and P1 done or deferred in writing | **No** | Not started: P1-3, P1-5, P1-11. Code-complete, not live verified: P1-6 (Batches 12–13); P1-8, P1-10, P1-13 (Batch 17, mocked Meta). Partial: P1-2, P1-12 (no pre-publish Meta preview), P1-21, P1-24 (current status in GAP_INVENTORY §2). ADS-DATA-1 (P1-14/15) open. The owner deferred P1-3, P1-5, P1-21b and P1-24 Pages **from Batch 17 only** (20 Dec 2026); that is not a written release deferral. Each item still needs completing or a written deferral |
 | 2. No seeded data in non-demo workspaces (crawl evidence) | **No evidence** | P2-16 not started. No automated crawl run yet |
 | 3. App Review Advanced Access; Business Verification | **No** | External (Meta, Eko) |
 | 4. Business admin grants (Pages, ad accounts, Lead Access, Instagram actor) | **No** | External (Eko Business admin) |
