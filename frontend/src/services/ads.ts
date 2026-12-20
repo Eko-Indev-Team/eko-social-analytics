@@ -108,9 +108,9 @@ function demoPlatformSplit(spend: number): PlatformCostSplit {
     return [f, Math.round(total) - f] as const;
   };
   const [fSpend, iSpend] = part(spend);
-  const [fImp, iImp] = part(sum((a) => a.metrics.impressions));
-  const [fReach, iReach] = part(sum((a) => a.metrics.reach));
-  const [fClicks, iClicks] = part(sum((a) => a.metrics.clicks));
+  const [fImp, iImp] = part(sum((a) => a.metrics.impressions ?? 0));
+  const [fReach, iReach] = part(sum((a) => a.metrics.reach ?? 0));
+  const [fClicks, iClicks] = part(sum((a) => a.metrics.clicks ?? 0));
   const one = (s: number, imp: number, reach: number, clicks: number, leads: number) => ({
     spend: s,
     impressions: imp,
@@ -125,17 +125,17 @@ function demoPlatformSplit(spend: number): PlatformCostSplit {
 
 function demoSummary(): AdsSummary {
   const sum = (pick: (a: (typeof adStore)[number]) => number) => adStore.reduce((acc, a) => acc + pick(a), 0);
-  const spend = sum((a) => a.metrics.spend);
+  const spend = sum((a) => a.metrics.spend ?? 0);
   const leads = leadStore.length;
   const qualified = leadStore.filter((l) => l.qualified).length;
   return {
     spend,
-    impressions: sum((a) => a.metrics.impressions),
-    reach: adStore.length === 1 ? adStore[0].metrics.reach : null,
+    impressions: sum((a) => a.metrics.impressions ?? 0),
+    reach: adStore.length === 1 ? adStore[0].metrics.reach ?? null : null,
     reachStatus: adStore.length === 1 ? 'reported' : adStore.length ? 'not_additive' : 'unavailable',
-    clicks: sum((a) => a.metrics.clicks),
-    linkClicks: sum((a) => a.metrics.linkClicks),
-    landingPageViews: sum((a) => a.metrics.landingPageViews),
+    clicks: sum((a) => a.metrics.clicks ?? 0),
+    linkClicks: sum((a) => a.metrics.linkClicks ?? 0),
+    landingPageViews: sum((a) => a.metrics.landingPageViews ?? 0),
     leads,
     pincodeQualifiedLeads: leadStore.filter((l) => l.pincodeQualified === true).length,
     qualifiedLeads: qualified,

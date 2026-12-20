@@ -4188,5 +4188,22 @@
   "This is the workspace's default ad account. Choose another default before removing it.": "Yeh workspace ka default ad account hai. Ise hatane se pehle koi doosra default chunein.",
   "Too many attempts. Please wait and try again.": "Bahut zyada attempts. Kripya ruk kar dobara try karein.",
   "Use a Facebook Login for Business System-user configuration.": "Facebook Login for Business ki System-user configuration use karein.",
-  "No posts with this status.": "Is status wali koi post nahi."
+  "No posts with this status.": "Is status wali koi post nahi.",
+  "Change budget on Meta": "Meta par budget badlein",
+  "Demonstration workspace: names and budgets are not changed on Meta from here.": "Demo workspace: yahan se Meta par naam aur budget nahi badalte.",
+  "Meta confirmed the new campaign name": "Meta ne campaign ka naya naam confirm kar diya",
+  "Meta confirmed the new daily budget": "Meta ne naya roz ka budget confirm kar diya",
+  "Meta did not return this ad's numbers at the last refresh": "Pichhli refresh mein Meta ne is ad ke numbers nahi diye",
+  "Meta did not return this ad's numbers at the last refresh. \"—\" means not available, not zero.": "Pichhli refresh mein Meta ne is ad ke numbers nahi diye. \"—\" ka matlab hai available nahi, zero nahi.",
+  "Now {amount}/day": "Ab {amount}/din",
+  "Numbers for {count} ads could not be read from Meta": "{count} ads ke numbers Meta se nahi padhe ja sake",
+  "Only an Admin or Owner can change ads on Meta.": "Sirf Admin ya Owner hi Meta par ads badal sakte hain.",
+  "Raise the daily budget?": "Roz ka budget badhayein?",
+  "Rename on Meta": "Meta par naam badlein",
+  "Rename or change the budget after Meta confirms the last change.": "Meta pichhla badlav confirm kare, uske baad naam ya budget badlein.",
+  "The ad set on Meta can then spend up to {amount} per day instead of {previous}. NADIA checks the spending limit and the ad account before sending, and shows the new budget only after Meta confirms.": "Iske baad Meta par ad set {previous} ki jagah roz {amount} tak kharch kar sakta hai. NADIA bhejne se pehle kharch ki limit aur ad account check karta hai, aur naya budget Meta ke confirm karne ke baad hi dikhata hai.",
+  "These ads are left out of the comparison until the next successful refresh: {names}": "Agli successful refresh tak ye ads comparison se bahar rakhe gaye hain: {names}",
+  "These ads are left out of the totals below until the next successful refresh: {names}": "Agli successful refresh tak ye ads neeche ke totals se bahar rakhe gaye hain: {names}",
+  "This ad has a lifetime budget. Change it in Ads Manager; NADIA edits only daily budgets.": "Is ad ka lifetime budget hai. Ise Ads Manager mein badlein; NADIA sirf roz ka budget badalta hai.",
+  "Yes, raise to {amount}/day": "Haan, {amount}/din karein"
 }

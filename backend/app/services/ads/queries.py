@@ -62,19 +62,25 @@ def status(db: Session, settings: Settings, ctx: AuthContext) -> dict[str, Any]:
 def summary(db: Session) -> dict[str, Any]:
     """Totals across every stored ad (AdMarketer ``_apply_ads`` totals) + website signups."""
     ads = records.load_ad_records(db)
-    spend = round(sum(float(a["metrics"].get("spend", 0) or 0) for a in ads), 2)
-    leads = sum(int(a["metrics"].get("leads", 0) or 0) for a in ads)
+    # M-18: an ad whose lifetime insights read failed has placeholder zeros, not Meta's numbers. It is left out of
+    # every insights total and named in ``insights_missing`` (so a partial total is never shown as complete).
+    reported = [a for a in ads if insights_status(a.get("metrics")) != "failed"]
+    missing = [{"ad_id": a["ad_id"], "ad_name": a.get("ad_name") or a.get("campaign_name"), "status": "failed"}
+               for a in ads if insights_status(a.get("metrics")) == "failed"]
+    spend = round(sum(float(a["metrics"].get("spend", 0) or 0) for a in reported), 2)
+    leads = sum(int(a["metrics"].get("leads", 0) or 0) for a in reported)
     qualified = sum(1 for a in ads for lead in a["leads_data"] if lead.get("qualified"))
     signups = db.scalar(select(func.count()).select_from(AdsWebsiteSignup)) or 0
     strong = db.scalar(select(func.count()).select_from(AdsWebsiteSignup).where(AdsWebsiteSignup.qualification_verdict == "STRONG_QUALIFY")) or 0
 
     def total(key: str) -> int:
-        return sum(int(a["metrics"].get(key, 0) or 0) for a in ads)
+        return sum(int(a["metrics"].get(key, 0) or 0) for a in reported)
 
     # M-16 / M-2: reach counts unique people, so it is never added across ads. One ad: Meta's figure; more: null
-    # ("not_additive") until account-level reach for the period is read from Meta.
-    reached = [a["metrics"].get("reach") for a in ads if a["metrics"].get("reach") is not None]
-    reach_status = "reported" if len(ads) == 1 and reached else "not_additive" if len(ads) > 1 else "unavailable"
+    # ("not_additive") until account-level reach for the period is read from Meta. A failed read is "unavailable".
+    reached = [a["metrics"].get("reach") for a in reported if a["metrics"].get("reach") is not None]
+    reach_status = ("not_additive" if len(ads) > 1 else
+                    "reported" if len(ads) == 1 and len(reported) == 1 and reached else "unavailable")
 
     return {
         "spend": spend, "impressions": total("impressions"), "reach": int(reached[0]) if reach_status == "reported" else None,
@@ -90,6 +96,8 @@ def summary(db: Session) -> dict[str, Any]:
         "cost_per_qualified_lead": round(spend / qualified, 2) if qualified else None,
         "currency": "INR",
         "by_platform": platform_split.split([(a["ad_id"], a.get("breakdowns")) for a in ads], platform_split.lead_counts(db)),
+        "insights_complete": not missing,
+        "insights_missing": missing,
     }
 
 
@@ -136,9 +144,28 @@ def _creative_out(rec: dict, stored: dict | None, labels: dict[str, dict], has_i
     }
 
 
+METRIC_KEYS = ("impressions", "reach", "clicks", "ctr", "cpc", "cpm", "spend", "link_clicks", "landing_page_views", "leads")
+
+
+def insights_status(m: dict | None) -> str:
+    """The ads sync's ``metrics.insights_status`` (Unit 11): ok | no_data | failed; rows synced before Unit 11 carry
+    none → ``not_recorded`` (read as reported: a failure then cannot be told apart, docs/METRICS.md)."""
+    value = (m or {}).get("insights_status")
+    return value if value in ("ok", "no_data", "failed") else "not_recorded"
+
+
 def _metrics_out(m: dict) -> dict[str, Any]:
-    keys = ("impressions", "reach", "clicks", "ctr", "cpc", "cpm", "spend", "link_clicks", "landing_page_views", "leads")
-    return {k: m.get(k, 0) or 0 for k in keys}
+    """M-18: a failed insights read gives null numbers (never 0); ratios are null when their base is 0 or missing."""
+    status = insights_status(m)
+    if status == "failed":
+        return {**{k: None for k in METRIC_KEYS}, "insights_status": status}
+    out: dict[str, Any] = {k: m.get(k, 0) or 0 for k in METRIC_KEYS}
+    if not out["impressions"]:
+        out["ctr"] = out["cpm"] = None
+    if not out["clicks"]:
+        out["cpc"] = None
+    out["insights_status"] = status
+    return out
 
 
 def _lead_counts(leads: list[dict]) -> dict[str, int]:

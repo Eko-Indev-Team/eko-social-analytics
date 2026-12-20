@@ -4188,5 +4188,22 @@
   "This is the workspace's default ad account. Choose another default before removing it.": "हे वर्कस्पेसचे डीफॉल्ट जाहिरात खाते आहे. ते काढण्यापूर्वी दुसरे डीफॉल्ट निवडा.",
   "Too many attempts. Please wait and try again.": "खूप जास्त प्रयत्न. कृपया थांबा आणि पुन्हा प्रयत्न करा.",
   "Use a Facebook Login for Business System-user configuration.": "Facebook Login for Business ची System-user कॉन्फिगरेशन वापरा.",
-  "No posts with this status.": "या स्थितीच्या कोणत्याही पोस्ट नाहीत."
+  "No posts with this status.": "या स्थितीच्या कोणत्याही पोस्ट नाहीत.",
+  "Change budget on Meta": "Meta वर बजेट बदला",
+  "Demonstration workspace: names and budgets are not changed on Meta from here.": "डेमो वर्कस्पेस: इथून Meta वर नावे आणि बजेट बदलली जात नाहीत.",
+  "Meta confirmed the new campaign name": "Meta ने कॅम्पेनचे नवीन नाव निश्चित केले",
+  "Meta confirmed the new daily budget": "Meta ने नवीन दैनिक बजेट निश्चित केले",
+  "Meta did not return this ad's numbers at the last refresh": "मागील रिफ्रेशमध्ये Meta ने या जाहिरातीचे आकडे दिले नाहीत",
+  "Meta did not return this ad's numbers at the last refresh. \"—\" means not available, not zero.": "मागील रिफ्रेशमध्ये Meta ने या जाहिरातीचे आकडे दिले नाहीत. \"—\" म्हणजे उपलब्ध नाही, शून्य नाही.",
+  "Now {amount}/day": "आता {amount}/दिवस",
+  "Numbers for {count} ads could not be read from Meta": "{count} जाहिरातींचे आकडे Meta वरून वाचता आले नाहीत",
+  "Only an Admin or Owner can change ads on Meta.": "फक्त Admin किंवा Owner Meta वर जाहिराती बदलू शकतात.",
+  "Raise the daily budget?": "दैनिक बजेट वाढवायचे?",
+  "Rename on Meta": "Meta वर नाव बदला",
+  "Rename or change the budget after Meta confirms the last change.": "Meta ने मागील बदल निश्चित केल्यानंतर नाव किंवा बजेट बदला.",
+  "The ad set on Meta can then spend up to {amount} per day instead of {previous}. NADIA checks the spending limit and the ad account before sending, and shows the new budget only after Meta confirms.": "त्यानंतर Meta वरील ॲड सेट {previous} ऐवजी दररोज {amount} पर्यंत खर्च करू शकतो. पाठवण्यापूर्वी NADIA खर्चाची मर्यादा आणि ॲड अकाउंट तपासते, आणि Meta ने निश्चित केल्यानंतरच नवीन बजेट दाखवते.",
+  "These ads are left out of the comparison until the next successful refresh: {names}": "पुढील यशस्वी रिफ्रेशपर्यंत या जाहिराती तुलनेतून वगळल्या आहेत: {names}",
+  "These ads are left out of the totals below until the next successful refresh: {names}": "पुढील यशस्वी रिफ्रेशपर्यंत या जाहिराती खालील एकूण आकड्यांतून वगळल्या आहेत: {names}",
+  "This ad has a lifetime budget. Change it in Ads Manager; NADIA edits only daily budgets.": "या जाहिरातीचे लाइफटाइम बजेट आहे. ते Ads Manager मध्ये बदला; NADIA फक्त दैनिक बजेट बदलते.",
+  "Yes, raise to {amount}/day": "होय, {amount}/दिवस करा"
 }

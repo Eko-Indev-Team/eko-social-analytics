@@ -4188,5 +4188,22 @@
   "This is the workspace's default ad account. Choose another default before removing it.": "এটি ওয়ার্কস্পেসের ডিফল্ট বিজ্ঞাপন অ্যাকাউন্ট। এটি সরানোর আগে অন্য একটি ডিফল্ট বেছে নিন।",
   "Too many attempts. Please wait and try again.": "অনেক বেশি চেষ্টা। অনুগ্রহ করে অপেক্ষা করে আবার চেষ্টা করুন।",
   "Use a Facebook Login for Business System-user configuration.": "Facebook Login for Business-এর System-user কনফিগারেশন ব্যবহার করুন।",
-  "No posts with this status.": "এই স্ট্যাটাসের কোনো পোস্ট নেই।"
+  "No posts with this status.": "এই স্ট্যাটাসের কোনো পোস্ট নেই।",
+  "Change budget on Meta": "Meta-তে বাজেট বদলান",
+  "Demonstration workspace: names and budgets are not changed on Meta from here.": "ডেমো ওয়ার্কস্পেস: এখান থেকে Meta-তে নাম ও বাজেট বদলানো হয় না।",
+  "Meta confirmed the new campaign name": "Meta ক্যাম্পেনের নতুন নাম নিশ্চিত করেছে",
+  "Meta confirmed the new daily budget": "Meta নতুন দৈনিক বাজেট নিশ্চিত করেছে",
+  "Meta did not return this ad's numbers at the last refresh": "শেষ রিফ্রেশে Meta এই বিজ্ঞাপনের সংখ্যা দেয়নি",
+  "Meta did not return this ad's numbers at the last refresh. \"—\" means not available, not zero.": "শেষ রিফ্রেশে Meta এই বিজ্ঞাপনের সংখ্যা দেয়নি। \"—\" মানে পাওয়া যায়নি, শূন্য নয়।",
+  "Now {amount}/day": "এখন {amount}/দিন",
+  "Numbers for {count} ads could not be read from Meta": "{count}টি বিজ্ঞাপনের সংখ্যা Meta থেকে পড়া যায়নি",
+  "Only an Admin or Owner can change ads on Meta.": "শুধু Admin বা Owner Meta-তে বিজ্ঞাপন বদলাতে পারেন।",
+  "Raise the daily budget?": "দৈনিক বাজেট বাড়াবেন?",
+  "Rename on Meta": "Meta-তে নাম বদলান",
+  "Rename or change the budget after Meta confirms the last change.": "Meta শেষ পরিবর্তন নিশ্চিত করার পরে নাম বা বাজেট বদলান।",
+  "The ad set on Meta can then spend up to {amount} per day instead of {previous}. NADIA checks the spending limit and the ad account before sending, and shows the new budget only after Meta confirms.": "এরপর Meta-তে অ্যাড সেট {previous}-এর বদলে দিনে {amount} পর্যন্ত খরচ করতে পারবে। পাঠানোর আগে NADIA খরচের সীমা ও অ্যাড অ্যাকাউন্ট যাচাই করে, এবং Meta নিশ্চিত করার পরেই নতুন বাজেট দেখায়।",
+  "These ads are left out of the comparison until the next successful refresh: {names}": "পরের সফল রিফ্রেশ পর্যন্ত এই বিজ্ঞাপনগুলো তুলনার বাইরে রাখা হয়েছে: {names}",
+  "These ads are left out of the totals below until the next successful refresh: {names}": "পরের সফল রিফ্রেশ পর্যন্ত এই বিজ্ঞাপনগুলো নিচের মোট হিসাবের বাইরে রাখা হয়েছে: {names}",
+  "This ad has a lifetime budget. Change it in Ads Manager; NADIA edits only daily budgets.": "এই বিজ্ঞাপনের লাইফটাইম বাজেট আছে। Ads Manager-এ এটি বদলান; NADIA শুধু দৈনিক বাজেট বদলায়।",
+  "Yes, raise to {amount}/day": "হ্যাঁ, {amount}/দিন করুন"
 }

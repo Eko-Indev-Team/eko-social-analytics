@@ -174,3 +174,23 @@ describe('NADIA Leads: SBI / ESAF fit (demo mode)', () => {
     await waitFor(() => expect(within(section).getByText('Strongly qualified · ESAF')).toBeInTheDocument());
   }, 30000);
 });
+
+describe('Ads dashboard: unreadable insights (M-18)', () => {
+  beforeEach(() => clearQueryCache());
+
+  it('names ads whose insights could not be read and shows "—", never 0', async () => {
+    const realSummary = await adsService.summary();
+    const realList = await adsService.list();
+    const failed = { ...realList[0], metrics: { ...realList[0].metrics, spend: null, impressions: null, reach: null, clicks: null, ctr: null, cpc: null, cpm: null, leads: null, insightsStatus: 'failed' as const } };
+    const summary = vi.spyOn(adsService, 'summary').mockResolvedValue({ ...realSummary, insightsComplete: false, insightsMissing: [{ adId: failed.id, adName: failed.adName, status: 'failed' }] });
+    const list = vi.spyOn(adsService, 'list').mockResolvedValue([failed]);
+    renderAt('/ads');
+    expect(await screen.findByText('Numbers for 1 ads could not be read from Meta', undefined, { timeout: 15000 })).toBeInTheDocument();
+    expect(screen.getByText((text) => text.includes('left out of the totals below') && text.includes(failed.adName ?? failed.id))).toBeInTheDocument();
+    const row = await screen.findByRole('row', { name: (name) => name.includes(`Open ad ${failed.adName}`) });
+    expect(within(row).getByTitle("Meta did not return this ad's numbers at the last refresh")).toHaveTextContent('—');
+    expect(within(row).queryByText('₹0')).toBeNull();
+    summary.mockRestore();
+    list.mockRestore();
+  }, 30000);
+});

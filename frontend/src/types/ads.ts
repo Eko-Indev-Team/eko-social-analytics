@@ -68,6 +68,9 @@ export interface AdsSummary {
   currency: string;
   /** Facebook vs Instagram split of spend, leads and cost per lead (absent on older servers). */
   byPlatform?: PlatformCostSplit;
+  /** M-18: false when some ads' insights could not be read; those ads are left out of the totals (absent on older servers). */
+  insightsComplete?: boolean;
+  insightsMissing?: MissingInsights[];
 }
 
 export type AdChannel = 'lead_form' | 'website' | 'other';
@@ -84,17 +87,29 @@ export interface AdCreative {
   imageType: string | null;
 }
 
+/** M-18: whether the last sync could read this ad's insights from Meta ("not_recorded": synced before it was recorded). */
+export type InsightsStatus = 'ok' | 'no_data' | 'failed' | 'not_recorded';
+
+/** Lifetime numbers at the last sync. M-18: all null when the insights read failed; ratios null without a base. */
 export interface AdMetrics {
-  impressions: number;
-  reach: number;
-  clicks: number;
-  ctr: number;
-  cpc: number;
-  cpm: number;
-  spend: number;
-  linkClicks: number;
-  landingPageViews: number;
-  leads: number;
+  impressions: number | null;
+  reach: number | null;
+  clicks: number | null;
+  ctr: number | null;
+  cpc: number | null;
+  cpm: number | null;
+  spend: number | null;
+  linkClicks: number | null;
+  landingPageViews: number | null;
+  leads: number | null;
+  insightsStatus?: InsightsStatus;
+}
+
+/** An ad left out of the totals because its insights could not be read (M-18). */
+export interface MissingInsights {
+  adId: string;
+  adName: string | null;
+  status: 'failed';
 }
 
 export interface AdTargeting {

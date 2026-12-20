@@ -203,10 +203,10 @@ function share(total: number, parts: number[]): number[] {
 }
 
 function breakdownRows(row: AdRow, keys: Array<Partial<AdBreakdownRow>>, weights: number[]): AdBreakdownRow[] {
-  const imp = share(row.metrics.impressions, weights);
-  const clicks = share(row.metrics.clicks, weights);
-  const spend = share(row.metrics.spend, weights);
-  const leads = share(row.metrics.leads, weights);
+  const imp = share(row.metrics.impressions ?? 0, weights);
+  const clicks = share(row.metrics.clicks ?? 0, weights);
+  const spend = share(row.metrics.spend ?? 0, weights);
+  const leads = share(row.metrics.leads ?? 0, weights);
   return keys.map((k, i) => ({ ...k, impressions: imp[i], reach: Math.round(imp[i] * 0.62), clicks: clicks[i], spend: spend[i], leads: leads[i] }));
 }
 
