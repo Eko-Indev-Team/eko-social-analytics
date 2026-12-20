@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import secrets
 from datetime import datetime, timedelta, timezone
 
@@ -249,5 +250,19 @@ def run_csv(db: Session, report_id: str, run_id: str) -> tuple[str, str]:
     detail = run_detail(_run(db, report, run_id))
     if detail.figures is None:
         raise ConflictError("This run has no figures to export.", details={"reason": "no_figures", "status": detail.status})
-    name = f"nadia-{report.code.strip('#').lower()}-{detail.period_from.isoformat()}-{detail.period_to.isoformat()}.csv"
-    return reports_live.report_csv(detail.figures), name
+    return reports_live.report_csv(detail.figures), export_name(report, detail) + ".csv"
+
+
+def run_xlsx(db: Session, report_id: str, run_id: str) -> tuple[bytes, str]:
+    """The same stored figures as :func:`run_csv`, as a workbook with identical cells."""
+    report = _report(db, report_id)
+    detail = run_detail(_run(db, report, run_id))
+    if detail.figures is None:
+        raise ConflictError("This run has no figures to export.", details={"reason": "no_figures", "status": detail.status})
+    return reports_live.report_xlsx(detail.figures), export_name(report, detail) + ".xlsx"
+
+
+def export_name(report: Report, run: s.ReportRunOut | ReportRun) -> str:
+    """File name without extension; only letters, digits and hyphens (safe in a header and an e-mail attachment)."""
+    code = re.sub(r"[^a-z0-9-]", "", report.code.lower())
+    return f"nadia-{code}-{run.period_from.isoformat()}-{run.period_to.isoformat()}"

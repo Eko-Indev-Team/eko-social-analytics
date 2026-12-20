@@ -218,6 +218,15 @@ def saved_live_run_csv(db: DB, report_id: str = IdPath(), run_id: str = IdPath()
     return Response(content=content, media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
+XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+@reports.get("/saved-live/{report_id}/runs/{run_id}/xlsx", summary="A run's stored figures as an Excel workbook (same cells as the CSV)")
+def saved_live_run_xlsx(db: DB, report_id: str = IdPath(), run_id: str = IdPath()):
+    content, name = saved_live_reports.run_xlsx(db, report_id, run_id)
+    return Response(content=content, media_type=XLSX_TYPE, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
 def _live_report_days(days: int) -> int:
     from app.services.dashboard_live import PERIOD_DAYS
 

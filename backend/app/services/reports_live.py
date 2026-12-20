@@ -14,6 +14,8 @@ import csv
 import io
 from datetime import datetime
 
+from openpyxl import Workbook
+from openpyxl.styles import Font
 from sqlalchemy.orm import Session
 
 from app.schemas import reports_live as s
@@ -77,8 +79,43 @@ def report_rows(r: s.LiveReportOut) -> list[list[object]]:
 
 def report_csv(r: s.LiveReportOut) -> str:
     out = io.StringIO()
-    w = csv.writer(out, lineterminator="\n")
-    w.writerow(CSV_HEADER)
-    for row in report_rows(r):
-        w.writerow([_safe_cell(c) for c in row])
+    csv.writer(out, lineterminator="\n").writerows(export_rows(r))
     return out.getvalue()
+
+
+def export_rows(r: s.LiveReportOut) -> list[list[object]]:
+    """Header plus rows exactly as both exports write them: text that a spreadsheet would run as a formula is
+    neutralised (a leading apostrophe), numbers stay numbers, a missing value is an empty cell with its status."""
+    return [list(CSV_HEADER)] + [[_safe_cell(c) for c in row] for row in report_rows(r)]
+
+
+def report_xlsx(r: s.LiveReportOut) -> bytes:
+    """The same rows as :func:`report_csv` in a workbook (P2-3 AC-c): sheet "Report" holds the CSV's cells one for one
+    (text stored as text, never as a formula; numbers as numbers; dates as the same ISO text); sheet "About" says
+    what the file is."""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Report"
+    for row in export_rows(r):
+        ws.append([None if c == "" else c for c in row])
+    for cell in ws[1]:
+        cell.font = Font(bold=True)
+    for row in ws.iter_rows():
+        for cell in row:
+            if isinstance(cell.value, str):
+                cell.data_type = "s"  # never a formula, whatever the text starts with
+    ws.freeze_panes = "A2"
+    about = wb.create_sheet("About")
+    for line in (["NADIA live performance report"], ["Period from", r.period.date_from.isoformat()],
+                 ["Period to", r.period.date_to.isoformat()], ["Note", NOTE],
+                 ["Empty value", "Not available: the status column says why. Never a zero."],
+                 ["Currencies", "Each ads row is in its own currency (currency column); currencies are never added together."]):
+        about.append(line)
+    for row in about.iter_rows():
+        for cell in row:
+            if isinstance(cell.value, str):
+                cell.data_type = "s"
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+

@@ -166,7 +166,7 @@ export function SavedLiveReportDetail() {
   const { savedId = '' } = useParams();
   const [params] = useSearchParams();
   const [editing, setEditing] = useState(false);
-  const [busy, setBusy] = useState<'generate' | 'csv' | 'delete' | null>(null);
+  const [busy, setBusy] = useState<'generate' | 'csv' | 'xlsx' | 'delete' | null>(null);
   const q = useQuery(`reports:saved-live:${savedId}`, () => reportsLiveService.getSaved(savedId), { enabled: !!savedId, isEmpty: () => false });
   const r = q.data;
   const runId = params.get('run') ?? r?.latestRun?.id ?? '';
@@ -178,7 +178,7 @@ export function SavedLiveReportDetail() {
   const canWrite = can('write');
   const base = `/reports/saved/${encodeURIComponent(savedId)}`;
 
-  const act = async (kind: 'generate' | 'csv' | 'delete') => {
+  const act = async (kind: 'generate' | 'csv' | 'xlsx' | 'delete') => {
     setBusy(kind);
     try {
       if (kind === 'generate') {
@@ -187,6 +187,8 @@ export function SavedLiveReportDetail() {
         navigate(`${base}?run=${encodeURIComponent(created.id)}`);
       } else if (kind === 'csv') {
         await reportsLiveService.downloadRunCsv(savedId, runId);
+      } else if (kind === 'xlsx') {
+        await reportsLiveService.downloadRunXlsx(savedId, runId);
       } else if (window.confirm(t('Delete this saved report and all its runs?'))) {
         await reportsLiveService.deleteSaved(savedId);
         navigate('/reports');
@@ -208,6 +210,7 @@ export function SavedLiveReportDetail() {
           <div className="flex flex-wrap gap-2">
             <LinkButton to="/reports" icon="arrow_back">{t('Reports')}</LinkButton>
             {detail?.figures && <Button icon="download" onClick={() => act('csv')} loading={busy === 'csv'}>{t('Download CSV')}</Button>}
+            {detail?.figures && <Button icon="table_view" onClick={() => act('xlsx')} loading={busy === 'xlsx'}>{t('Download Excel')}</Button>}
             {canWrite && r && <Button icon="refresh" onClick={() => act('generate')} loading={busy === 'generate'}>{t('Generate now')}</Button>}
             {canWrite && r && !editing && <Button icon="edit" onClick={() => setEditing(true)}>{t('Edit')}</Button>}
             {canWrite && r && <Button variant="danger" icon="delete" onClick={() => act('delete')} loading={busy === 'delete'}>{t('Delete')}</Button>}

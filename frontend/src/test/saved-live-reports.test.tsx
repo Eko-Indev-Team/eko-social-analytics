@@ -110,7 +110,7 @@ describe('saved live reports (P2-3)', () => {
     expect(calls.some((c) => /\/reports(\/reference)?$/.test(c.url.pathname))).toBe(false); // never the sample reports
   });
 
-  it('shows the stored figures of the latest run, currencies apart, and downloads that run\'s CSV', async () => {
+  it('shows the stored figures of the latest run, currencies apart, and downloads that run\'s CSV and Excel', async () => {
     const calls = mockFetch(true);
     Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:x'), revokeObjectURL: vi.fn() });
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
@@ -125,6 +125,8 @@ describe('saved live reports (P2-3)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Download CSV/ }));
     await vi.waitFor(() => expect(calls.some((c) => c.url.pathname.endsWith('/reports/saved-live/rep_1/runs/run_1/csv'))).toBe(true), W);
     await vi.waitFor(() => expect(click).toHaveBeenCalled(), W);
+    fireEvent.click(screen.getByRole('button', { name: /Download Excel/ }));
+    await vi.waitFor(() => expect(calls.some((c) => c.url.pathname.endsWith('/reports/saved-live/rep_1/runs/run_1/xlsx'))).toBe(true), W);
     click.mockRestore();
   });
 
@@ -134,6 +136,7 @@ describe('saved live reports (P2-3)', () => {
     expect(await screen.findByText(/could not be computed after 3 attempts/, undefined, W)).toBeInTheDocument();
     expect(screen.queryByTestId('dash-source-facebook')).toBeNull();
     expect(screen.queryByRole('button', { name: /Download CSV/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Download Excel/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Generate now/ }));
     await vi.waitFor(() => expect(router.state.location.search).toBe('?run=run_2'), W);
     expect(calls.some((c) => c.method === 'POST' && c.url.pathname.endsWith('/reports/saved-live/rep_1/runs'))).toBe(true);
@@ -144,6 +147,7 @@ describe('saved live reports (P2-3)', () => {
     renderAt('/reports/saved/rep_1');
     await screen.findByTestId('dash-source-facebook', undefined, W);
     expect(screen.getByRole('button', { name: /Download CSV/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Download Excel/ })).toBeInTheDocument();
     for (const name of [/Generate now/, /^Edit$/, /Delete/]) expect(screen.queryByRole('button', { name })).toBeNull();
   });
 });
