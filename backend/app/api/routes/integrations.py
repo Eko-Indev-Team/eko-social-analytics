@@ -233,6 +233,16 @@ def get_comments(db: DB, account_id: str = AccountId(), limit: int = Query(50, g
     return q.comments(db, account_id, limit=limit, offset=offset)
 
 
+@router.get("/accounts/{account_id}/mentions", response_model=list[s.InstagramMentionOut], summary="Fetched Instagram mentions and tagged media")
+def get_mentions(db: DB, account_id: str = AccountId(), limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0)):
+    return q.mentions(db, account_id, limit=limit, offset=offset)
+
+
+@router.get("/mentions", response_model=list[s.InstagramMentionOut], summary="Workspace Instagram mentions and tagged media")
+def list_mentions(db: DB, limit: int = Query(100, ge=1, le=200), offset: int = Query(0, ge=0)):
+    return q.workspace_mentions(db, limit=limit, offset=offset)
+
+
 @router.get("/accounts/{account_id}/sync-history", response_model=list[s.SyncJobOut], summary="Recent sync jobs (newest first)")
 def get_sync_history(db: DB, account_id: str = AccountId(), limit: int = Query(20, ge=1, le=100)):
     return q.sync_history(db, account_id, limit=limit)

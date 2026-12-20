@@ -31,7 +31,7 @@ import secrets
 from datetime import timedelta
 
 from pydantic import SecretStr
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -44,7 +44,7 @@ from app.services.ads.meta.client import MetaAdsClient, MetaApiError
 from app.services import notification_events
 from app.services.common import utcnow
 from app.models.credentials import CredentialHealth
-from app.models.facebook_business import FacebookBusinessConnection
+from app.models.facebook_business import FacebookBusinessAsset, FacebookBusinessConnection
 from app.services.facebook import business
 from app.services.facebook import connections as fb_conn
 from app.services.facebook.sync import parse_time, purge_post
@@ -63,7 +63,17 @@ POST_ITEMS = {"post", "status", "photo", "video", "share", "link", "note", "albu
 def _active_pages(ctx: Context, page_id: str | None, *, lock: bool = False) -> list[FacebookPage]:
     if not page_id:
         return []
-    stmt = select(FacebookPage).where(FacebookPage.page_id == page_id, FacebookPage.status.in_(fb_conn.ACTIVE_STATUSES))
+    has_business = select(FacebookBusinessConnection.workspace_id).where(
+        FacebookBusinessConnection.workspace_id == FacebookPage.workspace_id).exists()
+    selected = select(FacebookBusinessAsset.workspace_id).join(
+        FacebookBusinessConnection, FacebookBusinessConnection.workspace_id == FacebookBusinessAsset.workspace_id,
+    ).where(FacebookBusinessAsset.workspace_id == FacebookPage.workspace_id,
+            FacebookBusinessAsset.asset_type == business.PAGE, FacebookBusinessAsset.asset_id == FacebookPage.page_id,
+            FacebookBusinessConnection.status != "disconnected").exists()
+    stmt = select(FacebookPage).where(
+        FacebookPage.page_id == page_id, FacebookPage.status.in_(fb_conn.ACTIVE_STATUSES),
+        or_(~has_business, selected),
+    )
     if lock:
         stmt = stmt.order_by(FacebookPage.id).with_for_update().execution_options(populate_existing=True)
     return list(ctx.db.scalars(stmt))
@@ -127,7 +137,8 @@ def _targeted_pincodes(ctx: Context, ad_id: str | None) -> set[str]:
     return pins
 
 
-def _known_form_or_pending(ctx: Context, authorization: FacebookBusinessConnection, form_id: str) -> FacebookBusinessConnection | None:
+def _known_form_or_pending(ctx: Context, authorization: FacebookBusinessConnection, page_id: str,
+                           form_id: str) -> FacebookBusinessConnection | None:
     """ADS-OAUTH-3: a lead of a form NADIA does not know yet. The selected Page's forms are read again (GET, at most once
     per 10 minutes per workspace). If the form is now listed, the lead is processed. Otherwise the event waits
     (``lead_form_pending_check``, retried with backoff, then kept as failed with that code) and is queued again when a
@@ -139,6 +150,29 @@ def _known_form_or_pending(ctx: Context, authorization: FacebookBusinessConnecti
     row, or None when the connection no longer authorizes this Page."""
     from app.services.ads import lead_forms
 
+    if page_id != authorization.page_id:
+        page = next((p for p in _active_pages(ctx, page_id) if p.workspace_id == authorization.workspace_id), None)
+        if page is None or "leads_retrieval" not in (page.granted_scopes or []):
+            return None
+        try:
+            cipher = (ctx.clients.get("cipher") or (lambda: TokenCipher.from_settings(ctx.settings)))()
+            token = fb_conn.page_token(cipher, page)
+        except Exception:  # noqa: BLE001 — missing or unreadable credential is terminal for this event
+            raise PermanentFailure("token_missing", "The connected Page's token could not be read; reconnect the Page.") from None
+        page_settings = ctx.settings.model_copy(update={"meta_ads_access_token": SecretStr(token),
+                                                        "meta_ads_api_version": ctx.settings.facebook_graph_api_version})
+        factory = ctx.clients.get("meta_ads")
+        secret = ctx.settings.facebook_app_secret.get_secret_value() if ctx.settings.facebook_app_secret else None
+        try:
+            with (factory(page_settings) if factory else MetaAdsClient(page_settings, app_secret=secret)) as client:
+                forms, complete = lead_forms.fetch_page_forms(client, page_id)
+        except MetaApiError as exc:
+            _raise_for(exc, page, True)
+            raise
+        if not complete:
+            raise RetryLater(lead_forms.PENDING_CODE, "Meta did not return every form for this Page.", retry_after=300)
+        return authorization if form_id in lead_forms.known_form_ids(authorization) or form_id in {str(f.get("id")) for f in forms} else None
+
     if form_id and form_id in lead_forms.known_form_ids(authorization):
         return authorization
     workspace_id, page_id = authorization.workspace_id, authorization.page_id
@@ -146,7 +180,10 @@ def _known_form_or_pending(ctx: Context, authorization: FacebookBusinessConnecti
                                    client_factory=ctx.clients.get("meta_ads"))
     ctx.db.commit()
     authorization = business.connection(ctx.db, workspace_id, lock=True)
-    if authorization is None or authorization.page_id != page_id or business.status(authorization) != "connected" \
+    selected = ctx.db.scalar(select(FacebookBusinessAsset.asset_id).where(
+        FacebookBusinessAsset.workspace_id == workspace_id, FacebookBusinessAsset.asset_type == business.PAGE,
+        FacebookBusinessAsset.asset_id == page_id))
+    if authorization is None or selected != page_id or business.status(authorization) != "connected" \
             or "leads_retrieval" not in authorization.scopes:
         return None
     if form_id and form_id in lead_forms.known_form_ids(authorization):
@@ -164,9 +201,10 @@ def handle_leadgen(ctx: Context) -> Outcome:
     page_id = value.get("page_id") or ctx.event.account_id
     if page_id != ctx.event.account_id:
         return Outcome("ignored", "page_mismatch")
-    authorization = ctx.db.scalar(select(FacebookBusinessConnection).where(
-        FacebookBusinessConnection.page_id == page_id,
-    ).with_for_update()) if page_id else None
+    authorization = ctx.db.scalar(select(FacebookBusinessConnection).join(
+        FacebookBusinessAsset, FacebookBusinessAsset.workspace_id == FacebookBusinessConnection.workspace_id,
+    ).where(FacebookBusinessAsset.asset_type == business.PAGE, FacebookBusinessAsset.asset_id == page_id,
+            FacebookBusinessConnection.status != "disconnected").with_for_update()) if page_id else None
     if authorization is not None:
         workspace_id = authorization.workspace_id
         if business.status(authorization) != "connected" or "leads_retrieval" not in authorization.scopes:
@@ -189,7 +227,7 @@ def handle_leadgen(ctx: Context) -> Outcome:
             return Outcome("ignored", "lead_access_missing", workspace_id)
         if not str(value.get("form_id") or ""):
             return Outcome("ignored", "form_not_authorized", workspace_id)  # no form named: nothing to wait for
-        authorization = _known_form_or_pending(ctx, authorization, str(value.get("form_id")))
+        authorization = _known_form_or_pending(ctx, authorization, page_id, str(value.get("form_id")))
         if authorization is None:
             return Outcome("ignored", "business_not_authorized", workspace_id)
         lead_context = Context(db=ctx.db, event=ctx.event, clients=ctx.clients, dispatcher=ctx.dispatcher,
@@ -211,7 +249,7 @@ def handle_leadgen(ctx: Context) -> Outcome:
                     except MetaApiError as exc:
                         _raise_for(exc, None, False)
                         raise
-                    if str(ad_metadata.get("account_id") or "").removeprefix("act_") != authorization.ad_account_id:
+                    if str(ad_metadata.get("account_id") or "").removeprefix("act_") not in business.ad_account_ids(ctx.db, authorization):
                         return Outcome("ignored", "ad_account_not_authorized", workspace_id)
                 elif lead.get("is_organic") is not True:
                     return Outcome("ignored", "lead_attribution_unverified", workspace_id)
@@ -322,7 +360,7 @@ def handle_feed(ctx: Context) -> Outcome:
         return Outcome("ignored", "unknown_account")
     item, verb = str(value.get("item") or ""), str(value.get("verb") or "")
     codes: list[str] = []
-    for page in pages:  # the same Page may be connected in more than one workspace: each gets its own copy
+    for page in pages:  # Each selected workspace Page receives its own tenant-scoped copy.
         bind_workspace(ctx.db, page.workspace_id)
         if item == "comment":
             cid = value.get("comment_id")

@@ -168,13 +168,13 @@ See `docs/META_LIVE_VERIFICATION_CHECKLIST.md`. **No item is live verified.**
 
 | Gate | State | Blocker |
 |---|---|---|
-| 1. P0 and P1 done or deferred in writing | **No** | Not started: P1-3, P1-5, P1-11. Code-complete, not live verified: P1-6 (Batches 12–13); P1-8, P1-10, P1-13 (Batch 17, mocked Meta). Partial: P1-2, P1-12 (no pre-publish Meta preview), P1-21, P1-24 (current status in GAP_INVENTORY §2). ADS-DATA-1 (P1-14/15) open. The owner deferred P1-3, P1-5, P1-21b and P1-24 Pages **from Batch 17 only** (20 Dec 2026); that is not a written release deferral. Each item still needs completing or a written deferral |
+| 1. P0 and P1 done or deferred in writing | **No** | P1-3 and P1-11 remain open. P1-5 and P1-24 Pages are implemented with mocked Meta in Batch 18 but still need live verification. P1-2 campaign-linked stored metrics are implemented; demographics/Reels/Stories and the remaining AI overview remain open. P1-12 (no pre-publish Meta preview), P1-21b (video/Reels) and ADS-DATA-1 (P1-14/15) remain open. See `docs/GAP_INVENTORY.md` §2 |
 | 2. No seeded data in non-demo workspaces (crawl evidence) | **No evidence** | P2-16 not started. No automated crawl run yet |
 | 3. App Review Advanced Access; Business Verification | **No** | External (Meta, Eko) |
 | 4. Business admin grants (Pages, ad accounts, Lead Access, Instagram actor) | **No** | External (Eko Business admin) |
 | 5. Legal approval: retention (D-1), privacy/terms, messaging, AI (D-2) | **No** | External (Eko legal). P2-15 legal retention text not started |
 | 6. Live verification on staging | **No** | §7 checklist. X-11 signed-callback identity not started |
-| 7. Suites green; migration rehearsed on a production-like copy, with backup and tested restore | **Partly** | Suites green in CI (latest: #46, run 50611799715, 5/5). Rehearsal done on synthetic data only |
+| 7. Suites green; migration rehearsed on a production-like copy, with backup and tested restore | **Partly** | Batch 18 targeted checks and synthetic migration round-trip only; no CI run or production-like rehearsal verified for this batch. Previous parent CI was #46 run 50611799715, 5/5 |
 | 8. Monitoring reaches Admins | **Not verified** | Worker heartbeat, webhook backlog and sync-failure notifications exist in code. Delivery to Admins (SMTP) is not configured or verified |
 | 9. Security review of new routes | **Partly** | RBAC and isolation tests in the suites. No independent review. 6 dev-only npm advisories (NPM-1) |
 | 10. Written release approval | **No** | Eko release process |

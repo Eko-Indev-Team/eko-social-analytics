@@ -31,8 +31,8 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.core.errors import ApiError, NotFoundError
-from app.core.tenancy import bind_workspace
+from app.core.errors import ApiError, ConflictError, NotFoundError
+from app.core.tenancy import CROSS_WORKSPACE_OPTION, bind_workspace
 from app.models import (
     InstagramAccountInsight, InstagramComment, InstagramConnection, InstagramDataDeletionRequest, InstagramMedia, InstagramOAuthState,
     InstagramToken, MetaWebhookEvent, TeamMember,
@@ -263,6 +263,13 @@ def _save_connection(db: Session, cipher: TokenCipher, *, workspace_id: str, mem
                      via: str, provenance: Provenance, attempt_at: datetime | None = None) -> InstagramConnection | None:
     """Store a new grant. Returns None (nothing changed) when a newer OAuth attempt already stored this account's
     credential: an older attempt finishing later never overwrites it (X-5)."""
+    table = InstagramConnection.__table__
+    shared = db.scalar(select(func.count()).select_from(table).where(
+        table.c.ig_user_id == ig_user_id, table.c.workspace_id != workspace_id,
+        table.c.status != IgConnectionStatus.disconnected.value,
+    ).execution_options(**{CROSS_WORKSPACE_OPTION: True})) or 0
+    if shared:
+        raise ConflictError("This Instagram account is already connected to another workspace.")
     connection = db.scalar(select(InstagramConnection).where(InstagramConnection.ig_user_id == ig_user_id).with_for_update())
     reconnect = connection is not None
     attempt_at = attempt_at or now

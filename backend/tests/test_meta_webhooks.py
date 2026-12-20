@@ -22,13 +22,14 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.core.tenancy import bind_workspace
 from app.main import create_app
 from app.models import (
-    AdsLead, AdsMetaAd, FacebookComment, FacebookPage, FacebookPost, InstagramComment, InstagramConnection, InstagramMedia,
+    AdsLead, AdsMetaAd, FacebookComment, FacebookPage, FacebookPost, InstagramComment, InstagramConnection, InstagramMedia, InstagramMention, InstagramToken,
     InstagramSyncRun, MetaWebhookEvent, Workspace,
 )
 from app.services import housekeeping
 from app.services.ads.meta.client import MetaAdsClient
 from app.services.common import utcnow
 from app.services.instagram.crypto import TokenCipher
+from app.services.instagram.provider import InstagramClient
 from app.services.webhooks import intake, processing
 from app.services.webhooks.security import sign, signature_valid, verified_challenge
 
@@ -69,6 +70,11 @@ def ig_comment_body(comment_id: str = "c-ig-1", media_id: str = "M1", text: str 
     value = {"id": comment_id, "text": text, "from": {"id": "IGSID-PRIVATE-123", "username": "test_commenter"},
              "media": {"id": media_id, "media_product_type": "FEED"}}
     return json.dumps({"object": "instagram", "entry": [{"id": account, "time": 1, "changes": [{"field": "comments", "value": value}]}]}).encode()
+
+
+def ig_mention_body(comment_id: str | None = "c-mention-1", media_id: str = "M-MENTION", account: str = IG_ACCOUNT) -> bytes:
+    value = {"media_id": media_id, **({"comment_id": comment_id} if comment_id else {})}
+    return json.dumps({"object": "instagram", "entry": [{"id": account, "time": 2, "changes": [{"field": "mentions", "value": value}]}]}).encode()
 
 
 # ================================================================== GET verification (no database)
@@ -295,10 +301,11 @@ def web(connection, db_url):
         yield client, sent
 
 
-def run(factory, db_url, event_id: str, graph: FakeGraph | None = None, dispatcher=None, **overrides) -> str:
+def run(factory, db_url, event_id: str, graph: FakeGraph | None = None, dispatcher=None, extra_clients=None, **overrides) -> str:
     settings = settings_for(db_url, **overrides)
     clients = {"meta_ads": lambda s: MetaAdsClient(s, transport=httpx.MockTransport(graph or FakeGraph()), sleep=lambda _s: None),
                "cipher": lambda: TokenCipher(FERNET_KEY, 1)}
+    clients.update(extra_clients or {})
     return processing.execute_event(factory, settings, event_id, dispatcher=dispatcher, clients=clients)
 
 
@@ -455,7 +462,7 @@ def test_expired_page_token_is_marked_in_the_terminal_event_transaction(factory,
 
 
 def test_business_leads_use_selected_page_token_and_ad_account(factory, db_url):
-    from app.models.facebook_business import FacebookBusinessConnection
+    from app.models.facebook_business import FacebookBusinessAsset, FacebookBusinessConnection
 
     cipher = TokenCipher(FERNET_KEY, 1)
     page_id = "5550000000000010"
@@ -469,6 +476,8 @@ def test_business_leads_use_selected_page_token_and_ad_account(factory, db_url):
                                          token_key_version=version, token_type="system_user", status="connected",
                                          scopes=["ads_read", "leads_retrieval"], granular_scopes={}, pages=[], ad_accounts=[],
                                          forms=[{"id": "F77"}], page_id=page_id, ad_account_id="100"))
+        db.flush()
+        db.add(FacebookBusinessAsset(workspace_id=DEV_WORKSPACE, asset_type="page", asset_id=page_id))
         db.commit()
 
     account = "999"
@@ -779,6 +788,41 @@ def test_instagram_comment_is_stored_for_the_independent_account(factory, db_url
     run(factory, db_url, accept(factory, "instagram", ig_comment_body(text="Is this available in Patna?"))[0])
     [c] = ig_comments(factory)
     assert c.text == "Is this available in Patna?"
+
+
+def test_instagram_mention_fetches_referenced_media_and_comment_once(factory, db_url, ig_account):
+    ciphertext, version = TokenCipher(FERNET_KEY, 1).encrypt("MOCK-MENTION-TOKEN")
+    with factory() as db:
+        account = db.get(InstagramConnection, ig_account)
+        account.auth_mode = "unified"
+        db.add(InstagramToken(connection_id=ig_account, workspace_id=DEV_WORKSPACE, ciphertext=ciphertext,
+                              key_version=version, issued_at=utcnow()))
+        db.commit()
+    calls = []
+
+    def graph(request):
+        assert request.url.host == "graph.facebook.com" and request.url.params["access_token"] == "MOCK-MENTION-TOKEN"
+        fields = request.url.params["fields"]
+        calls.append(fields)
+        if fields.startswith("mentioned_media."):
+            return httpx.Response(200, json={"mentioned_media": {"id": "M-MENTION", "caption": "A mention", "media_type": "IMAGE",
+                                                                 "permalink": "https://instagram.test/mention"}})
+        assert fields.startswith("mentioned_comment.")
+        return httpx.Response(200, json={"mentioned_comment": {"id": "c-mention-1", "text": "Nice post!", "username": "fan"}})
+
+    client = lambda settings: InstagramClient(settings, transport=httpx.MockTransport(graph))
+    [event_id] = accept(factory, "instagram", ig_mention_body())
+    assert run(factory, db_url, event_id, extra_clients={"instagram": client}) == "processed"
+    assert accept(factory, "instagram", ig_mention_body()) == []  # webhook intake deduplicates redelivery
+    with factory() as db:
+        bind_workspace(db, DEV_WORKSPACE)
+        rows = list(db.scalars(select(InstagramMention).where(InstagramMention.connection_id == ig_account)))
+        assert len(rows) == 1
+        row = rows[0]
+        assert (row.kind, row.ig_media_id, row.ig_comment_id, row.caption, row.comment_text) == (
+            "comment", "M-MENTION", "c-mention-1", "A mention", "Nice post!")
+    assert sum(field.startswith("mentioned_media.") for field in calls) == 1
+    assert sum(field.startswith("mentioned_comment.") for field in calls) == 1
 
 
 def test_instagram_comment_on_unknown_media_queues_one_webhook_sync(factory, db_url, ig_account):

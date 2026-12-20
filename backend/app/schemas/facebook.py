@@ -120,6 +120,7 @@ class FacebookBusinessOut(ApiModel):
     ad_account_id: str | None
     ads_available: bool = False  # a Page and an ad account are selected and ads_read is granted
     selected_ad_accounts: list[SelectedAdAccountOut] = []  # P1-24: the default first
+    selected_pages: list[SelectedAdAccountOut] = []  # P1-24: Pages selected for workspace sync and publishing
     instagram_identities: list[InstagramIdentityOut] = []
     instagram_actor_id: str | None = None
     pixels: list[PixelOut] = []

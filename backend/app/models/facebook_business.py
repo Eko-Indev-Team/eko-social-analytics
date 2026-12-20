@@ -57,7 +57,7 @@ class FacebookBusinessAsset(WorkspaceOwned, Base):
     __tablename__ = "facebook_business_assets"
     __table_args__ = (
         UniqueConstraint("asset_type", "asset_id"),
-        CheckConstraint("asset_type IN ('ad_account')", name="asset_type_values"),
+        CheckConstraint("asset_type IN ('ad_account', 'page')", name="asset_type_values"),
         CheckConstraint("environment IN ('production', 'sandbox', 'unlabelled')", name="environment_values"),
     )
 

@@ -30,7 +30,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.models import InstagramAccountInsight, InstagramComment, InstagramConnection, InstagramMedia, InstagramMediaInsight, InstagramSyncRun, InstagramToken
+from app.models import InstagramAccountInsight, InstagramComment, InstagramConnection, InstagramMedia, InstagramMediaInsight, InstagramMention, InstagramSyncRun, InstagramToken
 from app.models.enums import IgSyncStatus
 from app.services.common import utcnow
 
@@ -106,6 +106,8 @@ class SyncEngine:
         self.checkpoint("comments", 85)
         if has_comments_scope(scopes):
             self._sync_comments()
+        if {"instagram_basic", "instagram_business_basic"} & scopes:
+            self._sync_tagged_media()
         self.checkpoint("finishing", 95)
         self.job.warnings = self.warnings
         return IgSyncStatus.partially_succeeded if any(w.get("degraded") for w in self.warnings) else IgSyncStatus.succeeded
@@ -421,6 +423,26 @@ class SyncEngine:
             ig_comment_id=str(row["id"]), first_seen_at=self.observed, **values,
         ).on_conflict_do_update(index_elements=["connection_id", "ig_comment_id"], set_=values))
         self._count("comments_fetched", 1)
+
+    def _sync_tagged_media(self) -> None:
+        rows, cursor = self.client.tagged_media_page(
+            self.token, self.connection.ig_user_id, after=self.connection.tagged_media_cursor, limit=50)
+        for item in rows:
+            media_id = str(item.get("id") or "")
+            if not media_id:
+                continue
+            values = {
+                "workspace_id": self.connection.workspace_id, "connection_id": self.connection.id,
+                "mention_key": f"tag:{media_id}", "kind": "tag", "ig_media_id": media_id,
+                "ig_comment_id": None, "media_type": item.get("media_type"), "caption": item.get("caption"),
+                "comment_text": None, "permalink": item.get("permalink"), "mentioned_at": None,
+            }
+            self.db.execute(insert(InstagramMention).values(id=f"igm_{secrets.token_hex(8)}", **values)
+                            .on_conflict_do_update(index_elements=["connection_id", "mention_key"],
+                                                   set_={k: v for k, v in values.items() if k not in ("workspace_id", "connection_id", "mention_key")}))
+        self.connection.tagged_media_cursor = cursor
+        self.job.records_processed += len(rows)
+        self.db.commit()
 
 
 # -------------------------------------------------------------------------------- parsing

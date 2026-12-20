@@ -95,6 +95,8 @@ export interface FacebookBusiness {
   adAccounts: { id: string; name: string }[];
   /** P1-24: the ad accounts selected for this workspace, the default first. `environment` is the Admin's label. */
   selectedAdAccounts?: SelectedAdAccount[];
+  /** P1-24: Facebook Pages selected for this workspace. */
+  selectedPages?: SelectedAdAccount[];
   forms: FacebookLeadForm[];
   /** ADS-OAUTH-3: the selected Page's lead forms and their leads, as counts. Null when no Page is selected. */
   formsStatus?: LeadFormsStatus | null;

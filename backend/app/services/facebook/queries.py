@@ -51,6 +51,7 @@ def business_out(row) -> s.FacebookBusinessOut:
         pages=row.pages, ad_accounts=row.ad_accounts, forms=row.forms, page_id=row.page_id, ad_account_id=row.ad_account_id,
         ads_available=bool(row.page_id and row.ad_account_id and business.ADS_SCOPE in row.scopes),
         selected_ad_accounts=selected_ad_accounts_out(db, row),
+        selected_pages=selected_pages_out(db, row),
         instagram_identities=row.instagram_actors or [], instagram_actor_id=row.instagram_actor_id,
         pixels=row.pixels or [], pixel_id=row.pixel_id, pixel_verified_at=row.pixel_verified_at,
         page_webhook_status=page.webhook_status if page is not None else None,
@@ -65,6 +66,14 @@ def selected_ad_accounts_out(db, row) -> list[s.SelectedAdAccountOut]:
     names = {str(a["id"]): str(a.get("name") or a["id"]) for a in row.ad_accounts or []}
     return [s.SelectedAdAccountOut(id=a.asset_id, name=names.get(a.asset_id, a.asset_id), environment=a.environment,
                                    is_default=a.asset_id == row.ad_account_id) for a in business.selected_ad_accounts(db, row)]
+
+
+def selected_pages_out(db, row) -> list[s.SelectedAdAccountOut]:
+    if db is None:
+        return []
+    names = {str(p["id"]): str(p.get("name") or p["id"]) for p in row.pages or []}
+    return [s.SelectedAdAccountOut(id=a.asset_id, name=names.get(a.asset_id, a.asset_id), environment="unlabelled",
+                                   is_default=a.asset_id == row.page_id) for a in business.selected_pages(db, row)]
 
 
 def _forms_status(db, row):

@@ -132,6 +132,7 @@ export const facebookService = {
   /** `adAccountId` null = Page only (organic features; Ads stay unavailable). */
   selectBusinessAssets: (pageId: string, adAccountId: string | null) =>
     apiClient.put('/facebook/business/assets', adAccountId ? { pageId, adAccountId } : { pageId }),
+  addBusinessPage: (pageId: string) => apiClient.put(`/facebook/business/pages/${encodeURIComponent(pageId)}`, {}),
   /** P1-24: selects (or relabels) one more ad account of the business for the workspace. Owner / Admin. */
   selectAdAccount: (adAccountId: string, environment: 'production' | 'sandbox') =>
     apiClient.put(`/facebook/business/ad-accounts/${encodeURIComponent(adAccountId)}`, { environment }),

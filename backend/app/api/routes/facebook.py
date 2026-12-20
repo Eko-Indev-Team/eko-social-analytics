@@ -188,6 +188,19 @@ def select_business_assets(request: Request, db: DB, ctx: Ctx, body: s.FacebookB
 
 
 AdAccountId = Annotated[str, Path(pattern=r"^[0-9]{1,32}$")]
+MetaPageId = Annotated[str, Path(min_length=1, max_length=32, pattern=r"^[0-9]{1,32}$")]
+
+
+@router.put("/business/pages/{page_id}", response_model=s.FacebookBusinessOut,
+            summary="Add one more authorized Facebook Page to this workspace")
+def add_business_page(request: Request, db: DB, ctx: Ctx, page_id: MetaPageId, _perm=require("accounts:manage")):
+    """Add a Page already granted to this business connection. D-3 refuses an asset selected by another workspace."""
+    try:
+        with _Provider(request) as provider:
+            business.add_page(db, request.app.state.settings, provider.client, provider.cipher, ctx, page_id)
+    except FacebookError as exc:
+        raise business.BusinessAccessError(exc.safe_message) from None
+    return commit(db, q.business_out(business.connection(db, ctx.workspace_id)))
 
 
 @router.put("/business/ad-accounts/{ad_account_id}", response_model=s.FacebookBusinessOut,

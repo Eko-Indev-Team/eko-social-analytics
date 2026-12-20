@@ -105,6 +105,20 @@ export interface InstagramComment {
   commentedAt: string | null;
 }
 
+export interface InstagramMention {
+  id: string;
+  connectionId: string;
+  kind: 'comment' | 'caption' | 'tag';
+  igMediaId: string;
+  igCommentId: string | null;
+  mediaType: string | null;
+  caption: string | null;
+  commentText: string | null;
+  permalink: string | null;
+  mentionedAt: string | null;
+  source: string;
+}
+
 export type SyncJobStatus = 'queued' | 'running' | 'succeeded' | 'partially_succeeded' | 'retrying' | 'failed' | 'cancelled';
 
 /** Durable background sync job (GET /sync-jobs/{id}). */
