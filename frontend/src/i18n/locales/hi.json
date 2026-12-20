@@ -4269,5 +4269,14 @@
   "Sent {time}": "{time} भेजी गई",
   "The figures could not be computed after {n} attempts. Generate it again.": "{n} कोशिशों के बाद भी आँकड़े नहीं निकल सके। फिर से बनाएँ।",
   "Waiting for the first period": "पहली अवधि का इंतज़ार",
-  "Weekly (last complete Monday to Sunday)": "साप्ताहिक (पिछला पूरा सोमवार से रविवार)"
+  "Weekly (last complete Monday to Sunday)": "साप्ताहिक (पिछला पूरा सोमवार से रविवार)",
+  "{n} sent without files (too large or not verifiable).": "{n} बिना फ़ाइलों के भेजे गए (बहुत बड़ी या सत्यापित नहीं की जा सकीं)।",
+  "Attach to scheduled e-mails": "शेड्यूल किए गए ई-मेल में जोड़ें",
+  "CSV and Excel": "CSV और Excel",
+  "E-mail attachments: {what}.": "ई-मेल अटैचमेंट: {what}।",
+  "E-mail: {sent} accepted by the mail server ({files} with files), {pending} waiting, {failed} not sent.": "ई-मेल: {sent} मेल सर्वर ने स्वीकार किए ({files} फ़ाइलों के साथ), {pending} प्रतीक्षा में, {failed} नहीं भेजे गए।",
+  "Each completed period is generated once and sent as a notification to {who}. E-mail goes only to members who switched it on, when e-mail is set up.": "हर पूरी हुई अवधि एक बार बनती है और {who} को सूचना के रूप में भेजी जाती है। ई-मेल सेट होने पर, यह केवल उन सदस्यों को जाता है जिन्होंने इसे चालू किया है।",
+  "Excel (XLSX)": "Excel (XLSX)",
+  "None (link only)": "कुछ नहीं (केवल लिंक)",
+  "The stored figures of the run, never a recalculation. Files too large to attach are left out and the e-mail links to the report.": "रन के सहेजे गए आँकड़े, कभी दोबारा गणना नहीं। बहुत बड़ी फ़ाइलें नहीं जोड़ी जातीं और ई-मेल में रिपोर्ट का लिंक होता है।"
 }

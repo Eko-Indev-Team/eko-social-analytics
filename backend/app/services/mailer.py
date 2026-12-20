@@ -5,14 +5,20 @@
 * Without SMTP the message is not sent. In APP_ENV=development the password-reset link is logged at WARNING with a
   "DEV ONLY" prefix so local sign-in can be tested; in every other environment only "not configured" is logged.
 * Message bodies (which contain single-use links) are never logged in production, and failures log only the error type.
+* Attachments (report e-mails, P2-3) are checked before anything is sent: at most ``MAX_ATTACHMENTS`` files, a safe
+  file name, an allowed type (CSV or XLSX) and a total size within ``REPORT_ATTACHMENT_MAX_BYTES``. A message that
+  fails the check is not sent (:class:`AttachmentRejected`).
 """
 
 from __future__ import annotations
 
 import html
 import logging
+import re
 import smtplib
 import ssl
+from collections.abc import Sequence
+from dataclasses import dataclass
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid, parseaddr
 
@@ -20,12 +26,52 @@ from app.core.config import Settings
 
 logger = logging.getLogger("nadia.mail")
 
+XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+ATTACHMENT_TYPES = {"text/csv": ("text", "csv"), XLSX_TYPE: ("application", "vnd.openxmlformats-officedocument.spreadsheetml.sheet")}
+SAFE_FILENAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
+MAX_ATTACHMENTS = 4
 
-def send_email(settings: Settings, *, to: str, subject: str, text: str, html_body: str | None = None, raise_errors: bool = False) -> bool:
-    """Sends one email. Returns False (and logs why, without the content) when it could not be sent."""
+
+@dataclass(frozen=True)
+class Attachment:
+    filename: str
+    content_type: str
+    data: bytes
+
+
+class AttachmentRejected(ValueError):
+    """The attachments break a limit; the message is not sent. Carries a reason code, never file content."""
+
+
+def check_attachments(attachments: Sequence[Attachment], max_bytes: int) -> None:
+    if len(attachments) > MAX_ATTACHMENTS:
+        raise AttachmentRejected("too_many")
+    for a in attachments:
+        if not SAFE_FILENAME.fullmatch(a.filename) or ".." in a.filename:
+            raise AttachmentRejected("unsafe_name")
+        if a.content_type not in ATTACHMENT_TYPES:
+            raise AttachmentRejected("type_not_allowed")
+        if not a.data:
+            raise AttachmentRejected("empty")
+    if sum(len(a.data) for a in attachments) > max_bytes:
+        raise AttachmentRejected("too_large")
+
+
+def send_email(settings: Settings, *, to: str, subject: str, text: str, html_body: str | None = None, raise_errors: bool = False,
+               attachments: Sequence[Attachment] | None = None) -> bool:
+    """Sends one email. Returns False (and logs why, without the content) when it could not be sent. True means the
+    SMTP server accepted the message, attachments included."""
     if not settings.smtp_configured:
         logger.warning("Email not sent: SMTP is not configured (set SMTP_HOST and SMTP_FROM).")
         return False
+    if attachments:
+        try:
+            check_attachments(attachments, settings.report_attachment_max_bytes)
+        except AttachmentRejected as exc:
+            if raise_errors:
+                raise
+            logger.error("Email not sent: attachment rejected (%s).", exc)
+            return False
     sender = settings.smtp_from or settings.smtp_username or ""
     message = EmailMessage()
     name, address = parseaddr(sender)
@@ -36,6 +82,9 @@ def send_email(settings: Settings, *, to: str, subject: str, text: str, html_bod
     message.set_content(text)
     if html_body:
         message.add_alternative(html_body, subtype="html")
+    for a in attachments or ():
+        maintype, subtype = ATTACHMENT_TYPES[a.content_type]
+        message.add_attachment(a.data, maintype=maintype, subtype=subtype, filename=a.filename)
     context = ssl.create_default_context()
     try:
         if settings.smtp_port == 465:

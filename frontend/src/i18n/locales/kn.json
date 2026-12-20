@@ -4269,5 +4269,14 @@
   "Sent {time}": "{time} ಕಳುಹಿಸಲಾಗಿದೆ",
   "The figures could not be computed after {n} attempts. Generate it again.": "{n} ಪ್ರಯತ್ನಗಳ ನಂತರವೂ ಅಂಕಿಗಳನ್ನು ಲೆಕ್ಕ ಹಾಕಲು ಆಗಲಿಲ್ಲ. ಮತ್ತೆ ತಯಾರಿಸಿ.",
   "Waiting for the first period": "ಮೊದಲ ಅವಧಿಗಾಗಿ ಕಾಯುತ್ತಿದೆ",
-  "Weekly (last complete Monday to Sunday)": "ವಾರದ (ಕೊನೆಯ ಪೂರ್ಣ ಸೋಮವಾರದಿಂದ ಭಾನುವಾರ)"
+  "Weekly (last complete Monday to Sunday)": "ವಾರದ (ಕೊನೆಯ ಪೂರ್ಣ ಸೋಮವಾರದಿಂದ ಭಾನುವಾರ)",
+  "{n} sent without files (too large or not verifiable).": "{n} ಫೈಲ್‌ಗಳಿಲ್ಲದೆ ಕಳುಹಿಸಲಾಗಿದೆ (ತುಂಬಾ ದೊಡ್ಡವು ಅಥವಾ ಪರಿಶೀಲಿಸಲಾಗಲಿಲ್ಲ).",
+  "Attach to scheduled e-mails": "ನಿಗದಿತ ಇ-ಮೇಲ್‌ಗಳಿಗೆ ಲಗತ್ತಿಸಿ",
+  "CSV and Excel": "CSV ಮತ್ತು Excel",
+  "E-mail attachments: {what}.": "ಇ-ಮೇಲ್ ಲಗತ್ತುಗಳು: {what}.",
+  "E-mail: {sent} accepted by the mail server ({files} with files), {pending} waiting, {failed} not sent.": "ಇ-ಮೇಲ್: {sent} ಮೇಲ್ ಸರ್ವರ್ ಸ್ವೀಕರಿಸಿದೆ ({files} ಫೈಲ್‌ಗಳೊಂದಿಗೆ), {pending} ಕಾಯುತ್ತಿವೆ, {failed} ಕಳುಹಿಸಲಾಗಿಲ್ಲ.",
+  "Each completed period is generated once and sent as a notification to {who}. E-mail goes only to members who switched it on, when e-mail is set up.": "ಪ್ರತಿ ಪೂರ್ಣಗೊಂಡ ಅವಧಿ ಒಮ್ಮೆ ತಯಾರಾಗಿ {who} ಅವರಿಗೆ ಅಧಿಸೂಚನೆಯಾಗಿ ಕಳುಹಿಸಲಾಗುತ್ತದೆ. ಇ-ಮೇಲ್ ಹೊಂದಿಸಿದ್ದರೆ, ಅದನ್ನು ಆನ್ ಮಾಡಿದ ಸದಸ್ಯರಿಗೆ ಮಾತ್ರ ಹೋಗುತ್ತದೆ.",
+  "Excel (XLSX)": "Excel (XLSX)",
+  "None (link only)": "ಏನೂ ಇಲ್ಲ (ಲಿಂಕ್ ಮಾತ್ರ)",
+  "The stored figures of the run, never a recalculation. Files too large to attach are left out and the e-mail links to the report.": "ರನ್‌ನ ಸಂಗ್ರಹಿಸಿದ ಅಂಕಿಗಳು, ಎಂದಿಗೂ ಮರು ಲೆಕ್ಕಾಚಾರವಲ್ಲ. ತುಂಬಾ ದೊಡ್ಡ ಫೈಲ್‌ಗಳನ್ನು ಲಗತ್ತಿಸುವುದಿಲ್ಲ ಮತ್ತು ಇ-ಮೇಲ್‌ನಲ್ಲಿ ವರದಿಯ ಲಿಂಕ್ ಇರುತ್ತದೆ."
 }

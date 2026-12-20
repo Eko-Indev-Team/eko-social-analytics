@@ -34,12 +34,20 @@ category) is checked again right before sending. Delivery is **at-least-once, no
 after the SMTP server accepted a message but before ``sent`` was recorded re-sends that e-mail once the claim expires
 (5 min), so a member can occasionally get a duplicate. A row that used every attempt is never claimed again.
 
+Report e-mails (P2-3, notifications with ``entity_type = "report_run"``) may attach the run's stored figures as CSV
+and/or XLSX (``reports.attachment_format``). The files are rebuilt at each attempt from the run's immutable,
+digest-checked figures (``live_report_delivery.email_attachments``), so a retry carries the same bytes; the recipient
+must still be one of the report's recipients; files over ``REPORT_ATTACHMENT_MAX_BYTES`` are left out (the e-mail says
+so). ``notification_deliveries.attachments`` lists the files (name, size, SHA-256) only after the SMTP server accepted
+the message, and ``attachment_note`` says why files were left out.
+
 Agents use this service too (``app.agents.tools.agent_notify``): their alerts, tasks and lead hand-overs follow the
 same recipients, preferences, e-mail opt-in, sanitising and workspace rules; no agent sends notification e-mail itself.
 """
 
 from __future__ import annotations
 
+import hashlib
 import html
 import logging
 import re
@@ -375,11 +383,14 @@ def claim_due(db: Session, *, now: datetime, limit: int, max_attempts: int = 5) 
     return claimed
 
 
-def _message(settings: Settings, notification: Notification) -> tuple[str, str, str]:
+def _message(settings: Settings, notification: Notification, extra: str | None = None) -> tuple[str, str, str]:
     link = f"{settings.frontend_url.rstrip('/')}{notification.href or '/notifications'}"
     subject = f"[NADIA] {notification.title}"
-    text_body = f"{notification.body}\n\nOpen in NADIA: {link}\n\nYou get this e-mail because e-mail is on in your NADIA notification preferences."
-    html_body = (f'<p style="font-family:Arial,sans-serif;font-size:14px">{html.escape(notification.body)}</p>'
+    added = f"\n\n{extra}" if extra else ""
+    text_body = (f"{notification.body}{added}\n\nOpen in NADIA: {link}\n\n"
+                 "You get this e-mail because e-mail is on in your NADIA notification preferences.")
+    html_extra = f'<p style="font-family:Arial,sans-serif;font-size:14px">{html.escape(extra)}</p>' if extra else ""
+    html_body = (f'<p style="font-family:Arial,sans-serif;font-size:14px">{html.escape(notification.body)}</p>{html_extra}'
                  f'<p><a href="{html.escape(link, quote=True)}">Open in NADIA</a></p>'
                  '<p style="font-family:Arial,sans-serif;font-size:12px;color:#6b7280">You get this e-mail because e-mail is on in '
                  "your NADIA notification preferences.</p>")
@@ -408,13 +419,20 @@ def deliver_one(session_factory, settings: Settings, delivery_id: str, *, sender
                 else "opted_out" if pref is None or not pref.email_enabled
                 else "category_off" if category_enabled(notification.category, workspace_preferences(db), pref)
                 else None)
+        files, note, extra = [], None, None
+        if not stop and notification.entity_type == "report_run":
+            # A report e-mail (P2-3): the recipient must still be on the report, and files come from the run's stored,
+            # digest-checked figures, rebuilt identically on every attempt.
+            from app.services.live_report_delivery import email_attachments
+            files, note, extra, stop = email_attachments(db, settings, notification, member)
         if stop:
             delivery.status, delivery.last_error, delivery.claimed_until = "failed", stop, None
             db.commit()
             return "failed"
-        subject, text_body, html_body = _message(settings, notification)
+        subject, text_body, html_body = _message(settings, notification, extra)
+        kwargs = {"attachments": files} if files else {}
         try:
-            sender(settings, to=member.email, subject=subject, text=text_body, html_body=html_body, raise_errors=True)
+            sender(settings, to=member.email, subject=subject, text=text_body, html_body=html_body, raise_errors=True, **kwargs)
         except Exception as exc:  # noqa: BLE001 — record the error class only (never addresses or content)
             delivery.last_error, delivery.claimed_until = exc.__class__.__name__[:120], None
             if delivery.attempts >= settings.notifications_email_max_attempts:
@@ -427,6 +445,10 @@ def deliver_one(session_factory, settings: Settings, delivery_id: str, *, sender
             db.commit()
             return delivery.status
         delivery.status, delivery.sent_at, delivery.last_error, delivery.claimed_until = "sent", now, None, None
+        # recorded only now that the SMTP server accepted the message with these files
+        delivery.attachments = [{"name": f.filename, "bytes": len(f.data), "sha256": hashlib.sha256(f.data).hexdigest()}
+                                for f in files] or None
+        delivery.attachment_note = note
         db.commit()
         return "sent"
 

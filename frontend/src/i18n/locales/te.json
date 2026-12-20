@@ -4269,5 +4269,14 @@
   "Sent {time}": "{time} పంపబడింది",
   "The figures could not be computed after {n} attempts. Generate it again.": "{n} ప్రయత్నాల తర్వాత కూడా సంఖ్యలను లెక్కించలేకపోయాం. మళ్లీ తయారు చేయండి.",
   "Waiting for the first period": "మొదటి వ్యవధి కోసం వేచి ఉంది",
-  "Weekly (last complete Monday to Sunday)": "వారపు (చివరి పూర్తి సోమవారం నుండి ఆదివారం)"
+  "Weekly (last complete Monday to Sunday)": "వారపు (చివరి పూర్తి సోమవారం నుండి ఆదివారం)",
+  "{n} sent without files (too large or not verifiable).": "{n} ఫైళ్లు లేకుండా పంపబడ్డాయి (చాలా పెద్దవి లేదా ధృవీకరించలేకపోయాం).",
+  "Attach to scheduled e-mails": "షెడ్యూల్ చేసిన ఇ-మెయిల్‌లకు జోడించండి",
+  "CSV and Excel": "CSV మరియు Excel",
+  "E-mail attachments: {what}.": "ఇ-మెయిల్ అటాచ్‌మెంట్లు: {what}.",
+  "E-mail: {sent} accepted by the mail server ({files} with files), {pending} waiting, {failed} not sent.": "ఇ-మెయిల్: {sent} మెయిల్ సర్వర్ అంగీకరించింది ({files} ఫైళ్లతో), {pending} వేచి ఉన్నాయి, {failed} పంపబడలేదు.",
+  "Each completed period is generated once and sent as a notification to {who}. E-mail goes only to members who switched it on, when e-mail is set up.": "ప్రతి పూర్తయిన వ్యవధి ఒకసారి తయారై {who} కు నోటిఫికేషన్‌గా పంపబడుతుంది. ఇ-మెయిల్ సెట్ అయి ఉంటే, దాన్ని ఆన్ చేసిన సభ్యులకు మాత్రమే వెళ్తుంది.",
+  "Excel (XLSX)": "Excel (XLSX)",
+  "None (link only)": "ఏమీ లేదు (లింక్ మాత్రమే)",
+  "The stored figures of the run, never a recalculation. Files too large to attach are left out and the e-mail links to the report.": "రన్ యొక్క నిల్వ చేసిన గణాంకాలు, ఎప్పుడూ మళ్లీ లెక్కించబడవు. చాలా పెద్ద ఫైళ్లు జోడించబడవు, ఇ-మెయిల్‌లో నివేదిక లింక్ ఉంటుంది."
 }

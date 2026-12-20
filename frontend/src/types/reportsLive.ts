@@ -18,6 +18,7 @@ export interface LiveReport {
 /** P2-3 saved live reports (`/reports/saved-live`): each generation is a run with figures the server computed and stored. */
 export type ReportRunStatus = 'queued' | 'generating' | 'ready' | 'no_data' | 'failed';
 export type LiveSchedule = 'none' | 'weekly' | 'monthly';
+export type AttachmentFormat = 'none' | 'csv' | 'xlsx' | 'both';
 
 export interface ReportRun {
   id: string;
@@ -38,6 +39,17 @@ export interface ReportRun {
 export interface ReportRunDetail extends ReportRun {
   /** Only for ready / no_data runs. */
   figures: LiveReport | null;
+  /** The run's delivery e-mails as the outbox records them; null when none was queued. `sent` = accepted by the mail server. */
+  email: RunEmail | null;
+}
+
+export interface RunEmail {
+  pending: number;
+  sent: number;
+  failed: number;
+  attachmentsSent: number;
+  /** reason (too_large, figures_changed, ...) -> e-mails sent without the files */
+  attachmentsLeftOut: Record<string, number>;
 }
 
 export interface SavedLiveReport {
@@ -47,6 +59,7 @@ export interface SavedLiveReport {
   periodDays: number;
   schedule: LiveSchedule;
   recipients: string[];
+  attachments: AttachmentFormat;
   /** The latest run's state; `scheduled` = no run yet. */
   status: ReportRunStatus | 'scheduled';
   createdBy: string;
@@ -60,4 +73,5 @@ export interface SavedLiveReportInput {
   periodDays: 7 | 28 | 30 | 90;
   schedule: LiveSchedule;
   recipients: string[];
+  attachments: AttachmentFormat;
 }

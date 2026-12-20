@@ -223,3 +223,14 @@ def test_explicit_period_dates_are_inclusive_in_the_workspace_timezone(live, fix
         with pytest.raises(ValueError):
             dashboard_live.period_between(s, date(2026, 12, 7), date(2026, 12, 1))
         s.rollback()
+
+
+def test_attachment_choice_is_saved_and_validated(client, live, fixed_now):
+    saved = _create(client, attachments="both")
+    assert saved["attachments"] == "both"
+    r = client.put(api(f"/reports/saved-live/{saved['id']}"), json={"title": "x", "periodDays": 28, "attachments": "xlsx"})
+    assert r.status_code == 200 and r.json()["attachments"] == "xlsx"
+    assert client.put(api(f"/reports/saved-live/{saved['id']}"), json={"title": "x", "periodDays": 28, "attachments": "pdf"}).status_code == 422
+    assert _create(client)["attachments"] == "none"
+    detail = client.get(api(f"/reports/saved-live/{saved['id']}/runs/{saved['latestRun']['id']}")).json()
+    assert detail["email"] is None  # a manual run queues no delivery e-mail

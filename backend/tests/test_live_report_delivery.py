@@ -44,7 +44,8 @@ def runs(connection, report_id: str) -> list[ReportRun]:
 
 def received(connection, member_id: str, report_id: str) -> list[Notification]:
     with Session(bind=connection) as s:
-        return list(s.scalars(select(Notification).where(Notification.recipient_member_id == member_id, Notification.entity_id == report_id)))
+        return list(s.scalars(select(Notification).where(Notification.recipient_member_id == member_id,
+                                                         Notification.event_key.like(f"report.delivery:{report_id}:%"))))
 
 
 def deliveries(connection) -> list[NotificationDelivery]:
@@ -122,7 +123,7 @@ def test_listed_recipients_only(connection):
     add_live(connection, "rep_listed", recipients=[email])
     tick(connection)
     with Session(bind=connection) as s:
-        who = set(s.scalars(select(Notification.recipient_member_id).where(Notification.entity_id == "rep_listed")))
+        who = set(s.scalars(select(Notification.recipient_member_id).where(Notification.event_key.like("report.delivery:rep_listed:%"))))
     assert who == {OWNER_MEMBER}
 
 

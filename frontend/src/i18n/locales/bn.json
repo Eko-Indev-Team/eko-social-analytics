@@ -4269,5 +4269,14 @@
   "Sent {time}": "{time} পাঠানো হয়েছে",
   "The figures could not be computed after {n} attempts. Generate it again.": "{n} বার চেষ্টার পরও সংখ্যা গণনা করা যায়নি। আবার তৈরি করুন।",
   "Waiting for the first period": "প্রথম সময়কালের অপেক্ষা",
-  "Weekly (last complete Monday to Sunday)": "সাপ্তাহিক (শেষ সম্পূর্ণ সোমবার থেকে রবিবার)"
+  "Weekly (last complete Monday to Sunday)": "সাপ্তাহিক (শেষ সম্পূর্ণ সোমবার থেকে রবিবার)",
+  "{n} sent without files (too large or not verifiable).": "{n}টি ফাইল ছাড়া পাঠানো হয়েছে (খুব বড় বা যাচাই করা যায়নি)।",
+  "Attach to scheduled e-mails": "নির্ধারিত ই-মেলে সংযুক্ত করুন",
+  "CSV and Excel": "CSV এবং Excel",
+  "E-mail attachments: {what}.": "ই-মেল সংযুক্তি: {what}।",
+  "E-mail: {sent} accepted by the mail server ({files} with files), {pending} waiting, {failed} not sent.": "ই-মেল: {sent}টি মেল সার্ভার গ্রহণ করেছে ({files}টি ফাইলসহ), {pending}টি অপেক্ষায়, {failed}টি পাঠানো হয়নি।",
+  "Each completed period is generated once and sent as a notification to {who}. E-mail goes only to members who switched it on, when e-mail is set up.": "প্রতিটি সম্পূর্ণ সময়কাল একবার তৈরি হয় এবং {who}-কে বিজ্ঞপ্তি হিসেবে পাঠানো হয়। ই-মেল সেট করা থাকলে, এটি শুধু সেই সদস্যদের কাছে যায় যারা এটি চালু করেছেন।",
+  "Excel (XLSX)": "Excel (XLSX)",
+  "None (link only)": "কিছু না (শুধু লিঙ্ক)",
+  "The stored figures of the run, never a recalculation. Files too large to attach are left out and the e-mail links to the report.": "রানের সংরক্ষিত পরিসংখ্যান, কখনও আবার হিসাব নয়। খুব বড় ফাইল সংযুক্ত হয় না এবং ই-মেলে রিপোর্টের লিঙ্ক থাকে।"
 }

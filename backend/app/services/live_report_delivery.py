@@ -34,7 +34,7 @@ from app.core.config import Settings
 from app.core.tenancy import bind_workspace
 from app.models import Report, ReportRun, Workspace
 from app.models.enums import ReportRunStatus, ReportRunTrigger
-from app.services import notifications, saved_live_reports
+from app.services import notifications, reports_live, saved_live_reports
 from app.services.common import utcnow
 from app.services.dashboard_live import _zone
 from app.services.report_notifications import _recipient_ids, last_complete_period
@@ -138,6 +138,14 @@ def _notify(db: Session, report: Report, event: notifications.Event, *, settings
     return len(out.created)
 
 
+def current_recipient_ids(db: Session, report: Report) -> set[str]:
+    """Who the report goes to now: the listed active members, or (none listed) the members who manage accounts."""
+    ids = _recipient_ids(db, report)
+    if ids is not None:
+        return set(ids)
+    return {m.id for m in notifications.recipients(db, permission="accounts:manage")}
+
+
 def deliver_finished(db: Session, *, settings: Settings | None, now: datetime) -> tuple[int, int]:
     runs = db.scalars(select(ReportRun).where(
         ReportRun.trigger == ReportRunTrigger.schedule.value, ReportRun.notified_at.is_(None),
@@ -165,7 +173,7 @@ def deliver_finished(db: Session, *, settings: Settings | None, now: datetime) -
             event_type="report.delivered" if status != ReportRunStatus.failed.value else "report.failed",
             key=f"report.delivery:{report.id}:{run.period_key}", category="reports", title=title[:notifications.MAX_TITLE],
             body=body[:notifications.MAX_BODY], severity=severity, href=f"/reports/saved/{report.id}?run={run.id}",
-            action_label="Open report", entity_type="report", entity_id=report.id, icon="summarize", source="Reports",
+            action_label="Open report", entity_type="report_run", entity_id=run.id, icon="summarize", source="Reports",
             meta=meta[:notifications.MAX_META],
         )
         created += _notify(db, report, event, settings=settings, now=now)
@@ -211,3 +219,57 @@ def run(session_factory: Callable[[], Session], settings: Settings | None = None
     if total.scheduled or total.generated or total.delivered or total.failed_workspaces:
         logger.info("live report delivery %s", total.as_dict())
     return total.as_dict()
+
+
+# ------------------------------------------------------------------------------------- e-mail attachments
+NOTE_TEXT = {
+    "too_large": "The report files were too large to attach. Download them from the report in NADIA.",
+    "figures_changed": "The report files could not be attached. Download them from the report in NADIA.",
+    "unverified": "The report files could not be attached. Download them from the report in NADIA.",
+    "build_failed": "The report files could not be attached. Download them from the report in NADIA.",
+}
+
+
+def email_attachments(db: Session, settings: Settings, notification, member) -> tuple[list, str | None, str | None, str | None]:
+    """For one report delivery e-mail, at send time: ``(files, note, extra_text, stop)``.
+
+    ``stop`` (the e-mail is not sent): the run or report is gone or belongs elsewhere, or the member is no longer one of
+    the report's recipients. ``files`` come only from the run's stored figures after their SHA-256 matches the digest
+    recorded when they were stored, so an e-mail, its retry and a download carry the same numbers. ``note`` says why
+    files were left out (the e-mail then goes with the link only)."""
+    from app.schemas.reports_live import LiveReportOut
+    from app.services.mailer import XLSX_TYPE, Attachment
+
+    run = db.get(ReportRun, notification.entity_id) if notification.entity_id else None
+    report = db.get(Report, run.report_id) if run is not None else None
+    if (run is None or report is None or _v(report.source) != "live"
+            or run.workspace_id != notification.workspace_id or report.workspace_id != notification.workspace_id):
+        return [], None, None, "report_unavailable"
+    if member.id not in current_recipient_ids(db, report):
+        return [], None, None, "recipient_removed"
+    fmt = report.attachment_format
+    if not fmt:
+        return [], None, None, None
+    if not run.figures or _v(run.status) not in (ReportRunStatus.ready.value, ReportRunStatus.no_data.value):
+        return [], "no_figures", None, None
+    if not run.figures_sha256:
+        return [], "unverified", NOTE_TEXT["unverified"], None
+    if saved_live_reports.figures_digest(run.figures) != run.figures_sha256:
+        logger.error("report run figures do not match their digest run=%s; e-mail sent without files", run.id)
+        return [], "figures_changed", NOTE_TEXT["figures_changed"], None
+    try:
+        figures = LiveReportOut.model_validate(run.figures)
+        name = saved_live_reports.export_name(report, run)
+        files = []
+        if fmt in ("csv", "both"):
+            files.append(Attachment(name + ".csv", "text/csv", reports_live.report_csv(figures).encode("utf-8")))
+        if fmt in ("xlsx", "both"):
+            files.append(Attachment(name + ".xlsx", XLSX_TYPE, reports_live.report_xlsx(figures)))
+    except Exception as exc:  # noqa: BLE001 — the e-mail still goes, with the link
+        logger.error("report attachments could not be built run=%s error=%s", run.id, exc.__class__.__name__)
+        return [], "build_failed", NOTE_TEXT["build_failed"], None
+    if sum(len(f.data) for f in files) > settings.report_attachment_max_bytes:
+        return [], "too_large", NOTE_TEXT["too_large"], None
+    names = ", ".join(f.filename for f in files)
+    return files, None, f"Attached: {names} (the figures stored for this run).", None
+

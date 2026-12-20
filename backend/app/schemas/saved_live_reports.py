@@ -11,6 +11,7 @@ from app.schemas.base import ApiModel
 from app.schemas.reports_live import LiveReportOut
 
 RunStatus = Literal["queued", "generating", "ready", "no_data", "failed"]
+AttachmentFormat = Literal["none", "csv", "xlsx", "both"]
 
 
 class SavedLiveReportIn(ApiModel):
@@ -18,6 +19,8 @@ class SavedLiveReportIn(ApiModel):
     period_days: Literal[7, 28, 30, 90] = 28  # "Generate now" covers the last N complete days
     schedule: Literal["none", "weekly", "monthly"] = "none"  # scheduled runs cover the last complete week / month
     recipients: list[str] = Field(default_factory=list, max_length=20)  # e-mails of active workspace members
+    # files attached to scheduled delivery e-mails (the stored run, never a recalculation); "none" = link only
+    attachments: AttachmentFormat = "none"
 
 
 class ReportRunOut(ApiModel):
@@ -36,8 +39,19 @@ class ReportRunOut(ApiModel):
     notified_at: datetime | None
 
 
+class RunEmailOut(ApiModel):
+    """The run's delivery e-mails as the outbox records them. ``sent`` counts only messages the SMTP server accepted;
+    ``attachments_sent`` only those accepted with files attached."""
+    pending: int
+    sent: int
+    failed: int
+    attachments_sent: int
+    attachments_left_out: dict[str, int]  # reason (too_large, figures_changed, ...) -> messages sent without files
+
+
 class ReportRunDetailOut(ReportRunOut):
     figures: LiveReportOut | None  # only for ready / no_data runs
+    email: RunEmailOut | None = None  # None: no delivery e-mail was queued for this run
 
 
 class SavedLiveReportOut(ApiModel):
@@ -47,6 +61,7 @@ class SavedLiveReportOut(ApiModel):
     period_days: int
     schedule: Literal["none", "weekly", "monthly"]
     recipients: list[str]
+    attachments: AttachmentFormat
     # the latest run's state; "scheduled" = no run yet, the first one is due when a period completes
     status: Literal["queued", "generating", "ready", "no_data", "failed", "scheduled"]
     created_by: str

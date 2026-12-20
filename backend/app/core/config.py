@@ -126,6 +126,8 @@ class Settings(BaseSettings):
     # e-mail only if SMTP is configured AND they switched e-mail on in their own notification preferences.
     notifications_email_enabled: bool = False
     notifications_email_max_attempts: int = Field(default=5, ge=1, le=20)
+    # P2-3: largest total size of the files one report e-mail may attach; above it the e-mail goes with the link only
+    report_attachment_max_bytes: int = Field(default=5 * 1024 * 1024, ge=64 * 1024, le=20 * 1024 * 1024)
 
     # --- Reporter agent: team tracker Google Sheet (optional) ---------------------------------
     # Path to a Google service-account key file (JSON) and the tracker sheet id. Both optional; without them the

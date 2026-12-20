@@ -4269,5 +4269,14 @@
   "Sent {time}": "{time} ਭੇਜੀ ਗਈ",
   "The figures could not be computed after {n} attempts. Generate it again.": "{n} ਕੋਸ਼ਿਸ਼ਾਂ ਤੋਂ ਬਾਅਦ ਵੀ ਅੰਕੜੇ ਨਹੀਂ ਗਿਣੇ ਜਾ ਸਕੇ। ਫਿਰ ਬਣਾਓ।",
   "Waiting for the first period": "ਪਹਿਲੀ ਮਿਆਦ ਦੀ ਉਡੀਕ",
-  "Weekly (last complete Monday to Sunday)": "ਹਫ਼ਤਾਵਾਰੀ (ਪਿਛਲਾ ਪੂਰਾ ਸੋਮਵਾਰ ਤੋਂ ਐਤਵਾਰ)"
+  "Weekly (last complete Monday to Sunday)": "ਹਫ਼ਤਾਵਾਰੀ (ਪਿਛਲਾ ਪੂਰਾ ਸੋਮਵਾਰ ਤੋਂ ਐਤਵਾਰ)",
+  "{n} sent without files (too large or not verifiable).": "{n} ਫ਼ਾਈਲਾਂ ਤੋਂ ਬਿਨਾਂ ਭੇਜੇ ਗਏ (ਬਹੁਤ ਵੱਡੀਆਂ ਜਾਂ ਤਸਦੀਕ ਨਹੀਂ ਹੋ ਸਕੀਆਂ)।",
+  "Attach to scheduled e-mails": "ਨਿਰਧਾਰਤ ਈ-ਮੇਲਾਂ ਨਾਲ ਜੋੜੋ",
+  "CSV and Excel": "CSV ਅਤੇ Excel",
+  "E-mail attachments: {what}.": "ਈ-ਮੇਲ ਅਟੈਚਮੈਂਟ: {what}।",
+  "E-mail: {sent} accepted by the mail server ({files} with files), {pending} waiting, {failed} not sent.": "ਈ-ਮੇਲ: {sent} ਮੇਲ ਸਰਵਰ ਨੇ ਸਵੀਕਾਰ ਕੀਤੇ ({files} ਫ਼ਾਈਲਾਂ ਸਮੇਤ), {pending} ਉਡੀਕ ਵਿੱਚ, {failed} ਨਹੀਂ ਭੇਜੇ ਗਏ।",
+  "Each completed period is generated once and sent as a notification to {who}. E-mail goes only to members who switched it on, when e-mail is set up.": "ਹਰ ਪੂਰੀ ਹੋਈ ਮਿਆਦ ਇੱਕ ਵਾਰ ਬਣਦੀ ਹੈ ਅਤੇ {who} ਨੂੰ ਸੂਚਨਾ ਵਜੋਂ ਭੇਜੀ ਜਾਂਦੀ ਹੈ। ਈ-ਮੇਲ ਸੈੱਟ ਹੋਣ 'ਤੇ, ਇਹ ਸਿਰਫ਼ ਉਹਨਾਂ ਮੈਂਬਰਾਂ ਨੂੰ ਜਾਂਦੀ ਹੈ ਜਿਨ੍ਹਾਂ ਨੇ ਇਸਨੂੰ ਚਾਲੂ ਕੀਤਾ ਹੈ।",
+  "Excel (XLSX)": "Excel (XLSX)",
+  "None (link only)": "ਕੁਝ ਨਹੀਂ (ਸਿਰਫ਼ ਲਿੰਕ)",
+  "The stored figures of the run, never a recalculation. Files too large to attach are left out and the e-mail links to the report.": "ਰਨ ਦੇ ਸਟੋਰ ਕੀਤੇ ਅੰਕੜੇ, ਕਦੇ ਦੁਬਾਰਾ ਗਣਨਾ ਨਹੀਂ। ਬਹੁਤ ਵੱਡੀਆਂ ਫ਼ਾਈਲਾਂ ਨਹੀਂ ਜੋੜੀਆਂ ਜਾਂਦੀਆਂ ਅਤੇ ਈ-ਮੇਲ ਵਿੱਚ ਰਿਪੋਰਟ ਦਾ ਲਿੰਕ ਹੁੰਦਾ ਹੈ।"
 }
