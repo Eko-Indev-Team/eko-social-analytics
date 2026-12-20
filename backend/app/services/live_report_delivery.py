@@ -163,7 +163,7 @@ def deliver_finished(db: Session, *, settings: Settings | None, now: datetime) -
         event = notifications.Event(
             event_type="report.delivered" if status != ReportRunStatus.failed.value else "report.failed",
             key=f"report.delivery:{report.id}:{run.period_key}", category="reports", title=title[:notifications.MAX_TITLE],
-            body=body[:notifications.MAX_BODY], severity=severity, href=f"/reports?savedLive={report.id}&run={run.id}",
+            body=body[:notifications.MAX_BODY], severity=severity, href=f"/reports/saved/{report.id}?run={run.id}",
             action_label="Open report", entity_type="report", entity_id=report.id, icon="summarize", source="Reports",
             meta=meta[:notifications.MAX_META],
         )
