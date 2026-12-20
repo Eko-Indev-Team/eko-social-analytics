@@ -4300,5 +4300,7 @@
   "Create paused copy": "थांबवलेली कॉपी तयार करा",
   "Meta copies the campaign, its ad set and its ad as PAUSED objects. Nothing spends until you start the copy. NADIA tracks it as a new draft.": "Meta मोहीम, तिचा ॲड सेट आणि जाहिरात PAUSED (थांबवलेल्या) स्वरूपात कॉपी करते. तुम्ही कॉपी सुरू करेपर्यंत कोणताही खर्च होत नाही. NADIA ती नवीन मसुदा म्हणून ट्रॅक करते.",
   "Meta created a paused copy": "Meta ने थांबवलेली कॉपी तयार केली",
-  "Meta did not confirm the copy": "Meta ने कॉपीची पुष्टी केली नाही"
+  "Meta did not confirm the copy": "Meta ने कॉपीची पुष्टी केली नाही",
+  "Meta preview": "Meta पूर्वावलोकन",
+  "Not a Meta preview": "Meta पूर्वावलोकन नाही"
 }

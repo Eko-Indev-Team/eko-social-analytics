@@ -330,6 +330,9 @@ class Settings(BaseSettings):
     meta_ads_publish_account_id: str | None = None   # act_… used by Ad Studio for new ads
     meta_ads_page_id: str | None = None              # Page that publishes Ad Studio ads
     meta_ads_pixel_id: str | None = None
+    # P1-12: origins whose ad-preview iframes NADIA shows (comma-separated https origins). Keep the web server's CSP
+    # frame-src (frontend/deploy/security-headers.conf) in step with this list.
+    meta_ads_preview_origins: Annotated[list[str], NoDecode] = Field(default_factory=lambda: ["https://www.facebook.com"])
     # Privacy-policy link shown on Ad Studio lead forms (Instant Forms) when the draft does not give one. Meta requires one.
     meta_ads_lead_form_privacy_url: str | None = None
     # Workspace that owns the ads data. Unset = the only workspace, if exactly one exists (else sync refuses).
@@ -372,6 +375,19 @@ class Settings(BaseSettings):
         if isinstance(value, list):
             ids = [str(v).strip() for v in value if str(v).strip()]
             return [i if i.startswith("act_") else f"act_{i}" for i in ids]
+        return value
+
+    @field_validator("meta_ads_preview_origins", mode="before")
+    @classmethod
+    def _split_preview_origins(cls, value: object) -> object:
+        if isinstance(value, str):
+            value = value.split(",")
+        if isinstance(value, list):
+            out = [str(v).strip().rstrip("/") for v in value if str(v).strip()]
+            bad = [o for o in out if not re.fullmatch(r"https://[a-z0-9.-]+", o.lower())]
+            if bad:
+                raise ValueError(f"META_ADS_PREVIEW_ORIGINS must be https origins without a path: {bad}")
+            return out
         return value
 
     @field_validator("meta_ads_api_version")

@@ -4300,5 +4300,7 @@
   "Create paused copy": "বিরত কপি তৈরি করুন",
   "Meta copies the campaign, its ad set and its ad as PAUSED objects. Nothing spends until you start the copy. NADIA tracks it as a new draft.": "Meta ক্যাম্পেন, তার অ্যাড সেট ও বিজ্ঞাপন PAUSED (বিরত) অবস্থায় কপি করে। আপনি কপি শুরু না করা পর্যন্ত কোনো খরচ হয় না। NADIA এটিকে নতুন খসড়া হিসেবে ট্র্যাক করে।",
   "Meta created a paused copy": "Meta একটি বিরত কপি তৈরি করেছে",
-  "Meta did not confirm the copy": "Meta কপি নিশ্চিত করেনি"
+  "Meta did not confirm the copy": "Meta কপি নিশ্চিত করেনি",
+  "Meta preview": "Meta প্রিভিউ",
+  "Not a Meta preview": "Meta প্রিভিউ নয়"
 }

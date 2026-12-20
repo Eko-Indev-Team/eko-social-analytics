@@ -300,6 +300,79 @@ function PublishCard({ draft, options }: { draft: Draft; options: StudioOptions 
   );
 }
 
+/** The preview iframe URL only when it is https and on an origin the server allowed (defence in depth with the CSP). */
+function allowedSrc(src: string | null, origins: string[]): string | null {
+  if (!src) return null;
+  try {
+    const u = new URL(src);
+    return u.protocol === 'https:' && origins.includes(u.origin) ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** P1-12: Meta's preview in a sandboxed iframe, or NADIA's mock-up clearly labelled "Not a Meta preview". */
+function PreviewCard({ draft }: { draft: Draft }) {
+  const t = useT();
+  const [platform, setPlatform] = useState<'facebook' | 'instagram'>(draft.platform === 'instagram' ? 'instagram' : 'facebook');
+  const [format, setFormat] = useState<'feed' | 'story' | 'reels'>('feed');
+  const q = useQuery(`ads:studio:preview:${draft.id}:${draft.mode}:${platform}:${format}`, () => adStudioService.preview(draft.id, platform, format), { isEmpty: () => false });
+  const picture = draft.imageUrl ? (draft.imageUrl.startsWith('blob:') ? draft.imageUrl : apiAssetUrl(draft.imageUrl)) : null;
+  return (
+    <Card className="p-5 space-y-3" data-testid="preview-card">
+      <CardHeader title={t('Preview')} />
+      <div className="flex flex-wrap gap-2">
+        <Field label={t('Platform')} htmlFor={`preview-platform-${draft.id}`}>
+          <Select id={`preview-platform-${draft.id}`} value={platform} onChange={(e) => setPlatform(e.target.value as 'facebook' | 'instagram')}>
+            <option value="facebook">Facebook</option>
+            <option value="instagram">Instagram</option>
+          </Select>
+        </Field>
+        <Field label={t('Format')} htmlFor={`preview-format-${draft.id}`}>
+          <Select id={`preview-format-${draft.id}`} value={format} onChange={(e) => setFormat(e.target.value as 'feed' | 'story' | 'reels')}>
+            <option value="feed">{t('Feed')}</option>
+            <option value="story">{t('Story')}</option>
+            <option value="reels">{t('Reels')}</option>
+          </Select>
+        </Field>
+      </div>
+      <QueryState query={q} loading={<Skeleton className="h-40" />} error={(err, retry) => <ErrorState error={err} onRetry={retry} />}>
+        {(p) => {
+          const src = p.source === 'meta' ? allowedSrc(p.src, p.origins) : null;
+          if (src)
+            return (
+              <div className="space-y-1">
+                <Badge tone="active">{t('Meta preview')}</Badge>
+                <iframe
+                  title={t('Meta preview')}
+                  src={src}
+                  sandbox={p.sandbox}
+                  referrerPolicy="no-referrer"
+                  loading="lazy"
+                  className="w-full max-w-sm h-[32rem] border-0"
+                  data-testid="meta-preview-frame"
+                />
+                <p className="text-[0.75rem] text-text-tertiary">{p.note}</p>
+              </div>
+            );
+          return (
+            <div className="space-y-2" data-testid="preview-mockup">
+              <Badge tone="amber">{t('Not a Meta preview')}</Badge>
+              <div className="max-w-sm rounded-lg border border-border-subtle p-3 space-y-2">
+                <p className="text-label-md text-text-primary">{draft.copy.headlineLine1}</p>
+                {picture && <img src={picture} alt="" className="w-full rounded" />}
+                <p className="text-body-sm text-text-secondary whitespace-pre-line">{draft.copy.primaryText}</p>
+                <p className="text-label-sm text-text-primary">{draft.copy.ctaText}</p>
+              </div>
+              <p className="text-[0.75rem] text-text-tertiary">{p.note}</p>
+            </div>
+          );
+        }}
+      </QueryState>
+    </Card>
+  );
+}
+
 function InsightsCard({ draft }: { draft: Draft }) {
   const t = useT();
   const q = useQuery(`ads:studio:insights:${draft.id}:${draft.status}`, () => adStudioService.insights(draft.id), { isEmpty: () => false });
@@ -431,6 +504,7 @@ export function DraftDetail({ draft, options, onDeleted }: { draft: Draft; optio
           <ComplianceCard draft={draft} options={options} />
           <SpendingLimitCard options={options} />
           <ExternalControlCard options={options} />
+          <PreviewCard draft={draft} />
           <InsightsCard draft={draft} />
         </div>
       </div>

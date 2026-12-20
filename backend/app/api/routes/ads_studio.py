@@ -48,7 +48,7 @@ from app.core.errors import ApiError, UnprocessableError
 from app.models import AdsStudioDraft
 from app.schemas import ads_studio as s
 from app.services.ads import controls, copies, edits, eligibility as ads_eligibility, operations as ads_operations, write_policy
-from app.services.ads.studio import adcopy, compatibility, images, leadform, rules, service, special_categories, targeting as tg
+from app.services.ads.studio import adcopy, compatibility, images, leadform, previews, rules, service, special_categories, targeting as tg
 from app.services.demo_policy import is_demo_workspace
 
 router = APIRouter(prefix="/ads/studio", tags=["ads studio"])
@@ -539,6 +539,14 @@ def put_spending_policy(db: DB, ctx: Ctx, body: s.SpendingPolicyIn):
     row = ads_eligibility.set_spending_policy(db, workspace_id=ctx.workspace_id, member_id=ctx.member_id,
                                              max_daily_budget=body.max_daily_budget, note=body.note)
     return commit(db, ads_eligibility.policy_out(row, service.member_names(db, {ctx.member_id})))
+
+
+@router.get("/drafts/{draft_id}/preview", response_model=s.PreviewOut)
+def draft_preview(request: Request, db: DB, draft_id: DraftId, platform: Literal["facebook", "instagram"] = "facebook",
+                  format: Literal["feed", "story", "reels"] = "feed"):  # noqa: A002 — the plan's query name
+    """P1-12: Meta's preview of a published ad (a read), or a mock-up labelled "Not a Meta preview"."""
+    return previews.preview(db, _settings(request), service.get_draft(db, draft_id), platform=platform, fmt=format,
+                            transport=_meta_transport(request))
 
 
 @router.get("/drafts/{draft_id}/insights", response_model=s.DraftInsightsOut)

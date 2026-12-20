@@ -156,6 +156,21 @@ class BusinessDraftUpdateIn(ApiModel):
     confirm_daily_budget: float | None = Field(default=None, gt=0, allow_inf_nan=False)
 
 
+class PreviewOut(ApiModel):
+    """P1-12: ``source`` meta (``src`` is Meta's preview iframe URL, checked against ``origins``), mockup (NADIA's own,
+    labelled "Not a Meta preview") or unavailable. Never Meta's raw HTML."""
+    platform: str
+    format: str
+    ad_format: str
+    source: Literal["meta", "mockup", "unavailable"]
+    label: str
+    src: str | None = None
+    sandbox: str
+    origins: list[str]
+    reason: str | None = None
+    note: str
+
+
 class EditOptionsOut(ApiModel):
     ad_set: list[str] = []
     ad: list[str] = []

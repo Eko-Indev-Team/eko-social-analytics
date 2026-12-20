@@ -4300,5 +4300,7 @@
   "Create paused copy": "Paused copy banayein",
   "Meta copies the campaign, its ad set and its ad as PAUSED objects. Nothing spends until you start the copy. NADIA tracks it as a new draft.": "Meta campaign, uske ad set aur ad ko PAUSED objects ke roop mein copy karta hai. Jab tak aap copy start nahi karte, koi kharch nahi hota. NADIA ise naye draft ke roop mein track karta hai.",
   "Meta created a paused copy": "Meta ne paused copy banayi",
-  "Meta did not confirm the copy": "Meta ne copy confirm nahi ki"
+  "Meta did not confirm the copy": "Meta ne copy confirm nahi ki",
+  "Meta preview": "Meta preview",
+  "Not a Meta preview": "Meta preview nahi"
 }

@@ -4300,5 +4300,7 @@
   "Create paused copy": "నిలిపివేసిన కాపీని సృష్టించండి",
   "Meta copies the campaign, its ad set and its ad as PAUSED objects. Nothing spends until you start the copy. NADIA tracks it as a new draft.": "Meta క్యాంపెయిన్, దాని యాడ్ సెట్ మరియు ప్రకటనను PAUSED (నిలిపివేసిన) స్థితిలో కాపీ చేస్తుంది. మీరు కాపీని ప్రారంభించే వరకు ఖర్చు ఉండదు. NADIA దీన్ని కొత్త డ్రాఫ్ట్‌గా ట్రాక్ చేస్తుంది.",
   "Meta created a paused copy": "Meta నిలిపివేసిన కాపీని సృష్టించింది",
-  "Meta did not confirm the copy": "Meta కాపీని ధృవీకరించలేదు"
+  "Meta did not confirm the copy": "Meta కాపీని ధృవీకరించలేదు",
+  "Meta preview": "Meta ప్రివ్యూ",
+  "Not a Meta preview": "Meta ప్రివ్యూ కాదు"
 }

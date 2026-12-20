@@ -7,6 +7,7 @@ import { linkDemoCampaignDraft } from '@/services/campaigns';
 import { matchesPlatform, type PlatformFilter } from '@/types/platform';
 import type {
   AdCopy,
+  AdPreview,
   AdsOperation,
   CopyRequest,
   Draft,
@@ -442,6 +443,14 @@ export const adStudioService = {
     return apiClient.patch<Draft>(`/ads/studio/drafts/${encodeURIComponent(id)}/business-campaign`, change,
       idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : undefined);
   },
+
+  /** P1-12: Meta's preview of a published ad; a draft not on Meta (or sample data) gets the labelled mock-up. */
+  preview: (id: string, platform: AdPreview['platform'], format: AdPreview['format']) =>
+    fromSource<AdPreview>(
+      () => ({ platform, format, adFormat: '', source: 'mockup', label: 'Not a Meta preview', src: null, sandbox: '', origins: [],
+        reason: 'not_on_meta', note: 'Sample data: this is NADIA’s own mock-up.' }),
+      `/ads/studio/drafts/${encodeURIComponent(id)}/preview?platform=${platform}&format=${format}`,
+    ),
 
   /** P1-13: one journalled edit of the published ad set or ad (only what `draft.editOptions` lists). */
   editLive: (id: string, change: LiveEdit, idempotencyKey?: string) => {

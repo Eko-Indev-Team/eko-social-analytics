@@ -511,3 +511,17 @@ export type LiveEdit =
   | { object: 'ad_set'; field: 'bid_amount'; value: number }
   | { object: 'ad_set'; field: 'end_time'; value: string }
   | { object: 'ad'; field: 'name'; value: string };
+
+/** P1-12: Meta's preview of a published ad (`src` = Meta's iframe URL), or NADIA's mock-up ("Not a Meta preview"). */
+export interface AdPreview {
+  platform: 'facebook' | 'instagram';
+  format: 'feed' | 'story' | 'reels';
+  adFormat: string;
+  source: 'meta' | 'mockup' | 'unavailable';
+  label: string;
+  src: string | null;
+  sandbox: string;
+  origins: string[];
+  reason: string | null;
+  note: string;
+}

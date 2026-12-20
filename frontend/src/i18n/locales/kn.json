@@ -4300,5 +4300,7 @@
   "Create paused copy": "ವಿರಾಮದ ನಕಲು ರಚಿಸಿ",
   "Meta copies the campaign, its ad set and its ad as PAUSED objects. Nothing spends until you start the copy. NADIA tracks it as a new draft.": "Meta ಅಭಿಯಾನ, ಅದರ ಆಡ್ ಸೆಟ್ ಮತ್ತು ಜಾಹೀರಾತನ್ನು PAUSED (ವಿರಾಮದ) ಸ್ಥಿತಿಯಲ್ಲಿ ನಕಲಿಸುತ್ತದೆ. ನೀವು ನಕಲನ್ನು ಪ್ರಾರಂಭಿಸುವವರೆಗೆ ಯಾವುದೇ ಖರ್ಚು ಇಲ್ಲ. NADIA ಇದನ್ನು ಹೊಸ ಡ್ರಾಫ್ಟ್ ಆಗಿ ಟ್ರ್ಯಾಕ್ ಮಾಡುತ್ತದೆ.",
   "Meta created a paused copy": "Meta ವಿರಾಮದ ನಕಲನ್ನು ರಚಿಸಿದೆ",
-  "Meta did not confirm the copy": "Meta ನಕಲನ್ನು ದೃಢೀಕರಿಸಿಲ್ಲ"
+  "Meta did not confirm the copy": "Meta ನಕಲನ್ನು ದೃಢೀಕರಿಸಿಲ್ಲ",
+  "Meta preview": "Meta ಮುನ್ನೋಟ",
+  "Not a Meta preview": "Meta ಮುನ್ನೋಟವಲ್ಲ"
 }

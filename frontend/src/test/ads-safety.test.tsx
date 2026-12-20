@@ -742,3 +742,28 @@ describe('Batch 17: copies on Meta (P1-13)', () => {
     expect(screen.queryByRole('button', { name: 'Copy on Meta (paused)' })).toBeNull();
   });
 });
+
+describe('Batch 17: previews (P1-12)', () => {
+  const preview = (over: Record<string, unknown> = {}) => ({
+    platform: 'facebook', format: 'feed', adFormat: 'MOBILE_FEED_STANDARD', source: 'meta', label: 'Meta preview',
+    src: 'https://www.facebook.com/ads/api/preview_iframe.php?d=AQ&t=AQ', sandbox: 'allow-scripts allow-same-origin allow-popups',
+    origins: ['https://www.facebook.com'], reason: null, note: 'Rendered by Meta.', ...over,
+  });
+  const withPreview = (body: unknown) => (url: string) => (url.includes('/ads/studio/drafts/ads_abc/preview?') ? { body } : undefined);
+
+  it('frames Meta’s preview in a sandboxed iframe without a referrer (AC-P1-12b)', async () => {
+    mockFetch(studioApi({ draft: draft() }, withPreview(preview())));
+    open();
+    const frame = await screen.findByTestId('meta-preview-frame');
+    expect(frame).toHaveAttribute('sandbox', 'allow-scripts allow-same-origin allow-popups');
+    expect(frame).toHaveAttribute('referrerpolicy', 'no-referrer');
+    expect(frame.getAttribute('src')).toMatch(/^https:\/\/www\.facebook\.com\/ads\/api\/preview_iframe\.php/);
+  });
+
+  it('never frames a link outside the allowed origins, and labels the mock-up (AC-P1-12a)', async () => {
+    mockFetch(studioApi({ draft: draft() }, withPreview(preview({ src: 'https://evil.example/x' }))));
+    open();
+    expect(await screen.findByTestId('preview-mockup')).toHaveTextContent('Not a Meta preview');
+    expect(screen.queryByTestId('meta-preview-frame')).toBeNull();
+  });
+});

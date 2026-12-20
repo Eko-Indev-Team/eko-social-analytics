@@ -4300,5 +4300,7 @@
   "Create paused copy": "இடைநிறுத்தப்பட்ட நகலை உருவாக்கு",
   "Meta copies the campaign, its ad set and its ad as PAUSED objects. Nothing spends until you start the copy. NADIA tracks it as a new draft.": "Meta பிரச்சாரம், அதன் விளம்பரத் தொகுப்பு மற்றும் விளம்பரத்தை PAUSED (இடைநிறுத்தப்பட்ட) நிலையில் நகலெடுக்கிறது. நீங்கள் நகலைத் தொடங்கும் வரை செலவு இல்லை. NADIA இதை புதிய வரைவாகக் கண்காணிக்கிறது.",
   "Meta created a paused copy": "Meta இடைநிறுத்தப்பட்ட நகலை உருவாக்கியது",
-  "Meta did not confirm the copy": "Meta நகலை உறுதிப்படுத்தவில்லை"
+  "Meta did not confirm the copy": "Meta நகலை உறுதிப்படுத்தவில்லை",
+  "Meta preview": "Meta முன்னோட்டம்",
+  "Not a Meta preview": "Meta முன்னோட்டம் அல்ல"
 }
