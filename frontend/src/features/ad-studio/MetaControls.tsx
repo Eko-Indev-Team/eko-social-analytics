@@ -793,3 +793,54 @@ export function LiveEditControls({ draft }: { draft: Draft }) {
     </div>
   );
 }
+
+/**
+ * P1-13: copy the published campaign on Meta. Meta creates the copy PAUSED (NADIA asks for PAUSED explicitly and shows
+ * the status Meta reports); it becomes a new Ad Studio draft linked to the copied ids (AC-P1-13a).
+ */
+export function CopyOnMetaControl({ draft }: { draft: Draft }) {
+  const t = useT();
+  const toast = useToast();
+  const [confirming, setConfirming] = useState(false);
+  const key = useIntentKey();
+  const run = useMutation(() => adStudioService.copyLive(draft.id, key.get()), {
+    invalidate: ['ads:studio:', 'campaigns'],
+    onSuccess: (d: Draft) => {
+      key.settle();
+      setConfirming(false);
+      if (d.id !== draft.id) toast({ tone: 'success', title: t('Meta created a paused copy'), description: d.id });
+      else toast({ tone: 'warning', title: t('Meta did not confirm the copy'), description: d.error ?? undefined });
+    },
+    onError: (e: Error) => {
+      key.settle(e);
+      setConfirming(false);
+      toast({ tone: 'error', title: t('Could not copy the ad'), description: e.message });
+    },
+  });
+  if (draft.mode !== 'live' || !draft.canCopy) return null;
+  return (
+    <div data-testid="copy-on-meta">
+      <Button icon="content_copy" loading={run.isPending} onClick={() => setConfirming(true)}>
+        {t('Copy on Meta (paused)')}
+      </Button>
+      <Modal
+        open={confirming}
+        onClose={() => setConfirming(false)}
+        icon="content_copy"
+        title={t('Copy this campaign on Meta?')}
+        footer={
+          <>
+            <Button onClick={() => setConfirming(false)}>{t('Cancel')}</Button>
+            <Button variant="primary" loading={run.isPending} onClick={() => void run.mutate()}>
+              {t('Create paused copy')}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-body-sm text-text-secondary">
+          {t('Meta copies the campaign, its ad set and its ad as PAUSED objects. Nothing spends until you start the copy. NADIA tracks it as a new draft.')}
+        </p>
+      </Modal>
+    </div>
+  );
+}

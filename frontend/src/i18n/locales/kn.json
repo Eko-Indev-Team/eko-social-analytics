@@ -4293,5 +4293,12 @@
   "Minimum age": "ಕನಿಷ್ಠ ವಯಸ್ಸು",
   "No edits are available for this ad right now.": "ಈ ಜಾಹೀರಾತಿಗೆ ಈಗ ಯಾವುದೇ ಸಂಪಾದನೆ ಲಭ್ಯವಿಲ್ಲ.",
   "Not offered: replacing the creative (not verified with Meta), moving the ad, switching budget type, or changing the optimisation goal.": "ಲಭ್ಯವಿಲ್ಲ: ಕ್ರಿಯೇಟಿವ್ ಬದಲಿಸುವುದು (Meta ಜೊತೆ ಪರಿಶೀಲಿಸಿಲ್ಲ), ಜಾಹೀರಾತನ್ನು ಸರಿಸುವುದು, ಬಜೆಟ್ ಪ್ರಕಾರ ಬದಲಿಸುವುದು, ಅಥವಾ ಆಪ್ಟಿಮೈಸೇಶನ್ ಗುರಿ ಬದಲಿಸುವುದು.",
-  "Rename ad on Meta": "Meta ನಲ್ಲಿ ಜಾಹೀರಾತಿನ ಹೆಸರು ಬದಲಿಸಿ"
+  "Rename ad on Meta": "Meta ನಲ್ಲಿ ಜಾಹೀರಾತಿನ ಹೆಸರು ಬದಲಿಸಿ",
+  "Copy on Meta (paused)": "Meta ನಲ್ಲಿ ನಕಲಿಸಿ (ವಿರಾಮದಲ್ಲಿ)",
+  "Copy this campaign on Meta?": "ಈ ಅಭಿಯಾನವನ್ನು Meta ನಲ್ಲಿ ನಕಲಿಸಬೇಕೆ?",
+  "Could not copy the ad": "ಜಾಹೀರಾತನ್ನು ನಕಲಿಸಲಾಗಲಿಲ್ಲ",
+  "Create paused copy": "ವಿರಾಮದ ನಕಲು ರಚಿಸಿ",
+  "Meta copies the campaign, its ad set and its ad as PAUSED objects. Nothing spends until you start the copy. NADIA tracks it as a new draft.": "Meta ಅಭಿಯಾನ, ಅದರ ಆಡ್ ಸೆಟ್ ಮತ್ತು ಜಾಹೀರಾತನ್ನು PAUSED (ವಿರಾಮದ) ಸ್ಥಿತಿಯಲ್ಲಿ ನಕಲಿಸುತ್ತದೆ. ನೀವು ನಕಲನ್ನು ಪ್ರಾರಂಭಿಸುವವರೆಗೆ ಯಾವುದೇ ಖರ್ಚು ಇಲ್ಲ. NADIA ಇದನ್ನು ಹೊಸ ಡ್ರಾಫ್ಟ್ ಆಗಿ ಟ್ರ್ಯಾಕ್ ಮಾಡುತ್ತದೆ.",
+  "Meta created a paused copy": "Meta ವಿರಾಮದ ನಕಲನ್ನು ರಚಿಸಿದೆ",
+  "Meta did not confirm the copy": "Meta ನಕಲನ್ನು ದೃಢೀಕರಿಸಿಲ್ಲ"
 }

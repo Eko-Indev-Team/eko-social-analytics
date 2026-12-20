@@ -4293,5 +4293,12 @@
   "Minimum age": "किमान वय",
   "No edits are available for this ad right now.": "या जाहिरातीसाठी सध्या कोणताही बदल उपलब्ध नाही.",
   "Not offered: replacing the creative (not verified with Meta), moving the ad, switching budget type, or changing the optimisation goal.": "उपलब्ध नाही: क्रिएटिव्ह बदलणे (Meta सोबत पडताळलेले नाही), जाहिरात हलवणे, बजेटचा प्रकार बदलणे, किंवा ऑप्टिमायझेशन उद्दिष्ट बदलणे.",
-  "Rename ad on Meta": "Meta वर जाहिरातीचे नाव बदला"
+  "Rename ad on Meta": "Meta वर जाहिरातीचे नाव बदला",
+  "Copy on Meta (paused)": "Meta वर कॉपी करा (थांबवलेली)",
+  "Copy this campaign on Meta?": "ही मोहीम Meta वर कॉपी करायची?",
+  "Could not copy the ad": "जाहिरात कॉपी करता आली नाही",
+  "Create paused copy": "थांबवलेली कॉपी तयार करा",
+  "Meta copies the campaign, its ad set and its ad as PAUSED objects. Nothing spends until you start the copy. NADIA tracks it as a new draft.": "Meta मोहीम, तिचा ॲड सेट आणि जाहिरात PAUSED (थांबवलेल्या) स्वरूपात कॉपी करते. तुम्ही कॉपी सुरू करेपर्यंत कोणताही खर्च होत नाही. NADIA ती नवीन मसुदा म्हणून ट्रॅक करते.",
+  "Meta created a paused copy": "Meta ने थांबवलेली कॉपी तयार केली",
+  "Meta did not confirm the copy": "Meta ने कॉपीची पुष्टी केली नाही"
 }

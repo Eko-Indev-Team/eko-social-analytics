@@ -155,6 +155,10 @@ class MetaStudioClient:
     def update_object(self, node_id: str, values: dict) -> None:
         self._request("POST", f"/{node_id}", json=values)
 
+    def copy_campaign(self, campaign_id: str, body: dict) -> dict:
+        """``POST /{campaign_id}/copies`` (P1-13). The caller always sends ``status_option=PAUSED``."""
+        return self._request("POST", f"/{campaign_id}/copies", json=body)
+
     def set_status(self, node_id: str, status: str) -> None:
         self.update_object(node_id, {"status": status})
 

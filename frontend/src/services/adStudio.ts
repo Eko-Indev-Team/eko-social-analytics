@@ -451,6 +451,14 @@ export const adStudioService = {
       idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : undefined);
   },
 
+  /** P1-13: a deep copy on Meta, always PAUSED; resolves to the new draft (or the source when not confirmed). */
+  copyLive: (id: string, idempotencyKey?: string) => {
+    if (config.dataSource !== 'api')
+      return Promise.reject(new ApiError('Sample data: nothing is sent to Meta, so nothing was copied.', 409, 'demo_workspace'));
+    return apiClient.post<Draft>(`/ads/studio/drafts/${encodeURIComponent(id)}/copies`, undefined,
+      idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : undefined);
+  },
+
   /** Read-only: the server reads the ad account from Meta. Unknown is never shown as healthy. */
   eligibility: (id: string, action: 'publish' | 'activate' | 'resume' | 'budget_increase') =>
     fromSource<Eligibility>(

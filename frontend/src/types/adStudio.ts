@@ -204,6 +204,9 @@ export interface Draft extends DraftSummary {
   workspaceDemo?: boolean;
   /** P1-13: the edits the server offers now (empty = none), why none, and what is never offered. */
   editOptions?: EditOptions | null;
+  /** P1-13: a PAUSED deep copy on Meta may be requested now; `copyBlocked` says why not. */
+  canCopy?: boolean;
+  copyBlocked?: string | null;
   /** P1-24: the ad account this draft publishes to; null = the workspace default. */
   adAccountId?: string | null;
 }

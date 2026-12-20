@@ -715,3 +715,30 @@ describe('Batch 17: live ad set / ad edits (P1-13)', () => {
     expect(screen.queryByText('Meta confirmed the change')).not.toBeInTheDocument();
   });
 });
+
+describe('Batch 17: copies on Meta (P1-13)', () => {
+  const copyPosts = (calls: { url: string; init?: RequestInit }[]) =>
+    calls.filter((c) => c.init?.method === 'POST' && c.url.endsWith('/ads/studio/drafts/ads_abc/copies'));
+
+  it('asks for confirmation, sends one copy request with an idempotency key, and reports the paused copy (AC-P1-13a)', async () => {
+    const state = { draft: draft({ canCopy: true }) };
+    const calls = mockFetch(studioApi(state, (url, init) => (url.endsWith('/copies') && init?.method === 'POST'
+      ? { body: draft({ id: 'ads_copy', status: 'built', canCopy: false }) } : undefined)));
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy on Meta (paused)' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('PAUSED');
+    expect(copyPosts(calls)).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create paused copy' }));
+    await waitFor(() => expect(copyPosts(calls)).toHaveLength(1));
+    expect(header(copyPosts(calls)[0].init, 'Idempotency-Key')).toBeTruthy();
+    expect(await screen.findByText('Meta created a paused copy')).toBeInTheDocument();
+  });
+
+  it('is not offered when the server says no', async () => {
+    mockFetch(studioApi({ draft: draft({ canCopy: false, copyBlocked: 'operation_open' }) }));
+    open();
+    expect(await screen.findByTestId('campaign-change-controls')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Copy on Meta (paused)' })).toBeNull();
+  });
+});

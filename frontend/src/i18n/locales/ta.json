@@ -4293,5 +4293,12 @@
   "Minimum age": "குறைந்தபட்ச வயது",
   "No edits are available for this ad right now.": "இந்த விளம்பரத்திற்கு இப்போது எந்தத் திருத்தமும் இல்லை.",
   "Not offered: replacing the creative (not verified with Meta), moving the ad, switching budget type, or changing the optimisation goal.": "வழங்கப்படவில்லை: கிரியேட்டிவை மாற்றுதல் (Meta உடன் சரிபார்க்கப்படவில்லை), விளம்பரத்தை நகர்த்துதல், பட்ஜெட் வகையை மாற்றுதல், அல்லது மேம்படுத்தல் இலக்கை மாற்றுதல்.",
-  "Rename ad on Meta": "Meta-வில் விளம்பரப் பெயரை மாற்று"
+  "Rename ad on Meta": "Meta-வில் விளம்பரப் பெயரை மாற்று",
+  "Copy on Meta (paused)": "Meta-வில் நகலெடு (இடைநிறுத்தப்பட்டது)",
+  "Copy this campaign on Meta?": "இந்தப் பிரச்சாரத்தை Meta-வில் நகலெடுக்கவா?",
+  "Could not copy the ad": "விளம்பரத்தை நகலெடுக்க முடியவில்லை",
+  "Create paused copy": "இடைநிறுத்தப்பட்ட நகலை உருவாக்கு",
+  "Meta copies the campaign, its ad set and its ad as PAUSED objects. Nothing spends until you start the copy. NADIA tracks it as a new draft.": "Meta பிரச்சாரம், அதன் விளம்பரத் தொகுப்பு மற்றும் விளம்பரத்தை PAUSED (இடைநிறுத்தப்பட்ட) நிலையில் நகலெடுக்கிறது. நீங்கள் நகலைத் தொடங்கும் வரை செலவு இல்லை. NADIA இதை புதிய வரைவாகக் கண்காணிக்கிறது.",
+  "Meta created a paused copy": "Meta இடைநிறுத்தப்பட்ட நகலை உருவாக்கியது",
+  "Meta did not confirm the copy": "Meta நகலை உறுதிப்படுத்தவில்லை"
 }

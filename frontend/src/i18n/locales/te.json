@@ -4293,5 +4293,12 @@
   "Minimum age": "కనిష్ఠ వయస్సు",
   "No edits are available for this ad right now.": "ఈ ప్రకటనకు ప్రస్తుతం ఏ సవరణలూ అందుబాటులో లేవు.",
   "Not offered: replacing the creative (not verified with Meta), moving the ad, switching budget type, or changing the optimisation goal.": "అందుబాటులో లేవు: క్రియేటివ్ మార్చడం (Meta తో ధృవీకరించలేదు), ప్రకటనను తరలించడం, బడ్జెట్ రకం మార్చడం, లేదా ఆప్టిమైజేషన్ లక్ష్యం మార్చడం.",
-  "Rename ad on Meta": "Meta లో ప్రకటన పేరు మార్చండి"
+  "Rename ad on Meta": "Meta లో ప్రకటన పేరు మార్చండి",
+  "Copy on Meta (paused)": "Meta లో కాపీ చేయండి (నిలిపివేసినది)",
+  "Copy this campaign on Meta?": "ఈ క్యాంపెయిన్‌ను Meta లో కాపీ చేయాలా?",
+  "Could not copy the ad": "ప్రకటనను కాపీ చేయలేకపోయాం",
+  "Create paused copy": "నిలిపివేసిన కాపీని సృష్టించండి",
+  "Meta copies the campaign, its ad set and its ad as PAUSED objects. Nothing spends until you start the copy. NADIA tracks it as a new draft.": "Meta క్యాంపెయిన్, దాని యాడ్ సెట్ మరియు ప్రకటనను PAUSED (నిలిపివేసిన) స్థితిలో కాపీ చేస్తుంది. మీరు కాపీని ప్రారంభించే వరకు ఖర్చు ఉండదు. NADIA దీన్ని కొత్త డ్రాఫ్ట్‌గా ట్రాక్ చేస్తుంది.",
+  "Meta created a paused copy": "Meta నిలిపివేసిన కాపీని సృష్టించింది",
+  "Meta did not confirm the copy": "Meta కాపీని ధృవీకరించలేదు"
 }

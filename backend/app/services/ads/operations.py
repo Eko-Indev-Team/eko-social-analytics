@@ -368,6 +368,10 @@ def reconcile(db: Session, settings, op_id: str, *, transport=None, trigger: str
                 return _reconcile_status(db, op, draft, client, now)
             if op.operation in ("budget", "rename", "edit"):
                 return _reconcile_field(db, op, draft, client, now)
+            if op.operation == "copy":
+                # No documented read lists a campaign's copies: a person checks Ads Manager (never resent, never guessed).
+                _needs_person(op, "Meta documents no read that lists a campaign's copies; check Ads Manager", now)
+                return ReconcileOutcome(op.state, False, "copy_needs_person")
             return _reconcile_publish(db, op, draft, client, now)
     except MetaPublishError as exc:
         # A lookup that is unavailable proves nothing: never "failed" because of it.
@@ -562,6 +566,8 @@ MANUAL_OUTCOMES = {
     "budget": ("applied", "not_applied"),
     "rename": ("applied", "not_applied"),
     "edit": ("applied", "not_applied"),
+    # A person who finds a copy in Ads Manager records it; NADIA does not track an id it never received.
+    "copy": ("applied", "not_applied"),
 }
 
 

@@ -4,7 +4,7 @@ import { useQuery } from '@/hooks/useQuery';
 import { useT } from '@/i18n/I18nContext';
 import { adStudioService } from '@/services/adStudio';
 import type { DraftSummary } from '@/types/adStudio';
-import { CampaignChangeControls, LiveEditControls, DeliveryControls, OperationPanel } from './MetaControls';
+import { CampaignChangeControls, CopyOnMetaControl, LiveEditControls, DeliveryControls, OperationPanel } from './MetaControls';
 
 /** Live drafts whose Meta objects exist: the only ones NADIA can change on Meta. */
 const CHANGEABLE = ['built', 'active', 'unresolved'];
@@ -21,6 +21,7 @@ function DraftControls({ summary }: { summary: DraftSummary }) {
       <DeliveryControls draft={draft.data} />
       <CampaignChangeControls draft={draft.data} />
       <LiveEditControls draft={draft.data} />
+      <CopyOnMetaControl draft={draft.data} />
       <OperationPanel draft={draft.data} />
     </div>
   );

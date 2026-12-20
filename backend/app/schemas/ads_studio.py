@@ -483,6 +483,9 @@ class DraftOut(DraftSummaryOut):
     # P1-13 (AC-P1-13c): the edits offered now, per object (``adSet`` / ``ad`` field lists, empty = none), why none are
     # offered (``reason``), and what is never offered with the reason (``notOffered``).
     edit_options: EditOptionsOut | None = None
+    # P1-13: a PAUSED deep copy on Meta may be requested now (``copy_blocked``: why not, when not).
+    can_copy: bool = False
+    copy_blocked: str | None = None
 
 
 class AdviceOut(ApiModel):
