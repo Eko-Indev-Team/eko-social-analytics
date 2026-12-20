@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/Button';
 import { TextInput } from '@/components/ui/Controls';
 import { ImageWithFallback } from '@/components/ui/Misc';
 import { Drawer } from '@/components/ui/Overlay';
+import { LiveAdControls } from '@/features/ad-studio/LiveAdControls';
 import { EmptyState, ErrorState, QueryState, Skeleton } from '@/components/ui/States';
 import { useToast } from '@/components/ui/Toast';
 import { adsService, resolveAdImageUrl } from '@/services/ads';
@@ -43,7 +44,12 @@ function AdDetailBody({ adId }: { adId: string }) {
       }
       error={(err, retry) => <ErrorState title={t('Could not load this ad')} error={err} onRetry={retry} />}
     >
-      {(ad) => <AdDetailView ad={ad} />}
+      {(ad) => (
+        <div className="space-y-5">
+          <AdDetailView ad={ad} />
+          <LiveAdControls metaAdId={adId} />
+        </div>
+      )}
     </QueryState>
   );
 }

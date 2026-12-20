@@ -4217,5 +4217,10 @@
   "No days read yet": "இதுவரை எந்த நாளும் படிக்கப்படவில்லை",
   "No stored days in this range. \"—\" is not zero: the sync has not read these days.": "இந்த வரம்பில் சேமிக்கப்பட்ட நாள் இல்லை. \"—\" பூஜ்ஜியம் அல்ல: ஒத்திசைவு இந்த நாட்களை இன்னும் படிக்கவில்லை.",
   "People reached is not shown for a range: the same person can be counted on several days.": "ஒரு வரம்பிற்கு சென்றடைந்த நபர்கள் காட்டப்படுவதில்லை: ஒரே நபர் பல நாட்களில் எண்ணப்படலாம்.",
-  "Some days not read yet": "சில நாட்கள் இன்னும் படிக்கப்படவில்லை"
+  "Some days not read yet": "சில நாட்கள் இன்னும் படிக்கப்படவில்லை",
+  "Change on Meta": "Meta-வில் மாற்றவும்",
+  "Changes go to Meta; NADIA shows them only after Meta confirms.": "மாற்றங்கள் Meta-க்குச் செல்லும்; Meta உறுதிசெய்த பிறகே NADIA அவற்றைக் காட்டும்.",
+  "Could not check whether NADIA manages this ad": "இந்த விளம்பரத்தை NADIA நிர்வகிக்கிறதா என்று சரிபார்க்க முடியவில்லை",
+  "Could not load the ad’s Meta controls": "விளம்பரத்தின் Meta கட்டுப்பாடுகளை ஏற்ற முடியவில்லை",
+  "This ad was not published from NADIA, so it can be changed only in Meta Ads Manager.": "இந்த விளம்பரம் NADIA-விலிருந்து வெளியிடப்படவில்லை, எனவே இதை Meta Ads Manager-இல் மட்டுமே மாற்ற முடியும்."
 }

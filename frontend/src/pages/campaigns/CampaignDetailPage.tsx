@@ -29,6 +29,7 @@ import { CampaignKpiGrid } from '@/features/campaigns/detail/CampaignKpiGrid';
 import { PlatformCostComparison } from '@/features/ads/PlatformCostComparison';
 import { CampaignLeadsList } from '@/features/campaigns/detail/CampaignLeadsList';
 import { CampaignPlanCard } from '@/features/campaigns/detail/CampaignPlanCard';
+import { LiveAdControls } from '@/features/ad-studio/LiveAdControls';
 import { CommentsSnapshot } from '@/features/campaigns/detail/CommentsSnapshot';
 import { LeadsSnapshot } from '@/features/campaigns/detail/LeadsSnapshot';
 import { PerformanceAnalytics } from '@/features/campaigns/detail/PerformanceAnalytics';
@@ -189,6 +190,11 @@ function CampaignDetail({ campaign }: { campaign: Campaign }) {
       />
 
       <div className="mt-5" role="tabpanel" aria-label={tabLabel}>
+        {tab === 'overview' && !isDemoMode && (
+          <div className="mb-6">
+            <LiveAdControls campaignId={campaign.id} />
+          </div>
+        )}
         {tab === 'overview' && campaign.adsByPlatform && (
           <PlatformCostComparison className="mb-6" split={campaign.adsByPlatform} subtitle={t('Ad cost for this campaign on each platform.')} />
         )}

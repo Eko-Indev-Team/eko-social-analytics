@@ -15,6 +15,7 @@ import { act, configure, fireEvent, render, renderHook, screen, waitFor, within 
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { withProviders } from '@/App';
 import { categoryConflicts } from '@/features/ad-studio/specialCategory';
+import { LiveAdControls } from '@/features/ad-studio/LiveAdControls';
 import { StudioDestinationStep, StudioTargetingStep, useStudioForm } from '@/features/ad-studio/StudioBuilder';
 import { demoStudioOptions } from '@/data/adStudio';
 import { useCampaignActions } from '@/features/campaigns/useCampaignActions';
@@ -585,5 +586,73 @@ describe('Batch 12: live ad controls, rename and daily budget (P1-6)', () => {
     open();
     expect(await screen.findByText(/This ad has a lifetime budget/)).toBeInTheDocument();
     expect(screen.queryByLabelText('Daily budget (₹)')).not.toBeInTheDocument();
+  });
+});
+
+describe('Batch 13: Meta controls on campaign detail and the Ads table (P1-6)', () => {
+  const summary = (d: Draft) => ({ ...d });
+  const linked = (state: { draft: Draft }, lists: Record<string, Draft[]>, extra: Handler = () => undefined): Handler =>
+    studioApi(state, (url, init) => {
+      const r = extra(url, init);
+      if (r) return r;
+      for (const [q, list] of Object.entries(lists)) if (url.includes(`/ads/studio/drafts?limit=50&${q}`)) return { body: list.map(summary) };
+      return undefined;
+    });
+  const patches = (calls: { url: string; init?: RequestInit }[]) => calls.filter((c) => c.init?.method === 'PATCH' && c.url.endsWith('/business-campaign'));
+
+  it('the ad drawer finds the ad\'s draft by Meta ad id; a budget increase still needs the dialog and ads:manage', async () => {
+    const state = { draft: draft() };
+    const calls = mockFetch(
+      linked(state, { 'metaAdId=444': [state.draft] }, (url, init) =>
+        url.endsWith('/business-campaign') && init?.method === 'PATCH' ? { body: draft({ dailyBudget: 650, operation: op({ operation: 'budget' }) }) } : undefined,
+      ),
+    );
+    renderAt('/ads', <LiveAdControls metaAdId="444" />);
+    expect(await screen.findByText('Change on Meta')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Pause on Meta' })).toBeEnabled();
+    fireEvent.change(await screen.findByLabelText('Daily budget (₹)'), { target: { value: '650' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Change budget on Meta' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(patches(calls)).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole('button', { name: /Yes, raise to/ }));
+    expect(await screen.findByText('Meta confirmed the new daily budget')).toBeInTheDocument();
+    expect(JSON.parse(String(patches(calls)[0].init?.body))).toEqual({ dailyBudget: 650, confirmDailyBudget: 650 });
+    expect(calls.some((c) => c.url.includes('metaAdId=444'))).toBe(true);
+  });
+
+  it('an Editor sees the state but cannot change anything (permission denied, AC-P1-6c)', async () => {
+    const state = { draft: draft() };
+    const calls = mockFetch(linked(state, { 'campaignId=cmp_1': [state.draft] }), EDITOR);
+    renderAt('/campaigns/cmp_1', <LiveAdControls campaignId="cmp_1" />);
+    expect(await screen.findByText('Only an Admin or Owner can change ads on Meta.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Rename on Meta' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Change budget on Meta' })).toBeDisabled();
+    expect(screen.getByText('Only an Admin or Owner can start or pause ads.')).toBeInTheDocument();
+    expect(patches(calls)).toHaveLength(0);
+  });
+
+  it('a demonstration workspace never sends changes to Meta', async () => {
+    const state = { draft: draft({ workspaceDemo: true }) };
+    mockFetch(linked(state, { 'metaAdId=444': [state.draft] }));
+    renderAt('/ads', <LiveAdControls metaAdId="444" />);
+    expect(await screen.findByText('Demonstration workspace: names and budgets are not changed on Meta from here.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Rename on Meta' })).toBeDisabled();
+  });
+
+  it('an ad not published from NADIA gets no controls; a campaign without a live ad shows nothing', async () => {
+    const state = { draft: draft() };
+    const calls = mockFetch(linked(state, { 'metaAdId=999': [], 'campaignId=cmp_2': [draft({ mode: 'dry_run', status: 'built' })] }));
+    renderAt('/ads', <LiveAdControls metaAdId="999" />);
+    expect(await screen.findByTestId('live-ad-controls-none')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Rename on Meta' })).toBeNull();
+    expect(calls.some((c) => c.url.endsWith('/ads/studio/drafts/ads_abc'))).toBe(false);
+  });
+
+  it('a campaign whose only draft is not live renders no Meta controls', async () => {
+    const state = { draft: draft() };
+    mockFetch(linked(state, { 'campaignId=cmp_2': [draft({ mode: 'dry_run', status: 'built' })] }));
+    const { container } = renderAt('/campaigns/cmp_2', <LiveAdControls campaignId="cmp_2" />);
+    await waitFor(() => expect(container.querySelector('[role="status"], .animate-pulse')).toBeNull());
+    expect(screen.queryByText('Change on Meta')).toBeNull();
   });
 });

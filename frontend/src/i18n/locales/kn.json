@@ -4217,5 +4217,10 @@
   "No days read yet": "ಇನ್ನೂ ಯಾವುದೇ ದಿನ ಓದಿಲ್ಲ",
   "No stored days in this range. \"—\" is not zero: the sync has not read these days.": "ಈ ವ್ಯಾಪ್ತಿಯಲ್ಲಿ ಉಳಿಸಿದ ದಿನವಿಲ್ಲ. \"—\" ಸೊನ್ನೆ ಅಲ್ಲ: ಸಿಂಕ್ ಈ ದಿನಗಳನ್ನು ಇನ್ನೂ ಓದಿಲ್ಲ.",
   "People reached is not shown for a range: the same person can be counted on several days.": "ವ್ಯಾಪ್ತಿಗೆ ತಲುಪಿದ ಜನರನ್ನು ತೋರಿಸುವುದಿಲ್ಲ: ಒಬ್ಬರೇ ವ್ಯಕ್ತಿಯನ್ನು ಹಲವು ದಿನಗಳಲ್ಲಿ ಎಣಿಸಬಹುದು.",
-  "Some days not read yet": "ಕೆಲವು ದಿನಗಳನ್ನು ಇನ್ನೂ ಓದಿಲ್ಲ"
+  "Some days not read yet": "ಕೆಲವು ದಿನಗಳನ್ನು ಇನ್ನೂ ಓದಿಲ್ಲ",
+  "Change on Meta": "Meta ನಲ್ಲಿ ಬದಲಿಸಿ",
+  "Changes go to Meta; NADIA shows them only after Meta confirms.": "ಬದಲಾವಣೆಗಳು Meta ಗೆ ಹೋಗುತ್ತವೆ; Meta ಖಚಿತಪಡಿಸಿದ ನಂತರವೇ NADIA ಅವನ್ನು ತೋರಿಸುತ್ತದೆ.",
+  "Could not check whether NADIA manages this ad": "ಈ ಜಾಹೀರಾತನ್ನು NADIA ನಿರ್ವಹಿಸುತ್ತದೆಯೇ ಎಂದು ಪರಿಶೀಲಿಸಲಾಗಲಿಲ್ಲ",
+  "Could not load the ad’s Meta controls": "ಜಾಹೀರಾತಿನ Meta ನಿಯಂತ್ರಣಗಳನ್ನು ಲೋಡ್ ಮಾಡಲಾಗಲಿಲ್ಲ",
+  "This ad was not published from NADIA, so it can be changed only in Meta Ads Manager.": "ಈ ಜಾಹೀರಾತು NADIA ಯಿಂದ ಪ್ರಕಟವಾಗಿಲ್ಲ, ಆದ್ದರಿಂದ ಇದನ್ನು Meta Ads Manager ನಲ್ಲಿ ಮಾತ್ರ ಬದಲಿಸಬಹುದು."
 }

@@ -365,6 +365,15 @@ export const adStudioService = {
 
   draft: (id: string) => fromSource<Draft>(() => findDraft(id), `/ads/studio/drafts/${encodeURIComponent(id)}`),
 
+  /** P1-6: the drafts behind one NADIA campaign or one Meta ad (campaign detail and the Ads table's controls). */
+  draftsFor: (link: { campaignId: string } | { metaAdId: string }) =>
+    fromSource<DraftSummary[]>(
+      () => drafts.filter((d) => ('campaignId' in link ? d.campaignId === link.campaignId : d.metaIds.adId === link.metaAdId)).map(toSummary),
+      'campaignId' in link
+        ? `/ads/studio/drafts?limit=50&campaignId=${encodeURIComponent(link.campaignId)}`
+        : `/ads/studio/drafts?limit=50&metaAdId=${encodeURIComponent(link.metaAdId)}`,
+    ),
+
   deleteDraft: (id: string) =>
     mutateSource<void>(
       () => {
