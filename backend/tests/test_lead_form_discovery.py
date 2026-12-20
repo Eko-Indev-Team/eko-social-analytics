@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.tenancy import bind_workspace
 from app.models import AdsLead, AdsMetaAd, FacebookPage, MetaWebhookEvent, TeamMember, Workspace
-from app.models.facebook_business import FacebookBusinessConnection
+from app.models.facebook_business import FacebookBusinessAsset, FacebookBusinessConnection
 from app.services.ads import lead_forms, sync
 from app.services.ads.meta.client import MetaAdsClient
 from app.services.common import utcnow
@@ -147,6 +147,8 @@ def seed(sessions, *, workspace: str = DEV_WORKSPACE, page_id: str = PAGE, forms
             workspace_id=workspace, business_id=business_id, token_ciphertext=system_token, token_key_version=version, token_type="system_user",
             status="connected", scopes=list(scopes), granular_scopes={}, pages=[], ad_accounts=[], page_id=page_id, ad_account_id=ad_account,
             forms=forms if forms is not None else [{"id": FORM_A, "name": "Loan enquiry", "tasks": []}], forms_sync=forms_sync or {}))
+        db.flush()
+        db.add(FacebookBusinessAsset(workspace_id=workspace, asset_type="page", asset_id=page_id))
         db.commit()
 
 
@@ -166,7 +168,7 @@ def do_refresh(sessions, db_url, graph, trigger="manual", **kw) -> lead_forms.Fo
 def test_refresh_adds_new_forms_keeps_known_ones_and_never_removes(sessions, db_url, graph):
     seed(sessions, forms=[{"id": FORM_A, "name": "Old name", "tasks": []}, {"id": FORM_C, "name": "Retired", "tasks": []}])
     out = do_refresh(sessions, db_url, graph)
-    assert out.status == "refreshed" and out.added == [FORM_B] and out.total == 3 and not out.partial
+    assert out.status == "refreshed" and out.added == [FORM_B] and out.total == 3 and not out.partial, out.error
     forms = {f["id"]: f for f in business_row(sessions).forms}
     assert forms[FORM_A]["name"] == "Loan enquiry" and "discoveredAt" not in forms[FORM_A]
     assert forms[FORM_B]["source"] == "manual" and forms[FORM_B]["discoveredAt"]

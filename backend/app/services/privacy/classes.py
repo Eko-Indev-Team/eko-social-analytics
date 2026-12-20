@@ -91,6 +91,12 @@ _IG_COMMENTS = Target(
     kept=("id", "connection_id", "media_id", "ig_comment_id", "parent_ig_comment_id", "like_count", "hidden",
           "commented_at", "first_seen_at", "last_seen_at", "workspace_id", "created_at", "updated_at"),
 )
+_IG_MENTIONS = Target(
+    table="instagram_mentions", age_columns=("mentioned_at", "created_at"),
+    pii=("caption", "comment_text", "permalink"),
+    kept=("id", "workspace_id", "connection_id", "mention_key", "kind", "ig_media_id", "ig_comment_id", "media_type",
+          "mentioned_at", "source", "created_at", "updated_at"),
+)
 _WS_COMMENTS = Target(
     table="comments", age_columns=("received_at", "created_at"), live_only=True, classification_source="workspace",
     pii=("author_name", "handle", "location", "text", "highlights", "suggested_reply"),
@@ -145,9 +151,9 @@ CLASSES: tuple[DataClass, ...] = (
               note="On a deletion request: Instagram content of the deleting account is always removed (existing behaviour; "
                    "only a legal hold keeps it); Facebook Page content follows this policy. Not purged by age."),
     DataClass("audience_content", CONFIGURABLE, "Comments and commenter names",
-              ("instagram_comments", "facebook_comments", "comments", "comment_classifications"),
-              actions=("retain", "delete"), purgeable=True, targets=(_IG_COMMENTS, _FB_COMMENTS, _WS_COMMENTS),
-              note="Deleting a comment also deletes its AI classification."),
+              ("instagram_comments", "instagram_mentions", "facebook_comments", "comments", "comment_classifications"),
+              actions=("retain", "delete"), purgeable=True, targets=(_IG_COMMENTS, _IG_MENTIONS, _FB_COMMENTS, _WS_COMMENTS),
+              note="Deleting a comment also deletes its AI classification. Instagram mention text follows this policy; account deletion cascades the rows."),
     DataClass("lead_pii", CONFIGURABLE, "Lead and signup contact details",
               ("ads_leads", "ads_website_signups", "leads", "lead_ai_summaries"),
               actions=("retain", "delete", "anonymise"), purgeable=True, targets=(_LEAD_ADS, _LEAD_SIGNUPS, _LEAD_WORKSPACE),
