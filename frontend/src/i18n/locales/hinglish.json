@@ -4231,5 +4231,16 @@
   "Needs follower counts from at least two different days in this period.": "Is period mein kam se kam do alag dinon ki follower sankhya chahiye.",
   "Not enough syncs yet": "Abhi kaafi sync nahi hue",
   "Not reported": "Report nahi kiya gaya",
-  "Profile read": "Profile padhi gayi"
+  "Profile read": "Profile padhi gayi",
+  "Computed {time} from synced data": "Synced data se {time} par taiyaar",
+  "Computed when you open it, from the data NADIA synced. A missing figure is shown as unavailable, never as 0.": "Kholne par NADIA ke synced data se banta hai. Koi figure na ho to use unavailable dikhaya jaata hai, kabhi 0 nahi.",
+  "Download failed": "Download nahi ho saka",
+  "Instagram and Facebook": "Instagram aur Facebook",
+  "Last {days} complete days": "Pichhle {days} poore din",
+  "Meta ads in this period": "Is period mein Meta ads",
+  "Performance reports built from your synced data when you open them.": "Aapke synced data se, kholte waqt banne wali performance reports.",
+  "Performance summary": "Performance summary",
+  "Same dates, as each ad account reports its days. Amounts in different currencies are never added.": "Wahi dates, jaise har ad account apne din ginta hai. Alag currencies ki amounts kabhi jodi nahi jaati.",
+  "Saved, scheduled and e-mailed reports are not available for live workspaces yet. Nothing is sent by e-mail.": "Saved, scheduled aur e-mail wali reports abhi live workspaces mein available nahi hain. E-mail se kuch nahi bheja jaata.",
+  "Sync settings": "Sync settings"
 }

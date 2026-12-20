@@ -15,6 +15,9 @@ from app.schemas.inputs import TeamAccessIn, TeamInviteIn, WorkspaceSettingsIn
 from app.services import engagement as svc
 from app.services import comments_live
 from app.schemas import synced as ss
+from app.schemas.reports_live import LiveReportOut
+from app.services import reports_live
+from app.core.errors import UnprocessableError
 
 def IdPath():  # noqa: N802 - a fresh Path() per parameter (FastAPI binds a FieldInfo to one parameter)
     return Path(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_.\-]+$")
@@ -154,6 +157,27 @@ def create_report(db: DB, body: s.ReportConfigIn, _perm=require("write")):
 @reports.get("/reference", response_model=s.ReportReferenceOut, summary="Boost spend per campaign and CPL benchmark")
 def report_reference(db: DB):
     return svc.report_reference(db)
+
+
+@reports.get("/live", response_model=LiveReportOut, summary="Live performance report for a period, computed from synced data")
+def live_report(db: DB, days: int = Query(28)):
+    return reports_live.live_report(db, days=_live_report_days(days))
+
+
+@reports.get("/live.csv", summary="The live performance report as CSV (one row per figure, with its status)")
+def live_report_csv(db: DB, days: int = Query(28)):
+    report = reports_live.live_report(db, days=_live_report_days(days))
+    name = f"nadia-performance-{report.period.date_from.isoformat()}-{report.period.date_to.isoformat()}.csv"
+    return Response(content=reports_live.report_csv(report), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+def _live_report_days(days: int) -> int:
+    from app.services.dashboard_live import PERIOD_DAYS
+
+    if days not in PERIOD_DAYS:
+        raise UnprocessableError(f"days must be one of {', '.join(map(str, PERIOD_DAYS))}", details={"field": "days"})
+    return days
 
 
 @reports.get("/{report_id}", response_model=s.ReportOut)

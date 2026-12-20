@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { LiveAccountRedirect, LiveOrSample, SeededPage } from '@/features/live/SeededView';
+import { LiveAccountRedirect, LiveOrSample } from '@/features/live/SeededView';
 import { Navigate, useLocation, type RouteObject } from 'react-router-dom';
 import { AppShell } from '@/components/layout/AppShell';
 import { RequireAuth } from '@/components/layout/RequireAuth';
@@ -14,6 +14,8 @@ const CampaignDetailPage = lazy(() => import('@/pages/campaigns/CampaignDetailPa
 const ContentLibraryPage = lazy(() => import('@/pages/content/ContentLibraryPage'));
 const ReelAnalyticsPage = lazy(() => import('@/pages/content/ReelAnalyticsPage'));
 const LiveAudiencePage = lazy(() => import('@/features/audience/live/LiveAudiencePage').then((m) => ({ default: m.LiveAudiencePage })));
+const LiveReportsPage = lazy(() => import('@/features/reports/live/LiveReports').then((m) => ({ default: m.LiveReportsPage })));
+const LiveReportDetail = lazy(() => import('@/features/reports/live/LiveReports').then((m) => ({ default: m.LiveReportDetail })));
 const LiveContentLibrary = lazy(() => import('@/features/synced/LiveContentLibrary').then((m) => ({ default: m.LiveContentLibrary })));
 const LiveContentDetail = lazy(() => import('@/features/synced/LiveContentDetail').then((m) => ({ default: m.LiveContentDetail })));
 const AudiencePage = lazy(() => import('@/pages/AudiencePage'));
@@ -106,8 +108,8 @@ export const routes: RouteObject[] = [
       { path: 'ads/studio', element: <AdStudioRedirect /> },
       { path: 'ai-insights', element: <AiInsightsPage /> },
       { path: 'ai-insights/:insightId', element: <AiInsightDetailPage /> },
-      { path: 'reports', element: <SeededPage view="Reports"><ReportsPage /></SeededPage> },
-      { path: 'reports/:reportId', element: <SeededPage view="Report"><ReportDetailPage /></SeededPage> },
+      { path: 'reports', element: <LiveOrSample live={<LiveReportsPage />}><ReportsPage /></LiveOrSample> },
+      { path: 'reports/:reportId', element: <LiveOrSample live={<LiveReportDetail />}><ReportDetailPage /></LiveOrSample> },
       { path: 'accounts', element: <AccountsPage /> },
       { path: 'accounts/connect', element: <ConnectAccountPage /> },
       { path: 'accounts/live/:connectionId', element: <LiveAccountDetailPage /> },

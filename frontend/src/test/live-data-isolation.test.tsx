@@ -201,20 +201,20 @@ describe('dashboard', () => {
   });
 });
 
-describe('sample-only screens', () => {
-  // /content and /content/:id read synced data since Unit 10 (src/test/synced-content-comments.test.tsx); /audience since
-  // Batch 14 (src/test/live-audience.test.tsx, which also checks that the sample /audience endpoints are never requested).
+describe('former sample-only screens', () => {
+  // /content and /content/:id read synced data since Unit 10 (src/test/synced-content-comments.test.tsx); /audience,
+  // /reports and /reports/:id since Batch 14 (src/test/live-audience.test.tsx, src/test/live-reports.test.tsx).
   it.each([
-    ['/reports', 'Reports'],
-  ])('%s is replaced by an honest state in a live workspace', async (path, title) => {
+    ['/audience', 'live-audience'],
+    ['/reports', 'live-reports'],
+    ['/reports/performance-28', 'live-report'],
+  ])('%s shows the live screen in a live workspace and never requests a sample endpoint', async (path, testId) => {
     const calls = mockFetch(false);
     renderRoute(path);
-    expect(await screen.findByRole('heading', { level: 1, name: title })).toBeInTheDocument();
-    expect(await screen.findByTestId('live-data-unavailable')).toBeInTheDocument();
-    // The screen itself is never mounted: none of its sample endpoints is requested. (The header's search still lists
-    // /content, which the server filters to the workspace's own, real rows.)
+    expect(await screen.findByTestId(testId)).toBeInTheDocument();
     expect(sampleCalls(calls)).toEqual([]);
-    expect(calls.map((c) => c.url).filter((u) => /\/(audience|reports)(\/|\?|$)/.test(new URL(u).pathname))).toEqual([]);
+    const paths = calls.map((c) => new URL(c.url).pathname);
+    expect(paths.filter((p) => /\/(audience\/(summary|intelligence)|reports(\/reference|\/rep-[^/]+)?)$/.test(p))).toEqual([]);
   });
 });
 

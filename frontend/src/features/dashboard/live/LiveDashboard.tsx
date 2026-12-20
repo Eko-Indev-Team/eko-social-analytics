@@ -21,9 +21,9 @@ import {
   type BestPostMetric,
   type DashDays,
   type DashMetric,
+  type DashLeads,
   type DashPeriod,
   type DashReason,
-  type DashboardMetrics,
   type GrowthSeries,
   type OrganicSourceKpis,
 } from '@/types/dashboard';
@@ -136,7 +136,7 @@ function money(currency: string | null) {
       : new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 }).format(v);
 }
 
-function SourceCard({ s }: { s: OrganicSourceKpis }) {
+export function SourceCard({ s }: { s: OrganicSourceKpis }) {
   const t = useT();
   const ig = s.platform === 'instagram';
   const tone: KpiTone | undefined = ig ? undefined : 'facebook';
@@ -185,9 +185,8 @@ function AdsCard({ a }: { a: AdsCurrencyKpis }) {
   );
 }
 
-function LeadsRow({ m }: { m: DashboardMetrics }) {
+export function LeadsRow({ leads: l }: { leads: DashLeads }) {
   const t = useT();
-  const l = m.leads;
   const dup = l.duplicateSubmissions.value ?? 0;
   return (
     <div className="space-y-2">
@@ -256,7 +255,7 @@ export function LiveDashboardKpis({ platform, days }: { platform: PlatformFilter
           {m.ads.map((a) => (
             <AdsCard key={a.currency ?? 'unknown'} a={a} />
           ))}
-          <LeadsRow m={m} />
+          <LeadsRow leads={m.leads} />
         </div>
       )}
     </QueryState>

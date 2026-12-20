@@ -4231,5 +4231,16 @@
   "Needs follower counts from at least two different days in this period.": "ಈ ಅವಧಿಯಲ್ಲಿ ಕನಿಷ್ಠ ಎರಡು ಬೇರೆ ದಿನಗಳ ಫಾಲೋವರ್ ಸಂಖ್ಯೆಗಳು ಬೇಕು.",
   "Not enough syncs yet": "ಇನ್ನೂ ಸಾಕಷ್ಟು ಸಿಂಕ್‌ಗಳಾಗಿಲ್ಲ",
   "Not reported": "ವರದಿ ಮಾಡಿಲ್ಲ",
-  "Profile read": "ಪ್ರೊಫೈಲ್ ಓದಲಾಗಿದೆ"
+  "Profile read": "ಪ್ರೊಫೈಲ್ ಓದಲಾಗಿದೆ",
+  "Computed {time} from synced data": "ಸಿಂಕ್ ಮಾಡಿದ ಡೇಟಾದಿಂದ {time} ಕ್ಕೆ ಲೆಕ್ಕಹಾಕಲಾಗಿದೆ",
+  "Computed when you open it, from the data NADIA synced. A missing figure is shown as unavailable, never as 0.": "ತೆರೆದಾಗ NADIA ಸಿಂಕ್ ಮಾಡಿದ ಡೇಟಾದಿಂದ ಲೆಕ್ಕಹಾಕಲಾಗುತ್ತದೆ. ಇಲ್ಲದ ಅಂಕಿಯನ್ನು ಲಭ್ಯವಿಲ್ಲ ಎಂದು ತೋರಿಸಲಾಗುತ್ತದೆ, ಎಂದಿಗೂ 0 ಅಲ್ಲ.",
+  "Download failed": "ಡೌನ್‌ಲೋಡ್ ಮಾಡಲಾಗಲಿಲ್ಲ",
+  "Instagram and Facebook": "Instagram ಮತ್ತು Facebook",
+  "Last {days} complete days": "ಕಳೆದ {days} ಪೂರ್ಣ ದಿನಗಳು",
+  "Meta ads in this period": "ಈ ಅವಧಿಯಲ್ಲಿ Meta ಜಾಹೀರಾತುಗಳು",
+  "Performance reports built from your synced data when you open them.": "ನಿಮ್ಮ ಸಿಂಕ್ ಮಾಡಿದ ಡೇಟಾದಿಂದ, ತೆರೆದಾಗ ತಯಾರಾಗುವ ಕಾರ್ಯಕ್ಷಮತೆ ವರದಿಗಳು.",
+  "Performance summary": "ಕಾರ್ಯಕ್ಷಮತೆ ಸಾರಾಂಶ",
+  "Same dates, as each ad account reports its days. Amounts in different currencies are never added.": "ಅದೇ ದಿನಾಂಕಗಳು, ಪ್ರತಿ ಜಾಹೀರಾತು ಖಾತೆ ತನ್ನ ದಿನಗಳನ್ನು ಎಣಿಸುವಂತೆ. ಬೇರೆ ಕರೆನ್ಸಿಗಳ ಮೊತ್ತಗಳನ್ನು ಎಂದಿಗೂ ಕೂಡಿಸಲಾಗುವುದಿಲ್ಲ.",
+  "Saved, scheduled and e-mailed reports are not available for live workspaces yet. Nothing is sent by e-mail.": "ಉಳಿಸಿದ, ನಿಗದಿತ ಮತ್ತು ಇ-ಮೇಲ್ ವರದಿಗಳು ಇನ್ನೂ ಲೈವ್ ವರ್ಕ್‌ಸ್ಪೇಸ್‌ಗಳಲ್ಲಿ ಲಭ್ಯವಿಲ್ಲ. ಇ-ಮೇಲ್ ಮೂಲಕ ಏನನ್ನೂ ಕಳುಹಿಸಲಾಗುವುದಿಲ್ಲ.",
+  "Sync settings": "ಸಿಂಕ್ ಸೆಟ್ಟಿಂಗ್‌ಗಳು"
 }

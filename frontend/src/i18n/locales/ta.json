@@ -4231,5 +4231,16 @@
   "Needs follower counts from at least two different days in this period.": "இந்தக் காலத்தில் குறைந்தது இரண்டு வெவ்வேறு நாட்களின் பின்தொடர்பவர் எண்ணிக்கை தேவை.",
   "Not enough syncs yet": "இன்னும் போதுமான ஒத்திசைவுகள் இல்லை",
   "Not reported": "தெரிவிக்கப்படவில்லை",
-  "Profile read": "சுயவிவரம் படிக்கப்பட்டது"
+  "Profile read": "சுயவிவரம் படிக்கப்பட்டது",
+  "Computed {time} from synced data": "ஒத்திசைத்த தரவிலிருந்து {time} அன்று கணக்கிடப்பட்டது",
+  "Computed when you open it, from the data NADIA synced. A missing figure is shown as unavailable, never as 0.": "திறக்கும்போது NADIA ஒத்திசைத்த தரவிலிருந்து கணக்கிடப்படும். இல்லாத எண் கிடைக்கவில்லை எனக் காட்டப்படும், ஒருபோதும் 0 அல்ல.",
+  "Download failed": "பதிவிறக்க முடியவில்லை",
+  "Instagram and Facebook": "Instagram மற்றும் Facebook",
+  "Last {days} complete days": "கடைசி {days} முழு நாட்கள்",
+  "Meta ads in this period": "இந்தக் காலத்தில் Meta விளம்பரங்கள்",
+  "Performance reports built from your synced data when you open them.": "உங்கள் ஒத்திசைத்த தரவிலிருந்து, திறக்கும்போது உருவாகும் செயல்திறன் அறிக்கைகள்.",
+  "Performance summary": "செயல்திறன் சுருக்கம்",
+  "Same dates, as each ad account reports its days. Amounts in different currencies are never added.": "அதே தேதிகள், ஒவ்வொரு விளம்பரக் கணக்கும் தன் நாட்களைக் கணக்கிடுவது போல. வெவ்வேறு நாணயங்களின் தொகைகள் ஒருபோதும் கூட்டப்படாது.",
+  "Saved, scheduled and e-mailed reports are not available for live workspaces yet. Nothing is sent by e-mail.": "சேமித்த, திட்டமிட்ட மற்றும் மின்னஞ்சல் அறிக்கைகள் இன்னும் நேரலை பணியிடங்களில் இல்லை. மின்னஞ்சலில் எதுவும் அனுப்பப்படாது.",
+  "Sync settings": "ஒத்திசைவு அமைப்புகள்"
 }

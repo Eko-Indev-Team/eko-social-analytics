@@ -4231,5 +4231,16 @@
   "Needs follower counts from at least two different days in this period.": "ఈ వ్యవధిలో కనీసం రెండు వేర్వేరు రోజుల ఫాలోయర్ సంఖ్యలు అవసరం.",
   "Not enough syncs yet": "ఇంకా తగినన్ని సింక్‌లు కాలేదు",
   "Not reported": "నివేదించబడలేదు",
-  "Profile read": "ప్రొఫైల్ చదవబడింది"
+  "Profile read": "ప్రొఫైల్ చదవబడింది",
+  "Computed {time} from synced data": "సింక్ చేసిన డేటా నుండి {time} కు లెక్కించబడింది",
+  "Computed when you open it, from the data NADIA synced. A missing figure is shown as unavailable, never as 0.": "తెరిచినప్పుడు NADIA సింక్ చేసిన డేటా నుండి లెక్కించబడుతుంది. లేని సంఖ్య అందుబాటులో లేదు అని చూపబడుతుంది, ఎప్పుడూ 0 కాదు.",
+  "Download failed": "డౌన్‌లోడ్ చేయలేకపోయాం",
+  "Instagram and Facebook": "Instagram మరియు Facebook",
+  "Last {days} complete days": "గత {days} పూర్తి రోజులు",
+  "Meta ads in this period": "ఈ వ్యవధిలో Meta ప్రకటనలు",
+  "Performance reports built from your synced data when you open them.": "మీ సింక్ చేసిన డేటా నుండి, తెరిచినప్పుడు తయారయ్యే పనితీరు నివేదికలు.",
+  "Performance summary": "పనితీరు సారాంశం",
+  "Same dates, as each ad account reports its days. Amounts in different currencies are never added.": "అవే తేదీలు, ప్రతి ప్రకటన ఖాతా తన రోజులను లెక్కించినట్లు. వేర్వేరు కరెన్సీల మొత్తాలు ఎప్పుడూ కలపబడవు.",
+  "Saved, scheduled and e-mailed reports are not available for live workspaces yet. Nothing is sent by e-mail.": "సేవ్ చేసిన, షెడ్యూల్ చేసిన మరియు ఇ-మెయిల్ నివేదికలు ఇంకా లైవ్ వర్క్‌స్పేస్‌లలో అందుబాటులో లేవు. ఇ-మెయిల్ ద్వారా ఏమీ పంపబడదు.",
+  "Sync settings": "సింక్ సెట్టింగ్‌లు"
 }

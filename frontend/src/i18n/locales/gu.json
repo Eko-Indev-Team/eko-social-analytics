@@ -4231,5 +4231,16 @@
   "Needs follower counts from at least two different days in this period.": "આ સમયગાળામાં ઓછામાં ઓછા બે અલગ દિવસની ફોલોઅર સંખ્યા જોઈએ.",
   "Not enough syncs yet": "હજી પૂરતા સિંક થયા નથી",
   "Not reported": "જાણ કરાઈ નથી",
-  "Profile read": "પ્રોફાઇલ વાંચી"
+  "Profile read": "પ્રોફાઇલ વાંચી",
+  "Computed {time} from synced data": "સિંક થયેલા ડેટામાંથી {time} એ તૈયાર",
+  "Computed when you open it, from the data NADIA synced. A missing figure is shown as unavailable, never as 0.": "ખોલો ત્યારે NADIA ના સિંક થયેલા ડેટામાંથી બને છે. આંકડો ન હોય તો તેને અનુપલબ્ધ બતાવાય છે, ક્યારેય 0 નહીં.",
+  "Download failed": "ડાઉનલોડ થઈ શક્યું નથી",
+  "Instagram and Facebook": "Instagram અને Facebook",
+  "Last {days} complete days": "છેલ્લા {days} પૂરા દિવસો",
+  "Meta ads in this period": "આ સમયગાળામાં Meta જાહેરાતો",
+  "Performance reports built from your synced data when you open them.": "તમારા સિંક થયેલા ડેટામાંથી, ખોલો ત્યારે બનતા પરફોર્મન્સ રિપોર્ટ.",
+  "Performance summary": "પરફોર્મન્સ સારાંશ",
+  "Same dates, as each ad account reports its days. Amounts in different currencies are never added.": "એ જ તારીખો, જેમ દરેક જાહેરાત ખાતું તેના દિવસો ગણે છે. અલગ ચલણની રકમો ક્યારેય ઉમેરાતી નથી.",
+  "Saved, scheduled and e-mailed reports are not available for live workspaces yet. Nothing is sent by e-mail.": "સાચવેલા, શેડ્યૂલ કરેલા અને ઈ-મેલથી મોકલાતા રિપોર્ટ હજી લાઇવ વર્કસ્પેસમાં ઉપલબ્ધ નથી. ઈ-મેલથી કંઈ મોકલાતું નથી.",
+  "Sync settings": "સિંક સેટિંગ્સ"
 }

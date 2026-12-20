@@ -4231,5 +4231,16 @@
   "Needs follower counts from at least two different days in this period.": "এই সময়ে অন্তত দুটি আলাদা দিনের ফলোয়ার সংখ্যা প্রয়োজন।",
   "Not enough syncs yet": "এখনও যথেষ্ট সিঙ্ক হয়নি",
   "Not reported": "জানানো হয়নি",
-  "Profile read": "প্রোফাইল পড়া হয়েছে"
+  "Profile read": "প্রোফাইল পড়া হয়েছে",
+  "Computed {time} from synced data": "সিঙ্ক করা ডেটা থেকে {time}-এ তৈরি",
+  "Computed when you open it, from the data NADIA synced. A missing figure is shown as unavailable, never as 0.": "খোলার সময় NADIA-র সিঙ্ক করা ডেটা থেকে তৈরি হয়। কোনো সংখ্যা না থাকলে তা অনুপলব্ধ দেখানো হয়, কখনও 0 নয়।",
+  "Download failed": "ডাউনলোড করা যায়নি",
+  "Instagram and Facebook": "Instagram ও Facebook",
+  "Last {days} complete days": "শেষ {days}টি পূর্ণ দিন",
+  "Meta ads in this period": "এই সময়ে Meta বিজ্ঞাপন",
+  "Performance reports built from your synced data when you open them.": "আপনার সিঙ্ক করা ডেটা থেকে খোলার সময় তৈরি পারফরম্যান্স রিপোর্ট।",
+  "Performance summary": "পারফরম্যান্স সারাংশ",
+  "Same dates, as each ad account reports its days. Amounts in different currencies are never added.": "একই তারিখ, প্রতিটি বিজ্ঞাপন অ্যাকাউন্ট যেভাবে তার দিন গণনা করে। ভিন্ন মুদ্রার অর্থ কখনও যোগ করা হয় না।",
+  "Saved, scheduled and e-mailed reports are not available for live workspaces yet. Nothing is sent by e-mail.": "সংরক্ষিত, নির্ধারিত ও ই-মেলে পাঠানো রিপোর্ট এখনও লাইভ ওয়ার্কস্পেসে নেই। ই-মেলে কিছু পাঠানো হয় না।",
+  "Sync settings": "সিঙ্ক সেটিংস"
 }
