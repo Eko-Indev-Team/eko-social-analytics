@@ -4205,5 +4205,17 @@
   "These ads are left out of the comparison until the next successful refresh: {names}": "अगली सफल रीफ़्रेश तक ये विज्ञापन तुलना से बाहर रखे गए हैं: {names}",
   "These ads are left out of the totals below until the next successful refresh: {names}": "अगली सफल रीफ़्रेश तक ये विज्ञापन नीचे के कुल आंकड़ों से बाहर रखे गए हैं: {names}",
   "This ad has a lifetime budget. Change it in Ads Manager; NADIA edits only daily budgets.": "इस विज्ञापन का लाइफ़टाइम बजट है। इसे Ads Manager में बदलें; NADIA सिर्फ़ रोज़ का बजट बदलता है।",
-  "Yes, raise to {amount}/day": "हाँ, {amount}/दिन करें"
+  "Yes, raise to {amount}/day": "हाँ, {amount}/दिन करें",
+  "{count} ad accounts": "{count} ऐड अकाउंट",
+  "{from} to {to}, both days included. Each day is the ad account’s own calendar day on Meta.": "{from} से {to} तक, दोनों दिन शामिल। हर दिन Meta पर ऐड अकाउंट का अपना कैलेंडर दिन है।",
+  "Added up from the daily numbers Meta reported. Amounts in different currencies are never added together.": "Meta के बताए रोज़ के आंकड़ों को जोड़कर। अलग-अलग मुद्राओं की रकम कभी नहीं जोड़ी जाती।",
+  "Ads in a date range": "तारीख़ की सीमा में विज्ञापन",
+  "Could not load the totals for this range": "इस अवधि के कुल आंकड़े लोड नहीं हो सके",
+  "Every day read": "हर दिन पढ़ा गया",
+  "Link clicks": "लिंक क्लिक",
+  "No ad account has been synced yet.": "अभी तक कोई ऐड अकाउंट सिंक नहीं हुआ है।",
+  "No days read yet": "अभी तक कोई दिन नहीं पढ़ा गया",
+  "No stored days in this range. \"—\" is not zero: the sync has not read these days.": "इस अवधि का कोई दिन सेव नहीं है। \"—\" शून्य नहीं है: सिंक ने ये दिन अभी नहीं पढ़े।",
+  "People reached is not shown for a range: the same person can be counted on several days.": "किसी अवधि के लिए पहुँचे लोग नहीं दिखाए जाते: एक ही व्यक्ति कई दिनों में गिना जा सकता है।",
+  "Some days not read yet": "कुछ दिन अभी नहीं पढ़े गए"
 }

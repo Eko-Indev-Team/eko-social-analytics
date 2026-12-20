@@ -4,6 +4,7 @@ import { withProviders } from '@/App';
 import { routes } from '@/app/routes';
 import { clearQueryCache } from '@/hooks/useQuery';
 import { adsService } from '@/services/ads';
+import { adsDataService } from '@/services/adsData';
 import { unifiedLeadsService } from '@/services/unifiedLeads';
 import type { Permission } from '@/types/auth';
 
@@ -192,5 +193,42 @@ describe('Ads dashboard: unreadable insights (M-18)', () => {
     expect(within(row).queryByText('₹0')).toBeNull();
     summary.mockRestore();
     list.mockRestore();
+  }, 30000);
+});
+
+describe('Ads dashboard: totals for a date range (M-9)', () => {
+  beforeEach(() => clearQueryCache());
+
+  it('shows the default range, refetches for a chosen range and states the day basis', async () => {
+    const spy = vi.spyOn(adsDataService, 'totals');
+    renderAt('/ads');
+    expect(await screen.findByText('Ads in a date range', undefined, { timeout: 15000 })).toBeInTheDocument();
+    expect(await screen.findByTestId('ads-period-label')).toHaveTextContent(/both days included.*own calendar day/);
+    expect(spy).toHaveBeenCalledWith({});
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-01' } });
+    await waitFor(() => expect(spy).toHaveBeenLastCalledWith({ since: '2026-12-01' }));
+    expect(await screen.findByRole('button', { name: 'Last 30 days' })).toBeInTheDocument();
+    spy.mockRestore();
+  }, 30000);
+
+  it('keeps currencies apart and never shows unread days as zero', async () => {
+    const m = { impressions: 1000, clicks: 50, linkClicks: 40, leads: 5, spend: 250, ctr: 5, cpc: 5, cpm: 250, cpl: 50, reach: null, reachStatus: 'not_additive' as const, daysWithData: 7 };
+    const spy = vi.spyOn(adsDataService, 'totals').mockResolvedValue({
+      since: '2026-12-01', until: '2026-12-07', defaultRange: false, timezone: 'Asia/Kolkata', dayBasis: 'ad_account_timezone', complete: false,
+      groups: [
+        { currency: 'INR', accountIds: ['1'], coverage: 'full', metrics: m },
+        { currency: 'USD', accountIds: ['2'], coverage: 'none', metrics: null },
+      ],
+      accounts: [],
+    });
+    renderAt('/ads');
+    const groups = await screen.findAllByTestId('ads-period-group', undefined, { timeout: 15000 });
+    expect(groups).toHaveLength(2);
+    expect(within(groups[0]).getByText('INR')).toBeInTheDocument();
+    expect(within(groups[0]).getByText(/the same person can be counted on several days/)).toBeInTheDocument();
+    expect(within(groups[1]).getByText('No days read yet')).toBeInTheDocument();
+    expect(within(groups[1]).getByText(/No stored days in this range/)).toBeInTheDocument();
+    expect(within(groups[1]).queryByText('$0')).toBeNull();
+    spy.mockRestore();
   }, 30000);
 });

@@ -373,3 +373,48 @@ def daily_series(db: Session, level: str, meta_id: str, since: date, until: date
                                                     AdsInsightDaily.day >= since, AdsInsightDaily.day <= until)
                       .order_by(AdsInsightDaily.day))
     return [derived({"day": r.day, **{c: getattr(r, c) for c in ADDITIVE}}) | {"reach": r.reach} for r in rows]
+
+
+COVERAGE_RANK = {"full": 2, "partial": 1, "none": 0}
+
+
+def period_totals(db: Session, since: date, until: date, now: datetime | None = None) -> dict[str, Any]:
+    """M-9 (Ads screens): workspace totals over ``since``..``until`` (inclusive calendar days as Meta reports them, in
+    each ad account's own timezone) from the stored account-level daily rows. Amounts are grouped by the account's
+    currency and never added across currencies. Reach counts unique people: reported only for one account and one day,
+    otherwise ``not_additive`` (null). Each group states the weakest coverage of its accounts, so a range the sync has
+    not fully read is never shown as complete; an account with no stored day in the range adds nothing (not zero)."""
+    states = list(db.scalars(select(AdsDataSyncState).order_by(AdsDataSyncState.account_id)))
+    per_account = range_metrics(db, "account", [st.account_id for st in states], since, until) if states else {}
+    groups: dict[str | None, dict[str, Any]] = {}
+    for st in states:
+        g = groups.setdefault(st.currency, {"currency": st.currency, "account_ids": [], "coverage": "full", "sums": None,
+                                            "days_with_data": 0, "reach": None})
+        g["account_ids"].append(st.account_id)
+        cov = coverage(st, since, until)
+        if COVERAGE_RANK[cov] < COVERAGE_RANK[g["coverage"]]:
+            g["coverage"] = cov
+        m = per_account.get(st.account_id)
+        if m is None:
+            continue
+        sums = g["sums"] or {c: (Decimal(0) if c == "spend" else 0) for c in ADDITIVE}
+        for c in ADDITIVE:
+            sums[c] += Decimal(str(m[c])) if c == "spend" else m[c]
+        g["sums"] = sums
+        g["days_with_data"] = max(g["days_with_data"], m["daysWithData"])
+        g["reach"] = m.get("reach")
+    out = []
+    for g in groups.values():
+        metrics = None
+        if g["sums"] is not None:
+            metrics = derived(dict(g["sums"]))
+            one = len(g["account_ids"]) == 1 and since == until
+            metrics["reach"] = g["reach"] if one else None
+            metrics["reachStatus"] = ("reported" if g["reach"] is not None else "unavailable") if one else "not_additive"
+            metrics["daysWithData"] = g["days_with_data"]
+        out.append({"currency": g["currency"], "account_ids": g["account_ids"], "coverage": g["coverage"], "metrics": metrics})
+    out.sort(key=lambda g: (g["currency"] is None, g["currency"] or ""))
+    return {"groups": out, "states": states,
+            "complete": bool(states) and all(g["coverage"] == "full" for g in out)
+            and all(freshness(st, now) == "complete" for st in states)}
+

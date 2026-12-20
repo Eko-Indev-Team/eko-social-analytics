@@ -4205,5 +4205,17 @@
   "These ads are left out of the comparison until the next successful refresh: {names}": "পরের সফল রিফ্রেশ পর্যন্ত এই বিজ্ঞাপনগুলো তুলনার বাইরে রাখা হয়েছে: {names}",
   "These ads are left out of the totals below until the next successful refresh: {names}": "পরের সফল রিফ্রেশ পর্যন্ত এই বিজ্ঞাপনগুলো নিচের মোট হিসাবের বাইরে রাখা হয়েছে: {names}",
   "This ad has a lifetime budget. Change it in Ads Manager; NADIA edits only daily budgets.": "এই বিজ্ঞাপনের লাইফটাইম বাজেট আছে। Ads Manager-এ এটি বদলান; NADIA শুধু দৈনিক বাজেট বদলায়।",
-  "Yes, raise to {amount}/day": "হ্যাঁ, {amount}/দিন করুন"
+  "Yes, raise to {amount}/day": "হ্যাঁ, {amount}/দিন করুন",
+  "{count} ad accounts": "{count}টি অ্যাড অ্যাকাউন্ট",
+  "{from} to {to}, both days included. Each day is the ad account’s own calendar day on Meta.": "{from} থেকে {to}, দুই দিনই ধরা। প্রতিটি দিন Meta-তে অ্যাড অ্যাকাউন্টের নিজস্ব ক্যালেন্ডার দিন।",
+  "Added up from the daily numbers Meta reported. Amounts in different currencies are never added together.": "Meta-র জানানো দৈনিক সংখ্যা যোগ করে। আলাদা মুদ্রার টাকা কখনও যোগ করা হয় না।",
+  "Ads in a date range": "তারিখের পরিসরে বিজ্ঞাপন",
+  "Could not load the totals for this range": "এই পরিসরের মোট হিসাব লোড করা যায়নি",
+  "Every day read": "প্রতিটি দিন পড়া হয়েছে",
+  "Link clicks": "লিংক ক্লিক",
+  "No ad account has been synced yet.": "এখনও কোনো অ্যাড অ্যাকাউন্ট সিঙ্ক হয়নি।",
+  "No days read yet": "এখনও কোনো দিন পড়া হয়নি",
+  "No stored days in this range. \"—\" is not zero: the sync has not read these days.": "এই পরিসরে কোনো দিন সংরক্ষিত নেই। \"—\" শূন্য নয়: সিঙ্ক এই দিনগুলো এখনও পড়েনি।",
+  "People reached is not shown for a range: the same person can be counted on several days.": "একটি পরিসরের জন্য পৌঁছানো মানুষ দেখানো হয় না: একই মানুষ কয়েক দিনে গোনা হতে পারে।",
+  "Some days not read yet": "কিছু দিন এখনও পড়া হয়নি"
 }

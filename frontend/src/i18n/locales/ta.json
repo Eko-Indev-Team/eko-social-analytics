@@ -4205,5 +4205,17 @@
   "These ads are left out of the comparison until the next successful refresh: {names}": "அடுத்த வெற்றிகரமான புதுப்பிப்பு வரை இந்த விளம்பரங்கள் ஒப்பீட்டிலிருந்து விலக்கப்பட்டுள்ளன: {names}",
   "These ads are left out of the totals below until the next successful refresh: {names}": "அடுத்த வெற்றிகரமான புதுப்பிப்பு வரை இந்த விளம்பரங்கள் கீழே உள்ள மொத்தங்களிலிருந்து விலக்கப்பட்டுள்ளன: {names}",
   "This ad has a lifetime budget. Change it in Ads Manager; NADIA edits only daily budgets.": "இந்த விளம்பரத்திற்கு வாழ்நாள் பட்ஜெட் உள்ளது. அதை Ads Manager-இல் மாற்றவும்; NADIA தினசரி பட்ஜெட்டுகளை மட்டுமே மாற்றும்.",
-  "Yes, raise to {amount}/day": "ஆம், {amount}/நாள் ஆக உயர்த்து"
+  "Yes, raise to {amount}/day": "ஆம், {amount}/நாள் ஆக உயர்த்து",
+  "{count} ad accounts": "{count} விளம்பரக் கணக்குகள்",
+  "{from} to {to}, both days included. Each day is the ad account’s own calendar day on Meta.": "{from} முதல் {to} வரை, இரு நாட்களும் உட்பட. ஒவ்வொரு நாளும் Meta-வில் விளம்பரக் கணக்கின் சொந்த நாட்காட்டி நாள்.",
+  "Added up from the daily numbers Meta reported. Amounts in different currencies are never added together.": "Meta தெரிவித்த தினசரி எண்களைக் கூட்டி. வெவ்வேறு நாணயங்களின் தொகைகள் ஒருபோதும் கூட்டப்படாது.",
+  "Ads in a date range": "தேதி வரம்பில் விளம்பரங்கள்",
+  "Could not load the totals for this range": "இந்த வரம்பின் மொத்தங்களை ஏற்ற முடியவில்லை",
+  "Every day read": "ஒவ்வொரு நாளும் படிக்கப்பட்டது",
+  "Link clicks": "இணைப்பு கிளிக்குகள்",
+  "No ad account has been synced yet.": "இதுவரை எந்த விளம்பரக் கணக்கும் ஒத்திசைக்கப்படவில்லை.",
+  "No days read yet": "இதுவரை எந்த நாளும் படிக்கப்படவில்லை",
+  "No stored days in this range. \"—\" is not zero: the sync has not read these days.": "இந்த வரம்பில் சேமிக்கப்பட்ட நாள் இல்லை. \"—\" பூஜ்ஜியம் அல்ல: ஒத்திசைவு இந்த நாட்களை இன்னும் படிக்கவில்லை.",
+  "People reached is not shown for a range: the same person can be counted on several days.": "ஒரு வரம்பிற்கு சென்றடைந்த நபர்கள் காட்டப்படுவதில்லை: ஒரே நபர் பல நாட்களில் எண்ணப்படலாம்.",
+  "Some days not read yet": "சில நாட்கள் இன்னும் படிக்கப்படவில்லை"
 }

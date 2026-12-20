@@ -4205,5 +4205,17 @@
   "These ads are left out of the comparison until the next successful refresh: {names}": "ಮುಂದಿನ ಯಶಸ್ವಿ ರಿಫ್ರೆಶ್‌ವರೆಗೆ ಈ ಜಾಹೀರಾತುಗಳನ್ನು ಹೋಲಿಕೆಯಿಂದ ಹೊರಗಿಡಲಾಗಿದೆ: {names}",
   "These ads are left out of the totals below until the next successful refresh: {names}": "ಮುಂದಿನ ಯಶಸ್ವಿ ರಿಫ್ರೆಶ್‌ವರೆಗೆ ಈ ಜಾಹೀರಾತುಗಳನ್ನು ಕೆಳಗಿನ ಒಟ್ಟು ಮೊತ್ತಗಳಿಂದ ಹೊರಗಿಡಲಾಗಿದೆ: {names}",
   "This ad has a lifetime budget. Change it in Ads Manager; NADIA edits only daily budgets.": "ಈ ಜಾಹೀರಾತಿಗೆ ಲೈಫ್‌ಟೈಮ್ ಬಜೆಟ್ ಇದೆ. ಅದನ್ನು Ads Manager ನಲ್ಲಿ ಬದಲಿಸಿ; NADIA ದೈನಂದಿನ ಬಜೆಟ್‌ಗಳನ್ನು ಮಾತ್ರ ಬದಲಿಸುತ್ತದೆ.",
-  "Yes, raise to {amount}/day": "ಹೌದು, {amount}/ದಿನಕ್ಕೆ ಹೆಚ್ಚಿಸಿ"
+  "Yes, raise to {amount}/day": "ಹೌದು, {amount}/ದಿನಕ್ಕೆ ಹೆಚ್ಚಿಸಿ",
+  "{count} ad accounts": "{count} ಜಾಹೀರಾತು ಖಾತೆಗಳು",
+  "{from} to {to}, both days included. Each day is the ad account’s own calendar day on Meta.": "{from} ರಿಂದ {to} ವರೆಗೆ, ಎರಡೂ ದಿನಗಳು ಸೇರಿ. ಪ್ರತಿ ದಿನವೂ Meta ನಲ್ಲಿ ಜಾಹೀರಾತು ಖಾತೆಯ ಸ್ವಂತ ಕ್ಯಾಲೆಂಡರ್ ದಿನ.",
+  "Added up from the daily numbers Meta reported. Amounts in different currencies are never added together.": "Meta ವರದಿ ಮಾಡಿದ ದೈನಂದಿನ ಸಂಖ್ಯೆಗಳನ್ನು ಕೂಡಿಸಿ. ಬೇರೆ ಬೇರೆ ಕರೆನ್ಸಿಗಳ ಮೊತ್ತಗಳನ್ನು ಎಂದಿಗೂ ಕೂಡಿಸುವುದಿಲ್ಲ.",
+  "Ads in a date range": "ದಿನಾಂಕ ವ್ಯಾಪ್ತಿಯಲ್ಲಿ ಜಾಹೀರಾತುಗಳು",
+  "Could not load the totals for this range": "ಈ ವ್ಯಾಪ್ತಿಯ ಒಟ್ಟು ಮೊತ್ತಗಳನ್ನು ಲೋಡ್ ಮಾಡಲಾಗಲಿಲ್ಲ",
+  "Every day read": "ಪ್ರತಿ ದಿನವೂ ಓದಲಾಗಿದೆ",
+  "Link clicks": "ಲಿಂಕ್ ಕ್ಲಿಕ್‌ಗಳು",
+  "No ad account has been synced yet.": "ಇನ್ನೂ ಯಾವುದೇ ಜಾಹೀರಾತು ಖಾತೆ ಸಿಂಕ್ ಆಗಿಲ್ಲ.",
+  "No days read yet": "ಇನ್ನೂ ಯಾವುದೇ ದಿನ ಓದಿಲ್ಲ",
+  "No stored days in this range. \"—\" is not zero: the sync has not read these days.": "ಈ ವ್ಯಾಪ್ತಿಯಲ್ಲಿ ಉಳಿಸಿದ ದಿನವಿಲ್ಲ. \"—\" ಸೊನ್ನೆ ಅಲ್ಲ: ಸಿಂಕ್ ಈ ದಿನಗಳನ್ನು ಇನ್ನೂ ಓದಿಲ್ಲ.",
+  "People reached is not shown for a range: the same person can be counted on several days.": "ವ್ಯಾಪ್ತಿಗೆ ತಲುಪಿದ ಜನರನ್ನು ತೋರಿಸುವುದಿಲ್ಲ: ಒಬ್ಬರೇ ವ್ಯಕ್ತಿಯನ್ನು ಹಲವು ದಿನಗಳಲ್ಲಿ ಎಣಿಸಬಹುದು.",
+  "Some days not read yet": "ಕೆಲವು ದಿನಗಳನ್ನು ಇನ್ನೂ ಓದಿಲ್ಲ"
 }

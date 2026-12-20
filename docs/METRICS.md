@@ -828,6 +828,16 @@ Routes: `GET /api/v1/ads/data`, `GET /api/v1/ads/data/{level}/{id}` (`app/api/ro
 | `RangeMetricsOut.cpl` | calculated | spend ÷ leads (`hierarchy.derived`) | `round(spend / leads, 2)` | Daily rows in the requested range (account time zone dates as Meta returns them) | non-additive; ratio of sums | null when leads = 0 |
 | `RangeMetricsOut.reach` | actual | `ads_insights_daily` (`app/services/ads/hierarchy.py` `sync_insights`: `act_<id>/insights`, `level`, `time_increment=1`, `time_range`) `reach` | the day's value (one-day range only) | One day | non-additive: unique people; never summed over days | null for a range longer than one day (`reachStatus` = `not_additive`) or when Meta sent no reach (`unavailable`) |
 
+### AdsPeriodTotalsOut (Batch 13, M-9)
+Route: `GET /api/v1/ads/data/totals?since=&until=` (`app/services/ads/hierarchy.py` `period_totals`). The Ads dashboard's
+"Ads in a date range" block. Each `groups[]` entry is one currency: `metrics` is a `RangeMetricsOut` summed over the
+account-level daily rows of that currency's ad accounts (additive fields only; ratios from the sums; amounts in different
+currencies are never added). **Period:** `since`..`until` inclusive, Meta calendar days in each ad account's own timezone
+(`dayBasis`); no range given → the last 30 complete days ending yesterday in the workspace timezone (`defaultRange`,
+`timezone`). **Reach** only for one account and one day (`reported`), otherwise `not_additive` (null). `coverage` is the
+weakest of the group's accounts (`full` / `partial` / `none`); `metrics` null = no stored day in the range (not zero);
+`complete` is true only when every group is `full` and every account's sync is `complete` (not stale/partial/failed).
+
 ### AdsDataDayOut (ADS-DATA-1)
 Route: `GET /api/v1/ads/data/{level}/{id}` (`days`, `hierarchy.daily_series`). One stored day.
 
@@ -965,7 +975,7 @@ remaining sample-only screens (Audience, reports, insights; P2-16); **Ads sync u
 
 | ID | Severity | Affected screens | Planned fix | Owner |
 |---|---|---|---|---|
-| M-1 | High | Dashboard (KPIs, platform cards), Facebook Page | Label Instagram `views` and Facebook media views as views; stop adding them to ad impressions; show impressions only where Meta reports impressions | Unit 11 · **Unit 11: fixed on the live dashboard** (§2a: views per source, never added to impressions); **Batch 9: Facebook Page screen fixed** (§4 `SummaryOut` / `FacebookSummaryMetricsOut`) |
+| M-1 | High | Dashboard (KPIs, platform cards), Facebook Page | Label Instagram `views` and Facebook media views as views; stop adding them to ad impressions; show impressions only where Meta reports impressions | Unit 11 · **Unit 11: fixed on the live dashboard** (§2a: views per source, never added to impressions); **Batch 9: Facebook Page screen fixed** (§4 `SummaryOut` / `FacebookSummaryMetricsOut`); **Batch 13: Ads dashboard** gets one explicit range (`AdsPeriodTotalsOut`, ad-account days, per currency, coverage); the lifetime Ads tiles stay lifetime |
 | M-2 | High | Dashboard, Facebook Page, Ads dashboard, Ads reports, platform split | Never sum unique counts: show reach per source and per period, or ask Meta for the period's deduplicated reach; label any organic + paid combination as two numbers | Unit 11 (organic, dashboard) · Ads sync unit (ads) · **Unit 11: fixed on the live dashboard** (no summed reach); **Batch 9: Facebook Page screen fixed** (§4 `SummaryOut` / `FacebookSummaryMetricsOut`); ads open · **Batch 12: ads summary, platform split and Ads reports totals no longer add reach** (see M-16); period reach from Meta still open |
 | M-3 | High | Dashboard, Facebook Page | Compute each rate within one source and one window; drop the cross-platform combined rate until windows match | Unit 11 · **Unit 11: fixed on the live dashboard** (rate within one source and window); **Batch 9: Facebook Page screen fixed** (§4 `SummaryOut` / `FacebookSummaryMetricsOut`) |
 | M-4 | High | Dashboard | Return totals with a `partial` status and the list of missing sources; the UI says which account is missing instead of showing a smaller total | Unit 11 · **Unit 11: fixed** (`partial` + `missing` on the live dashboard) |

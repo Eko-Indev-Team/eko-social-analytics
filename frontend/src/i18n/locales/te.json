@@ -4205,5 +4205,17 @@
   "These ads are left out of the comparison until the next successful refresh: {names}": "తదుపరి విజయవంతమైన రిఫ్రెష్ వరకు ఈ ప్రకటనలను పోలిక నుండి మినహాయించాం: {names}",
   "These ads are left out of the totals below until the next successful refresh: {names}": "తదుపరి విజయవంతమైన రిఫ్రెష్ వరకు ఈ ప్రకటనలను కింది మొత్తాల నుండి మినహాయించాం: {names}",
   "This ad has a lifetime budget. Change it in Ads Manager; NADIA edits only daily budgets.": "ఈ ప్రకటనకు లైఫ్‌టైమ్ బడ్జెట్ ఉంది. దాన్ని Ads Manager లో మార్చండి; NADIA రోజువారీ బడ్జెట్‌లను మాత్రమే మారుస్తుంది.",
-  "Yes, raise to {amount}/day": "అవును, {amount}/రోజుకు పెంచండి"
+  "Yes, raise to {amount}/day": "అవును, {amount}/రోజుకు పెంచండి",
+  "{count} ad accounts": "{count} యాడ్ ఖాతాలు",
+  "{from} to {to}, both days included. Each day is the ad account’s own calendar day on Meta.": "{from} నుండి {to} వరకు, రెండు రోజులూ కలిపి. ప్రతి రోజు Meta లో యాడ్ ఖాతా సొంత క్యాలెండర్ రోజు.",
+  "Added up from the daily numbers Meta reported. Amounts in different currencies are never added together.": "Meta తెలిపిన రోజువారీ సంఖ్యలను కలిపి. వేర్వేరు కరెన్సీల మొత్తాలను ఎప్పుడూ కలపము.",
+  "Ads in a date range": "తేదీ పరిధిలో ప్రకటనలు",
+  "Could not load the totals for this range": "ఈ పరిధి మొత్తాలను లోడ్ చేయలేకపోయాం",
+  "Every day read": "ప్రతి రోజు చదివాం",
+  "Link clicks": "లింక్ క్లిక్‌లు",
+  "No ad account has been synced yet.": "ఇంకా ఏ యాడ్ ఖాతా సింక్ కాలేదు.",
+  "No days read yet": "ఇంకా ఏ రోజూ చదవలేదు",
+  "No stored days in this range. \"—\" is not zero: the sync has not read these days.": "ఈ పరిధిలో నిల్వ చేసిన రోజు లేదు. \"—\" సున్నా కాదు: సింక్ ఈ రోజులను ఇంకా చదవలేదు.",
+  "People reached is not shown for a range: the same person can be counted on several days.": "పరిధికి చేరిన వ్యక్తులు చూపబడరు: ఒకే వ్యక్తిని చాలా రోజుల్లో లెక్కించవచ్చు.",
+  "Some days not read yet": "కొన్ని రోజులు ఇంకా చదవలేదు"
 }

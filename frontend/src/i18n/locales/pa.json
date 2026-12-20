@@ -4205,5 +4205,17 @@
   "These ads are left out of the comparison until the next successful refresh: {names}": "ਅਗਲੀ ਸਫਲ ਰਿਫ੍ਰੈਸ਼ ਤੱਕ ਇਹ ਇਸ਼ਤਿਹਾਰ ਤੁਲਨਾ ਤੋਂ ਬਾਹਰ ਰੱਖੇ ਗਏ ਹਨ: {names}",
   "These ads are left out of the totals below until the next successful refresh: {names}": "ਅਗਲੀ ਸਫਲ ਰਿਫ੍ਰੈਸ਼ ਤੱਕ ਇਹ ਇਸ਼ਤਿਹਾਰ ਹੇਠਾਂ ਦੇ ਕੁੱਲ ਅੰਕੜਿਆਂ ਤੋਂ ਬਾਹਰ ਰੱਖੇ ਗਏ ਹਨ: {names}",
   "This ad has a lifetime budget. Change it in Ads Manager; NADIA edits only daily budgets.": "ਇਸ ਇਸ਼ਤਿਹਾਰ ਦਾ ਲਾਈਫ਼ਟਾਈਮ ਬਜਟ ਹੈ। ਇਸਨੂੰ Ads Manager ਵਿੱਚ ਬਦਲੋ; NADIA ਸਿਰਫ਼ ਰੋਜ਼ਾਨਾ ਬਜਟ ਬਦਲਦਾ ਹੈ।",
-  "Yes, raise to {amount}/day": "ਹਾਂ, {amount}/ਦਿਨ ਕਰੋ"
+  "Yes, raise to {amount}/day": "ਹਾਂ, {amount}/ਦਿਨ ਕਰੋ",
+  "{count} ad accounts": "{count} ਐਡ ਖਾਤੇ",
+  "{from} to {to}, both days included. Each day is the ad account’s own calendar day on Meta.": "{from} ਤੋਂ {to} ਤੱਕ, ਦੋਵੇਂ ਦਿਨ ਸ਼ਾਮਲ। ਹਰ ਦਿਨ Meta 'ਤੇ ਐਡ ਖਾਤੇ ਦਾ ਆਪਣਾ ਕੈਲੰਡਰ ਦਿਨ ਹੈ।",
+  "Added up from the daily numbers Meta reported. Amounts in different currencies are never added together.": "Meta ਵੱਲੋਂ ਦੱਸੇ ਰੋਜ਼ਾਨਾ ਅੰਕੜੇ ਜੋੜ ਕੇ। ਵੱਖ-ਵੱਖ ਮੁਦਰਾਵਾਂ ਦੀ ਰਕਮ ਕਦੇ ਨਹੀਂ ਜੋੜੀ ਜਾਂਦੀ।",
+  "Ads in a date range": "ਤਾਰੀਖ਼ ਦੀ ਹੱਦ ਵਿੱਚ ਇਸ਼ਤਿਹਾਰ",
+  "Could not load the totals for this range": "ਇਸ ਹੱਦ ਦੇ ਕੁੱਲ ਅੰਕੜੇ ਲੋਡ ਨਹੀਂ ਹੋ ਸਕੇ",
+  "Every day read": "ਹਰ ਦਿਨ ਪੜ੍ਹਿਆ ਗਿਆ",
+  "Link clicks": "ਲਿੰਕ ਕਲਿੱਕ",
+  "No ad account has been synced yet.": "ਹਾਲੇ ਤੱਕ ਕੋਈ ਐਡ ਖਾਤਾ ਸਿੰਕ ਨਹੀਂ ਹੋਇਆ।",
+  "No days read yet": "ਹਾਲੇ ਤੱਕ ਕੋਈ ਦਿਨ ਨਹੀਂ ਪੜ੍ਹਿਆ ਗਿਆ",
+  "No stored days in this range. \"—\" is not zero: the sync has not read these days.": "ਇਸ ਹੱਦ ਵਿੱਚ ਕੋਈ ਦਿਨ ਸੰਭਾਲਿਆ ਨਹੀਂ। \"—\" ਸਿਫ਼ਰ ਨਹੀਂ ਹੈ: ਸਿੰਕ ਨੇ ਇਹ ਦਿਨ ਹਾਲੇ ਨਹੀਂ ਪੜ੍ਹੇ।",
+  "People reached is not shown for a range: the same person can be counted on several days.": "ਹੱਦ ਲਈ ਪਹੁੰਚੇ ਲੋਕ ਨਹੀਂ ਦਿਖਾਏ ਜਾਂਦੇ: ਇੱਕੋ ਵਿਅਕਤੀ ਕਈ ਦਿਨਾਂ ਵਿੱਚ ਗਿਣਿਆ ਜਾ ਸਕਦਾ ਹੈ।",
+  "Some days not read yet": "ਕੁਝ ਦਿਨ ਹਾਲੇ ਨਹੀਂ ਪੜ੍ਹੇ ਗਏ"
 }

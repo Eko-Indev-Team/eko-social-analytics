@@ -4205,5 +4205,17 @@
   "These ads are left out of the comparison until the next successful refresh: {names}": "Agli successful refresh tak ye ads comparison se bahar rakhe gaye hain: {names}",
   "These ads are left out of the totals below until the next successful refresh: {names}": "Agli successful refresh tak ye ads neeche ke totals se bahar rakhe gaye hain: {names}",
   "This ad has a lifetime budget. Change it in Ads Manager; NADIA edits only daily budgets.": "Is ad ka lifetime budget hai. Ise Ads Manager mein badlein; NADIA sirf roz ka budget badalta hai.",
-  "Yes, raise to {amount}/day": "Haan, {amount}/din karein"
+  "Yes, raise to {amount}/day": "Haan, {amount}/din karein",
+  "{count} ad accounts": "{count} ad accounts",
+  "{from} to {to}, both days included. Each day is the ad account’s own calendar day on Meta.": "{from} se {to} tak, dono din shamil. Har din Meta par ad account ka apna calendar din hai.",
+  "Added up from the daily numbers Meta reported. Amounts in different currencies are never added together.": "Meta ke bataye roz ke numbers jodkar. Alag currencies ki rakam kabhi nahi jodi jaati.",
+  "Ads in a date range": "Date range mein ads",
+  "Could not load the totals for this range": "Is range ke totals load nahi ho sake",
+  "Every day read": "Har din padha gaya",
+  "Link clicks": "Link clicks",
+  "No ad account has been synced yet.": "Abhi tak koi ad account sync nahi hua hai.",
+  "No days read yet": "Abhi tak koi din nahi padha gaya",
+  "No stored days in this range. \"—\" is not zero: the sync has not read these days.": "Is range ka koi din saved nahi hai. \"—\" zero nahi hai: sync ne ye din abhi nahi padhe.",
+  "People reached is not shown for a range: the same person can be counted on several days.": "Range ke liye reach nahi dikhate: ek hi insaan kai dinon mein gina ja sakta hai.",
+  "Some days not read yet": "Kuch din abhi nahi padhe gaye"
 }

@@ -1,5 +1,5 @@
 /** Sample data for the Campaign data page (demo mode only; synthetic ids, never real Meta objects). */
-import type { AdsDataDetail, AdsDataEntity, AdsDataList, AdsDataQuery, RangeMetrics } from '@/types/adsData';
+import type { AdsDataDetail, AdsDataEntity, AdsDataList, AdsDataQuery, AdsPeriodTotals, RangeMetrics } from '@/types/adsData';
 
 const metrics = (scale: number, days: number): RangeMetrics => {
   const impressions = 1200 * scale * days;
@@ -49,5 +49,18 @@ export function demoAdsDataDetail(level: AdsDataEntity['level'], id: string, q: 
       day: new Date(start + i * 86400000).toISOString().slice(0, 10), impressions: 1200, clicks: 54, linkClicks: 43, leads: 3,
       spend: 380 + ((i * 37) % 90), reach: 840,
     })),
+  };
+}
+
+/** Sample period totals for the Ads dashboard (demo mode only). */
+export function demoAdsPeriodTotals(q: { since?: string; until?: string } = {}): AdsPeriodTotals {
+  const day = (n: number) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+  const until = q.until ?? day(1);
+  const since = q.since ?? day(30);
+  const days = dayCount({ since, until });
+  return {
+    since, until, defaultRange: !q.since && !q.until, timezone: 'Asia/Kolkata', dayBasis: 'ad_account_timezone', complete: true,
+    groups: [{ currency: 'INR', accountIds: ['100000001'], coverage: 'full', metrics: metrics(3, days) }],
+    accounts: [{ accountId: '100000001', currency: 'INR', state: 'complete', coverage: 'full', insightsFrom: since, insightsThrough: until }],
   };
 }
