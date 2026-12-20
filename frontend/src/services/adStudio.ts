@@ -15,6 +15,7 @@ import type {
   DraftSummary,
   Eligibility,
   ExternalControl,
+  LiveEdit,
   SpendingPolicy,
   StudioDestination,
   StudioOptions,
@@ -439,6 +440,14 @@ export const adStudioService = {
     if (config.dataSource !== 'api')
       return Promise.reject(new ApiError('Sample data: nothing is sent to Meta, so nothing was changed.', 409, 'demo_workspace'));
     return apiClient.patch<Draft>(`/ads/studio/drafts/${encodeURIComponent(id)}/business-campaign`, change,
+      idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : undefined);
+  },
+
+  /** P1-13: one journalled edit of the published ad set or ad (only what `draft.editOptions` lists). */
+  editLive: (id: string, change: LiveEdit, idempotencyKey?: string) => {
+    if (config.dataSource !== 'api')
+      return Promise.reject(new ApiError('Sample data: nothing is sent to Meta, so nothing was changed.', 409, 'demo_workspace'));
+    return apiClient.post<Draft>(`/ads/studio/drafts/${encodeURIComponent(id)}/edits`, change,
       idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : undefined);
   },
 

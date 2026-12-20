@@ -156,6 +156,21 @@ class BusinessDraftUpdateIn(ApiModel):
     confirm_daily_budget: float | None = Field(default=None, gt=0, allow_inf_nan=False)
 
 
+class EditOptionsOut(ApiModel):
+    ad_set: list[str] = []
+    ad: list[str] = []
+    reason: str | None = None
+    not_offered: dict[str, str] = {}
+
+
+class EditIn(ApiModel):
+    """P1-13: one change to a published ad set or ad (only what ``editOptions`` offers). ``value``: targeting
+    ``{ageMin, ageMax, gender}``, bid amount in rupees, end time ISO-8601 with offset, or the ad name."""
+    object: Literal["ad_set", "ad"]
+    field: Literal["targeting", "bid_amount", "end_time", "name"]
+    value: Any
+
+
 class ActivateIn(ApiModel):
     confirm_daily_budget: float = Field(gt=0)
 
@@ -465,6 +480,9 @@ class DraftOut(DraftSummaryOut):
     can_declare_category: bool = False
     can_resolve: bool = False
     workspace_demo: bool = False
+    # P1-13 (AC-P1-13c): the edits offered now, per object (``adSet`` / ``ad`` field lists, empty = none), why none are
+    # offered (``reason``), and what is never offered with the reason (``notOffered``).
+    edit_options: EditOptionsOut | None = None
 
 
 class AdviceOut(ApiModel):

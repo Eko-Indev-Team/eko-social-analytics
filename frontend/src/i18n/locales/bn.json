@@ -4281,5 +4281,17 @@
   "The stored figures of the run, never a recalculation. Files too large to attach are left out and the e-mail links to the report.": "রানের সংরক্ষিত পরিসংখ্যান, কখনও আবার হিসাব নয়। খুব বড় ফাইল সংযুক্ত হয় না এবং ই-মেলে রিপোর্টের লিঙ্ক থাকে।",
   "Budget set on": "বাজেট কোথায় সেট",
   "Campaign (Advantage campaign budget)": "ক্যাম্পেন (Advantage ক্যাম্পেন বাজেট)",
-  "The budget and bid strategy are sent on the campaign and Meta shares the budget across its ad sets; a bid or cost cap stays on the ad set.": "বাজেট ও বিড কৌশল ক্যাম্পেনে পাঠানো হয় এবং Meta বাজেট তার অ্যাড সেটগুলোর মধ্যে ভাগ করে; বিড বা কস্ট ক্যাপ অ্যাড সেটে থাকে।"
+  "The budget and bid strategy are sent on the campaign and Meta shares the budget across its ad sets; a bid or cost cap stays on the ad set.": "বাজেট ও বিড কৌশল ক্যাম্পেনে পাঠানো হয় এবং Meta বাজেট তার অ্যাড সেটগুলোর মধ্যে ভাগ করে; বিড বা কস্ট ক্যাপ অ্যাড সেটে থাকে।",
+  "Ad name": "বিজ্ঞাপনের নাম",
+  "Change audience on Meta": "Meta-তে অডিয়েন্স বদলান",
+  "Change bid on Meta": "Meta-তে বিড বদলান",
+  "Change end time on Meta": "Meta-তে শেষের সময় বদলান",
+  "Edit on Meta": "Meta-তে সম্পাদনা",
+  "End date and time": "শেষের তারিখ ও সময়",
+  "Maximum age": "সর্বোচ্চ বয়স",
+  "Meta confirmed the change": "Meta পরিবর্তন নিশ্চিত করেছে",
+  "Minimum age": "সর্বনিম্ন বয়স",
+  "No edits are available for this ad right now.": "এই বিজ্ঞাপনের জন্য এখন কোনো সম্পাদনা উপলব্ধ নেই।",
+  "Not offered: replacing the creative (not verified with Meta), moving the ad, switching budget type, or changing the optimisation goal.": "উপলব্ধ নয়: ক্রিয়েটিভ বদলানো (Meta-র সঙ্গে যাচাই হয়নি), বিজ্ঞাপন সরানো, বাজেটের ধরন বদলানো, বা অপ্টিমাইজেশন লক্ষ্য বদলানো।",
+  "Rename ad on Meta": "Meta-তে বিজ্ঞাপনের নাম বদলান"
 }

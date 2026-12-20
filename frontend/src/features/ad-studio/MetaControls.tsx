@@ -14,7 +14,7 @@ import { msg, useT } from '@/i18n/I18nContext';
 import { formatDate } from '@/lib/format';
 import { ApiError } from '@/lib/api/client';
 import { adStudioService, eligibilityFromError, newIdempotencyKey } from '@/services/adStudio';
-import type { AdsOperation, Draft, Eligibility, StudioOptions } from '@/types/adStudio';
+import type { AdsOperation, Draft, Eligibility, LiveEdit, StudioOptions } from '@/types/adStudio';
 import { categoryConflicts } from './specialCategory';
 import { inr } from './studioUi';
 
@@ -28,6 +28,8 @@ const OPERATION_LABEL: Record<string, string> = {
   pause: msg('Pause'),
   budget: msg('Budget change'),
   rename: msg('Rename'),
+  edit: msg('Edit'),
+  copy: msg('Copy'),
 };
 const STATE_LABEL: Record<string, { label: string; tone: 'active' | 'amber' | 'error' | 'neutral' | 'completed' }> = {
   pending: { label: msg('Sending to Meta'), tone: 'neutral' },
@@ -680,6 +682,114 @@ export function CampaignChangeControls({ draft }: { draft: Draft }) {
           })}
         </p>
       </Modal>
+    </div>
+  );
+}
+
+/** A `datetime-local` value (the browser's time zone) → ISO-8601 with an offset, as the server requires. */
+function withOffset(local: string): string | null {
+  const d = new Date(local);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+/**
+ * P1-13: edit the published ad set (age and gender, bid amount, end time) or ad (name) on Meta. Only the edits the
+ * server lists in `editOptions` are shown (AC-P1-13c); each result is what Meta confirmed, and a change Meta refuses
+ * leaves NADIA unchanged (AC-P1-13b).
+ */
+export function LiveEditControls({ draft }: { draft: Draft }) {
+  const t = useT();
+  const toast = useToast();
+  const opts = draft.editOptions;
+  const tg = draft.targeting;
+  const [ageMin, setAgeMin] = useState(String(tg.ageMin));
+  const [ageMax, setAgeMax] = useState(String(tg.ageMax));
+  const [gender, setGender] = useState(String(tg.gender || 'all'));
+  const [bid, setBid] = useState('');
+  const [end, setEnd] = useState('');
+  const currentAdName = typeof draft.payload.ad?.name === 'string' ? (draft.payload.ad.name as string) : '';
+  const [adName, setAdName] = useState(currentAdName);
+  const key = useIntentKey();
+  const save = useMutation((change: LiveEdit) => adStudioService.editLive(draft.id, change, key.get()), {
+    invalidate: ['ads:studio:', 'campaigns'],
+    onSuccess: (d: Draft) => {
+      key.settle();
+      const state = d.operation?.state;
+      if (state === 'confirmed') toast({ tone: 'success', title: t('Meta confirmed the change') });
+      else if (state && UNRESOLVED.includes(state)) toast({ tone: 'warning', title: t('Meta did not confirm the change'), description: d.error ?? undefined });
+      else toast({ tone: 'error', title: t('Meta did not apply the change'), description: d.operation?.errorMessage ?? undefined });
+    },
+    onError: (e: Error) => {
+      key.settle(e);
+      toast({ tone: 'error', title: t('Could not change the ad'), description: e.message });
+    },
+  });
+  if (draft.mode !== 'live' || !opts) return null;
+  const has = (f: string) => (opts.adSet as string[]).includes(f);
+  const busy = save.isPending;
+  const min = Number(ageMin);
+  const max = Number(ageMax);
+  const validAges = Number.isInteger(min) && Number.isInteger(max) && min >= 18 && max <= 65 && min <= max;
+  const bidValue = Number(bid);
+  const endIso = end ? withOffset(end) : null;
+  const none = opts.adSet.length === 0 && opts.ad.length === 0;
+  return (
+    <div className="space-y-3" data-testid="live-edit-controls">
+      <p className="text-label-md text-text-primary">{t('Edit on Meta')}</p>
+      {none && <p className="text-body-sm text-text-secondary" data-testid="live-edit-none">{t('No edits are available for this ad right now.')}</p>}
+      {has('targeting') && (
+        <div className="flex flex-wrap items-end gap-2">
+          <Field label={t('Minimum age')} htmlFor={`edit-age-min-${draft.id}`}>
+            <TextInput id={`edit-age-min-${draft.id}`} inputMode="numeric" value={ageMin} disabled={busy} onChange={(e) => setAgeMin(e.target.value.trim())} />
+          </Field>
+          <Field label={t('Maximum age')} htmlFor={`edit-age-max-${draft.id}`}>
+            <TextInput id={`edit-age-max-${draft.id}`} inputMode="numeric" value={ageMax} disabled={busy} onChange={(e) => setAgeMax(e.target.value.trim())} />
+          </Field>
+          <Field label={t('Gender')} htmlFor={`edit-gender-${draft.id}`}>
+            <Select id={`edit-gender-${draft.id}`} value={gender} disabled={busy} onChange={(e) => setGender(e.target.value)}>
+              <option value="all">{t('Everyone')}</option>
+              <option value="female">{t('Women')}</option>
+              <option value="male">{t('Men')}</option>
+            </Select>
+          </Field>
+          <Button icon="group" disabled={busy || !validAges} onClick={() => void save.mutate({ object: 'ad_set', field: 'targeting', value: { ageMin: min, ageMax: max, gender } })}>
+            {t('Change audience on Meta')}
+          </Button>
+        </div>
+      )}
+      {has('bid_amount') && (
+        <div className="flex flex-wrap items-end gap-2">
+          <Field label={t('Bid amount (₹)')} htmlFor={`edit-bid-${draft.id}`}>
+            <TextInput id={`edit-bid-${draft.id}`} inputMode="decimal" value={bid} disabled={busy} onChange={(e) => setBid(e.target.value.trim())} />
+          </Field>
+          <Button icon="payments" disabled={busy || !(bidValue > 0)} onClick={() => void save.mutate({ object: 'ad_set', field: 'bid_amount', value: bidValue })}>
+            {t('Change bid on Meta')}
+          </Button>
+        </div>
+      )}
+      {has('end_time') && (
+        <div className="flex flex-wrap items-end gap-2">
+          <Field label={t('End date and time')} htmlFor={`edit-end-${draft.id}`}>
+            <TextInput id={`edit-end-${draft.id}`} type="datetime-local" value={end} disabled={busy} onChange={(e) => setEnd(e.target.value)} />
+          </Field>
+          <Button icon="event" disabled={busy || !endIso} onClick={() => endIso && void save.mutate({ object: 'ad_set', field: 'end_time', value: endIso })}>
+            {t('Change end time on Meta')}
+          </Button>
+        </div>
+      )}
+      {opts.ad.includes('name') && (
+        <div className="flex flex-wrap items-end gap-2">
+          <Field label={t('Ad name')} htmlFor={`edit-ad-name-${draft.id}`}>
+            <TextInput id={`edit-ad-name-${draft.id}`} value={adName} maxLength={400} disabled={busy} onChange={(e) => setAdName(e.target.value)} />
+          </Field>
+          <Button icon="edit" disabled={busy || !adName.trim() || adName.trim() === currentAdName} onClick={() => void save.mutate({ object: 'ad', field: 'name', value: adName.trim() })}>
+            {t('Rename ad on Meta')}
+          </Button>
+        </div>
+      )}
+      <p className="text-body-sm text-text-secondary" data-testid="live-edit-not-offered">
+        {t('Not offered: replacing the creative (not verified with Meta), moving the ad, switching budget type, or changing the optimisation goal.')}
+      </p>
     </div>
   );
 }

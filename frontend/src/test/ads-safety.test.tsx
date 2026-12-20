@@ -670,3 +670,48 @@ describe('Batch 13: Meta controls on campaign detail and the Ads table (P1-6)', 
     expect(screen.queryByText('Change on Meta')).toBeNull();
   });
 });
+
+describe('Batch 17: live ad set / ad edits (P1-13)', () => {
+  const editPosts = (calls: { url: string; init?: RequestInit }[]) =>
+    calls.filter((c) => c.init?.method === 'POST' && c.url.endsWith('/ads/studio/drafts/ads_abc/edits'));
+  const offered = (over: Partial<NonNullable<Draft['editOptions']>> = {}) =>
+    ({ adSet: ['targeting', 'end_time'], ad: ['name'], reason: null, notOffered: {}, ...over }) as NonNullable<Draft['editOptions']>;
+
+  it('offers only what the server lists and sends one edit with an idempotency key (AC-P1-13c)', async () => {
+    const state = { draft: draft({ editOptions: offered() }) };
+    const calls = mockFetch(studioApi(state, (url, init) => (url.endsWith('/edits') && init?.method === 'POST'
+      ? { body: draft({ editOptions: offered(), operation: op({ operation: 'edit' }) }) } : undefined)));
+    open();
+    expect(await screen.findByTestId('live-edit-controls')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Bid amount (₹)')).toBeNull(); // not listed → not offered
+    fireEvent.change(screen.getByLabelText('Minimum age'), { target: { value: '25' } });
+    fireEvent.change(screen.getByLabelText('Gender'), { target: { value: 'all' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Change audience on Meta' }));
+    await waitFor(() => expect(editPosts(calls)).toHaveLength(1));
+    const sent = editPosts(calls)[0];
+    expect(JSON.parse(String(sent.init?.body))).toEqual({ object: 'ad_set', field: 'targeting', value: { ageMin: 25, ageMax: draft().targeting.ageMax, gender: 'all' } });
+    expect(header(sent.init, 'Idempotency-Key')).toBeTruthy();
+    expect(await screen.findByText('Meta confirmed the change')).toBeInTheDocument();
+    expect(screen.getByTestId('live-edit-not-offered')).toHaveTextContent('replacing the creative');
+  });
+
+  it('nothing is offered when the server lists no edits, and a refusal is never shown as success (AC-P1-13b)', async () => {
+    const state = { draft: draft({ editOptions: offered({ adSet: [], ad: [], reason: 'operation_open' }) }) };
+    mockFetch(studioApi(state));
+    open();
+    expect(await screen.findByTestId('live-edit-none')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Minimum age')).toBeNull();
+    expect(screen.queryByLabelText('Ad name')).toBeNull();
+  });
+
+  it('a Meta refusal is reported as an error', async () => {
+    const state = { draft: draft({ editOptions: offered({ adSet: [] }) }) };
+    mockFetch(studioApi(state, (url, init) => (url.endsWith('/edits') && init?.method === 'POST'
+      ? { status: 502, body: { error: { code: 'meta_error', message: 'Meta refused the change.' } } } : undefined)));
+    open();
+    fireEvent.change(await screen.findByLabelText('Ad name'), { target: { value: 'New synthetic name' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Rename ad on Meta' }));
+    expect(await screen.findByText('Could not change the ad')).toBeInTheDocument();
+    expect(screen.queryByText('Meta confirmed the change')).not.toBeInTheDocument();
+  });
+});

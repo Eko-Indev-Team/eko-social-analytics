@@ -47,7 +47,7 @@ from app.api.deps import DB, Ctx, commit, require
 from app.core.errors import ApiError, UnprocessableError
 from app.models import AdsStudioDraft
 from app.schemas import ads_studio as s
-from app.services.ads import controls, eligibility as ads_eligibility, operations as ads_operations, write_policy
+from app.services.ads import controls, edits, eligibility as ads_eligibility, operations as ads_operations, write_policy
 from app.services.ads.studio import adcopy, compatibility, images, leadform, rules, service, special_categories, targeting as tg
 from app.services.demo_policy import is_demo_workspace
 
@@ -205,6 +205,7 @@ def _draft_out(request: Request, db, ctx, d: AdsStudioDraft) -> s.DraftOut:
         can_declare_category=d.mode == "dry_run" and manage,
         can_resolve=unresolved_op and manage,
         workspace_demo=demo,
+        edit_options=s.EditOptionsOut(**_edit_options(db, d, manage=manage, demo=demo, open_op=open_op)),
         **_summary_fields(d, names), brief=brief, copy_=_copy_out(d.copy), targeting=_targeting_out(d.targeting),
         destination=s.DestinationOut(type=dest.get("type", "website"), url=dest["url"], number=dest.get("number")),
         lead_form=_lead_form_out(spec),
@@ -217,6 +218,13 @@ def _draft_out(request: Request, db, ctx, d: AdsStudioDraft) -> s.DraftOut:
         published_with=(f"@{via['username']}" if (via := result.get("publish_via") or {}).get("username") else
                         ("server" if d.mode == "live" else None)),
         published_at=result.get("published_at"), activated_at=result.get("activated_at"), notes=notes)
+
+
+def _edit_options(db, d: AdsStudioDraft, *, manage: bool, demo: bool, open_op: bool) -> dict:
+    blocked = "demo" if demo else "permission" if not manage else "operation_open" if open_op else None
+    if blocked or d.mode != "live":
+        return {"ad_set": [], "ad": [], "reason": blocked or "not_published", "not_offered": dict(edits.NOT_OFFERED)}
+    return edits.edit_options(db, d)
 
 
 # ------------------------------------------------------------------------------------------------ options
@@ -407,6 +415,15 @@ def update_business_campaign(request: Request, db: DB, ctx: Ctx, draft_id: Draft
                                           confirm_daily_budget=body.confirm_daily_budget,
                                           transport=_meta_transport(request), idempotency_key=idempotency_key, actor=_actor(ctx))
     return commit(db, _draft_out(request, db, ctx, draft))
+
+
+@router.post("/drafts/{draft_id}/edits", response_model=s.DraftOut, dependencies=[require("ads:manage")])
+def edit_live_draft(request: Request, db: DB, ctx: Ctx, draft_id: DraftId, body: s.EditIn, idempotency_key: IdempotencyKey = None):
+    """P1-13: one journalled change to the published ad set or ad. A change Meta refuses leaves NADIA unchanged; an
+    unconfirmed one is reported as such and never resent."""
+    out = edits.edit_live(db, _settings(request), draft_id, obj=body.object, field=body.field, value=body.value,
+                          transport=_meta_transport(request), idempotency_key=idempotency_key, actor=_actor(ctx))
+    return commit(db, _draft_out(request, db, ctx, out.draft))
 
 
 @router.post("/drafts/{draft_id}/activate", response_model=s.DraftOut, dependencies=[require("ads:manage")])

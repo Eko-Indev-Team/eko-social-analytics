@@ -194,6 +194,10 @@ def apply_field_change(draft: AdsStudioDraft, op: AdsOperation) -> None:
         draft.targeting = {**(draft.targeting or {}), "daily_budget": float(op.request["daily_budget"])}
     elif op.operation == "rename":
         draft.result = {**(draft.result or {}), "campaign_name": op.request["name"]}
+    elif op.operation == "edit":
+        from . import edits
+
+        edits.apply(draft, op)
 
 
 def apply_manual_resolution(db: Session, draft: AdsStudioDraft, op: AdsOperation, outcome: str) -> None:

@@ -340,7 +340,7 @@ class AdsStudioDraft(WorkspaceOwned, TimestampMixin, Base):
 ADS_OPERATION_STATES = ("pending", "in_progress", "confirmed", "rejected", "unknown", "reconciliation_required", "manually_resolved")
 ADS_OPERATION_OPEN_STATES = ("pending", "in_progress", "unknown", "reconciliation_required")
 ADS_OPERATION_UNRESOLVED_STATES = ("unknown", "reconciliation_required")
-ADS_OPERATIONS = ("publish", "activate", "pause", "resume", "budget", "rename")
+ADS_OPERATIONS = ("publish", "activate", "pause", "resume", "budget", "rename", "edit", "copy")
 
 
 class AdsOperation(WorkspaceOwned, TimestampMixin, Base):
@@ -350,7 +350,8 @@ class AdsOperation(WorkspaceOwned, TimestampMixin, Base):
     __table_args__ = (
         CheckConstraint("state IN ('pending', 'in_progress', 'confirmed', 'rejected', 'unknown', 'reconciliation_required', "
                         "'manually_resolved')", name="state_values"),
-        CheckConstraint("operation IN ('publish', 'activate', 'pause', 'resume', 'budget', 'rename')", name="operation_values"),
+        CheckConstraint("operation IN ('publish', 'activate', 'pause', 'resume', 'budget', 'rename', 'edit', 'copy')",
+                        name="operation_values"),
         UniqueConstraint("workspace_id", "idempotency_key", name="uq_ads_operations_idempotency_key"),
         # At most one open operation per target (a draft's object tree, or one synced Meta ad / campaign): repeated
         # clicks, concurrent requests, duplicate worker deliveries and anything while an outcome is unknown are refused.

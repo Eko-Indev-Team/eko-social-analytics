@@ -4281,5 +4281,17 @@
   "The stored figures of the run, never a recalculation. Files too large to attach are left out and the e-mail links to the report.": "Run ke saved figures, kabhi dobara calculation nahi. Bahut badi files attach nahi hoti aur e-mail mein report ka link hota hai.",
   "Budget set on": "Budget kahan set hai",
   "Campaign (Advantage campaign budget)": "Campaign (Advantage campaign budget)",
-  "The budget and bid strategy are sent on the campaign and Meta shares the budget across its ad sets; a bid or cost cap stays on the ad set.": "Budget aur bid strategy campaign par bheji jaati hai aur Meta budget ko uske ad sets mein baant-ta hai; bid ya cost cap ad set par rehta hai."
+  "The budget and bid strategy are sent on the campaign and Meta shares the budget across its ad sets; a bid or cost cap stays on the ad set.": "Budget aur bid strategy campaign par bheji jaati hai aur Meta budget ko uske ad sets mein baant-ta hai; bid ya cost cap ad set par rehta hai.",
+  "Ad name": "Ad ka naam",
+  "Change audience on Meta": "Meta par audience badlein",
+  "Change bid on Meta": "Meta par bid badlein",
+  "Change end time on Meta": "Meta par end time badlein",
+  "Edit on Meta": "Meta par edit karein",
+  "End date and time": "End date aur time",
+  "Maximum age": "Maximum umar",
+  "Meta confirmed the change": "Meta ne badlav confirm kiya",
+  "Minimum age": "Minimum umar",
+  "No edits are available for this ad right now.": "Is ad ke liye abhi koi edit available nahi hai.",
+  "Not offered: replacing the creative (not verified with Meta), moving the ad, switching budget type, or changing the optimisation goal.": "Available nahi: creative badalna (Meta ke saath verify nahi), ad ko move karna, budget type badalna, ya optimisation goal badalna.",
+  "Rename ad on Meta": "Meta par ad ka naam badlein"
 }

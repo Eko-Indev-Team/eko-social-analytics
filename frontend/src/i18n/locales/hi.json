@@ -4281,5 +4281,17 @@
   "The stored figures of the run, never a recalculation. Files too large to attach are left out and the e-mail links to the report.": "रन के सहेजे गए आँकड़े, कभी दोबारा गणना नहीं। बहुत बड़ी फ़ाइलें नहीं जोड़ी जातीं और ई-मेल में रिपोर्ट का लिंक होता है।",
   "Budget set on": "बजट कहाँ सेट है",
   "Campaign (Advantage campaign budget)": "कैंपेन (Advantage कैंपेन बजट)",
-  "The budget and bid strategy are sent on the campaign and Meta shares the budget across its ad sets; a bid or cost cap stays on the ad set.": "बजट और बोली रणनीति कैंपेन पर भेजी जाती हैं और Meta बजट को उसके ऐड सेट में बाँटता है; बोली या लागत सीमा ऐड सेट पर रहती है।"
+  "The budget and bid strategy are sent on the campaign and Meta shares the budget across its ad sets; a bid or cost cap stays on the ad set.": "बजट और बोली रणनीति कैंपेन पर भेजी जाती हैं और Meta बजट को उसके ऐड सेट में बाँटता है; बोली या लागत सीमा ऐड सेट पर रहती है।",
+  "Ad name": "ऐड का नाम",
+  "Change audience on Meta": "Meta पर ऑडियंस बदलें",
+  "Change bid on Meta": "Meta पर बोली बदलें",
+  "Change end time on Meta": "Meta पर समाप्ति समय बदलें",
+  "Edit on Meta": "Meta पर बदलें",
+  "End date and time": "समाप्ति तारीख और समय",
+  "Maximum age": "अधिकतम उम्र",
+  "Meta confirmed the change": "Meta ने बदलाव की पुष्टि की",
+  "Minimum age": "न्यूनतम उम्र",
+  "No edits are available for this ad right now.": "इस ऐड के लिए अभी कोई बदलाव उपलब्ध नहीं है।",
+  "Not offered: replacing the creative (not verified with Meta), moving the ad, switching budget type, or changing the optimisation goal.": "उपलब्ध नहीं: क्रिएटिव बदलना (Meta के साथ सत्यापित नहीं), ऐड को दूसरी जगह ले जाना, बजट का प्रकार बदलना, या ऑप्टिमाइज़ेशन लक्ष्य बदलना।",
+  "Rename ad on Meta": "Meta पर ऐड का नाम बदलें"
 }

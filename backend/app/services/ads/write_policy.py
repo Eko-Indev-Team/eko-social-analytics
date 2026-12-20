@@ -27,7 +27,8 @@ from app.services.demo_policy import ensure_provider_writes_allowed
 
 ExternalControl = Literal["off", "pause_only", "full"]
 EXTERNAL_MODES: tuple[str, ...] = ("off", "pause_only", "full")
-ACTIONS = ("publish", "activate", "resume", "pause", "budget", "rename")
+# P1-13 "edit" and "copy" act only on objects NADIA created (never on external objects, whatever the external mode).
+ACTIONS = ("publish", "activate", "resume", "pause", "budget", "rename", "edit", "copy")
 PAUSE_ONLY = frozenset({"pause"})
 FULL = frozenset({"pause", "activate", "resume", "budget", "rename"})
 EXTERNAL_LABEL = "External campaign created in Ads Manager"
@@ -94,6 +95,8 @@ def check_external(db: Session, workspace_id: str, action: str, target: str) -> 
     if action not in allowed:
         message = ("This is an external campaign created in Ads Manager. The workspace does not allow NADIA to change external "
                    "campaigns (Owner setting: off)." if mode == "off" else
+                   f"This is an external campaign created in Ads Manager. NADIA can {action} only ads it created itself."
+                   if mode == "full" else
                    f"This is an external campaign created in Ads Manager. The workspace allows NADIA only to pause external "
                    f"campaigns, not to {action} them.")
         raise AdWriteRefused(message + " Nothing was sent.", details={"reason": "external_not_allowed", "externalAdsControl": mode,

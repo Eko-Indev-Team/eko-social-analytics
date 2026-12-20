@@ -202,6 +202,8 @@ export interface Draft extends DraftSummary {
   canResolve?: boolean;
   /** The demonstration workspace: nothing is ever sent to Meta from it. */
   workspaceDemo?: boolean;
+  /** P1-13: the edits the server offers now (empty = none), why none, and what is never offered. */
+  editOptions?: EditOptions | null;
   /** P1-24: the ad account this draft publishes to; null = the workspace default. */
   adAccountId?: string | null;
 }
@@ -492,3 +494,17 @@ export interface SpecialCategoryRules {
   docs: string;
   verifiedLive: boolean;
 }
+
+/** P1-13 (AC-P1-13c): server-computed; the client never offers an edit that is not listed here. */
+export interface EditOptions {
+  adSet: Array<'targeting' | 'bid_amount' | 'end_time'>;
+  ad: Array<'name'>;
+  reason: string | null;
+  notOffered: Record<string, string>;
+}
+
+export type LiveEdit =
+  | { object: 'ad_set'; field: 'targeting'; value: { ageMin: number; ageMax: number; gender: string } }
+  | { object: 'ad_set'; field: 'bid_amount'; value: number }
+  | { object: 'ad_set'; field: 'end_time'; value: string }
+  | { object: 'ad'; field: 'name'; value: string };

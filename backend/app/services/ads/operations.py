@@ -1,6 +1,6 @@
 """Advertising operation journal (Unit 5: P0-2, ADS-R).
 
-Every advertising mutation NADIA sends to Meta (publish, activate, pause, resume, budget, rename) is recorded here
+Every advertising mutation NADIA sends to Meta (publish, activate, pause, resume, budget, rename, edit, copy) is recorded here
 **before** it is sent, and its outcome afterwards. The journal is what makes an uncertain outcome safe:
 
 * **Uniqueness.** One open operation per target (``target_key``: a draft's object tree, or one synced Meta ad /
@@ -366,7 +366,7 @@ def reconcile(db: Session, settings, op_id: str, *, transport=None, trigger: str
         with client:
             if op.operation in STATUS_TARGET:
                 return _reconcile_status(db, op, draft, client, now)
-            if op.operation in ("budget", "rename"):
+            if op.operation in ("budget", "rename", "edit"):
                 return _reconcile_field(db, op, draft, client, now)
             return _reconcile_publish(db, op, draft, client, now)
     except MetaPublishError as exc:
@@ -441,6 +441,10 @@ def _reconcile_field(db: Session, op: AdsOperation, draft: AdsStudioDraft | None
         seen: Any = current
         applied = abs(current - wanted) < 0.005
         not_applied = abs(current - previous) < 0.005
+    elif op.operation == "edit":
+        from . import edits
+
+        seen, applied, not_applied = edits.observe(client, op)
     else:
         row = client.read_object(node, "id,name")
         seen = row.get("name")
@@ -557,6 +561,7 @@ MANUAL_OUTCOMES = {
     "pause": ("applied", "not_applied"),
     "budget": ("applied", "not_applied"),
     "rename": ("applied", "not_applied"),
+    "edit": ("applied", "not_applied"),
 }
 
 
