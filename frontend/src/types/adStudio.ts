@@ -166,6 +166,8 @@ export interface DraftPayload {
     daily_equivalent?: number | null;
     max_total_spend?: number | null;
     bid_strategy?: StudioBidStrategy;
+    /** Batch 17 (P1-8): where the budget is sent: the ad set, or the campaign (campaign budget optimisation). */
+    budget_level?: StudioBudgetLevel;
     /** Unit 5: the server's restriction check for the declared special ad category (authoritative). */
     special_ad_category_violations?: { rule: string; message: string }[];
   };
@@ -434,6 +436,7 @@ export interface CopyRequest {
 }
 
 export type StudioBudgetType = 'daily' | 'lifetime';
+export type StudioBudgetLevel = 'ad_set' | 'campaign';
 export type StudioBidStrategy = 'LOWEST_COST_WITHOUT_CAP' | 'LOWEST_COST_WITH_BID_CAP' | 'COST_CAP';
 export const FACEBOOK_POSITIONS = ['feed', 'story', 'facebook_reels', 'marketplace', 'video_feeds', 'search', 'right_hand_column', 'instream_video'] as const;
 export const INSTAGRAM_POSITIONS = ['stream', 'story', 'reels', 'explore', 'explore_home', 'profile_feed'] as const;
@@ -446,6 +449,7 @@ export interface DeliveryInput {
   endTime?: string | null;
   budgetType?: StudioBudgetType;
   lifetimeBudget?: number | null;
+  budgetLevel?: StudioBudgetLevel;
   bidStrategy?: StudioBidStrategy;
   bidAmount?: number | null;
 }

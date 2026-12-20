@@ -16,6 +16,7 @@ import type {
   LeadFormSpec,
   StudioAngle,
   StudioBidStrategy,
+  StudioBudgetLevel,
   StudioBudgetType,
   StudioDestination,
   StudioGender,
@@ -70,6 +71,7 @@ export function useStudioForm(options: StudioOptions) {
   const [endTime, setEndTime] = useState('');
   const [budgetType, setBudgetType] = useState<StudioBudgetType>('daily');
   const [lifetimeBudget, setLifetimeBudget] = useState(0);
+  const [budgetLevel, setBudgetLevel] = useState<StudioBudgetLevel>('ad_set');
   const [bidStrategy, setBidStrategy] = useState<StudioBidStrategy>('LOWEST_COST_WITHOUT_CAP');
   const [bidAmount, setBidAmount] = useState(0);
   const [preview, setPreview] = useState<StudioTargeting | null>(null);
@@ -94,6 +96,7 @@ export function useStudioForm(options: StudioOptions) {
     endTime: iso(endTime),
     budgetType,
     lifetimeBudget: budgetType === 'lifetime' ? lifetimeBudget : null,
+    budgetLevel,
     bidStrategy,
     bidAmount: bidStrategy === 'LOWEST_COST_WITHOUT_CAP' ? null : bidAmount,
   };
@@ -219,6 +222,8 @@ export function useStudioForm(options: StudioOptions) {
     setBudgetType,
     lifetimeBudget,
     setLifetimeBudget,
+    budgetLevel,
+    setBudgetLevel,
     bidStrategy,
     setBidStrategy,
     bidAmount,
@@ -548,6 +553,12 @@ function DeliverySettings({ form }: { form: StudioForm }) {
             <TextInput id="t-lifetime" type="number" min={1} value={form.lifetimeBudget} onChange={(e) => form.setLifetimeBudget(Number(e.target.value))} />
           </Field>
         )}
+        <Field label={t('Budget set on')} htmlFor="t-budget-level">
+          <Select id="t-budget-level" value={form.budgetLevel} onChange={(e) => form.setBudgetLevel(e.target.value as StudioBudgetLevel)}>
+            <option value="ad_set">{t('Ad set')}</option>
+            <option value="campaign">{t('Campaign (Advantage campaign budget)')}</option>
+          </Select>
+        </Field>
         <Field label={t('Bid strategy')} htmlFor="t-bid">
           <Select id="t-bid" value={form.bidStrategy} onChange={(e) => form.setBidStrategy(e.target.value as StudioBidStrategy)}>
             <option value="LOWEST_COST_WITHOUT_CAP">{t('Lowest cost (no cap)')}</option>
@@ -567,6 +578,11 @@ function DeliverySettings({ form }: { form: StudioForm }) {
           </Select>
         </Field>
       </div>
+      {form.budgetLevel === 'campaign' && (
+        <p className="text-body-sm text-text-secondary" data-testid="budget-level-note">
+          {t('The budget and bid strategy are sent on the campaign and Meta shares the budget across its ad sets; a bid or cost cap stays on the ad set.')}
+        </p>
+      )}
       {form.budgetType === 'lifetime' && (
         <p className="text-body-sm text-text-secondary">{t('A lifetime budget is checked against the daily spending limit as an average per day over the run.')}</p>
       )}

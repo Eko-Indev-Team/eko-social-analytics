@@ -259,7 +259,7 @@ def _rebuild_payload(draft: AdsStudioDraft, settings: Settings, db: Session | No
 
 
 DELIVERY_KEYS = ("facebook_positions", "instagram_positions", "start_time", "end_time", "budget_type", "lifetime_budget", "bid_strategy",
-                 "bid_amount")
+                 "bid_amount", "budget_level")
 
 
 def delivery_settings(targeting_in: dict) -> dict:
@@ -272,6 +272,7 @@ def delivery_settings(targeting_in: dict) -> dict:
     out["end_time"] = end.isoformat() if end is not None else None
     out["budget_type"] = out["budget_type"] or "daily"
     out["bid_strategy"] = out["bid_strategy"] or "LOWEST_COST_WITHOUT_CAP"
+    out["budget_level"] = out["budget_level"] or "ad_set"
     out["daily_equivalent"] = None
     if out["budget_type"] == "lifetime":
         seconds = (end - (start or datetime.now(timezone.utc))).total_seconds()

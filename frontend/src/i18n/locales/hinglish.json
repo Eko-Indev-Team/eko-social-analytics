@@ -4278,5 +4278,8 @@
   "Each completed period is generated once and sent as a notification to {who}. E-mail goes only to members who switched it on, when e-mail is set up.": "Har poori hui period ek baar banti hai aur {who} ko notification ke roop mein bheji jaati hai. E-mail set hone par, yeh sirf un members ko jaata hai jinhone ise on kiya hai.",
   "Excel (XLSX)": "Excel (XLSX)",
   "None (link only)": "Kuch nahi (sirf link)",
-  "The stored figures of the run, never a recalculation. Files too large to attach are left out and the e-mail links to the report.": "Run ke saved figures, kabhi dobara calculation nahi. Bahut badi files attach nahi hoti aur e-mail mein report ka link hota hai."
+  "The stored figures of the run, never a recalculation. Files too large to attach are left out and the e-mail links to the report.": "Run ke saved figures, kabhi dobara calculation nahi. Bahut badi files attach nahi hoti aur e-mail mein report ka link hota hai.",
+  "Budget set on": "Budget kahan set hai",
+  "Campaign (Advantage campaign budget)": "Campaign (Advantage campaign budget)",
+  "The budget and bid strategy are sent on the campaign and Meta shares the budget across its ad sets; a bid or cost cap stays on the ad set.": "Budget aur bid strategy campaign par bheji jaati hai aur Meta budget ko uske ad sets mein baant-ta hai; bid ya cost cap ad set par rehta hai."
 }

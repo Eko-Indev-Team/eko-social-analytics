@@ -668,8 +668,11 @@ def change_field(db: Session, settings: Settings, draft_id: str, *, name: str | 
             raise UnprocessableError("The campaign name cannot be empty.")
 
     if operation == "budget":
+        # P1-8: with campaign budget optimisation the daily budget lives on the campaign, not the ad set.
+        budget_object = "campaign_id" if (draft.targeting or {}).get("budget_level") == "campaign" else "ad_set_id"
         request = {"daily_budget": round(float(daily_budget), 2), "previous_daily_budget": current,  # type: ignore[arg-type]
-                   "object_id": str(draft.meta_ids.get("ad_set_id")), "previous_draft_status": draft.status}
+                   "object_id": str(draft.meta_ids.get(budget_object)), "budget_level": budget_object.removesuffix("_id"),
+                   "previous_draft_status": draft.status}
     else:
         request = {"name": name.strip()[:400], "previous_name": (draft.result or {}).get("campaign_name") or (draft.payload or {}).get("campaign", {}).get("name"),  # type: ignore[union-attr]
                    "object_id": str(draft.meta_ids.get("campaign_id")), "previous_draft_status": draft.status}

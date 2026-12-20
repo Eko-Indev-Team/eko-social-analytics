@@ -4278,5 +4278,8 @@
   "Each completed period is generated once and sent as a notification to {who}. E-mail goes only to members who switched it on, when e-mail is set up.": "ప్రతి పూర్తయిన వ్యవధి ఒకసారి తయారై {who} కు నోటిఫికేషన్‌గా పంపబడుతుంది. ఇ-మెయిల్ సెట్ అయి ఉంటే, దాన్ని ఆన్ చేసిన సభ్యులకు మాత్రమే వెళ్తుంది.",
   "Excel (XLSX)": "Excel (XLSX)",
   "None (link only)": "ఏమీ లేదు (లింక్ మాత్రమే)",
-  "The stored figures of the run, never a recalculation. Files too large to attach are left out and the e-mail links to the report.": "రన్ యొక్క నిల్వ చేసిన గణాంకాలు, ఎప్పుడూ మళ్లీ లెక్కించబడవు. చాలా పెద్ద ఫైళ్లు జోడించబడవు, ఇ-మెయిల్‌లో నివేదిక లింక్ ఉంటుంది."
+  "The stored figures of the run, never a recalculation. Files too large to attach are left out and the e-mail links to the report.": "రన్ యొక్క నిల్వ చేసిన గణాంకాలు, ఎప్పుడూ మళ్లీ లెక్కించబడవు. చాలా పెద్ద ఫైళ్లు జోడించబడవు, ఇ-మెయిల్‌లో నివేదిక లింక్ ఉంటుంది.",
+  "Budget set on": "బడ్జెట్ ఎక్కడ సెట్ చేయాలి",
+  "Campaign (Advantage campaign budget)": "క్యాంపెయిన్ (Advantage క్యాంపెయిన్ బడ్జెట్)",
+  "The budget and bid strategy are sent on the campaign and Meta shares the budget across its ad sets; a bid or cost cap stays on the ad set.": "బడ్జెట్ మరియు బిడ్ వ్యూహం క్యాంపెయిన్‌పై పంపబడతాయి, Meta బడ్జెట్‌ను దాని యాడ్ సెట్‌లకు పంచుతుంది; బిడ్ లేదా కాస్ట్ క్యాప్ యాడ్ సెట్‌పై ఉంటుంది."
 }

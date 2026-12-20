@@ -4278,5 +4278,8 @@
   "Each completed period is generated once and sent as a notification to {who}. E-mail goes only to members who switched it on, when e-mail is set up.": "ಪ್ರತಿ ಪೂರ್ಣಗೊಂಡ ಅವಧಿ ಒಮ್ಮೆ ತಯಾರಾಗಿ {who} ಅವರಿಗೆ ಅಧಿಸೂಚನೆಯಾಗಿ ಕಳುಹಿಸಲಾಗುತ್ತದೆ. ಇ-ಮೇಲ್ ಹೊಂದಿಸಿದ್ದರೆ, ಅದನ್ನು ಆನ್ ಮಾಡಿದ ಸದಸ್ಯರಿಗೆ ಮಾತ್ರ ಹೋಗುತ್ತದೆ.",
   "Excel (XLSX)": "Excel (XLSX)",
   "None (link only)": "ಏನೂ ಇಲ್ಲ (ಲಿಂಕ್ ಮಾತ್ರ)",
-  "The stored figures of the run, never a recalculation. Files too large to attach are left out and the e-mail links to the report.": "ರನ್‌ನ ಸಂಗ್ರಹಿಸಿದ ಅಂಕಿಗಳು, ಎಂದಿಗೂ ಮರು ಲೆಕ್ಕಾಚಾರವಲ್ಲ. ತುಂಬಾ ದೊಡ್ಡ ಫೈಲ್‌ಗಳನ್ನು ಲಗತ್ತಿಸುವುದಿಲ್ಲ ಮತ್ತು ಇ-ಮೇಲ್‌ನಲ್ಲಿ ವರದಿಯ ಲಿಂಕ್ ಇರುತ್ತದೆ."
+  "The stored figures of the run, never a recalculation. Files too large to attach are left out and the e-mail links to the report.": "ರನ್‌ನ ಸಂಗ್ರಹಿಸಿದ ಅಂಕಿಗಳು, ಎಂದಿಗೂ ಮರು ಲೆಕ್ಕಾಚಾರವಲ್ಲ. ತುಂಬಾ ದೊಡ್ಡ ಫೈಲ್‌ಗಳನ್ನು ಲಗತ್ತಿಸುವುದಿಲ್ಲ ಮತ್ತು ಇ-ಮೇಲ್‌ನಲ್ಲಿ ವರದಿಯ ಲಿಂಕ್ ಇರುತ್ತದೆ.",
+  "Budget set on": "ಬಜೆಟ್ ಎಲ್ಲಿ ಹೊಂದಿಸಲಾಗಿದೆ",
+  "Campaign (Advantage campaign budget)": "ಕ್ಯಾಂಪೇನ್ (Advantage ಕ್ಯಾಂಪೇನ್ ಬಜೆಟ್)",
+  "The budget and bid strategy are sent on the campaign and Meta shares the budget across its ad sets; a bid or cost cap stays on the ad set.": "ಬಜೆಟ್ ಮತ್ತು ಬಿಡ್ ತಂತ್ರವನ್ನು ಕ್ಯಾಂಪೇನ್‌ನಲ್ಲಿ ಕಳುಹಿಸಲಾಗುತ್ತದೆ ಮತ್ತು Meta ಬಜೆಟ್ ಅನ್ನು ಅದರ ಆಡ್ ಸೆಟ್‌ಗಳಿಗೆ ಹಂಚುತ್ತದೆ; ಬಿಡ್ ಅಥವಾ ವೆಚ್ಚ ಮಿತಿ ಆಡ್ ಸೆಟ್‌ನಲ್ಲಿ ಉಳಿಯುತ್ತದೆ."
 }

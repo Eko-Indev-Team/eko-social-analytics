@@ -455,6 +455,20 @@ describe('Batch 6: schedule, lifetime budget, bids and placements (P1-7, P1-8, P
     });
   });
 
+  it('Batch 17 (P1-8): the wizard can put the budget on the campaign (CBO) and says what that means', async () => {
+    mockFetch(() => undefined);
+    let input: Record<string, unknown> = {};
+    renderAt('/', <Harness onInput={(v) => (input = v as Record<string, unknown>)} />);
+    expect(await screen.findByLabelText('Budget set on')).toHaveValue('ad_set');
+    expect(input).toMatchObject({ budgetLevel: 'ad_set' });
+    expect(screen.queryByTestId('budget-level-note')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Budget set on'), { target: { value: 'campaign' } });
+    expect(await screen.findByTestId('budget-level-note')).toHaveTextContent('a bid or cost cap stays on the ad set');
+    await waitFor(() => expect(input).toMatchObject({ budgetLevel: 'campaign' }));
+    const strategies = Array.from((screen.getByLabelText('Bid strategy') as HTMLSelectElement).options).map((o) => o.value);
+    expect(strategies).toEqual(['LOWEST_COST_WITHOUT_CAP', 'LOWEST_COST_WITH_BID_CAP', 'COST_CAP']); // MIN_ROAS deferred
+  });
+
   it('the start confirmation states the most a lifetime budget can spend and when it ends', async () => {
     const lifetime = draft({
       status: 'built', canPause: false, canActivate: true, dailyBudget: 600,

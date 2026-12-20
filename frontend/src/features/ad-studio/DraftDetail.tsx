@@ -57,6 +57,11 @@ function PayloadSummary({ draft }: { draft: Draft }) {
         ) : (
           <Row label={t('Daily budget')}>{inr(draft.dailyBudget)}</Row>
         )}
+        <Row label={t('Budget set on')}>
+          <span data-testid="draft-budget-level">
+            {p.review.budget_level === 'campaign' ? t('Campaign (Advantage campaign budget)') : t('Ad set')}
+          </span>
+        </Row>
         <Row label={t('Schedule')}>
           <span data-testid="draft-schedule">
             {p.review.start_time || p.review.end_time
@@ -65,7 +70,7 @@ function PayloadSummary({ draft }: { draft: Draft }) {
           </span>
         </Row>
         <Row label={t('Bid strategy')}>
-          {String(adSet.bid_strategy ?? 'LOWEST_COST_WITHOUT_CAP')}
+          {String(p.review.bid_strategy ?? adSet.bid_strategy ?? 'LOWEST_COST_WITHOUT_CAP')}
           {adSet.bid_amount != null ? ` · ${inr(Number(adSet.bid_amount) / 100)}` : ''}
         </Row>
         <Row label={t('Placements')}>

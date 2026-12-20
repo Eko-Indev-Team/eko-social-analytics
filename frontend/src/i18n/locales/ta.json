@@ -4278,5 +4278,8 @@
   "Each completed period is generated once and sent as a notification to {who}. E-mail goes only to members who switched it on, when e-mail is set up.": "ஒவ்வொரு முடிந்த காலமும் ஒருமுறை உருவாக்கப்பட்டு {who} அவர்களுக்கு அறிவிப்பாக அனுப்பப்படும். மின்னஞ்சல் அமைக்கப்பட்டிருந்தால், அதை இயக்கிய உறுப்பினர்களுக்கு மட்டுமே செல்லும்.",
   "Excel (XLSX)": "Excel (XLSX)",
   "None (link only)": "எதுவும் இல்லை (இணைப்பு மட்டும்)",
-  "The stored figures of the run, never a recalculation. Files too large to attach are left out and the e-mail links to the report.": "ரன்னின் சேமித்த எண்ணிக்கைகள், மீண்டும் கணக்கிடப்படுவதில்லை. மிகப் பெரிய கோப்புகள் இணைக்கப்படாது, மின்னஞ்சலில் அறிக்கையின் இணைப்பு இருக்கும்."
+  "The stored figures of the run, never a recalculation. Files too large to attach are left out and the e-mail links to the report.": "ரன்னின் சேமித்த எண்ணிக்கைகள், மீண்டும் கணக்கிடப்படுவதில்லை. மிகப் பெரிய கோப்புகள் இணைக்கப்படாது, மின்னஞ்சலில் அறிக்கையின் இணைப்பு இருக்கும்.",
+  "Budget set on": "பட்ஜெட் எங்கே அமைக்கப்படுகிறது",
+  "Campaign (Advantage campaign budget)": "கேம்பெயின் (Advantage கேம்பெயின் பட்ஜெட்)",
+  "The budget and bid strategy are sent on the campaign and Meta shares the budget across its ad sets; a bid or cost cap stays on the ad set.": "பட்ஜெட்டும் ஏல உத்தியும் கேம்பெயினில் அனுப்பப்படும்; Meta பட்ஜெட்டை அதன் விளம்பரத் தொகுப்புகளுக்குப் பகிரும்; ஏல அல்லது செலவு வரம்பு விளம்பரத் தொகுப்பில் இருக்கும்."
 }

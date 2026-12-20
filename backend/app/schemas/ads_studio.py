@@ -20,6 +20,8 @@ Placements = Literal["advantage", "manual"]
 FacebookPosition = Literal["feed", "story", "facebook_reels", "marketplace", "video_feeds", "search", "right_hand_column", "instream_video"]
 InstagramPosition = Literal["stream", "story", "reels", "explore", "explore_home", "profile_feed"]
 BudgetType = Literal["daily", "lifetime"]
+# P1-8: where the budget lives on Meta: the ad set, or the campaign (campaign budget optimisation, CBO).
+BudgetLevel = Literal["ad_set", "campaign"]
 # P1-8: LOWEST_COST_WITH_MIN_ROAS needs a value-optimised (purchase) goal, which Ad Studio does not offer yet.
 BidStrategy = Literal["LOWEST_COST_WITHOUT_CAP", "LOWEST_COST_WITH_BID_CAP", "COST_CAP"]
 CopySource = Literal["locked_caption", "ai", "locked_caption_fallback", "custom"]
@@ -79,6 +81,7 @@ class TargetingIn(ApiModel):
     # P1-8: a lifetime budget is spread over the run window; ``daily_budget`` then holds the daily-equivalent rate.
     budget_type: BudgetType = "daily"
     lifetime_budget: float | None = Field(default=None, gt=0, le=100_000_000, allow_inf_nan=False)
+    budget_level: BudgetLevel = "ad_set"
     bid_strategy: BidStrategy = "LOWEST_COST_WITHOUT_CAP"
     bid_amount: float | None = Field(default=None, gt=0, le=1_000_000, allow_inf_nan=False)
 

@@ -4278,5 +4278,8 @@
   "Each completed period is generated once and sent as a notification to {who}. E-mail goes only to members who switched it on, when e-mail is set up.": "প্রতিটি সম্পূর্ণ সময়কাল একবার তৈরি হয় এবং {who}-কে বিজ্ঞপ্তি হিসেবে পাঠানো হয়। ই-মেল সেট করা থাকলে, এটি শুধু সেই সদস্যদের কাছে যায় যারা এটি চালু করেছেন।",
   "Excel (XLSX)": "Excel (XLSX)",
   "None (link only)": "কিছু না (শুধু লিঙ্ক)",
-  "The stored figures of the run, never a recalculation. Files too large to attach are left out and the e-mail links to the report.": "রানের সংরক্ষিত পরিসংখ্যান, কখনও আবার হিসাব নয়। খুব বড় ফাইল সংযুক্ত হয় না এবং ই-মেলে রিপোর্টের লিঙ্ক থাকে।"
+  "The stored figures of the run, never a recalculation. Files too large to attach are left out and the e-mail links to the report.": "রানের সংরক্ষিত পরিসংখ্যান, কখনও আবার হিসাব নয়। খুব বড় ফাইল সংযুক্ত হয় না এবং ই-মেলে রিপোর্টের লিঙ্ক থাকে।",
+  "Budget set on": "বাজেট কোথায় সেট",
+  "Campaign (Advantage campaign budget)": "ক্যাম্পেন (Advantage ক্যাম্পেন বাজেট)",
+  "The budget and bid strategy are sent on the campaign and Meta shares the budget across its ad sets; a bid or cost cap stays on the ad set.": "বাজেট ও বিড কৌশল ক্যাম্পেনে পাঠানো হয় এবং Meta বাজেট তার অ্যাড সেটগুলোর মধ্যে ভাগ করে; বিড বা কস্ট ক্যাপ অ্যাড সেটে থাকে।"
 }
