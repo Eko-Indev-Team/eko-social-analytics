@@ -228,6 +228,9 @@ A saved live report's figures are the `LiveReportOut` of §2a's calculations, st
 | `ReportRunOut.attempts` | Processing state: how many times the server tried to generate the run (at most 3), not a business figure. |
 | `ReportRunDetailOut.attempts` | Same as `ReportRunOut.attempts`. |
 
+A run's `email` counts (pending, sent, failed, attachments sent, attachments left out) are outbox states read from
+`notification_deliveries`, not business figures: "sent" means the SMTP server accepted the message.
+
 ## 3. Instagram, Facebook Page, dashboard, demo and lead routes
 
 Paths are relative to `backend/`. Two kinds of workspace matter here. **Demo** workspaces serve seeded tables loaded by `app/seed/loader.py` from `app/seed/demo_data.json`. **Live** workspaces get only synced Meta tables (`instagram_*`, `facebook_*`, `ads_*`) plus NADIA's own records. `app/core/tenancy.py:13-16,146-147` adds `is_demo = false` to every `DemoMixin` model in a live workspace. The DemoMixin models are `InstagramAccount`, `SyncLog`, `AccountReportingPeriod`, `AccountDailyMetric`, `AudienceSnapshot`, `Campaign`, `CampaignDetailExtras`, `ContentItem`, `ContentAnalytics`, `Lead`, `Comment`, `CommentPeriodSummary`, `ActivityEvent` and `WorkspaceDocument`. `require_demo_view` (`app/services/common.py:74-81`) returns DataUnavailable in a live workspace. Outside `app/seed`, no code creates `InstagramAccount`, `SyncLog`, `ContentItem`, `CampaignMetrics`, `AccountKpi`, `Comment` or `CampaignDetailExtras` rows.
