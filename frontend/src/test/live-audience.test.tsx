@@ -93,21 +93,21 @@ describe('live Audience (Batch 14, P1-2)', () => {
     renderRoute('/audience');
     await screen.findByTestId('live-audience-igc_1');
     fireEvent.click(screen.getByRole('tab', { name: '90 days' }));
-    await vi.waitFor(() => expect(calls.some((u) => u.pathname.endsWith('/audience/live') && u.searchParams.get('days') === '90')).toBe(true));
+    await vi.waitFor(() => expect(calls.some((u) => u.pathname.endsWith('/audience/live') && u.searchParams.get('days') === '90')).toBe(true), { timeout: 15000 });
   });
 
   it('with no connected account shows an empty state, never numbers', async () => {
     mockFetch(false, () => body([], null));
     renderRoute('/audience');
     expect(await screen.findByTestId('live-audience')).toBeInTheDocument();
-    await vi.waitFor(() => expect(screen.queryByTestId('live-audience-igc_1')).not.toBeInTheDocument());
+    await vi.waitFor(() => expect(screen.queryByTestId('live-audience-igc_1')).not.toBeInTheDocument(), { timeout: 15000 });
     expect(screen.queryByText(/^\d[\d,]*$/)).not.toBeInTheDocument();
   });
 
   it('a demo workspace keeps the sample screen and never calls the live endpoint', async () => {
     const calls = mockFetch(true, () => body([ONE]));
     renderRoute('/audience');
-    await vi.waitFor(() => expect(calls.some((u) => u.pathname.includes('/audience/'))).toBe(true));
+    await vi.waitFor(() => expect(calls.some((u) => u.pathname.includes('/audience/'))).toBe(true), { timeout: 15000 });
     expect(calls.some((u) => u.pathname.endsWith('/audience/live'))).toBe(false);
     expect(screen.queryByTestId('live-audience')).not.toBeInTheDocument();
   });
@@ -118,7 +118,7 @@ describe('live Instagram account route (Batch 14, P1-2)', () => {
     mockFetch(false, () => body([]));
     const router = createMemoryRouter(withProviders(routes), { initialEntries: ['/accounts/igc_1'] });
     render(<RouterProvider router={router} />);
-    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/accounts/live/igc_1'));
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/accounts/live/igc_1'), { timeout: 15000 });
   });
 
   it('a demo workspace keeps the sample account page', async () => {

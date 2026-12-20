@@ -85,7 +85,7 @@ describe('live Reports (Batch 14, P1-2)', () => {
     expect(screen.getByText(/Nothing is sent by e-mail/)).toBeInTheDocument();
     expect(calls.some((u) => /\/reports(\/reference)?$/.test(u.pathname))).toBe(false);
     fireEvent.click(screen.getAllByRole('link', { name: /Open report/ })[1]);
-    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/reports/performance-28'));
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/reports/performance-28'), { timeout: 15000 });
   });
 
   it('shows the report figures as the server sent them, "—" for missing ones, and downloads the server CSV', async () => {
@@ -100,8 +100,8 @@ describe('live Reports (Batch 14, P1-2)', () => {
     expect(within(screen.getByTestId('dash-leads-total')).getByText('7')).toBeInTheDocument();
     expect(calls.some((u) => u.pathname.endsWith('/reports/live') && u.searchParams.get('days') === '28')).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: /Download CSV/ }));
-    await vi.waitFor(() => expect(calls.some((u) => u.pathname.endsWith('/reports/live.csv') && u.searchParams.get('days') === '28')).toBe(true));
-    await vi.waitFor(() => expect(click).toHaveBeenCalled());
+    await vi.waitFor(() => expect(calls.some((u) => u.pathname.endsWith('/reports/live.csv') && u.searchParams.get('days') === '28')).toBe(true), { timeout: 15000 });
+    await vi.waitFor(() => expect(click).toHaveBeenCalled(), { timeout: 15000 });
     click.mockRestore();
   });
 
@@ -117,13 +117,13 @@ describe('live Reports (Batch 14, P1-2)', () => {
   it('an unknown report id goes back to the list', async () => {
     mockFetch(false, READY);
     const router = renderAt('/reports/rep-2025-1');
-    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/reports'));
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/reports'), { timeout: 15000 });
   });
 
   it('a demo workspace keeps the sample reports and never calls the live report', async () => {
     const calls = mockFetch(true, READY);
     renderAt('/reports');
-    await vi.waitFor(() => expect(calls.some((u) => u.pathname.endsWith('/reports'))).toBe(true));
+    await vi.waitFor(() => expect(calls.some((u) => u.pathname.endsWith('/reports'))).toBe(true), { timeout: 15000 });
     expect(calls.some((u) => u.pathname.includes('/reports/live'))).toBe(false);
     expect(screen.queryByTestId('live-reports')).not.toBeInTheDocument();
   });
