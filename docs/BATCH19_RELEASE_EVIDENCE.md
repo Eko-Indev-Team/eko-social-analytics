@@ -23,3 +23,11 @@ This matrix records evidence still required for release. It is a preparation rec
 ## Verification distinction
 
 Batch 19 code and tests use synthetic records and mocked providers. They do not verify Meta permissions, App Review, Business grants, actual webhook delivery, upload behavior, staging configuration, production isolation or external delivery.
+
+## Batch 19 verification record
+
+- Branch `feat/b19-release-analytics`, final code head `465d0f84dd42546c75a0e19f451a80e08d6cc6c5`; draft PR #49 targets `feat/p1-multi-account-analytics`.
+- CI run [50871249016](https://github.com/Eko-Indev-Team/eko-social-analytics/actions/runs/50871249016) passed all five jobs: backend, frontend, dependency/secret scanning, Docker/Compose and E2E. Backend: 1,899 passed, 2 skipped. Migration apply, model drift and downgrade/upgrade round trip passed. The two skips are opt-in live AI evaluation and the single-workspace signup case.
+- Frontend full suite: 55 files, 508 passed; TypeScript and production build passed. The targeted AI analytics file passed 9 tests. Local backend pytest could not collect because the active Python environment lacks `celery`; the full backend suite passed in CI.
+- No schema change was needed. The campaign analytics rows were already persisted in `AdsInsightDaily`; this milestone adds frontend display and tests only. No production or staging environment was accessed, and all provider tests remain mocked.
+- CI first exposed a test-only cross-workspace fixture issue. The fixture now binds the workspace before selecting the campaign and commits both savepoints inside the test's outer transaction; the final full backend suite passed.
