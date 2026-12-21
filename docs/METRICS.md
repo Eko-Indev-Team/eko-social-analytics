@@ -133,7 +133,7 @@ uses exactly these dates. **Reach is never added** across days, accounts, platfo
 combined reach. **Views are not impressions**: organic views are shown per source and never added to ad impressions.
 **No cross-platform organic totals**: one card per Instagram account and per Facebook Page. **Stale**: older than twice the
 sync interval (at least 24 h) for Instagram and ads, 48 h for Facebook Page daily insights (read once a day).
-**Ads** are lifetime totals at the last sync (no stored daily ad values yet: P1-14), in their own block labelled
+**Dashboard ads** are lifetime totals at the last sync, in their own block labelled
 lifetime, never combined with the period's organic numbers; grouped by `metrics.account_currency` (stored by the ads sync
 from the ad account's `currency` since Unit 11; older rows have none → a "currency not reported" group); amounts in
 different currencies are never added. An ad whose lifetime insights read failed (`metrics.insights_status = "failed"`,
@@ -151,6 +151,8 @@ Route: `GET /api/v1/dashboard/metrics`. One per Instagram account (not disconnec
 | `OrganicSourceKpisOut.views` | actual | Instagram: 28-day `total_value` `views`. Facebook: Σ `facebook_page_daily.impressions` ← `page_media_view`, or else `page_impressions` (the stored column is named impressions; which candidate answered is not stored) | Facebook: sum over days | As `reach` for Instagram; the period for Facebook | Additive within one source; never added to ad impressions or across sources | As `reach`; Facebook `partial` when days are missing |
 | `OrganicSourceKpisOut.interactions` | actual | Instagram: 28-day `total_value` `total_interactions`. Facebook: Σ `facebook_page_daily.engagements` | Facebook: sum over days | As `views` | Additive within one source | As `views` |
 | `OrganicSourceKpisOut.engagementRate` | calculated | Instagram: `interactions ÷ reach × 100` of the same 28-day snapshot | Ratio within one source and one window, 4 decimals | 28 days | Never combined across sources | Instagram: unavailable when reach or interactions is; Facebook `not_additive` (no period reach) |
+
+Campaign-linked paid insights (Batch 18/19, P1-2) use stored daily `ads_insights_daily` rows linked to live Ads Studio campaigns. The campaign report exposes spend, impressions, clicks, link clicks and leads with account currency, inclusive date coverage, `meta_ads_api` provenance and latest sync time. Values remain separated by currency. Partial syncs are labelled partial, missing data stays null/unavailable, and reach is never added across dates or accounts.
 
 ### AdsCurrencyKpisOut
 Route: `GET /api/v1/dashboard/metrics` (`ads[]`, one per account currency).

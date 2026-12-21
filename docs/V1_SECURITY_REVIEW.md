@@ -1,0 +1,29 @@
+# V1 security review evidence — development self-review
+
+**Status:** code-assisted self-review; not an independent security assessment. No staging or production systems, live Meta credentials, or customer data were accessed.
+
+## Controls inspected
+
+| Area | Evidence inspected | Result / limit |
+|---|---|---|
+| Workspace isolation and IDOR | `WorkspaceOwned` models and scoped query patterns; `test_isolation.py`, `test_live_data_isolation.py`, `test_ai.py`, `test_instagram_unified.py` | Existing tests cover cross-workspace reads/writes and asset ownership. This review did not constitute an independent route-by-route penetration test. |
+| RBAC and read-only/demo | `test_rbac.py`, `test_integration_read_only.py`, `test_demo_provider_mutations.py`, `test_demo_provider_policy.py` | Automated refusal tests exist for protected actions and provider writes. Full regression is pending final branch CI. |
+| Webhook authenticity and replay | `app/services/webhooks/security.py`, `webhooks/intake.py`, `models/webhooks.py`, `test_meta_webhooks.py`, `test_messaging.py` | Raw-body signature checks, app-specific secrets, replay/idempotency records and workspace routing are implemented in code. Live callback identity/X-11 checks remain unverified. |
+| Ads operation journaling | `app/models/ads.py` (`AdsOperation`), `app/services/ads/operations.py`, `test_ads_safety.py` | Durable pre-send journal, scoped idempotency and unresolved-outcome handling are covered by tests. No real Meta mutation was performed. |
+| Reports and formula injection | `app/services/live_report_delivery.py`, `test_live_report_exports.py`, `test_report_email_attachments.py` | Export tests cover formula-prefix neutralization and attachment records are derived from digest-checked immutable report figures. Real SMTP delivery is unverified. |
+| Credential and log exposure | `docs/SECURITY.md`, `test_hardening.py`, `test_ai.py`, `test_instagram_publishing.py` | Secret-free responses/logging have targeted tests. Key custody, rotation and operator access remain deployment responsibilities. |
+| Uploads / SSRF | `app/services/ads/importer.py`, `app/services/instagram/publishing.py`, related publishing tests | Existing image import and public-HTTPS upload URL checks were inspected. This review did not establish a comprehensive independent SSRF assessment; keep uploads and outbound fetches in the external security review scope. |
+| Dependencies | `npm audit --audit-level=moderate` after the Vite/Vitest upgrade | Reported 0 vulnerabilities locally. Python dependency audit and all final CI security jobs must be confirmed on the final PR head. |
+
+## Confirmed change
+
+NPM-1: upgraded the frontend development tooling to Vite 6.4.6 and Vitest 4.1.12. Frontend suite (55 files, 508 tests), typecheck, production build, API build and localization extraction passed locally. The tooling audit reported 0 vulnerabilities. These are development results, not staging evidence.
+
+## Residual findings and release gates
+
+- Assign an independent security reviewer and record dated findings and sign-off before release.
+- Verify X-11 signed callback app identity on authorized staging for each configured Meta app.
+- Verify tenant isolation under the deployed database policies and worker/scheduler configuration on staging.
+- Complete authorized backup/restore rehearsal and verify alert delivery and rollback procedures.
+- Resolve legal retention/AI/messaging decisions, Meta App Review, Business Verification, and least-privilege admin grants.
+- No claim is made here that Meta, SMTP, staging, production, or external security controls were live-verified.
