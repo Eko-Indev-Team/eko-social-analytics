@@ -187,6 +187,30 @@ def test_campaign_report_returns_unavailable_for_missing_paid_sync(connection):
         assert all(paid[key] is None for key in ("impressions", "clicks", "linkClicks", "leads", "spend", "reach"))
 
 
+def test_campaign_paid_metrics_keep_each_account_currency_complete_independently(connection):
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        from app.core.tenancy import bind_workspace
+
+        bind_workspace(s, DEV_WORKSPACE)
+        campaign = s.scalar(select(Campaign).limit(1))
+        assert campaign is not None
+        campaign.is_demo = False
+        for account_id, currency, meta_id, spend in (("acct-usd", "USD", "campaign-usd", "12.00"),
+                                                     ("acct-eur", "EUR", "campaign-eur", "8.00")):
+            s.add(AdsStudioDraft(id=f"draft-{meta_id}", campaign_id=campaign.id, mode="live",
+                                 ad_account_id=account_id, meta_ids={"campaign_id": meta_id}))
+            s.add(AdsDataSyncState(account_id=account_id, currency=currency, state="complete",
+                                   insights_from=date(2024, 10, 1), insights_through=date(2024, 10, 1), counts={}, problems=[]))
+            s.add(AdsInsightDaily(level="campaign", meta_id=meta_id, account_id=account_id, campaign_id=meta_id,
+                                  day=date(2024, 10, 1), impressions=10, clicks=1, link_clicks=1, leads=0,
+                                  spend=spend, reach=8, synced_at=utcnow()))
+        s.flush()
+        result = analytics.campaign_report(s, date(2024, 10, 1), date(2024, 10, 1))
+        paid = next(row for row in result.campaigns if row["campaignId"] == campaign.id)["paidInsights"]
+        assert {row["currency"]: row["status"] for row in paid} == {"USD": "reported", "EUR": "reported"}
+        assert {row["currency"]: row["spend"] for row in paid} == {"USD": 12.0, "EUR": 8.0}
+
+
 def test_campaign_report_does_not_mix_paid_rows_from_another_workspace(connection, other_workspace):
     from app.core.tenancy import bind_workspace
     from app.models import AdsInsightDaily

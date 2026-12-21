@@ -308,11 +308,14 @@ def _paid_campaign_insights(db: Session, start: date, end: date) -> tuple[dict[s
     drafts = list(db.scalars(select(AdsStudioDraft).where(AdsStudioDraft.mode == "live", AdsStudioDraft.campaign_id.is_not(None))))
     local_for_meta: dict[str, set[str]] = defaultdict(set)
     meta_for_local: dict[str, set[str]] = defaultdict(set)
+    accounts_for_meta: dict[str, set[str]] = defaultdict(set)
     for draft in drafts:
         meta_id = (draft.meta_ids or {}).get("campaign_id")
         if meta_id and draft.campaign_id:
             local_for_meta[str(meta_id)].add(str(draft.campaign_id))
             meta_for_local[str(draft.campaign_id)].add(str(meta_id))
+            if draft.ad_account_id:
+                accounts_for_meta[str(meta_id)].add(str(draft.ad_account_id).removeprefix("act_"))
     if not local_for_meta:
         return {}, set()
     rows = list(db.scalars(select(AdsInsightDaily).where(
@@ -329,10 +332,19 @@ def _paid_campaign_insights(db: Session, start: date, end: date) -> tuple[dict[s
     result: dict[str, list[dict]] = {}
     for local_id, currencies in grouped.items():
         entries = []
+        linked_ids = meta_for_local[local_id]
         for currency, items in sorted(currencies.items()):
             ids = {row.meta_id for row in items}
             accounts = {row.account_id for row in items}
-            complete = ids == meta_for_local[local_id] and all(
+            # Campaigns may span ad accounts with different currencies. Compare each
+            # currency slice to the campaign IDs assigned to accounts in that currency.
+            currency_ids = {
+                meta_id for meta_id in linked_ids
+                if any(states.get(account_id) and (states[account_id].currency or "unknown").upper() == currency
+                       for account_id in accounts_for_meta.get(meta_id, ()))
+            }
+            expected_ids = currency_ids or linked_ids
+            complete = ids == expected_ids and all(
                 (state := states.get(account)) is not None and state.state == "complete"
                 and state.insights_from is not None and state.insights_from <= start
                 and state.insights_through is not None and state.insights_through >= end
