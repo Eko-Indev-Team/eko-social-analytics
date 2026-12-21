@@ -194,6 +194,7 @@ def test_campaign_report_does_not_mix_paid_rows_from_another_workspace(connectio
     with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
         campaign = s.scalar(select(Campaign).limit(1))
         assert campaign is not None
+        campaign.is_demo = False
         campaign_id = campaign.id
         s.add(AdsStudioDraft(id="draft-analytics-tenant", workspace_id=DEV_WORKSPACE, campaign_id=campaign.id, mode="live",
                              meta_ids={"campaign_id": "meta-campaign-shared-test"}))
