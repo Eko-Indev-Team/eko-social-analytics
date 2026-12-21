@@ -12,6 +12,14 @@ function pct(v: number | null | undefined) {
   return v === null || v === undefined ? '—' : `${v.toFixed(2)}%`;
 }
 
+function paidMetric(t: ReturnType<typeof useT>, items: NonNullable<CampaignAnalytics['campaigns'][number]['paidInsights']>, key: 'clicks' | 'linkClicks' | 'leads') {
+  return items.map((p) => {
+    const value = p.status === 'unavailable' || p[key] === null ? '—' : formatNumber(p[key]);
+    const partial = p.status === 'partial' ? ` (${t('partial')})` : '';
+    return `${p.currency ?? t('Currency unavailable')}: ${value}${partial}`;
+  }).join(' · ');
+}
+
 /** Plain calculated campaign numbers (no AI). These are the only figures AI insights may cite. */
 export function CampaignAnalyticsPanel() {
   const t = useT();
@@ -63,6 +71,10 @@ export function CampaignAnalyticsPanel() {
                     <th className="py-2 px-2 text-right">{t('Leads per 1,000 reached')}</th>
                     <th className="py-2 px-2 text-right">{t('Meta ad spend')}</th>
                     <th className="py-2 px-2 text-right">{t('Meta ad impressions')}</th>
+                    <th className="py-2 px-2 text-right">{t('Clicks')}</th>
+                    <th className="py-2 px-2 text-right">{t('Link clicks')}</th>
+                    <th className="py-2 px-2 text-right">{t('Leads')}</th>
+                    <th className="py-2 px-2 text-right">{t('Date range')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border-subtle">
@@ -84,6 +96,20 @@ export function CampaignAnalyticsPanel() {
                       <td className="py-2 px-2 text-right tnum">
                         {(c.paidInsights ?? []).length
                           ? c.paidInsights!.map((p) => p.impressions === null ? '—' : formatNumber(p.impressions)).join(' · ')
+                          : '—'}
+                      </td>
+                      <td className="py-2 px-2 text-right tnum">{(c.paidInsights ?? []).length ? paidMetric(t, c.paidInsights!, 'clicks') : '—'}</td>
+                      <td className="py-2 px-2 text-right tnum">{(c.paidInsights ?? []).length ? paidMetric(t, c.paidInsights!, 'linkClicks') : '—'}</td>
+                      <td className="py-2 px-2 text-right tnum">{(c.paidInsights ?? []).length ? paidMetric(t, c.paidInsights!, 'leads') : '—'}</td>
+                      <td className="py-2 px-2 text-right tnum">
+                        {(c.paidInsights ?? []).length
+                          ? c.paidInsights!.map((p, index) => (
+                              <span key={`${p.currency ?? 'unknown'}-${index}`} className="inline-flex items-center gap-1">
+                                {index > 0 && ' · '}
+                                {`${p.currency ?? t('Currency unavailable')}: ${p.coverage.reportedDays}/${p.coverage.expectedDays} (${t(p.status)})`}
+                                <InfoTip text={`${t('Source')}: ${p.source}${p.syncedAt ? ` · ${p.syncedAt}` : ''}`} />
+                              </span>
+                            ))
                           : '—'}
                       </td>
                     </tr>

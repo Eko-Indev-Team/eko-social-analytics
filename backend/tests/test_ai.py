@@ -163,8 +163,60 @@ def test_campaign_report_includes_linked_stored_ads_with_currency_and_coverage(c
         paid = linked["paidInsights"][0]
         assert paid["currency"] == "USD" and paid["status"] == expected_status
         assert paid["spend"] == 12.34 and paid["impressions"] == 120 and paid["leads"] == 2
+        assert paid["clicks"] == 8 and paid["linkClicks"] == 5
+        assert paid["coverage"] == {"reportedDays": 1, "expectedDays": 2}
         assert paid["reach"] is None and paid["reachStatus"] == "not_additive"
         assert paid["source"] == "meta_ads_api" and result.sources.count("meta_ads_api") == 1
+
+
+def test_campaign_report_returns_unavailable_for_missing_paid_sync(connection):
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        from app.core.tenancy import bind_workspace
+
+        bind_workspace(s, DEV_WORKSPACE)
+        campaign = s.scalar(select(Campaign).limit(1))
+        assert campaign is not None
+        s.add(AdsStudioDraft(id="draft-analytics-no-sync", campaign_id=campaign.id, mode="live",
+                             meta_ids={"campaign_id": "meta-campaign-no-sync"}))
+        s.flush()
+        result = analytics.campaign_report(s, date(2024, 10, 1), date(2024, 10, 2))
+        paid = next(row for row in result.campaigns if row["campaignId"] == campaign.id)["paidInsights"][0]
+        assert paid["status"] == "unavailable"
+        assert paid["coverage"] == {"reportedDays": 0, "expectedDays": 2}
+        assert all(paid[key] is None for key in ("impressions", "clicks", "linkClicks", "leads", "spend", "reach"))
+
+
+def test_campaign_report_does_not_mix_paid_rows_from_another_workspace(connection, other_workspace):
+    from app.core.tenancy import bind_workspace
+    from app.models import AdsInsightDaily
+    from .test_isolation import OTHER
+
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        campaign = s.scalar(select(Campaign).limit(1))
+        assert campaign is not None
+        campaign_id = campaign.id
+        s.add(AdsStudioDraft(id="draft-analytics-tenant", workspace_id=DEV_WORKSPACE, campaign_id=campaign.id, mode="live",
+                             meta_ids={"campaign_id": "meta-campaign-shared-test"}))
+        s.add(AdsDataSyncState(workspace_id=DEV_WORKSPACE, account_id="account-own-tenant", currency="USD", state="complete",
+                               insights_from=date(2024, 10, 1), insights_through=date(2024, 10, 1), counts={}, problems=[]))
+        s.add(AdsInsightDaily(workspace_id=DEV_WORKSPACE, level="campaign", meta_id="meta-campaign-shared-test", account_id="account-own-tenant",
+                              campaign_id="meta-campaign-shared-test", day=date(2024, 10, 1), impressions=10, clicks=1,
+                              link_clicks=1, leads=0, spend="1.00", reach=8, synced_at=utcnow()))
+        s.flush()
+        s.expunge_all()
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        s.add(AdsDataSyncState(workspace_id=OTHER, account_id="account-other-tenant", currency="EUR", state="complete",
+                               insights_from=date(2024, 10, 1), insights_through=date(2024, 10, 1), counts={}, problems=[]))
+        s.add(AdsInsightDaily(workspace_id=OTHER, level="campaign", meta_id="meta-campaign-shared-test", account_id="account-other-tenant",
+                              campaign_id="meta-campaign-shared-test", day=date(2024, 10, 1), impressions=999, clicks=99,
+                              link_clicks=99, leads=99, spend="999.00", reach=999, synced_at=utcnow()))
+        s.flush()
+    with Session(bind=connection) as s:
+        bind_workspace(s, DEV_WORKSPACE)
+        result = analytics.campaign_report(s, date(2024, 10, 1), date(2024, 10, 1))
+        paid = next(row for row in result.campaigns if row["campaignId"] == campaign_id)["paidInsights"][0]
+        assert paid["currency"] == "USD" and paid["impressions"] == 10 and paid["spend"] == 1.0
+        assert paid["clicks"] == 1 and paid["linkClicks"] == 1 and paid["leads"] == 0
 
 
 def test_insufficient_data_is_flagged_not_concluded(connection):
