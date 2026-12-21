@@ -204,15 +204,14 @@ def test_campaign_report_does_not_mix_paid_rows_from_another_workspace(connectio
         s.add(AdsInsightDaily(workspace_id=DEV_WORKSPACE, level="campaign", meta_id="meta-campaign-shared-test", account_id="account-own-tenant",
                               campaign_id="meta-campaign-shared-test", day=date(2024, 10, 1), impressions=10, clicks=1,
                               link_clicks=1, leads=0, spend="1.00", reach=8, synced_at=utcnow()))
-        s.flush()
-        s.expunge_all()
+        s.commit()
     with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
         s.add(AdsDataSyncState(workspace_id=OTHER, account_id="account-other-tenant", currency="EUR", state="complete",
                                insights_from=date(2024, 10, 1), insights_through=date(2024, 10, 1), counts={}, problems=[]))
         s.add(AdsInsightDaily(workspace_id=OTHER, level="campaign", meta_id="meta-campaign-shared-test", account_id="account-other-tenant",
                               campaign_id="meta-campaign-shared-test", day=date(2024, 10, 1), impressions=999, clicks=99,
                               link_clicks=99, leads=99, spend="999.00", reach=999, synced_at=utcnow()))
-        s.flush()
+        s.commit()
     with Session(bind=connection) as s:
         bind_workspace(s, DEV_WORKSPACE)
         result = analytics.campaign_report(s, date(2024, 10, 1), date(2024, 10, 1))
