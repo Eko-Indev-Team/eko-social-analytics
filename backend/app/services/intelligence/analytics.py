@@ -343,8 +343,8 @@ def _paid_campaign_insights(db: Session, start: date, end: date) -> tuple[dict[s
                 if any(states.get(account_id) and (states[account_id].currency or "unknown").upper() == currency
                        for account_id in accounts_for_meta.get(meta_id, ()))
             }
-            expected_ids = currency_ids or linked_ids
-            complete = ids == expected_ids and all(
+            mapped_ids = {meta_id for meta_id in linked_ids if accounts_for_meta.get(meta_id)}
+            complete = bool(currency_ids) and mapped_ids == linked_ids and ids == currency_ids and all(
                 (state := states.get(account)) is not None and state.state == "complete"
                 and state.insights_from is not None and state.insights_from <= start
                 and state.insights_through is not None and state.insights_through >= end
