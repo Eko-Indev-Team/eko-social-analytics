@@ -26,6 +26,7 @@ from app.services.intelligence import analytics
 from app.services.intelligence.jobs import execute_ai_job
 
 from .conftest import DEV_WORKSPACE, UNREACHABLE_DB, api, make_settings, sign_in
+from .test_isolation import OTHER, other_workspace  # noqa: F401 (shared cross-tenant fixture)
 
 pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
 # Synthetic test data only, so external processing of "customer" text is approved here (AI_CUSTOMER_DATA_APPROVED).
@@ -189,7 +190,6 @@ def test_campaign_report_returns_unavailable_for_missing_paid_sync(connection):
 def test_campaign_report_does_not_mix_paid_rows_from_another_workspace(connection, other_workspace):
     from app.core.tenancy import bind_workspace
     from app.models import AdsInsightDaily
-    from .test_isolation import OTHER
 
     with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
         campaign = s.scalar(select(Campaign).limit(1))
