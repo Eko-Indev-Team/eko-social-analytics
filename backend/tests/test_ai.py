@@ -192,6 +192,7 @@ def test_campaign_report_does_not_mix_paid_rows_from_another_workspace(connectio
     from app.models import AdsInsightDaily
 
     with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        bind_workspace(s, DEV_WORKSPACE)
         campaign = s.scalar(select(Campaign).limit(1))
         assert campaign is not None
         campaign.is_demo = False
