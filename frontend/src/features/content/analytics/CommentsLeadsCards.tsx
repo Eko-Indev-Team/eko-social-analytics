@@ -30,12 +30,15 @@ function CommentRow({ comment, data, leadId, onLead }: { comment: ClassifiedComm
     onError: (e) => toast({ tone: 'error', title: t('Could not add the lead'), description: e.message }),
   });
 
+  // A lead belongs to a campaign. Content without one cannot create a lead: there is no hidden fallback campaign (X-4).
+  const campaignId = data.item.campaignId;
   const assign = () =>
+    campaignId &&
     mutate({
       name: comment.name,
       handle: comment.handle,
       location: comment.location,
-      campaignId: data.item.campaignId ?? 'sbi-csp-october',
+      campaignId,
       contentId: data.item.id,
       score: comment.score,
       source: 'comment',
@@ -72,8 +75,14 @@ function CommentRow({ comment, data, leadId, onLead }: { comment: ClassifiedComm
             {t('View lead')} →
           </Link>
         ) : (
-          <button type="button" onClick={assign} disabled={isPending} className="ml-auto text-primary hover:underline font-bold text-label-sm disabled:opacity-50">
-            {isPending ? t('Adding…') : `${t('Add as lead')} →`}
+          <button
+            type="button"
+            onClick={assign}
+            disabled={isPending || !campaignId}
+            title={campaignId ? undefined : t('Link this post to a campaign before adding leads from its comments.')}
+            className="ml-auto text-primary hover:underline font-bold text-label-sm disabled:opacity-50 disabled:no-underline disabled:cursor-not-allowed"
+          >
+            {isPending ? t('Adding…') : campaignId ? `${t('Add as lead')} →` : t('No campaign linked')}
           </button>
         )}
       </div>

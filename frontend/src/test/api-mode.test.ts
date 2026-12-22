@@ -12,6 +12,7 @@ import { ApiError } from '@/lib/api/client';
 import { campaignService } from '@/services/campaigns';
 import { commentsService } from '@/services/comments';
 import { leadService } from '@/services/leads';
+import { unifiedLeadsService } from '@/services/unifiedLeads';
 
 function mockFetch(status: number, body: unknown) {
   const fn = vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status }));
@@ -52,6 +53,14 @@ describe('services in api mode', () => {
     expect(error).toBeInstanceOf(ApiError);
     expect(error.status).toBe(409);
     expect(error.message).toBe('A completed campaign cannot be moved to active.');
+  });
+
+  it('sends the Leads "Not checked" filter as qualification=unchecked, which the API accepts (P0-8)', async () => {
+    const fetchMock = mockFetch(200, { items: [], total: 0, page: 1, pageSize: 25, counts: { all: 0, facebook: 0, instagram: 0 } });
+    await expect(unifiedLeadsService.list({ qualification: 'unchecked' })).resolves.toMatchObject({ total: 0 });
+    const url = new URL(fetchMock.mock.calls[0][0] as string);
+    expect(url.pathname).toBe('/api/v1/leads/unified');
+    expect(url.searchParams.get('qualification')).toBe('unchecked');
   });
 
   it('does not fall back to demo data when the API is down', async () => {

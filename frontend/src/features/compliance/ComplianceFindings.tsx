@@ -5,9 +5,18 @@ import { useT } from '@/i18n/I18nContext';
 import { complianceService } from '@/services/compliance';
 import type { ComplianceChannel, ComplianceFinding, ComplianceResult } from '@/types/compliance';
 
-/** Debounced compliance check of a text (null while empty or not checked yet; a failed check shows nothing). */
-export function useComplianceCheck(text: string, channel: ComplianceChannel, audienceLanguage?: string | null, delayMs = 500): ComplianceResult | null {
-  const [result, setResult] = useState<ComplianceResult | null>(null);
+/** A check that could not run (network, server or permission error). Never treated as "no findings". */
+export interface ComplianceCheckFailure {
+  error: string;
+}
+
+export type ComplianceCheckState = ComplianceResult | ComplianceCheckFailure | null;
+
+export const isComplianceFailure = (state: ComplianceCheckState): state is ComplianceCheckFailure => !!state && 'error' in state;
+
+/** Debounced compliance check of a text: null while empty or not checked yet; a failed check returns its error. */
+export function useComplianceCheck(text: string, channel: ComplianceChannel, audienceLanguage?: string | null, delayMs = 500): ComplianceCheckState {
+  const [result, setResult] = useState<ComplianceCheckState>(null);
   useEffect(() => {
     if (!text.trim()) {
       setResult(null);
@@ -18,7 +27,7 @@ export function useComplianceCheck(text: string, channel: ComplianceChannel, aud
       complianceService
         .check(text, channel, audienceLanguage)
         .then((r) => !cancelled && setResult(r))
-        .catch(() => !cancelled && setResult(null));
+        .catch((e: unknown) => !cancelled && setResult({ error: e instanceof Error && e.message ? e.message : 'Unknown error' }));
     }, delayMs);
     return () => {
       cancelled = true;
@@ -47,9 +56,18 @@ export function ComplianceFindingsList({ findings }: { findings: ComplianceFindi
   );
 }
 
-/** Small inline warning: nothing when the text is clean. */
-export function ComplianceNotice({ result, className }: { result: ComplianceResult | null; className?: string }) {
+/** Small inline warning: nothing when the text is clean; a visible warning when the check itself failed. */
+export function ComplianceNotice({ result, className }: { result: ComplianceCheckState; className?: string }) {
   const t = useT();
+  if (isComplianceFailure(result)) {
+    return (
+      <div data-testid="compliance-error" className={className}>
+        <Notice tone="warning" icon="error" title={t('The compliance check could not run')}>
+          {t('This text has not been checked. Review it yourself or try again. ({reason})', { reason: result.error })}
+        </Notice>
+      </div>
+    );
+  }
   if (!result || result.findings.length === 0) return null;
   return (
     <div data-testid="compliance-notice" className={className}>

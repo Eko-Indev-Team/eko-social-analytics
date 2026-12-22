@@ -55,6 +55,7 @@ RUN if [ "$VITE_DATA_SOURCE" = "demo" ]; then npm run build; else npm run build:
 FROM nginxinc/nginx-unprivileged:1.27-alpine AS web
 COPY frontend/deploy/nginx.conf /etc/nginx/conf.d/default.conf
 COPY frontend/deploy/security-headers.conf /etc/nginx/snippets/security-headers.conf
+COPY --chmod=0755 frontend/deploy/15-nadia-real-ip.sh /docker-entrypoint.d/15-nadia-real-ip.sh
 COPY --from=web-build /app/dist /usr/share/nginx/html
 EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=3s --retries=3 CMD wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1

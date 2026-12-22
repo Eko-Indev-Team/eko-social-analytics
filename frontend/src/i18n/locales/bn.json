@@ -3460,5 +3460,10 @@
   "Your team does these steps. NADIA does not post, change budgets or edit campaigns.": "আপনার টিম এই ধাপগুলো করে। NADIA পোস্ট করে না, বাজেট বদলায় না বা ক্যাম্পেইন এডিট করে না।",
   "Your whole account": "আপনার পুরো অ্যাকাউন্ট",
   "Your workspace, team and account.": "আপনার ওয়ার্কস্পেস, টিম আর অ্যাকাউন্ট।",
-  "Zero-investment ESAF": "জিরো-ইনভেস্টমেন্ট ESAF"
+  "Zero-investment ESAF": "জিরো-ইনভেস্টমেন্ট ESAF",
+  "Link this post to a campaign before adding leads from its comments.": "এই পোস্টের মন্তব্য থেকে লিড যোগ করার আগে এটিকে একটি ক্যাম্পেইনের সঙ্গে যুক্ত করুন।",
+  "No campaign linked": "কোনো ক্যাম্পেইন যুক্ত নেই",
+  "Request": "অনুরোধ",
+  "The compliance check could not run": "কমপ্লায়েন্স যাচাই চালানো যায়নি",
+  "This text has not been checked. Review it yourself or try again. ({reason})": "এই লেখাটি যাচাই করা হয়নি। নিজে দেখে নিন বা আবার চেষ্টা করুন। ({reason})"
 }

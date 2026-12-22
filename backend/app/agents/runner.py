@@ -82,11 +82,10 @@ def ensure_actor(db: Session, agent: Agent) -> str:
 def audit(db: Session, workspace_id: str, *, actor_id: str, title: str, summary: str, payload: dict[str, Any],
           to: str = "/agents/inbox", label: str = "Agents", outcome: str = "success", icon: str = "smart_toy") -> None:
     event = record_activity(
-        db, workspace_id=workspace_id, category="ai", kind="Agent", kind_icon=icon, kind_tone="neutral", kind_icon_class="text-text-secondary",
+        db, channel="agents", workspace_id=workspace_id, category="ai", kind="Agent", kind_icon=icon, kind_tone="neutral", kind_icon_class="text-text-secondary",
         title=title, summary=summary, narrative=summary, target={"label": label, "to": to, "module": "Agents"}, actor_id=actor_id, payload=payload,
     )
     event.outcome = outcome
-    event.origin = "NADIA agents"
 
 
 # ----------------------------------------------------------------------------------------------- decide

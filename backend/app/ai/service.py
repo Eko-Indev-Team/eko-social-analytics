@@ -1,6 +1,8 @@
 """The single gateway business code uses to call a model.
 
 ``AIGateway.generate(...)``:
+0. passes the text through the privacy gate (``app.ai.privacy``): PII is masked, and customer data is refused unless
+   Eko approved external processing (``AI_CUSTOMER_DATA_APPROVED``);
 1. refuses when AI is disabled or the workspace exceeded its app-enforced budget (tokens this UTC month / requests
    today, provider-reported tokens — this is NADIA's own limit, not a provider spending cap);
 2. bounds the input size;
@@ -32,6 +34,7 @@ from app.models import AIUsageRecord
 
 from .errors import AIBudgetExceededError, AIDisabledError, AIError, AIInvalidOutputError, AIRateLimitedError
 from .limits import CACHE_HIT, CallCounter
+from .privacy import DataClass, prepare_user_text
 from .providers import AIProvider, build_provider
 from .schemas import json_schema
 
@@ -106,7 +109,12 @@ class AIGateway:
                 raise AIBudgetExceededError(f"The {reached} AI call limit (shared Claude subscription) is reached. Try again later.")
 
     def generate(self, *, task: str, prompt_version: str, system: str, user: str, schema: type[T], job_id: str | None = None,
-                 max_output_tokens: int | None = None) -> Generation:
+                 max_output_tokens: int | None = None, data_class: DataClass = "customer") -> Generation:
+        """``data_class``: ``customer`` (comments, messages, lead data; the safe default) or ``business`` (aggregates,
+        the workspace's own briefs). Customer data needs Eko's approval; every text is PII-masked (``app.ai.privacy``)."""
+        if not self.settings.ai_enabled:
+            raise AIDisabledError()
+        user = prepare_user_text(self.settings, user, data_class=data_class)
         self.check_budget()
         if len(system) + len(user) > self.settings.ai_max_input_chars:
             raise AIError("The analysis input is larger than the configured AI_MAX_INPUT_CHARS limit; narrow the date range or batch size.")
