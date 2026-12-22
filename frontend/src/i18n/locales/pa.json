@@ -3942,5 +3942,19 @@
   "Today's spend ({date}, {timezone}): {spend} of {cap} daily limit": "ਅੱਜ ਦਾ ਖਰਚ ({date}, {timezone}): {cap} ਰੋਜ਼ਾਨਾ ਸੀਮਾ ਵਿੱਚੋਂ {spend}",
   "Totals since the ad started": "ਇਸ਼ਤਿਹਾਰ ਸ਼ੁਰੂ ਹੋਣ ਤੋਂ ਹੁਣ ਤੱਕ ਕੁੱਲ",
   "Type DELETE to confirm": "ਪੁਸ਼ਟੀ ਲਈ DELETE ਲਿਖੋ",
-  "Whether NADIA may change campaigns that were not created in NADIA. Checked again when each change is sent. NADIA never deletes ads.": "ਕੀ NADIA ਉਹ ਮੁਹਿੰਮਾਂ ਬਦਲ ਸਕਦਾ ਹੈ ਜੋ NADIA ਵਿੱਚ ਨਹੀਂ ਬਣੀਆਂ। ਹਰ ਬਦਲਾਅ ਭੇਜਣ ਵੇਲੇ ਮੁੜ ਜਾਂਚਿਆ ਜਾਂਦਾ ਹੈ। NADIA ਕਦੇ ਇਸ਼ਤਿਹਾਰ ਨਹੀਂ ਮਿਟਾਉਂਦਾ।"
+  "Whether NADIA may change campaigns that were not created in NADIA. Checked again when each change is sent. NADIA never deletes ads.": "ਕੀ NADIA ਉਹ ਮੁਹਿੰਮਾਂ ਬਦਲ ਸਕਦਾ ਹੈ ਜੋ NADIA ਵਿੱਚ ਨਹੀਂ ਬਣੀਆਂ। ਹਰ ਬਦਲਾਅ ਭੇਜਣ ਵੇਲੇ ਮੁੜ ਜਾਂਚਿਆ ਜਾਂਦਾ ਹੈ। NADIA ਕਦੇ ਇਸ਼ਤਿਹਾਰ ਨਹੀਂ ਮਿਟਾਉਂਦਾ।",
+  "Changed in the sample data only.": "ਸਿਰਫ਼ ਨਮੂਨਾ ਡਾਟਾ ਵਿੱਚ ਬਦਲਿਆ।",
+  "Comment shown again": "ਟਿੱਪਣੀ ਮੁੜ ਦਿਖਾਈ ਗਈ",
+  "Could not edit the post": "ਪੋਸਟ ਸੋਧੀ ਨਹੀਂ ਜਾ ਸਕੀ",
+  "Deferred: Instagram's daily publishing limit for this account is reached. Nothing was sent; NADIA will try again at the scheduled time.": "ਮੁਲਤਵੀ: ਇਸ ਖਾਤੇ ਦੀ Instagram ਰੋਜ਼ਾਨਾ ਪ੍ਰਕਾਸ਼ਨ ਸੀਮਾ ਪੂਰੀ ਹੋ ਗਈ ਹੈ। ਕੁਝ ਨਹੀਂ ਭੇਜਿਆ ਗਿਆ; NADIA ਤੈਅ ਸਮੇਂ 'ਤੇ ਮੁੜ ਕੋਸ਼ਿਸ਼ ਕਰੇਗਾ।",
+  "Edit post": "ਪੋਸਟ ਸੋਧੋ",
+  "Facebook confirmed the new text.": "Facebook ਨੇ ਨਵੇਂ ਟੈਕਸਟ ਦੀ ਪੁਸ਼ਟੀ ਕੀਤੀ।",
+  "Instagram did not accept the change": "Instagram ਨੇ ਬਦਲਾਅ ਸਵੀਕਾਰ ਨਹੀਂ ਕੀਤਾ",
+  "Post text": "ਪੋਸਟ ਦਾ ਟੈਕਸਟ",
+  "Post updated": "ਪੋਸਟ ਅੱਪਡੇਟ ਹੋਈ",
+  "Reply text": "ਜਵਾਬ ਦਾ ਟੈਕਸਟ",
+  "Save on Facebook": "Facebook 'ਤੇ ਸੰਭਾਲੋ",
+  "The comment and its replies are removed from Instagram. This cannot be undone.": "ਟਿੱਪਣੀ ਅਤੇ ਉਸਦੇ ਜਵਾਬ Instagram ਤੋਂ ਹਟਾ ਦਿੱਤੇ ਜਾਂਦੇ ਹਨ। ਇਸ ਨੂੰ ਵਾਪਸ ਨਹੀਂ ਕੀਤਾ ਜਾ ਸਕਦਾ।",
+  "The text changes in NADIA only after Facebook confirms the edit.": "Facebook ਵੱਲੋਂ ਸੋਧ ਦੀ ਪੁਸ਼ਟੀ ਤੋਂ ਬਾਅਦ ਹੀ NADIA ਵਿੱਚ ਟੈਕਸਟ ਬਦਲਦਾ ਹੈ।",
+  "This post was not created in NADIA. It can be edited only if the Owner allows NADIA to fully manage content created outside NADIA.": "ਇਹ ਪੋਸਟ NADIA ਵਿੱਚ ਨਹੀਂ ਬਣਾਈ ਗਈ ਸੀ। ਇਸ ਨੂੰ ਤਾਂ ਹੀ ਸੋਧਿਆ ਜਾ ਸਕਦਾ ਹੈ ਜੇ Owner NADIA ਨੂੰ ਬਾਹਰ ਬਣੀ ਸਮੱਗਰੀ ਪੂਰੀ ਤਰ੍ਹਾਂ ਸੰਭਾਲਣ ਦੀ ਇਜਾਜ਼ਤ ਦੇਵੇ।"
 }

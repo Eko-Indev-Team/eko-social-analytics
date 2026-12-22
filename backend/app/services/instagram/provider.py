@@ -458,7 +458,16 @@ class InstagramClient:
 
     def set_comment_hidden(self, token: str, ig_comment_id: str, hidden: bool) -> None:
         _guard_write("instagram.set_comment_hidden")
-        self._graph_post(ig_comment_id, token, {"hide": "true" if hidden else "false"})
+        body = self._graph_post(ig_comment_id, token, {"hide": "true" if hidden else "false"}, retry=False)
+        if body.get("success") is False:
+            raise ProviderError("invalid_request")
+
+    def delete_comment(self, token: str, ig_comment_id: str) -> None:
+        """P1-4: ``DELETE /<IG_COMMENT_ID>``; Meta answers ``{"success": true}``."""
+        _guard_write("instagram.delete_comment")
+        body = self._request("DELETE", f"{self._host}/{self._version}/{ig_comment_id}", params={"access_token": token}, retry=False)
+        if body.get("success") is not True:
+            raise ProviderError("bad_response")
 
     # ------------------------------------------------------------------ plumbing
     def _graph_post(self, path: str, token: str, data: dict[str, str], *, retry: bool = True) -> dict:

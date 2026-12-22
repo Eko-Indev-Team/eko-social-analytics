@@ -20,4 +20,8 @@ export const syncedService = {
   content: (query: SyncedContentQuery = {}) => apiClient.get<SyncedContentPage>(`/content/synced${syncedQueryString(query)}`),
   contentItem: (id: string) => apiClient.get<SyncedContentDetail>(`/content/synced/${encodeURIComponent(id)}`),
   comments: (query: SyncedCommentsQuery = {}) => apiClient.get<SyncedCommentsPage>(`/comments/synced${syncedQueryString(query)}`),
+  /** P1-4: Instagram comment moderation; the server changes its row only after Meta confirms. */
+  replyInstagram: (id: string, message: string) => apiClient.post<unknown>(`/integrations/instagram/comments/${encodeURIComponent(id)}/reply`, { message }),
+  hideInstagram: (id: string, hidden: boolean) => apiClient.post<unknown>(`/integrations/instagram/comments/${encodeURIComponent(id)}/hide`, { hidden }),
+  deleteInstagram: (id: string) => apiClient.delete<unknown>(`/integrations/instagram/comments/${encodeURIComponent(id)}`),
 };

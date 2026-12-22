@@ -351,6 +351,15 @@ def delete_post(request: Request, db: DB, post_id: PostId, _perm=require("facebo
     return commit(db, s.OkOut(id=post_id))
 
 
+@router.patch("/posts/{post_id}", response_model=s.FacebookPostOut, summary="Edit a published post's text on Facebook")
+def edit_post(request: Request, db: DB, post_id: PostId, body: s.EditPostIn, _perm=require("facebook:publish")):
+    post = actions.get_post(db, post_id)
+    conn.ensure_configured(request.app.state.settings)
+    with _Provider(request) as p:
+        actions.edit_post(db, p.client, p.cipher, post, body.message)
+    return commit(db, q.post_out(post))
+
+
 @router.post("/posts/{post_id}/sync", response_model=s.FacebookPostOut, summary="Refresh one post (fields, insights, comments) now")
 def sync_post(request: Request, db: DB, post_id: PostId, _perm=require("facebook:publish")):
     post = actions.get_post(db, post_id)

@@ -3942,5 +3942,19 @@
   "Today's spend ({date}, {timezone}): {spend} of {cap} daily limit": "আজকের খরচ ({date}, {timezone}): {cap} দৈনিক সীমার মধ্যে {spend}",
   "Totals since the ad started": "বিজ্ঞাপন শুরু থেকে মোট",
   "Type DELETE to confirm": "নিশ্চিত করতে DELETE লিখুন",
-  "Whether NADIA may change campaigns that were not created in NADIA. Checked again when each change is sent. NADIA never deletes ads.": "NADIA-তে তৈরি নয় এমন ক্যাম্পেন NADIA বদলাতে পারবে কি না। প্রতিটি পরিবর্তন পাঠানোর সময় আবার যাচাই করা হয়। NADIA কখনও বিজ্ঞাপন মোছে না।"
+  "Whether NADIA may change campaigns that were not created in NADIA. Checked again when each change is sent. NADIA never deletes ads.": "NADIA-তে তৈরি নয় এমন ক্যাম্পেন NADIA বদলাতে পারবে কি না। প্রতিটি পরিবর্তন পাঠানোর সময় আবার যাচাই করা হয়। NADIA কখনও বিজ্ঞাপন মোছে না।",
+  "Changed in the sample data only.": "শুধু নমুনা ডেটায় বদলানো হয়েছে।",
+  "Comment shown again": "মন্তব্য আবার দেখানো হয়েছে",
+  "Could not edit the post": "পোস্ট সম্পাদনা করা যায়নি",
+  "Deferred: Instagram's daily publishing limit for this account is reached. Nothing was sent; NADIA will try again at the scheduled time.": "স্থগিত: এই অ্যাকাউন্টের Instagram দৈনিক প্রকাশ সীমা পূর্ণ হয়েছে। কিছু পাঠানো হয়নি; নির্ধারিত সময়ে NADIA আবার চেষ্টা করবে।",
+  "Edit post": "পোস্ট সম্পাদনা করুন",
+  "Facebook confirmed the new text.": "Facebook নতুন লেখা নিশ্চিত করেছে।",
+  "Instagram did not accept the change": "Instagram পরিবর্তনটি গ্রহণ করেনি",
+  "Post text": "পোস্টের লেখা",
+  "Post updated": "পোস্ট আপডেট হয়েছে",
+  "Reply text": "উত্তরের লেখা",
+  "Save on Facebook": "Facebook-এ সংরক্ষণ করুন",
+  "The comment and its replies are removed from Instagram. This cannot be undone.": "মন্তব্য ও তার উত্তরগুলি Instagram থেকে মুছে ফেলা হয়। এটি ফেরানো যায় না।",
+  "The text changes in NADIA only after Facebook confirms the edit.": "Facebook সম্পাদনা নিশ্চিত করার পরেই NADIA-তে লেখা বদলায়।",
+  "This post was not created in NADIA. It can be edited only if the Owner allows NADIA to fully manage content created outside NADIA.": "এই পোস্ট NADIA-তে তৈরি হয়নি। Owner যদি NADIA-কে বাইরে তৈরি কনটেন্ট পুরোপুরি পরিচালনার অনুমতি দেন, তবেই এটি সম্পাদনা করা যাবে।"
 }

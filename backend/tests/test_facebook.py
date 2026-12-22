@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 from datetime import timedelta
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, parse_qsl, urlparse
 
 import httpx
 import pytest
@@ -98,6 +98,7 @@ class FakeGraph:
                 {"id": "c2", "message": "Is there a fee?", "created_time": graph_time(1, 13), "from": {"name": "Ravi"}, "like_count": 0},
             ],
         }
+        self.posts_page_size: int | None = None  # P1-21a: when set, /posts answers in pages with an ``after`` cursor
         self.transport = httpx.MockTransport(self.handle)
 
     def count(self, suffix: str, method: str | None = None) -> int:
@@ -172,6 +173,13 @@ class FakeGraph:
             return httpx.Response(200, json=post) if post else self.error(100, subcode=33)
         edge = parts[1]
         if edge == "posts":
+            if self.posts_page_size:
+                start = int(params.get("after") or 0)
+                end = start + self.posts_page_size
+                paging: dict = {"cursors": {"before": "x", "after": str(end)}}
+                if end < len(self.posts):
+                    paging["next"] = f"https://graph.facebook.com/v26.0/{node}/posts?after={end}"
+                return httpx.Response(200, json={"data": self.posts[start:end], "paging": paging})
             return httpx.Response(200, json={"data": self.posts, "paging": {"cursors": {"before": "x"}}})
         if edge == "scheduled_posts":
             return httpx.Response(200, json={"data": self.scheduled})
@@ -1079,3 +1087,44 @@ def test_a_shared_page_keeps_its_webhook_subscription_for_the_other_workspace(ow
     assert [r.method for r in meta.calls if r.url.path.endswith("/subscribed_apps")] == ["POST"]
     with Session(bind=connection) as db:
         assert db.get(FacebookPage, other_page).status == "connected"
+
+
+def test_posts_sync_stores_every_page(owner, graph, connection):
+    """P1-21a: the posts sync follows Meta's cursor across pages; nothing past the first page is lost or marked deleted."""
+    graph.posts = [{"id": f"{PAGE_ID}_{100 + i}", "message": f"Post {i}", "created_time": graph_time(i % 20), "is_published": True,
+                    "likes": {"summary": {"total_count": 0}}, "comments": {"summary": {"total_count": 0}}} for i in range(7)]
+    graph.posts_page_size = 3
+    connect(owner)
+    page = page_by_meta_id(connection)
+    assert run_sync(owner.app, page.id) == "ok"
+    stored = owner.get(api(f"/facebook/pages/{page.id}/posts?pageSize=50")).json()["items"]
+    assert sorted(p["fbPostId"] for p in stored if p["status"] == "published") == sorted(p["id"] for p in graph.posts)
+    assert [r.url.params.get("after") for r in graph.calls if r.url.path.endswith(f"/{PAGE_ID}/posts")] == [None, "3", "6"]
+
+
+def test_edit_a_post_only_after_meta_confirms(synced, graph, connection, viewer):
+    """P1-21c: the stored text changes only when Meta answers success; failures leave it as it was; Viewer cannot edit;
+    a post made outside NADIA needs the Owner's "full" setting."""
+    owner, page_id = synced
+    post = next(p for p in owner.get(api(f"/facebook/pages/{page_id}/posts")).json()["items"] if p["fbPostId"] == f"{PAGE_ID}_1")
+    path = api(f"/facebook/posts/{post['id']}")
+    assert viewer.patch(path, json={"message": "x"}).status_code == 403
+    refused = owner.patch(path, json={"message": "New text"})
+    assert refused.status_code == 409 and refused.json()["error"]["details"]["reason"] == "external_not_allowed"
+    set_external_control(connection, "full")
+    assert graph.count(f"/{PAGE_ID}_1", "POST") == 0
+
+    graph.fail[f"/{PAGE_ID}_1"] = [graph.error(200, status=403)]
+    failed = owner.patch(path, json={"message": "New text"})
+    assert failed.status_code >= 400
+    graph.fail[f"/{PAGE_ID}_1"] = [httpx.Response(200, json={"success": False})]
+    assert owner.patch(path, json={"message": "New text"}).status_code >= 400
+    assert next(p for p in owner.get(api(f"/facebook/pages/{page_id}/posts")).json()["items"] if p["id"] == post["id"])["message"] == "First post"
+
+    ok = owner.patch(path, json={"message": "  New text  "})
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["message"] == "New text"
+    sent = graph.last(f"/{PAGE_ID}_1", "POST")
+    assert dict(parse_qsl(sent.content.decode()))["message"] == "New text"
+    assert owner.patch(path, json={"message": ""}).status_code == 422
+

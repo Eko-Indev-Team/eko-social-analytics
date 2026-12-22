@@ -188,6 +188,18 @@ export const facebookService = {
       { method: 'post', path: `${page(id)}/posts`, body },
     ),
 
+  /** P1-21c: the new text is stored only after Facebook confirms the edit. */
+  editPost: (postId: string, message: string) =>
+    mutateSource<FacebookPost>(
+      () => {
+        const found = posts.find((p) => p.id === postId);
+        if (!found) throw new NotFoundError('Post', postId);
+        found.message = message.trim();
+        return found;
+      },
+      { method: 'patch', path: `/facebook/posts/${encodeURIComponent(postId)}`, body: { message } },
+    ),
+
   deletePost: (postId: string, confirm?: string) =>
     mutateSource<void>(
       () => {

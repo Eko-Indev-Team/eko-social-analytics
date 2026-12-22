@@ -205,6 +205,33 @@ def delete_post(db: Session, client: FacebookClient, cipher: TokenCipher, post: 
     return post
 
 
+def edit_post(db: Session, client: FacebookClient, cipher: TokenCipher, post: FacebookPost, message: str) -> FacebookPost:
+    """P1-21c: change a published post's text. The stored text changes only after Meta confirms; a post made outside NADIA
+    follows the Owner's external-content setting (``full``), like deleting it."""
+    if post.status != "published":
+        raise ConflictError("Only a published post can be edited.", details={"reason": "not_published"})
+    message = message.strip()
+    if not message:
+        raise UnprocessableError("Write the new text of the post.", details={"field": "message"})
+    ensure_provider_writes_allowed(db, post.workspace_id, "facebook.edit_post")
+    page = conn.usable_page(db, post.page_id)
+    if post.created_by_member_id is None:
+        from app.services.ads.write_policy import external_control
+
+        if external_control(db, post.workspace_id) != "full":
+            raise ConflictError("This post was not created in NADIA. Editing it needs the Owner setting that allows NADIA to fully "
+                                "manage content created outside NADIA. Nothing was changed.", details={"reason": "external_not_allowed"})
+    token = _token(db, cipher, page)
+    try:
+        with provider_writes(db, page.workspace_id, "facebook.edit_post"):
+            client.edit_post_message(token, post.fb_post_id, message)
+    except FacebookError as exc:
+        raise _fail(db, page, exc) from None
+    post.message = message
+    db.flush()
+    return post
+
+
 def refresh_post(db: Session, client: FacebookClient, cipher: TokenCipher, post: FacebookPost) -> FacebookPost:
     """On-demand sync of one post: fields, insights and comments."""
     page = conn.usable_page(db, post.page_id)
