@@ -149,6 +149,8 @@ class BusinessDraftUpdateIn(ApiModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     daily_budget: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     pause: bool = False
+    # P1-6 (AC-P1-6b): a budget increase is sent only when this repeats the new daily budget.
+    confirm_daily_budget: float | None = Field(default=None, gt=0, allow_inf_nan=False)
 
 
 class ActivateIn(ApiModel):

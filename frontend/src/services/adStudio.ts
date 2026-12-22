@@ -422,6 +422,17 @@ export const adStudioService = {
   delivery: (id: string, status: 'active' | 'paused', confirmDailyBudget?: number, idempotencyKey?: string) =>
     metaWrite<Draft>(`/ads/studio/drafts/${encodeURIComponent(id)}/delivery`, { status, ...(confirmDailyBudget ? { confirmDailyBudget } : {}) }, idempotencyKey),
 
+  /**
+   * P1-6: one change to a published ad on Meta: its campaign name or its daily budget. A budget increase repeats the new
+   * amount in `confirmDailyBudget` (the server refuses an unconfirmed increase); a decrease needs no confirmation.
+   */
+  updateCampaign: (id: string, change: { name: string } | { dailyBudget: number; confirmDailyBudget?: number }, idempotencyKey?: string) => {
+    if (config.dataSource !== 'api')
+      return Promise.reject(new ApiError('Sample data: nothing is sent to Meta, so nothing was changed.', 409, 'demo_workspace'));
+    return apiClient.patch<Draft>(`/ads/studio/drafts/${encodeURIComponent(id)}/business-campaign`, change,
+      idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : undefined);
+  },
+
   /** Read-only: the server reads the ad account from Meta. Unknown is never shown as healthy. */
   eligibility: (id: string, action: 'publish' | 'activate' | 'resume' | 'budget_increase') =>
     fromSource<Eligibility>(

@@ -71,8 +71,14 @@ def summary(db: Session) -> dict[str, Any]:
     def total(key: str) -> int:
         return sum(int(a["metrics"].get(key, 0) or 0) for a in ads)
 
+    # M-16 / M-2: reach counts unique people, so it is never added across ads. One ad: Meta's figure; more: null
+    # ("not_additive") until account-level reach for the period is read from Meta.
+    reached = [a["metrics"].get("reach") for a in ads if a["metrics"].get("reach") is not None]
+    reach_status = "reported" if len(ads) == 1 and reached else "not_additive" if len(ads) > 1 else "unavailable"
+
     return {
-        "spend": spend, "impressions": total("impressions"), "reach": total("reach"), "clicks": total("clicks"),
+        "spend": spend, "impressions": total("impressions"), "reach": int(reached[0]) if reach_status == "reported" else None,
+        "reach_status": reach_status, "clicks": total("clicks"),
         "link_clicks": total("link_clicks"), "landing_page_views": total("landing_page_views"), "leads": leads,
         "pincode_qualified_leads": sum(1 for a in ads for lead in a["leads_data"] if lead.get("pincode_qualified")),
         "qualified_leads": qualified, "website_signups": signups, "strong_signups": strong, "ad_count": len(ads),

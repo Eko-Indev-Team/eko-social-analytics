@@ -636,7 +636,8 @@ def _compliance_status_check(draft: AdsStudioDraft) -> None:
 
 # ------------------------------------------------------------------------------------------------ budget / rename
 def change_field(db: Session, settings: Settings, draft_id: str, *, name: str | None = None, daily_budget: float | None = None,
-                 transport=None, idempotency_key: str | None = None, actor: Actor | None = None) -> ControlResult:
+                 transport=None, idempotency_key: str | None = None, actor: Actor | None = None,
+                 confirm_daily_budget: float | None = None) -> ControlResult:
     from .studio import service as studio
 
     if (name is None) == (daily_budget is None):
@@ -659,6 +660,10 @@ def change_field(db: Session, settings: Settings, draft_id: str, *, name: str | 
                 raise UnprocessableError("The daily budget must be above ₹0.")
             if float((d.guardrails or {}).get("max_daily_spend") or 0) < daily_budget:
                 raise UnprocessableError("The budget exceeds this draft's daily spend guardrail.")
+            if increase and (confirm_daily_budget is None or abs(float(confirm_daily_budget) - daily_budget) > 0.005):
+                # P1-6 (AC-P1-6b): an increase can raise spending, so the caller repeats the new amount, as for a start or resume.
+                raise UnprocessableError(f"Confirm the new daily budget of ₹{daily_budget:g} to raise it.",
+                                         details={"dailyBudget": daily_budget, "previousDailyBudget": current})
         if name is not None and not name.strip():
             raise UnprocessableError("The campaign name cannot be empty.")
 

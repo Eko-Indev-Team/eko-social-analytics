@@ -518,7 +518,7 @@ def activate(db: Session, settings: Settings, draft_id: str, *, confirm_daily_bu
 
 def update_business_draft(db: Session, settings: Settings, draft_id: str, *, name: str | None,
                           daily_budget: float | None, pause: bool, transport=None, idempotency_key: str | None = None,
-                          member_id: str | None = None, actor=None) -> AdsStudioDraft:
+                          member_id: str | None = None, actor=None, confirm_daily_budget: float | None = None) -> AdsStudioDraft:
     """One change to a published ad: pause (provider-backed), rename or daily budget (journalled)."""
     from app.services.ads import controls
 
@@ -531,7 +531,7 @@ def update_business_draft(db: Session, settings: Settings, draft_id: str, *, nam
         return controls.set_delivery(db, settings, draft_id, status="paused", transport=transport, idempotency_key=idempotency_key,
                                      actor=actor).draft
     return controls.change_field(db, settings, draft_id, name=name, daily_budget=daily_budget, transport=transport,
-                                 idempotency_key=idempotency_key, actor=actor).draft
+                                 idempotency_key=idempotency_key, actor=actor, confirm_daily_budget=confirm_daily_budget).draft
 
 
 def _utcnow() -> datetime:

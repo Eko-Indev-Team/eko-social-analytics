@@ -48,7 +48,9 @@ export interface AdsSyncResult {
 export interface AdsSummary {
   spend: number;
   impressions: number;
-  reach: number;
+  /** M-16: null unless Meta reported it for the only ad (unique people are never added across ads). */
+  reach: number | null;
+  reachStatus?: 'reported' | 'not_additive' | 'unavailable';
   clicks: number;
   linkClicks: number;
   landingPageViews: number;

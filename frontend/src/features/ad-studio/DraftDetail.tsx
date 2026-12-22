@@ -17,7 +17,7 @@ import { useT } from '@/i18n/I18nContext';
 import { formatDate } from '@/lib/format';
 import { adStudioService, newIdempotencyKey } from '@/services/adStudio';
 import type { Draft, StudioOptions } from '@/types/adStudio';
-import { ComplianceCard, DeliveryControls, ExternalControlCard, OperationPanel, SpendingLimitCard } from './MetaControls';
+import { CampaignChangeControls, ComplianceCard, DeliveryControls, ExternalControlCard, OperationPanel, SpendingLimitCard } from './MetaControls';
 import { CopySourceBadge, DraftStatusBadges, inr } from './studioUi';
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
@@ -266,6 +266,7 @@ function PublishCard({ draft, options }: { draft: Draft; options: StudioOptions 
         </div>
       )}
       {draft.mode === 'live' && <DeliveryControls draft={draft} />}
+      {draft.mode === 'live' && <CampaignChangeControls draft={draft} />}
       {reason && draft.mode === 'dry_run' && <p className="text-body-sm text-text-secondary">{reason}</p>}
 
       <Modal

@@ -27,7 +27,7 @@ export function demoDashboardSummary(platform: PlatformFilter): DashboardSummary
   const igOrganicStrong = demoInstagramLeadStore().filter((l) => isStrong(l.qualificationStatus)).length;
 
   const facebook: DashboardKpiSet = {
-    reach: (split.facebook.reach ?? Math.round(ads.reach * fbShare)) + DEMO_FACEBOOK_PAGE.reach,
+    reach: (split.facebook.reach ?? Math.round((ads.reach ?? 0) * fbShare)) + DEMO_FACEBOOK_PAGE.reach,
     impressions: (split.facebook.impressions ?? Math.round(ads.impressions * fbShare)) + DEMO_FACEBOOK_PAGE.impressions,
     engagementRate: DEMO_FACEBOOK_PAGE.engagementRate,
     leads: fbAd.length,

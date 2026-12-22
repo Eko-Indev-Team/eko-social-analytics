@@ -17,7 +17,7 @@ class PlatformAdMetricsOut(ApiModel):
 
     spend: float
     impressions: int
-    reach: int
+    reach: int | None  # M-16: null unless exactly one placement row of one ad reported it (unique people are not added)
     clicks: int
     ctr: float | None
     # Lead-form leads Meta attributed to this platform; cpl = spend / leads (null without leads).

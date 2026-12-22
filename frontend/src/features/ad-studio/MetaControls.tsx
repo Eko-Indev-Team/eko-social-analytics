@@ -581,3 +581,105 @@ export function SpendingLimitCard({ options }: { options: StudioOptions }) {
     </Card>
   );
 }
+
+/**
+ * P1-6: rename the campaign or change the ad set's daily budget on Meta (`PATCH …/business-campaign`). Each result is
+ * what Meta confirmed (AC-P1-6a); a budget increase is confirmed in a dialog and repeated to the server, which refuses
+ * an unconfirmed increase and requires `ads:manage` (AC-P1-6b).
+ */
+export function CampaignChangeControls({ draft }: { draft: Draft }) {
+  const t = useT();
+  const toast = useToast();
+  const { can } = useAuth();
+  const currentName = typeof draft.payload.campaign?.name === 'string' ? (draft.payload.campaign.name as string) : '';
+  const [name, setName] = useState(currentName);
+  const [budget, setBudget] = useState(String(draft.dailyBudget));
+  const [confirmIncrease, setConfirmIncrease] = useState(false);
+  const renameKey = useIntentKey();
+  const budgetKey = useIntentKey();
+  const after = (key: ReturnType<typeof useIntentKey>, what: 'name' | 'budget') => (d: Draft) => {
+    setConfirmIncrease(false);
+    key.settle();
+    const state = d.operation?.state;
+    if (state === 'confirmed') toast({ tone: 'success', title: what === 'name' ? t('Meta confirmed the new campaign name') : t('Meta confirmed the new daily budget') });
+    else if (state && UNRESOLVED.includes(state)) toast({ tone: 'warning', title: t('Meta did not confirm the change'), description: d.error ?? undefined });
+    else toast({ tone: 'error', title: t('Meta did not apply the change'), description: d.operation?.errorMessage ?? undefined });
+  };
+  const failed = (key: ReturnType<typeof useIntentKey>) => (e: Error) => {
+    key.settle(e);
+    setConfirmIncrease(false);
+    const blocked = eligibilityFromError(e);
+    toast({ tone: 'error', title: blocked ? t('Spending is blocked') : t('Could not change the ad'), description: e.message });
+  };
+  const rename = useMutation((n: string) => adStudioService.updateCampaign(draft.id, { name: n }, renameKey.get()), {
+    invalidate: ['ads:studio:', 'campaigns'], onSuccess: after(renameKey, 'name'), onError: failed(renameKey),
+  });
+  const rebudget = useMutation((b: number, confirmed: boolean) =>
+    adStudioService.updateCampaign(draft.id, confirmed ? { dailyBudget: b, confirmDailyBudget: b } : { dailyBudget: b }, budgetKey.get()), {
+    invalidate: ['ads:studio:', 'campaigns'], onSuccess: after(budgetKey, 'budget'), onError: failed(budgetKey),
+  });
+  if (draft.mode !== 'live' || !['built', 'active'].includes(draft.status)) return null;
+  const busy = rename.isPending || rebudget.isPending;
+  const open = draft.operation && OPEN.includes(draft.operation.state);
+  const lifetime = draft.payload.review.budget_type === 'lifetime';
+  let reason: string | null = null;
+  if (draft.workspaceDemo) reason = t('Demonstration workspace: names and budgets are not changed on Meta from here.');
+  else if (!can('ads:manage')) reason = t('Only an Admin or Owner can change ads on Meta.');
+  else if (open) reason = t('Rename or change the budget after Meta confirms the last change.');
+  const locked = reason !== null || busy;
+  const amount = Number(budget);
+  const validBudget = Number.isFinite(amount) && amount > 0 && Math.abs(amount - draft.dailyBudget) > 0.005;
+  const increase = validBudget && amount > draft.dailyBudget;
+  const newName = name.trim();
+  return (
+    <div className="space-y-3" data-testid="campaign-change-controls">
+      <div className="flex flex-wrap items-end gap-2">
+        <Field label={t('Campaign name')} htmlFor={`rename-${draft.id}`}>
+          <TextInput id={`rename-${draft.id}`} value={name} maxLength={200} disabled={locked} onChange={(e) => setName(e.target.value)} />
+        </Field>
+        <Button icon="edit" disabled={locked || !newName || newName === currentName} loading={rename.isPending} onClick={() => void rename.mutate(newName)}>
+          {t('Rename on Meta')}
+        </Button>
+      </div>
+      {lifetime ? (
+        <p className="text-body-sm text-text-secondary">{t('This ad has a lifetime budget. Change it in Ads Manager; NADIA edits only daily budgets.')}</p>
+      ) : (
+        <div className="flex flex-wrap items-end gap-2">
+          <Field label={t('Daily budget (₹)')} htmlFor={`budget-${draft.id}`} hint={t('Now {amount}/day', { amount: inr(draft.dailyBudget) })}>
+            <TextInput id={`budget-${draft.id}`} inputMode="decimal" value={budget} disabled={locked} onChange={(e) => setBudget(e.target.value.trim())} />
+          </Field>
+          <Button
+            icon="payments"
+            disabled={locked || !validBudget}
+            loading={rebudget.isPending}
+            onClick={() => (increase ? setConfirmIncrease(true) : void rebudget.mutate(amount, false))}
+          >
+            {t('Change budget on Meta')}
+          </Button>
+        </div>
+      )}
+      {reason && <p className="text-body-sm text-text-secondary">{reason}</p>}
+      <Modal
+        open={confirmIncrease}
+        onClose={() => setConfirmIncrease(false)}
+        icon="payments"
+        title={t('Raise the daily budget?')}
+        footer={
+          <>
+            <Button onClick={() => setConfirmIncrease(false)}>{t('Cancel')}</Button>
+            <Button variant="danger" loading={rebudget.isPending} disabled={busy} onClick={() => void rebudget.mutate(amount, true)}>
+              {t('Yes, raise to {amount}/day', { amount: inr(amount) })}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-body-sm text-text-secondary">
+          {t('The ad set on Meta can then spend up to {amount} per day instead of {previous}. NADIA checks the spending limit and the ad account before sending, and shows the new budget only after Meta confirms.', {
+            amount: inr(amount),
+            previous: inr(draft.dailyBudget),
+          })}
+        </p>
+      </Modal>
+    </div>
+  );
+}

@@ -494,10 +494,11 @@ def test_platform_split_unit():
 
     out = platform_split.split([("a1", {"platform": BREAKDOWN}), ("a2", {"platform": BREAKDOWN[:1]})],
                                {"a1": {"facebook": 1, "instagram": 2}, "a2": {"facebook": 1}, "a3": {"facebook": 9}})
-    assert out["facebook"] == {"spend": 135, "impressions": 1400, "reach": 1100, "clicks": 27, "ctr": 1.93, "leads": 2, "cpl": 67.5}
+    # M-16: Facebook reach came from four placement rows of two ads, so it is not added up; Instagram's from one row.
+    assert out["facebook"] == {"spend": 135, "impressions": 1400, "reach": None, "clicks": 27, "ctr": 1.93, "leads": 2, "cpl": 67.5}
     assert out["instagram"] == {"spend": 40, "impressions": 400, "reach": 300, "clicks": 8, "ctr": 2.0, "leads": 2, "cpl": 20}
     empty = platform_split.split([], {})
-    assert empty["instagram"] == {"spend": 0, "impressions": 0, "reach": 0, "clicks": 0, "ctr": None, "leads": 0, "cpl": None}
+    assert empty["instagram"] == {"spend": 0, "impressions": 0, "reach": None, "clicks": 0, "ctr": None, "leads": 0, "cpl": None}
 
 
 def test_summary_with_ads_instagram_and_no_facebook_page(client, split_ads, monkeypatch):
@@ -506,13 +507,14 @@ def test_summary_with_ads_instagram_and_no_facebook_page(client, split_ads, monk
     assert body["sources"] == {"instagram": True, "facebookAds": True, "facebookPage": False}
     fb, ig, total = body["byPlatform"]["facebook"], body["byPlatform"]["instagram"], body["kpis"]
     # 3 ads x the breakdown above (messenger + audience network count as Facebook); lead-form leads by Meta's platform
-    # (9004 fb, 9002 ig, 9001 unknown, so only in "all").
-    assert fb["adSpendInr"] == 225 and fb["reach"] == 1800 and fb["impressions"] == 2400
+    # (9004 fb, 9002 ig, 9001 unknown, so only in "all"). M-16: ad reach from several ads is not added, so only the
+    # Instagram account's organic reach remains in the reach figures.
+    assert fb["adSpendInr"] == 225 and fb["reach"] is None and fb["impressions"] == 2400
     assert fb["leads"] == 1 and fb["costPerLeadInr"] == 225 and fb["followers"] is None and fb["engagementRate"] is None
-    assert ig["reach"] == 2000 + 900 and ig["impressions"] == 5000 + 1200 and ig["engagementRate"] == 5.0 and ig["followers"] == 1200
+    assert ig["reach"] == 2000 and ig["impressions"] == 5000 + 1200 and ig["engagementRate"] == 5.0 and ig["followers"] == 1200
     assert ig["leads"] == 10 + 1 and ig["adSpendInr"] == 120 and ig["costPerLeadInr"] == 120
     assert total["adSpendInr"] == 300 and total["leads"] == 10 + 3 and total["costPerLeadInr"] == 100  # all 3 ad leads, 300 INR
-    assert total["reach"] == 2000 + 2400 and total["followers"] == 1200 and total["engagementRate"] == 5.0
+    assert total["reach"] == 2000 and total["followers"] == 1200 and total["engagementRate"] == 5.0
     assert any("no platform yet" in n for n in body["notes"])
     assert client.get(api("/dashboard/summary?platform=facebook")).json()["kpis"] == fb
 
@@ -531,10 +533,11 @@ def test_ads_list_detail_and_summary_split_cost_per_platform(split_ads, connecti
     with TestClient(app) as c:
         owner = sign_in(app, c, connection, user_id="usr_test_usr-mansi")
         summary = owner.get(api("/ads/summary")).json()["byPlatform"]
-        assert summary["facebook"] == {"spend": 225, "impressions": 2400, "reach": 1800, "clicks": 45, "ctr": 1.88, "leads": 1, "cpl": 225}
-        assert summary["instagram"] == {"spend": 120, "impressions": 1200, "reach": 900, "clicks": 24, "ctr": 2.0, "leads": 1, "cpl": 120}
+        # M-16: reach from several ads or placements is not added up, so it is null here.
+        assert summary["facebook"] == {"spend": 225, "impressions": 2400, "reach": None, "clicks": 45, "ctr": 1.88, "leads": 1, "cpl": 225}
+        assert summary["instagram"] == {"spend": 120, "impressions": 1200, "reach": None, "clicks": 24, "ctr": 2.0, "leads": 1, "cpl": 120}
         rows = {r["id"]: r for r in owner.get(api("/ads")).json()}
-        assert rows["51002"]["byPlatform"]["facebook"] == {"spend": 75, "impressions": 800, "reach": 600, "clicks": 15, "ctr": 1.88,
+        assert rows["51002"]["byPlatform"]["facebook"] == {"spend": 75, "impressions": 800, "reach": None, "clicks": 15, "ctr": 1.88,
                                                            "leads": 1, "cpl": 75}  # 9004 (fb); 9001 has no platform
         assert rows["51001"]["byPlatform"]["instagram"]["leads"] == 1 and rows["51001"]["byPlatform"]["instagram"]["cpl"] == 40
         assert rows["51003"]["byPlatform"]["facebook"]["cpl"] is None  # website ad: no lead-form leads

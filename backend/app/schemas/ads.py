@@ -62,7 +62,9 @@ class AdsSyncOut(ApiModel):
 class AdsSummaryOut(ApiModel):
     spend: float
     impressions: int
-    reach: int
+    # M-16: null unless Meta reported it for the only ad; reach_status: reported | not_additive | unavailable.
+    reach: int | None
+    reach_status: str
     clicks: int
     link_clicks: int
     landing_page_views: int
