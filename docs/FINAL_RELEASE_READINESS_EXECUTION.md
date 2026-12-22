@@ -2,13 +2,13 @@
 
 ## Checkpoint and verification boundary
 
-- Local branch: `feat/final-release-readiness`, based on `feat/v1-release-closure` at `5802a56c42d50b7b1e9e234d447141ac4063cb5a`.
-- PR #50 is draft and remains stacked on `feat/b19-release-analytics`. Its CI run `50980301862` passed all five jobs. Those checks apply to the parent commit, not the current local patch.
+- Local branch: `feat/final-release-readiness`; initial release-readiness commit `f0b34f2`, dependency/evidence commit `adea6f4084e3dcec0d13c4be3d9f99e5d4452dcd`.
+- Draft PR #51 is stacked on `feat/v1-release-closure` (PR #50). CI run `51022651812` passed all five jobs on head `adea6f4`: backend (1,900 passed, 2 skipped), dependency/secret scan, Docker/Compose, E2E and frontend. An evidence-only follow-up commit is being prepared and will receive its own exact-head CI run.
 - The current patch hardens Instagram media URL validation. It rejects non-global IP literals, URL userinfo, and local/internal host suffixes; regression cases are in `backend/tests/test_instagram_publishing.py`.
-- Python compilation passed. Targeted pytest collection is blocked because local Python lacks `celery` (`ModuleNotFoundError` in `backend/app/worker/queue.py`). No dependencies were installed. The local patch has no CI evidence yet.
+- Python compilation passed. Local targeted pytest collection is blocked because local Python lacks `celery` (`ModuleNotFoundError` in `backend/app/worker/queue.py`); no Python dependencies were installed. The exact-head backend test passed in CI run `51022651812`.
 - Updated the development-only `jsdom` dependency to 29.1.1, whose dependency range selects patched `parse5` 8.x. `npm install` and `npm audit --audit-level=moderate` reported zero vulnerabilities. Node 20.20.2 satisfies the package engine.
 - `frontend/npm test`: 55 files, 508 tests passed after the update. `npm run typecheck` completed without errors. `npm run build` completed with the existing warning that some generated language/chart chunks exceed 500 kB.
-- No push, staging/production access, live provider operation, deployment or merge occurred.
+- The feature branch was pushed only to `eko`; PR #51 is draft. No staging/production access, live provider operation, deployment or merge occurred.
 
 ## Security and operational evidence
 
