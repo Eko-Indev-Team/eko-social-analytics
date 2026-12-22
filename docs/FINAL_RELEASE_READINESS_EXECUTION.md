@@ -3,7 +3,7 @@
 ## Checkpoint and verification boundary
 
 - Local branch: `feat/final-release-readiness`; initial release-readiness commit `f0b34f2`, dependency/evidence commit `adea6f4084e3dcec0d13c4be3d9f99e5d4452dcd`.
-- Draft PR #51 is stacked on `feat/v1-release-closure` (PR #50). CI run `51022651812` passed all five jobs on head `adea6f4`: backend (1,900 passed, 2 skipped), dependency/secret scan, Docker/Compose, E2E and frontend. An evidence-only follow-up commit is being prepared and will receive its own exact-head CI run.
+- Draft PR #51 is stacked on `feat/v1-release-closure` (PR #50). CI run `51026732163` passed all five jobs on head `b78dfd9`: backend (1,900 passed, 2 skipped), dependency/secret scan, Docker/Compose, E2E and frontend. The current follow-up only records those results in release evidence and handover.
 - The current patch hardens Instagram media URL validation. It rejects non-global IP literals, URL userinfo, and local/internal host suffixes; regression cases are in `backend/tests/test_instagram_publishing.py`.
 - Python compilation passed. Local targeted pytest collection is blocked because local Python lacks `celery` (`ModuleNotFoundError` in `backend/app/worker/queue.py`); no Python dependencies were installed. The exact-head backend test passed in CI run `51022651812`.
 - Updated the development-only `jsdom` dependency to 29.1.1, whose dependency range selects patched `parse5` 8.x. `npm install` and `npm audit --audit-level=moderate` reported zero vulnerabilities. Node 20.20.2 satisfies the package engine.
