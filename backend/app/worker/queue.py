@@ -25,6 +25,7 @@ TASK_AGENTS_EXECUTE = "nadia.agents.execute_action"
 TASK_WEBHOOK_EVENT = "nadia.meta.webhook_event"
 TASK_NOTIFY_EMAIL = "nadia.notifications.deliver_email"
 TASK_CREDENTIALS_CHECK = "nadia.credentials.check"
+TASK_REPORT_NOTIFICATIONS = "nadia.notifications.report_periods"
 TASK_ADS_OPERATIONS = "nadia.ads.operations.maintain"
 TASK_PRIVACY = "nadia.privacy.maintain"
 PRIVACY_SECONDS = 3600.0
@@ -81,6 +82,8 @@ def build_celery(redis_url: str | None, *, tick_seconds: int = 300, concurrency:
             "agents-tick": {"task": TASK_AGENTS_TICK, "schedule": AGENTS_TICK_SECONDS},
             # Notification e-mail: send due deliveries (closes them as failed with the reason while e-mail is off).
             "notifications-deliver-email": {"task": TASK_NOTIFY_EMAIL, "schedule": 60.0},
+            # P2-2: one notification per scheduled report and ended period (idempotent; a failed workspace retries next tick).
+            "notifications-report-periods": {"task": TASK_REPORT_NOTIFICATIONS, "schedule": 3600.0},
             # P1-20: revalidate a bounded batch of stored Meta credentials whose check is due (CREDENTIAL_CHECK_*).
             "credentials-check": {"task": TASK_CREDENTIALS_CHECK, "schedule": float(credential_check_minutes * 60)},
             # P0-2: expired operation leases → unknown (never a retry); read-only reconciliation of due unknown operations.

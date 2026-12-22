@@ -1,7 +1,8 @@
 """ADS-DATA-1: the full Meta Ads hierarchy with date-range metrics, read-only (every role with ``read``).
 
 ``GET /ads/data`` lists one level (campaigns of the workspace, or the ad sets / ads under ``parentId``) with metrics
-summed over ``since``..``until`` from the stored daily rows; ``GET /ads/data/{level}/{id}`` adds the daily series.
+summed over ``since``..``until`` from the stored daily rows; ``GET /ads/data/{level}/{id}`` adds the daily series;
+``GET /ads/data/totals`` gives workspace totals over the range per currency (M-9, the Ads dashboard's period block).
 Each answer carries the per-account sync state (never / complete / partial / failed / stale) and whether the stored
 days cover the requested range, so the UI never presents a missing number as zero.
 
@@ -92,6 +93,25 @@ def list_level(db: DB, ctx: Ctx, level: Level = "campaign", parent_id: str | Non
         since=since, until=until, total=total,
         accounts=[_account_out(db, st, since, until) for st in states if account_id is None or st.account_id == account_id],
         items=[_entity_out(r, metrics.get(r.meta_id), children.get(r.meta_id, 0)) for r in rows])
+
+
+@router.get("/totals", response_model=s.AdsPeriodTotalsOut,
+            summary="Ads totals over a date range, per currency, with coverage (M-9); default: last 30 complete days")
+def period_totals(db: DB, ctx: Ctx, since: date | None = None, until: date | None = None):
+    from app.services.dashboard_live import period as workspace_period
+
+    default = since is None and until is None
+    p = workspace_period(db, 30)
+    if default:
+        since, until = p.date_from, p.date_to
+    else:
+        since, until = _range(since, until)
+    data = hierarchy.period_totals(db, since, until)
+    return s.AdsPeriodTotalsOut(
+        since=since, until=until, default_range=default, timezone=p.tz.key, complete=data["complete"],
+        groups=[s.AdsPeriodGroupOut(currency=g["currency"], account_ids=g["account_ids"], coverage=g["coverage"],
+                                    metrics=s.RangeMetricsOut(**g["metrics"]) if g["metrics"] else None) for g in data["groups"]],
+        accounts=[_account_out(db, st, since, until, with_metrics=False) for st in data["states"]])
 
 
 @router.get("/{level}/{meta_id}", response_model=s.AdsDataDetailOut, summary="One campaign, ad set or ad with its daily series")

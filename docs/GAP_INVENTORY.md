@@ -21,7 +21,7 @@ acceptance criterion needs live Meta, a Meta approval or Business admin action; 
 | # | Item | Depends on | Status found | What remains | Kind | Batch 12 |
 |---|---|---|---|---|---|---|
 | 1 | **X-11** signed-callback identity | staging, both Meta apps | Not started; plan: "live check only; no code change unless the result differs" | One Dashboard test request per app, result recorded (AC-X-11) | Live | Read-only check script + procedure added; AC-X-11 still open |
-| 2 | **P1-6** live ad controls UI | P0-1–P0-3 | Not started (pause/resume UI from P0-1 only; `PATCH …/business-campaign` had no UI) | Rename and budget controls; budget-increase confirmation; FE tests; campaign-detail and ads-table placement | Code (+ Live for 6a) | Draft-detail rename/budget controls + server-side increase confirmation added; campaign detail / ads table not done |
+| 2 | **P1-6** live ad controls UI | P0-1–P0-3 | Not started (pause/resume UI from P0-1 only; `PATCH …/business-campaign` had no UI) | Rename and budget controls; budget-increase confirmation; FE tests; campaign-detail and ads-table placement | Code (+ Live for 6a) | Draft-detail rename/budget controls + server-side increase confirmation added; **Batch 13: same controls (pause/resume, rename, daily budget, operation status) on campaign detail (by NADIA campaign) and in the Ads table's ad drawer (by Meta ad id, `GET /ads/studio/drafts?metaAdId=`, tenant-filtered)**; ads not published from NADIA say so and get no controls. Live (6a against real Meta) not verified: no live credentials |
 | 3 | P1-13 edit live objects, `/copies` | P0-2, P1-6 | Not started | Ad-set/ad edits, targeting/creative edits, Meta deep copy | Code + Live | — |
 | 4 | P1-8 lifetime budget, CBO, bid strategies | P0-3, P2-11 | Partial: lifetime, bid cap, cost cap done | CBO; MIN_ROAS where allowed | Code + Live | — |
 | 5 | P1-12 Meta ad previews | Kind M | Not started | `generatepreviews` / `previews`, sandboxed iframe, CSP | Code + Live | — |
@@ -48,8 +48,8 @@ Medium and Low items (M-6, 7, 11, 12, 15, 20–22, 24–26, 28, 29) stay open as
 
 | Item | Status found | What remains | Kind | Batch 12 |
 |---|---|---|---|---|
-| P2-3 reports | Partial: Excel/CSV export done (AC-P2-3c) | Server-side live figures (3a), scheduled delivery (3b), live `ready` status | Code; depends on P1-2, P1-14 (ADS-DATA-1), P2-2 | Not done |
-| P2-2 notifications | Done; producers pending (NTF-3 partial) | Scheduled-report producer and remaining NTF-3 producers | Code | Not done |
+| P2-3 reports | Partial: Excel/CSV export done (AC-P2-3c) | Server-side live figures (3a), scheduled delivery (3b), live `ready` status | Code; depends on P1-2, P1-14 (ADS-DATA-1), P2-2 | Not done. **Batch 13 dependency check: blocked.** P1-14/ADS-DATA-1 met in code (mocked provider: range sums, day replace, account = Σ campaigns; live verification open); P2-2 producer done; **P1-2 not met**: `/audience`, `/reports`, `/reports/:id`, `/accounts/:id` are still `SeededPage`, and reports are created `ready_demo` (`services/engagement.py`), so audience/reel report figures have no synced source. 3a/3b/`ready` deferred: sending scheduled reports now would deliver sample figures |
+| P2-2 notifications | Done; **Batch 13: scheduled-report producer done** (`report_notifications.run`, hourly beat: one notification per report, period and member; tenant-bound per workspace; failed workspace rolled back and retried; no figures, nothing claimed as e-mailed) | Remaining NTF-3 producers | Code | Partial |
 
 ## 5. Review and release blockers
 

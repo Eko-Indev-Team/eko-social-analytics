@@ -92,3 +92,28 @@ class AdsDataDetailOut(ApiModel):
     entity: AdsDataEntityOut
     account: AdsDataAccountOut
     days: list[AdsDataDayOut]
+
+
+class AdsPeriodGroupOut(ApiModel):
+    """One currency's totals (amounts in different currencies are never added). ``currency`` null = not reported."""
+    currency: str | None
+    account_ids: list[str]
+    # full: every day of the range was read for every account of the group; partial / none otherwise
+    coverage: Coverage
+    # None = no stored day in the range for any account of the group (not the same as zero delivery)
+    metrics: RangeMetricsOut | None = None
+
+
+class AdsPeriodTotalsOut(ApiModel):
+    """M-9: Ads totals over one explicit date range (inclusive), from ADS-DATA-1's stored daily rows."""
+    since: date
+    until: date
+    # The default range: the last 30 complete days ending yesterday in the workspace timezone.
+    default_range: bool
+    timezone: str
+    # Days are Meta's calendar days in each ad account's own timezone.
+    day_basis: Literal["ad_account_timezone"] = "ad_account_timezone"
+    complete: bool
+    groups: list[AdsPeriodGroupOut]
+    accounts: list[AdsDataAccountOut]
+

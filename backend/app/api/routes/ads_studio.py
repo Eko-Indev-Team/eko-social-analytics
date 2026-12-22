@@ -6,7 +6,7 @@
     POST   /ads/studio/targeting                        read   · preview targeting for districts/villages
     POST   /ads/studio/drafts                           write  · build a DRY RUN draft (exact payload stored, nothing sent);
                                                                  platform, campaignId, website or lead_form destination
-    GET    /ads/studio/drafts?platform=&campaignId= · GET /ads/studio/drafts/{id}
+    GET    /ads/studio/drafts?platform=&campaignId=&metaAdId= · GET /ads/studio/drafts/{id}
     DELETE /ads/studio/drafts/{id}                      write  · dry-run drafts only
     PUT    /ads/studio/drafts/{id}/image                write  · raw JPEG/PNG/WebP body (Content-Type header), ≤ 8 MB
     DELETE /ads/studio/drafts/{id}/image                write
@@ -329,8 +329,9 @@ def create_draft(request: Request, db: DB, ctx: Ctx, body: s.DraftCreateIn):
 @router.get("/drafts", response_model=list[s.DraftSummaryOut])
 def list_drafts(db: DB, limit: Annotated[int, Query(ge=1, le=200)] = 50,
                 platform: Annotated[Literal["all", "facebook", "instagram", "both"] | None, Query()] = None,
-                campaign_id: Annotated[str | None, Query(alias="campaignId", max_length=80)] = None):
-    drafts = service.list_drafts(db, limit, platform=platform, campaign_id=campaign_id)
+                campaign_id: Annotated[str | None, Query(alias="campaignId", max_length=80)] = None,
+                meta_ad_id: Annotated[str | None, Query(alias="metaAdId", pattern=r"^[A-Za-z0-9_]{1,64}$")] = None):
+    drafts = service.list_drafts(db, limit, platform=platform, campaign_id=campaign_id, meta_ad_id=meta_ad_id)
     names = service.member_names(db, {d.created_by_member_id for d in drafts if d.created_by_member_id})
     return [s.DraftSummaryOut(**_summary_fields(d, names)) for d in drafts]
 

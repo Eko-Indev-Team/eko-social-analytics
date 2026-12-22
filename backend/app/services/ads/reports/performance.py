@@ -403,8 +403,13 @@ def build(ads, signups):
     state_delivery = {}
     state_leads = {}
 
+    insights_missing = []
     for a in ads:
         m = a["metrics"]
+        if m.get("insights_status") == "failed":
+            # M-18: the sync could not read this ad's insights; its zeros are placeholders, so it is named, not ranked.
+            insights_missing.append({"ad_id": a["ad_id"], "ad_name": a["ad_name"] or a["campaign_name"] or None, "status": "failed"})
+            continue
         spend = m["spend"]
         if spend <= 0:
             continue
@@ -482,7 +487,7 @@ def build(ads, signups):
             "spend": spend,
             "impressions": m["impressions"],
             "reach": m["reach"],
-            "ctr": m["ctr"],
+            "ctr": m["ctr"] if m["impressions"] else None,  # M-18: no impressions → no click rate (not 0)
             "link_clicks": m["link_clicks"],
             "cpc": _safe_div(spend, m["link_clicks"]),
             "landing_page_views": m["landing_page_views"],
@@ -656,6 +661,7 @@ def build(ads, signups):
         "min_quality": MIN_QUALITY_FOR_BEST_OVERALL,
         "min_results": MIN_RESULTS_FOR_COST_AWARD,
         "status_labels": STATUS_LABELS,
+        "insights_missing": insights_missing,
     }
 
 

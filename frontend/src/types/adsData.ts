@@ -87,3 +87,26 @@ export interface AdsDataQuery {
   since: string;
   until: string;
 }
+
+/** M-9: one currency's Ads totals over a range (amounts in different currencies are never added). */
+export interface AdsPeriodGroup {
+  currency: string | null;
+  accountIds: string[];
+  coverage: AdsDataCoverage;
+  /** Null = no stored day in the range for any account of the group (not zero delivery). */
+  metrics: RangeMetrics | null;
+}
+
+/** GET /ads/data/totals — Ads totals over one explicit date range (inclusive), from the stored daily rows. */
+export interface AdsPeriodTotals {
+  since: string;
+  until: string;
+  /** True for the default range: the last 30 complete days ending yesterday in the workspace timezone. */
+  defaultRange: boolean;
+  timezone: string;
+  /** Days are Meta's calendar days in each ad account's own timezone. */
+  dayBasis: 'ad_account_timezone';
+  complete: boolean;
+  groups: AdsPeriodGroup[];
+  accounts: AdsDataAccount[];
+}

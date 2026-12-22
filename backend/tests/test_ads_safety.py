@@ -282,6 +282,7 @@ def test_another_workspaces_drafts_and_operations_do_not_exist(studio, reference
     assert admin.post(api("/ads/studio/operations/aop_otherws00001/resolve"),
                       json={"outcome": "applied", "statement": "synthetic statement", "confirm": True}).status_code == 404
     assert all(o["id"] != "aop_otherws00001" for o in admin.get(api("/ads/studio/operations")).json())
+    assert admin.get(api("/ads/studio/drafts?metaAdId=3")).json() == []  # P1-6 lookup is tenant-filtered too
     assert not meta.requests
 
 
@@ -382,6 +383,20 @@ def test_the_spending_policy_is_configurable_and_never_invented(studio, live_dev
     assert set_limit(admin, None)["configured"] is False
     with bound(connection) as s:
         assert s.scalar(select(func.count()).select_from(ActivityEvent).where(ActivityEvent.title == "Advertising spending limit changed")) == 2
+
+
+def test_the_ads_table_finds_the_draft_that_published_an_ad(studio, reference, live_dev_workspace):
+    """P1-6: the Ads table looks up a row's Studio draft by its Meta ad id, regardless of how many drafts exist."""
+    meta = FakeMeta()
+    admin = studio("usr-rahul", meta=meta, **LIVE)
+    d = running(admin, meta)
+    ad_id = d["metaIds"]["adId"]
+    r = admin.get(api(f"/ads/studio/drafts?metaAdId={ad_id}"))
+    assert r.status_code == 200, (ad_id, r.text)
+    found = r.json()
+    assert [x["id"] for x in found] == [d["id"]]
+    assert admin.get(api("/ads/studio/drafts?metaAdId=999999999999")).json() == []
+    assert admin.get(api("/ads/studio/drafts?metaAdId=not-an-id")).status_code == 422
 
 
 def test_budget_increases_need_eligibility_and_stay_within_the_limit(studio, reference, live_dev_workspace):

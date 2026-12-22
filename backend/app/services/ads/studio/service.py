@@ -174,13 +174,17 @@ def get_draft(db: Session, draft_id: str) -> AdsStudioDraft:
 PLATFORM_FILTERS = {"facebook": ("facebook", "both"), "instagram": ("instagram", "both"), "both": ("both",)}
 
 
-def list_drafts(db: Session, limit: int = 50, *, platform: str | None = None, campaign_id: str | None = None) -> list[AdsStudioDraft]:
-    """``platform`` facebook / instagram also match 'both' drafts (same rule as campaigns)."""
+def list_drafts(db: Session, limit: int = 50, *, platform: str | None = None, campaign_id: str | None = None,
+                meta_ad_id: str | None = None) -> list[AdsStudioDraft]:
+    """``platform`` facebook / instagram also match 'both' drafts (same rule as campaigns). ``meta_ad_id`` finds the
+    draft that published a given Meta ad (the Ads table's controls, P1-6); tenant filtering is the session's."""
     query = select(AdsStudioDraft).order_by(AdsStudioDraft.created_at.desc(), AdsStudioDraft.id).limit(limit)
     if platform in PLATFORM_FILTERS:
         query = query.where(AdsStudioDraft.platform.in_(PLATFORM_FILTERS[platform]))
     if campaign_id:
         query = query.where(AdsStudioDraft.campaign_id == campaign_id)
+    if meta_ad_id:
+        query = query.where(AdsStudioDraft.meta_ids["ad_id"].astext == meta_ad_id)
     return list(db.scalars(query))
 
 

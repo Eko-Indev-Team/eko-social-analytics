@@ -59,6 +59,12 @@ class AdsSyncOut(ApiModel):
     deduplicated: bool
 
 
+class MissingInsightsOut(ApiModel):
+    ad_id: str
+    ad_name: str | None
+    status: Literal["failed"]
+
+
 class AdsSummaryOut(ApiModel):
     spend: float
     impressions: int
@@ -83,6 +89,9 @@ class AdsSummaryOut(ApiModel):
     currency: str = "INR"
     # Facebook vs Instagram split of spend / reach / clicks / leads / CPL (unified plan, "Cost is split per platform").
     by_platform: PlatformSplitOut
+    # M-18: False when some ads' insights could not be read; those ads are left out of the insights totals above.
+    insights_complete: bool = True
+    insights_missing: list[MissingInsightsOut] = Field(default_factory=list)
 
 
 class AdCreativeOut(ApiModel):
@@ -97,16 +106,19 @@ class AdCreativeOut(ApiModel):
 
 
 class AdMetricsOut(ApiModel):
-    impressions: int
-    reach: int
-    clicks: int
-    ctr: float
-    cpc: float
-    cpm: float
-    spend: float
-    link_clicks: int
-    landing_page_views: int
-    leads: int
+    """Lifetime numbers at the last sync. M-18: all null when ``insights_status`` is ``failed``; ``ctr``/``cpm`` null
+    without impressions, ``cpc`` null without clicks."""
+    impressions: int | None
+    reach: int | None
+    clicks: int | None
+    ctr: float | None
+    cpc: float | None
+    cpm: float | None
+    spend: float | None
+    link_clicks: int | None
+    landing_page_views: int | None
+    leads: int | None
+    insights_status: Literal["ok", "no_data", "failed", "not_recorded"] = "not_recorded"
 
 
 class AdLeadCountsOut(ApiModel):

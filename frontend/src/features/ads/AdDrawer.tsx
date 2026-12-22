@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/Button';
 import { TextInput } from '@/components/ui/Controls';
 import { ImageWithFallback } from '@/components/ui/Misc';
 import { Drawer } from '@/components/ui/Overlay';
+import { LiveAdControls } from '@/features/ad-studio/LiveAdControls';
 import { EmptyState, ErrorState, QueryState, Skeleton } from '@/components/ui/States';
 import { useToast } from '@/components/ui/Toast';
 import { adsService, resolveAdImageUrl } from '@/services/ads';
@@ -43,7 +44,12 @@ function AdDetailBody({ adId }: { adId: string }) {
       }
       error={(err, retry) => <ErrorState title={t('Could not load this ad')} error={err} onRetry={retry} />}
     >
-      {(ad) => <AdDetailView ad={ad} />}
+      {(ad) => (
+        <div className="space-y-5">
+          <AdDetailView ad={ad} />
+          <LiveAdControls metaAdId={adId} />
+        </div>
+      )}
     </QueryState>
   );
 }
@@ -101,12 +107,15 @@ function AdDetailView({ ad }: { ad: AdDetail }) {
       {can('write') && ad.creative.imageHash && <CreativeLabelEditor imageHash={ad.creative.imageHash} value={ad.creative.imageType} />}
 
       <Section title={t('Numbers')}>
+        {ad.metrics.insightsStatus === 'failed' && (
+          <p className="mb-2 text-[0.8125rem] text-warning">{t('Meta did not return this ad\'s numbers at the last refresh. "—" means not available, not zero.')}</p>
+        )}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           <Stat label={t('Spent')} value={formatInr(ad.metrics.spend)} />
           <Stat label={t('Shown')} value={formatCount(ad.metrics.impressions)} />
           <Stat label={t('People reached')} value={formatCount(ad.metrics.reach)} />
           <Stat label={t('Clicks')} value={formatCount(ad.metrics.clicks)} />
-          <Stat label={t('Click rate')} value={`${ad.metrics.ctr.toFixed(2)}%`} />
+          <Stat label={t('Click rate')} value={ad.metrics.ctr === null ? '—' : `${ad.metrics.ctr.toFixed(2)}%`} />
           <Stat label={t('Cost per click')} value={formatInrPrecise(ad.metrics.cpc)} />
           <Stat label={t('Leads')} value={formatCount(leads)} />
           <Stat label={t('Strongly qualified')} value={formatCount(ad.leadCounts.qualified)} />

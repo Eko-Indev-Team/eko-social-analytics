@@ -10,6 +10,7 @@ import { EmptyState, ErrorState, QueryState, Skeleton } from '@/components/ui/St
 import { useToast } from '@/components/ui/Toast';
 import { AdDrawer } from '@/features/ads/AdDrawer';
 import { AdsKpis, AdsKpisSkeleton } from '@/features/ads/AdsKpis';
+import { AdsPeriodTotals } from '@/features/ads/AdsPeriodTotals';
 import { PlatformCostComparison } from '@/features/ads/PlatformCostComparison';
 import { AdsStatusBanner, useAdsStatus } from '@/features/ads/AdsStatusBanner';
 import { AdsTable, adSortAccessors, type AdSortKey } from '@/features/ads/AdsTable';
@@ -108,6 +109,7 @@ export default function AdsDashboardPage() {
           s.adCount === 0 ? null : (
             <>
               <AdsKpis summary={s} />
+              <AdsPeriodTotals />
               {s.byPlatform && <PlatformCostComparison split={s.byPlatform} />}
               <Card className="p-5 space-y-4">
                 <CardHeader title={t('How good are the leads?')} subtitle={t('Click a box to see those leads.')} />

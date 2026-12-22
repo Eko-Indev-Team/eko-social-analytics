@@ -8,6 +8,9 @@ from __future__ import annotations
 
 from typing import Literal
 
+from pydantic import Field
+
+from app.schemas.ads import MissingInsightsOut
 from app.schemas.base import ApiModel
 
 Channel = Literal["Lead Form", "Website"]
@@ -224,6 +227,8 @@ class PerformanceOut(ApiModel):
     min_results: int
     thresholds: ThresholdsOut
     status_labels: StatusLabelsOut
+    # M-18: ads left out because the sync could not read their insights (their zeros are not Meta's numbers).
+    insights_missing: list[MissingInsightsOut] = Field(default_factory=list)
 
 
 # ------------------------------------------------------------------------------------ experiments
