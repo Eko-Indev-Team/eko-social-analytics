@@ -63,4 +63,4 @@ Medium and Low items (M-6, 7, 11, 12, 15, 20–22, 24–26, 28, 29) stay open as
 
 ## Final readiness execution — 2026-12-22
 
-See `FINAL_RELEASE_READINESS_EXECUTION.md` for the current checkpoint, requirement reconciliation, synthetic database/worker evidence, staging procedure, integration order, and no-go decision. PR #50 run `50980301862` passed 5/5 on its parent commit; it does not cover the local final-readiness patch. The local targeted backend pytest is blocked by missing `celery`; frontend tests passed 508/508. A current moderate-level npm audit reports two high `parse5` advisories via jsdom and is not clean. The patch remains local and unpushed.
+See `FINAL_RELEASE_READINESS_EXECUTION.md` for the current checkpoint, requirement reconciliation, synthetic database/worker evidence, staging procedure, integration order, and no-go decision. PR #50 run `50980301862` passed 5/5 on its parent commit; it does not cover the final-readiness branch. `jsdom` was updated to 29.1.1; frontend tests passed 508/508 and npm audit reports zero vulnerabilities. Backend pytest collection is blocked locally by missing `celery`; exact-head CI is pending on the new draft PR.

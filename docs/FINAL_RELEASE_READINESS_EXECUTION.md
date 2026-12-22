@@ -6,15 +6,15 @@
 - PR #50 is draft and remains stacked on `feat/b19-release-analytics`. Its CI run `50980301862` passed all five jobs. Those checks apply to the parent commit, not the current local patch.
 - The current patch hardens Instagram media URL validation. It rejects non-global IP literals, URL userinfo, and local/internal host suffixes; regression cases are in `backend/tests/test_instagram_publishing.py`.
 - Python compilation passed. Targeted pytest collection is blocked because local Python lacks `celery` (`ModuleNotFoundError` in `backend/app/worker/queue.py`). No dependencies were installed. The local patch has no CI evidence yet.
-- `frontend/npm test`: 55 files, 508 tests passed. `npm run typecheck` completed without errors. `npm run build` completed with the existing warning that some generated language/chart chunks exceed 500 kB.
-- `npm audit --audit-level=moderate` currently fails with two high-severity `parse5` advisories pulled through `jsdom`. npm offers `jsdom@29.1.1` only via a breaking major upgrade. A follow-up `npm ls` / `npm audit fix --dry-run` was blocked by Windows `EPERM` resolving `C:\Users\HP` under this sandbox. No dependency changes were made; NPM-1's earlier clean audit is stale against this newer advisory state.
+- Updated the development-only `jsdom` dependency to 29.1.1, whose dependency range selects patched `parse5` 8.x. `npm install` and `npm audit --audit-level=moderate` reported zero vulnerabilities. Node 20.20.2 satisfies the package engine.
+- `frontend/npm test`: 55 files, 508 tests passed after the update. `npm run typecheck` completed without errors. `npm run build` completed with the existing warning that some generated language/chart chunks exceed 500 kB.
 - No push, staging/production access, live provider operation, deployment or merge occurred.
 
 ## Security and operational evidence
 
-See `V1_SECURITY_REVIEW.md` for the structured self-review and precise residual risks. It is not an independent review. See `OPERATIONS.md` for the 2026-12-22 disposable synthetic PostgreSQL backup/restore and migration rehearsal, plus API/worker/beat readiness evidence. Docker daemon access is denied in this execution, so existing disposable resources could not be re-inspected or cleaned up here; exact resource names from the prior rehearsal are documented in the execution handover. Do not infer they are stopped or removed.
+See `V1_SECURITY_REVIEW.md` for the structured self-review and precise residual risks. It is not an independent review. See `OPERATIONS.md` for the 2026-12-22 disposable synthetic PostgreSQL backup/restore and migration rehearsal, plus API/worker/beat readiness evidence. Docker Desktop initially denied sandbox access; elevated inspection confirmed six containers carried `nadia.test=final-release-readiness`, and only those containers/anonymous volumes, the empty `nadia-final-readiness-net-20261222` network, and `nadia-final-readiness-api:20261222` image were removed. No unrelated container was removed.
 
-Existing mocked tests cover workspace-scoped routes/background jobs, RBAC, signed webhook intake/replay, sync-job deduplication and worker-loss recovery, ads operation idempotency, and readiness heartbeats. PR #50's backend CI passed these on the parent. They are not fresh results for the local URL validation patch.
+Existing mocked tests cover workspace-scoped routes/background jobs, RBAC, signed webhook intake/replay, sync-job deduplication and worker-loss recovery, ads operation idempotency, and readiness heartbeats. PR #50's backend CI passed these on the parent. They are not fresh results for the local URL validation patch; the next stacked PR's backend CI is the planned exact-head run.
 
 ## P0/P1 status and live verification procedure
 
@@ -34,4 +34,4 @@ Do not merge as part of this execution. The current PR stack must be reviewed ba
 
 ## Go/no-go
 
-**No-go for production release.** The code-level baseline CI and synthetic local rehearsal are useful evidence, but the local patch is uncommitted and lacks pytest/CI verification. Still required: exact-patch tests/CI, independent security assessment, authorized staging verification (including P0 and X-11), Meta App Review/Advanced Access, Business verification/admin grants, legal D-1/D-2 decisions, monitoring/alert and rollback evidence, and written release approval. No live or independent evidence is claimed.
+**No-go for production release.** This execution's changes need exact-head backend CI. Still required: independent security assessment, authorized staging verification (including P0 and X-11), Meta App Review/Advanced Access, Business verification/admin grants, legal D-1/D-2 decisions, monitoring/alert and rollback evidence, and written release approval. No live or independent evidence is claimed.
