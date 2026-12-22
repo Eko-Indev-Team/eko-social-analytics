@@ -226,6 +226,22 @@ describe('live Instagram integration (api mode)', () => {
     expect(screen.getByRole('button', { name: /connecting/i })).toBeInTheDocument();
   }));
 
+  it('navigates to Facebook Login for Business with the Unified login setup', withAssign(async (assign) => {
+    const fb = 'https://www.facebook.com/dialog/oauth?client_id=1&config_id=2&response_type=code&state=s';
+    stubApi({ 'POST /integrations/instagram/connect': () => json(200, { authorizationUrl: fb, expiresInSeconds: 600 }) });
+    renderAt('/accounts');
+    fireEvent.click(await screen.findByRole('button', { name: /connect with instagram/i }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(fb));
+  }));
+
+  it('refuses other pages on Instagram or Facebook', withAssign(async (assign) => {
+    stubApi({ 'POST /integrations/instagram/connect': () => json(200, { authorizationUrl: 'https://www.facebook.com/somepage', expiresInSeconds: 600 }) });
+    renderAt('/accounts');
+    fireEvent.click(await screen.findByRole('button', { name: /connect with instagram/i }));
+    expect(await screen.findByText(/unexpected authorization url/i)).toBeInTheDocument();
+    expect(assign).not.toHaveBeenCalled();
+  }));
+
   it('refuses to navigate anywhere but Instagram', withAssign(async (assign) => {
     stubApi({ 'POST /integrations/instagram/connect': () => json(200, { authorizationUrl: 'https://evil.example/phish', expiresInSeconds: 600 }) });
     renderAt('/accounts');
