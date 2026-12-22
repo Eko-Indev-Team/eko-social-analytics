@@ -2,6 +2,7 @@ import { fromSource, mutateSource, NotFoundError } from '@/lib/api/source';
 import { msg } from '@/i18n/I18nContext';
 import { demoAgentActions, demoAgentRuns, demoAgents } from '@/data/agents';
 import type {
+  AgentEvalOverview,
   AgentAction,
   AgentEvalRun,
   AgentInfo,
@@ -57,7 +58,7 @@ export function editDistance(a: string, b: string): number {
   return previous[b.length];
 }
 
-const demoFeedback: { agentKey: string; signal: 'accept' | 'modify' | 'reject' | 'undo'; distance: number | null; at: string }[] = [
+const demoFeedback: { agentKey: string; signal: 'accept' | 'modify' | 'reject' | 'undo' | 'copy'; distance: number | null; at: string }[] = [
   { agentKey: 'ops_watchdog', signal: 'accept', distance: 0, at: new Date(Date.now() - 80 * 60_000).toISOString() },
   { agentKey: 'ops_watchdog', signal: 'reject', distance: null, at: new Date(Date.now() - 240 * 60_000).toISOString() },
 ];
@@ -238,6 +239,19 @@ export const agentsService = {
       },
       { method: 'post', path: `/agents/actions/${encodeURIComponent(id)}/undo` },
     ),
+
+  /** X-6: implicit feedback, a person copied the proposed text (204; needs `read`). Demo mode records it locally. */
+  copySignal: (id: string) =>
+    mutateSource<void>(
+      () => {
+        const action = findAction(id);
+        demoFeedback.push({ agentKey: action.agentKey, signal: 'copy', distance: null, at: new Date().toISOString() });
+      },
+      { method: 'post', path: `/agents/actions/${encodeURIComponent(id)}/copy` },
+    ),
+
+  /** X-6: the evaluation cases (built-in golden set + workspace cases) and the 20 most recent evaluation runs. */
+  evalResults: () => fromSource<AgentEvalOverview>(() => ({ cases: [], runs: demoEval ? [demoEval] : [] }), '/agents/eval'),
 
   update: (key: string, patch: AgentPatch) =>
     mutateSource<AgentInfo>(

@@ -469,6 +469,21 @@ class InstagramClient:
         if body.get("success") is not True:
             raise ProviderError("bad_response")
 
+    # ------------------------------------------------------------------ Instagram Direct (P1-1; MESSAGING_ENABLED only)
+    # Instagram API with Instagram Login: GET /<MESSAGE_ID> and POST /<IG_ID>/messages on graph.instagram.com.
+    def message(self, token: str, mid: str) -> dict:
+        return self._graph("GET", mid, token, {"fields": "id,created_time,from,to,message,attachments"})
+
+    def send_message(self, token: str, ig_user_id: str, recipient_id: str, text: str) -> str:
+        """Never retried (a reply is never sent twice). Returns the mid."""
+        _guard_write("instagram.send_message")
+        body = self._graph_post(f"{ig_user_id}/messages", token,
+                                {"recipient": json.dumps({"id": recipient_id}), "message": json.dumps({"text": text})}, retry=False)
+        mid = body.get("message_id")
+        if not isinstance(mid, str) or not mid:
+            raise ProviderError("bad_response")
+        return mid
+
     # ------------------------------------------------------------------ plumbing
     def _graph_post(self, path: str, token: str, data: dict[str, str], *, retry: bool = True) -> dict:
         return self._request("POST", f"{self._host}/{self._version}/{path}", params={"access_token": token}, data=data, retry=retry)

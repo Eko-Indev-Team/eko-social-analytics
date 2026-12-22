@@ -1,7 +1,7 @@
 import type { TeamMember, Workspace } from './domain';
 
 /** Workspace permissions returned by the API (see backend app/services/permissions.py). */
-export type Permission = 'read' | 'notifications:read_state' | 'write' | 'settings:manage' | 'team:manage' | 'accounts:manage' | 'admins:manage' | 'ads:leads' | 'ads:manage' | 'instagram:publish' | 'facebook:publish';
+export type Permission = 'read' | 'notifications:read_state' | 'write' | 'settings:manage' | 'team:manage' | 'accounts:manage' | 'admins:manage' | 'ads:leads' | 'ads:manage' | 'instagram:publish' | 'facebook:publish' | 'messages:read' | 'messages:reply' | 'webhooks:read';
 
 export interface AuthUser {
   id: string;

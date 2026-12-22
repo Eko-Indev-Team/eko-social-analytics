@@ -3,6 +3,7 @@ import { useToast } from '@/components/ui/Toast';
 import { msg, useT } from '@/i18n/I18nContext';
 import { cn } from '@/lib/format';
 import type { AccountTelemetry, ScopeDefinition, ScopeGrantStatus } from '@/types/accounts';
+import { isDemoMode } from '@/lib/config';
 
 const grantMeta: Record<ScopeGrantStatus, { label: string; icon: string; cls: string }> = {
   approved: { label: msg('Given'), icon: 'check', cls: 'text-status-active bg-status-active-subtle' },
@@ -58,6 +59,9 @@ export function ScopesCard({ telemetry, catalog, handle }: { telemetry: AccountT
         </div>
         <button
           type="button"
+          disabled={!isDemoMode}
+          title={isDemoMode ? undefined : t('@{handle} is a sample account. There is no real login to check.', { handle })}
+          data-testid="check-login"
           onClick={() =>
             toast({
               tone: 'demo',
@@ -65,7 +69,7 @@ export function ScopesCard({ telemetry, catalog, handle }: { telemetry: AccountT
               description: t('@{handle} is a sample account. There is no real login to check.', { handle }),
             })
           }
-          className="px-3 py-1.5 bg-surface-card border border-border-strong text-label-sm font-semibold rounded-lg hover:bg-surface-canvas transition-colors whitespace-nowrap text-text-secondary"
+          className="disabled:opacity-50 disabled:cursor-not-allowed px-3 py-1.5 bg-surface-card border border-border-strong text-label-sm font-semibold rounded-lg hover:bg-surface-canvas transition-colors whitespace-nowrap text-text-secondary"
         >
           {t('Check login')}
         </button>

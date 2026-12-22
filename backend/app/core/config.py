@@ -254,6 +254,15 @@ class Settings(BaseSettings):
     # Finished webhook events (processed / ignored / failed) are deleted after this many days (they may hold comment text).
     meta_webhook_retention_days: int = Field(default=30, ge=1, le=365)
 
+    # --- Messaging inbox (P1-1; docs/MESSAGING.md) ----------------------------------------------
+    # Off by default. When off, messaging webhooks are only recorded (no text is fetched or stored) and nothing can be
+    # sent. When on, the worker fetches each new message by its id from Meta (the webhook log never holds message text)
+    # and staff can reply by hand inside Meta's 24-hour window.
+    messaging_enabled: bool = False
+    # Messenger's HUMAN_AGENT tag (replies up to 7 days after the person's last message) needs Meta's Human Agent
+    # permission for the app. Off until Eko confirms that approval; when off the window is 24 hours.
+    messaging_human_agent_approved: bool = False
+
     # --- Privacy retention (P0-5, P0-6; docs/PRIVACY.md) -----------------------------------------
     # Global switch for destructive retention purges (time-based delete / anonymise). Off by default: with it off only
     # previews (dry runs) work, by schedule or by API. Even when on, a purge also needs an Owner-approved workspace policy

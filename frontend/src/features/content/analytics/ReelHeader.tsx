@@ -10,6 +10,7 @@ import { formatDate } from '@/lib/format';
 import { downloadCsv } from '../csv';
 import { contentTypeMeta, formatDuration, isVideo } from '../contentMeta';
 import { metricsCsvRows, type AnalyticsPageData } from './model';
+import { isDemoMode } from '@/lib/config';
 
 /** Breadcrumb, post title with status, one short info line and the page actions. */
 export function ReelHeader({ data }: { data: AnalyticsPageData }) {
@@ -66,6 +67,9 @@ export function ReelHeader({ data }: { data: AnalyticsPageData }) {
             variant="secondary"
             size="md"
             icon="open_in_new"
+            disabled={!isDemoMode}
+            title={isDemoMode ? undefined : t('Sample posts have no Instagram link.')}
+            data-testid="open-on-instagram"
             onClick={() => toast({ tone: 'demo', title: t('Not linked to Instagram'), description: t('Sample posts have no Instagram link.') })}
           >
             {t('Open on Instagram')}

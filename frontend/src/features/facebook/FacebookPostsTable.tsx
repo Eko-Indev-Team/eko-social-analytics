@@ -43,6 +43,7 @@ export function FacebookPostsTable({ page, canDelete }: { page: FacebookPage; ca
   const [typed, setTyped] = useState('');
   const [toEdit, setToEdit] = useState<FacebookPost | null>(null);
   const [draft, setDraft] = useState('');
+  const [refreshing, setRefreshing] = useState<string | null>(null);
   const editExternal = !!toEdit && !isDemoMode && toEdit.createdInNadia === false;
   const external = !!toDelete && !isDemoMode && toDelete.createdInNadia === false;
   const q = useQuery(`facebook:posts:${page.id}:${filter}:${pageNo}`, () => facebookService.posts(page.id, filter, pageNo), {
@@ -58,6 +59,16 @@ export function FacebookPostsTable({ page, canDelete }: { page: FacebookPage; ca
     onError: (e) => {
       refreshOnPageStateError(e);
       toast({ tone: 'error', title: t('Could not edit the post'), description: e.message });
+    },
+  });
+
+  // P2-7: refresh one post's fields, insights and comments from Facebook now (needs facebook:publish, like editing).
+  const refresh = useMutation((id: string) => facebookService.syncPost(id), {
+    invalidate: ['facebook:posts', 'facebook:summary'],
+    onSuccess: () => toast({ tone: 'success', title: t('Post refreshed'), description: t('Its numbers and comments were read from Facebook just now.') }),
+    onError: (e) => {
+      refreshOnPageStateError(e);
+      toast({ tone: 'error', title: t('Could not refresh the post'), description: e.message });
     },
   });
 
@@ -177,6 +188,21 @@ export function FacebookPostsTable({ page, canDelete }: { page: FacebookPage; ca
                               >
                                 <Icon name="arrow_outward" className="text-[1rem]" />
                               </a>
+                            )}
+                            {canDelete && p.status === 'published' && (
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                icon="refresh"
+                                aria-label={t('Refresh post from Facebook')}
+                                title={isDemoMode ? t('Sample posts have nothing to refresh.') : t('Refresh post from Facebook')}
+                                disabled={isDemoMode}
+                                loading={refreshing === p.id}
+                                onClick={() => {
+                                  setRefreshing(p.id);
+                                  void refresh.mutate(p.id).finally(() => setRefreshing(null));
+                                }}
+                              />
                             )}
                             {canDelete && p.status === 'published' && (
                               <Button

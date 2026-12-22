@@ -345,6 +345,7 @@ def schedule_due_syncs(db: Session, settings: Settings, dispatcher: Dispatcher) 
     A transaction-level advisory lock makes concurrent scheduler ticks (e.g. two beat processes) harmless, and
     the one-active-job index would reject duplicates anyway."""
     from app.services.demo_policy import live_workspace
+    from app.services.workspace_prefs import sync_rules
 
     if not settings.sync_scheduler_enabled or not settings.instagram_enabled:
         return 0
@@ -353,13 +354,15 @@ def schedule_due_syncs(db: Session, settings: Settings, dispatcher: Dispatcher) 
     if app_pause_until(db) is not None:
         db.commit()
         return 0
-    cutoff = utcnow() - timedelta(minutes=settings.instagram_sync_interval_minutes)
+    # P2-1: each workspace's Settings → Data sync (switch + interval, never faster than the server's floor).
+    switched_on, interval = sync_rules(InstagramConnection.workspace_id, settings.instagram_sync_interval_minutes)
+    due_at = InstagramConnection.last_sync_attempt_at + func.make_interval(0, 0, 0, 0, 0, interval)
     has_active = select(InstagramSyncRun.id).where(InstagramSyncRun.connection_id == InstagramConnection.id,
                                                    InstagramSyncRun.status.in_(ACTIVE_JOB_STATES)).exists()
     due = list(db.scalars(select(InstagramConnection).where(
         InstagramConnection.status.in_((IgConnectionStatus.connected, IgConnectionStatus.error)),  # skip needs_reauth & disconnected
-        or_(InstagramConnection.last_sync_attempt_at.is_(None), InstagramConnection.last_sync_attempt_at < cutoff),
-        ~has_active, live_workspace(InstagramConnection.workspace_id),
+        or_(InstagramConnection.last_sync_attempt_at.is_(None), due_at < utcnow()),
+        switched_on, ~has_active, live_workspace(InstagramConnection.workspace_id),
     ).order_by(InstagramConnection.last_sync_attempt_at.asc().nulls_first()).limit(settings.instagram_scheduler_batch_size)))
     created: list[str] = []
     for connection in due:
@@ -387,9 +390,12 @@ def sync_status(db: Session, settings: Settings, connection: InstagramConnection
                      .order_by(InstagramSyncRun.finished_at.desc().nulls_last()).limit(1))
     schedulable = connection.status in (IgConnectionStatus.connected, IgConnectionStatus.error)
     next_at: datetime | None = None
-    if settings.sync_scheduler_enabled and settings.redis_url and schedulable and active is None:
+    from app.services.workspace_prefs import sync_interval_minutes
+
+    interval = sync_interval_minutes(db, connection.workspace_id, settings.instagram_sync_interval_minutes)
+    if settings.sync_scheduler_enabled and settings.redis_url and schedulable and active is None and interval is not None:
         base = connection.last_sync_attempt_at
-        next_at = (base + timedelta(minutes=settings.instagram_sync_interval_minutes)) if base else utcnow()
+        next_at = (base + timedelta(minutes=interval)) if base else utcnow()
     return {"active": active, "last": last, "next_at": next_at, "schedulable": schedulable}
 
 

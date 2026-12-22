@@ -114,6 +114,10 @@ class AIGateway:
         the workspace's own briefs). Customer data needs Eko's approval; every text is PII-masked (``app.ai.privacy``)."""
         if not self.settings.ai_enabled:
             raise AIDisabledError()
+        from app.services.workspace_prefs import ai_switched_off_reason  # local: services import the gateway
+
+        if (reason := ai_switched_off_reason(self.db, self.workspace_id)) is not None:  # P2-1: the workspace's AI switch
+            raise AIDisabledError(reason)
         user = prepare_user_text(self.settings, user, data_class=data_class)
         self.check_budget()
         if len(system) + len(user) > self.settings.ai_max_input_chars:

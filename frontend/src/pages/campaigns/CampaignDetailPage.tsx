@@ -1,3 +1,4 @@
+import { isDemoMode } from '@/lib/config';
 import { useState } from 'react';
 import { SeededView } from '@/features/live/SeededView';
 import { useWorkspaceMode } from '@/features/live/workspaceMode';
@@ -123,6 +124,12 @@ function CampaignDetail({ campaign }: { campaign: Campaign }) {
   };
 
   const onNewContent = () => {
+    if (!isDemoMode) {
+      // P2-5: the real composer, prefilled with this campaign's name and hashtags; nothing is posted until a person publishes.
+      const caption = [campaign.name, (campaign.hashtags ?? []).map((h) => (h.startsWith('#') ? h : `#${h}`)).join(' ')].filter(Boolean).join('\n\n');
+      navigate(`/instagram/publish?caption=${encodeURIComponent(caption)}`);
+      return;
+    }
     toast({
       tone: 'demo',
       title: t('Posting is not available yet'),

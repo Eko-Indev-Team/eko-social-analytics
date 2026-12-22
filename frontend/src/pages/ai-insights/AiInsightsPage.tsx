@@ -90,7 +90,7 @@ export default function AiInsightsPage() {
       <AiStatusNotice />
       {aiJob.active && (
         <div className="bg-surface-card border border-ai-border rounded-xl p-4">
-          <AiJobProgress job={aiJob.active} />
+          <AiJobProgress job={aiJob.active} onCancel={() => void aiJob.cancel()} />
         </div>
       )}
       <CampaignAnalyticsPanel />

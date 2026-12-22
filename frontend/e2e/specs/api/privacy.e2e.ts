@@ -41,7 +41,8 @@ test('an owner sees retention switched off and every class kept until a policy i
   await signIn(page, PEOPLE.alphaOwner);
   await page.goto('/settings?tab=privacy');
   await expect(page.getByText(/Retention purges are switched off/)).toBeVisible();
-  await expect(page.getByText('Not configured (kept)')).toHaveCount(3);
+  // Four configurable classes, none with a policy yet (Batch 8 added customer messages).
+  await expect(page.getByText('Not configured (kept)')).toHaveCount(4);
   await expect(page.getByText('No deletion requests have reached this workspace.')).toBeVisible();
   const overview = (await (await api(page)).get('/privacy')).json;
   expect(overview.purgeEnabled).toBe(false);

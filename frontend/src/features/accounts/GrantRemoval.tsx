@@ -7,7 +7,7 @@ import { isDemoMode } from '@/lib/config';
 
 type Plan = { generation: number; canRevoke: boolean; shared: boolean; contract: string };
 type Preview = { revocation: Plan; ads: { openOperations: {id: string; state: string; operation: string}[]; adsMayContinue: boolean; runningAds: number; runningDailyBudget: number } };
-type Entry = { evidenceKind?: 'provider' | 'human' | null; errorClass?: string; id: string; label: string; state: string; contract: string; canRecord: boolean; canCheck: boolean };
+type Entry = { evidenceKind?: 'provider' | 'human' | null; errorClass?: string; id: string; label: string; state: string; contract: string; canRecord: boolean; canCheck: boolean; canRetry?: boolean };
 const changed = 'nadia-grant-change';
 export const refreshGrants = () => window.dispatchEvent(new Event(changed));
 
@@ -75,13 +75,16 @@ export function GrantStatus({ entry }: {entry: Entry}) {
     pending: t('Pending'), in_progress: t('Pending'), manually_resolved: t('Manually recorded'),
     skipped_shared: t('Another connection uses this login'),
   };
-  async function act(action: 'resolve' | 'check') {
+  const [confirmRetry, setConfirmRetry] = useState(false);
+  // X-6: 'retry' asks Meta again to remove access (POST /revocations/{id}/retry, confirm required; failed or not-sent removals only).
+  async function act(action: 'resolve' | 'check' | 'retry') {
     setBusy(true);
     setError(false);
     try {
-      await apiClient.post('/revocations/' + entry.id + '/' + action, action === 'resolve' ? {confirm: true, statement: 'provider_settings'} : {});
+      await apiClient.post('/revocations/' + entry.id + '/' + action, action === 'resolve' ? {confirm: true, statement: 'provider_settings'} : action === 'retry' ? {confirm: true} : {});
       refreshGrants();
       setConfirm(false);
+      setConfirmRetry(false);
     } catch { setError(true); } finally { setBusy(false); }
   }
   return <div className="space-y-2 rounded-lg border p-3 text-body-sm">
@@ -95,6 +98,9 @@ export function GrantStatus({ entry }: {entry: Entry}) {
     {entry.canRecord && <Button disabled={busy} loading={busy} onClick={() => confirm ? void act('resolve') : setConfirm(true)}>
       {confirm ? t('I removed NADIA at Meta') : t('Record removal')}</Button>}
     {confirm && <Button onClick={() => setConfirm(false)}>{t('Cancel')}</Button>}
+    {entry.canRetry && <Button disabled={busy} loading={busy} data-testid="revocation-retry" onClick={() => confirmRetry ? void act('retry') : setConfirmRetry(true)}>
+      {confirmRetry ? t('Yes, ask Meta again') : t('Send removal again')}</Button>}
+    {confirmRetry && <Button onClick={() => setConfirmRetry(false)}>{t('Cancel')}</Button>}
     {error && <p role="alert">{t('Access check failed')}</p>}
   </div>;
 }

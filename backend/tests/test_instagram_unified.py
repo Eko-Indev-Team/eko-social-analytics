@@ -313,6 +313,19 @@ def test_webhook_subscription_lifecycle(unified_owner, connection, meta):
         assert s.get(InstagramConnection, account).webhook_status == "unsubscribed"
 
 
+def test_webhook_subscription_needs_an_admin(unified_owner, ig_client_as, connection, meta):
+    """AC-P1-23c: an Editor can neither subscribe nor unsubscribe, and Meta is never called for them."""
+    account = connect_unified(unified_owner)
+    editor = ig_client_as("usr-ananya", **UNIFIED)
+    before = len(meta.calls)
+    for action in ("subscribe", "unsubscribe"):
+        response = editor.post(api(f"/integrations/instagram/accounts/{account}/webhooks/{action}"))
+        assert response.status_code == 403, response.text
+    assert len(meta.calls) == before
+    admin = ig_client_as("usr-rahul", **UNIFIED)
+    assert admin.post(api(f"/integrations/instagram/accounts/{account}/webhooks/subscribe")).status_code == 200
+
+
 def _queued_job(client, account: str) -> str:
     response = client.post(api(f"/integrations/instagram/accounts/{account}/sync"))
     assert response.status_code == 202, response.text
@@ -407,5 +420,6 @@ def test_a_shared_instagram_account_keeps_its_webhook_subscription_for_the_other
     assert unified_owner.post(f"{base}/webhooks/subscribe").status_code == 200
     refused = unified_owner.post(f"{base}/webhooks/unsubscribe")
     assert refused.status_code == 409 and "Another workspace" in refused.json()["error"]["message"]
+    assert refused.json()["error"]["details"] == {"reason": "shared_with_another_workspace"}  # AC-P1-23b: the UI explains it
     assert unified_owner.post(f"{base}/disconnect").status_code == 200  # disconnecting still works locally
     assert not any(r.url.path.endswith("/subscribed_apps") and r.method == "DELETE" for r in meta.calls)

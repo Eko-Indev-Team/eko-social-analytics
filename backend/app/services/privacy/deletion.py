@@ -35,7 +35,7 @@ logger = logging.getLogger("nadia.privacy")
 RECEIPT_STATES = ("pending", "completed", "partially_retained", "failed")
 # Reason codes a receipt may carry (public): never workspace names, hold reasons or identifiers.
 REASONS = ("policy", "legal_hold", "not_linked_to_identity", "protected", "dependency")
-NOT_LINKED = ("lead_pii",)  # submitted by prospects, not by the person who connected Meta
+NOT_LINKED = ("lead_pii", "messages")  # submitted by prospects / customers, not by the person who connected Meta
 
 
 def state_of(receipt: InstagramDataDeletionRequest) -> str:

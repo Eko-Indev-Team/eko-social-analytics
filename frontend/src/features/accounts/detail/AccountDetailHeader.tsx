@@ -12,6 +12,7 @@ import { AccountAvatar } from '../AccountCard';
 import { accountTypeLabel } from '../accountMeta';
 import { AccountStatusPill } from '../AccountStatusPill';
 import type { useAccountActions } from '../useAccountActions';
+import { isDemoMode } from '@/lib/config';
 
 const toneIcon: Record<HealthTone, { icon: string; cls: string }> = {
   active: { icon: 'verified_user', cls: 'text-status-active' },
@@ -101,7 +102,12 @@ export function AccountDetailHeader({
           >
             {(close) => (
               <>
-                <MenuItem icon="network_check" onClick={() => (close(), testConnection())}>
+                <MenuItem
+                  icon="network_check"
+                  disabled={!isDemoMode}
+                  title={isDemoMode ? undefined : t('@{handle} is a sample account. There is no real login to check.', { handle: account.handle })}
+                  onClick={() => (close(), testConnection())}
+                >
                   {t('Test connection')}
                 </MenuItem>
                 {account.status !== 'expired' && (

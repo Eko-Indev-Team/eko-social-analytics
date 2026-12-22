@@ -13,7 +13,7 @@ from app.agents import runner, tools_leads
 from app.agents.lead_followup import LeadFollowup
 from app.agents.tools import ToolError, get_tool
 from app.core.tenancy import bind_workspace
-from app.models import AdsLead, AdsMetaAd, AgentAction, InstagramConnection, Lead, Notification, TeamMember, Workspace
+from app.models import AdsLead, AdsMetaAd, AgentAction, Conversation, InstagramConnection, Lead, Notification, TeamMember, Workspace
 from app.services.common import utcnow
 
 from .conftest import DEV_WORKSPACE, api, make_settings
@@ -301,7 +301,7 @@ def test_assign_and_handover_tools(ws, settings):
     assert handover.undo(ctx, {}, res["undo"])["statusRestored"] and ws.get(Lead, "lead_lf_1").status == "new"
 
 
-def test_dm_tool_not_configured_quiet_hours_and_send(ws, settings, monkeypatch):
+def test_dm_tool_not_configured_quiet_hours_and_send(ws, settings, db_url, monkeypatch):
     _ig_lead(ws)
     tool = get_tool("send_instagram_dm")
     payload = {"leadKey": "ig:lead_lf_1", "body": "Hi Sunita, please share your PIN code.", "recipientId": "1784"}
@@ -319,6 +319,22 @@ def test_dm_tool_not_configured_quiet_hours_and_send(ws, settings, monkeypatch):
         tool.run(quiet, payload)
     sent = []
     monkeypatch.setattr(tools_leads, "_send_dm", lambda c, conn, rid, text: sent.append((conn.id, rid, text)) or "mid_1")
+    # Batch 8: the messaging flag and Meta's reply window apply to approved agent DMs too.
+    with pytest.raises(ToolError, match="messaging_disabled"):
+        tool.run(ctx, payload)
+    ctx = _ctx(ws, make_settings(db_url, messaging_enabled=True))
+    with pytest.raises(ToolError, match="no_customer_message"):
+        tool.run(ctx, payload)
+    conv = Conversation(id="mcv_lfdm0001", workspace_id=DEV_WORKSPACE, platform="instagram", account_ref="igc_lf_dm",
+                        account_external_id="ig-lf", participant_id="1784", last_inbound_at=ctx.now - timedelta(hours=30),
+                        last_message_at=ctx.now - timedelta(hours=30))
+    ws.add(conv)
+    ws.flush()
+    with pytest.raises(ToolError, match="outside_window"):
+        tool.run(ctx, payload)
+    assert tool.dry_run(ctx, payload)["wouldSend"] is False and sent == []
+    conv.last_inbound_at = ctx.now - timedelta(hours=2)
+    ws.flush()
     result = tool.run(ctx, payload)
     assert result["sent"] and result["messageId"] == "mid_1" and sent == [("igc_lf_dm", "1784", payload["body"])]
     assert tool.undo is None

@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, object_session
 
 from app.core.config import Settings
-from app.models import FacebookComment, FacebookPage, FacebookPageDaily, FacebookPost
+from app.models import FacebookComment, FacebookPage, FacebookPost
 from app.schemas import facebook as s
 from app.services.auth import AuthContext
-from app.services.common import utcnow
 
 from . import connections as conn
 
@@ -91,30 +90,43 @@ def status(db: Session, settings: Settings, ctx: AuthContext) -> s.FacebookStatu
         pages=[page_out(settings, p) for p in pages])
 
 
-def summary(db: Session, page: FacebookPage, *, days: int) -> s.SummaryOut:
-    since = utcnow().date() - timedelta(days=days - 1)
-    rows = list(db.scalars(select(FacebookPageDaily).where(FacebookPageDaily.page_id == page.id, FacebookPageDaily.date >= since)
-                           .order_by(FacebookPageDaily.date)))
+def summary(db: Session, page: FacebookPage, *, days: int, now: datetime | None = None) -> s.SummaryOut:
+    """The Page's KPIs over one explicit period (M-9): ``days`` complete days in the workspace timezone ending yesterday,
+    with the live dashboard's rules: sums with missing days are ``partial``, nothing missing becomes 0 (M-5), daily
+    unique reach is never added (M-2) and so no period engagement rate is derived from it (M-3), and media views are
+    views (M-1). The daily series has one point per period day, dated by the day it covers (M-13)."""
+    from app.services import dashboard_live as live
 
-    def total(column: str) -> int | None:
-        values = [getattr(r, column) for r in rows if getattr(r, column) is not None]
-        return sum(values) if values else None
-
-    followers_series = [r.followers for r in rows if r.followers is not None]
-    followers = page.followers_count if page.followers_count is not None else (followers_series[-1] if followers_series else None)
-    adds, removes = total("new_followers"), total("unfollows")
-    if adds is not None or removes is not None:
-        delta = (adds or 0) - (removes or 0)
-    elif len(followers_series) >= 2:
-        delta = followers_series[-1] - followers_series[0]
+    now = now or live._now()
+    p = live.period(db, days, now)
+    rows = live._fb_days(db, page.id, p)
+    with_followers = sorted((d for d, r in rows.items() if r.followers is not None), reverse=True)
+    if with_followers:
+        latest = rows[with_followers[0]]
+        followers = live._reported(float(latest.followers), latest.captured_at, "facebook", now)
+    elif page.followers_count is not None:
+        followers = live._reported(float(page.followers_count), page.last_synced_at, "facebook", now)
     else:
-        delta = None
-    reach, engagements = total("reach"), total("engagements")
-    rate = round(engagements / reach * 100, 2) if reach and engagements is not None else None
+        followers = live._unavailable("not_synced")
+    new_f, unf = live._fb_sum(rows, "new_followers", p, page, now), live._fb_sum(rows, "unfollows", p, page, now)
+    if new_f.status == "reported" and unf.status == "reported":
+        net = live._reported(new_f.value - unf.value, max(filter(None, (new_f.captured_at, unf.captured_at)), default=None), "facebook", now)
+    else:
+        net = live._unavailable("not_synced")  # a delta needs every day of both counts
+    metrics = s.FacebookSummaryMetricsOut(
+        followers=followers, new_followers=new_f, unfollows=unf, net_followers=net, reach=live._unavailable("not_additive"),
+        views=live._fb_sum(rows, "impressions", p, page, now), engagements=live._fb_sum(rows, "engagements", p, page, now),
+        engagement_rate=live._unavailable("not_additive"), page_views=live._fb_sum(rows, "page_views", p, page, now))
+
+    def flat(m) -> int | None:
+        return int(m.value) if m.value is not None else None
+
     return s.SummaryOut(
-        page_id=page.id, days=days, followers=followers, followers_delta=delta, reach=reach, impressions=total("impressions"),
-        engagements=engagements, engagement_rate=rate, page_views=total("page_views"), last_synced_at=page.last_synced_at,
-        daily=[s.DailyPointOut(date=r.date, followers=r.followers, reach=r.reach, engagements=r.engagements) for r in rows])
+        page_id=page.id, days=days, period=p.out(), metrics=metrics, followers=flat(followers), followers_delta=flat(net), reach=None,
+        impressions=None, engagements=flat(metrics.engagements), engagement_rate=None, page_views=flat(metrics.page_views),
+        last_synced_at=page.last_synced_at,
+        daily=[s.DailyPointOut(date=d, followers=rows[d].followers if d in rows else None, reach=rows[d].reach if d in rows else None,
+                               engagements=rows[d].engagements if d in rows else None) for d in p.dates()])
 
 
 def post_out(post: FacebookPost) -> s.FacebookPostOut:

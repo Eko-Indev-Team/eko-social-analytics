@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import logging
 import random
 import time
@@ -51,6 +52,7 @@ POST_FIELDS = ("id,message,permalink_url,created_time,status_type,full_picture,s
                "likes.summary(true).limit(0),comments.summary(true).limit(0)")
 SCHEDULED_FIELDS = "id,message,permalink_url,created_time,full_picture,is_published,scheduled_publish_time"
 COMMENT_FIELDS = "id,message,created_time,from{id,name},like_count,is_hidden,parent{id}"
+MESSAGE_FIELDS = "id,created_time,from,to,message,attachments"
 
 logger = logging.getLogger("nadia.facebook")
 for _noisy in ("httpx", "httpcore"):  # httpx logs full URLs (with access_token) at INFO
@@ -129,9 +131,9 @@ class FacebookClient:
     def business_ad_accounts(self, token: str) -> list[dict]:
         return self._business_assets("me/adaccounts", token, "id,account_id,name,user_tasks")
 
-    def subscribe_page(self, page_token: str, page_id: str, *, include_leads: bool) -> None:
+    def subscribe_page(self, page_token: str, page_id: str, *, include_leads: bool, include_messages: bool = False) -> None:
         _guard_write("facebook.subscribe_page")
-        fields = "feed,leadgen" if include_leads else "feed"
+        fields = ",".join(["feed", *(["leadgen"] if include_leads else []), *(["messages"] if include_messages else [])])
         self._ok(self._post(f"{page_id}/subscribed_apps", page_token, {"subscribed_fields": fields}))
 
     def unsubscribe_page(self, page_token: str, page_id: str) -> None:
@@ -266,6 +268,25 @@ class FacebookClient:
     def set_comment_hidden(self, token: str, comment_id: str, hidden: bool) -> None:
         _guard_write("facebook.set_comment_hidden")
         self._ok(self._post(comment_id, token, {"is_hidden": "true" if hidden else "false"}))
+
+    # ------------------------------------------------------------------ Messenger (P1-1; MESSAGING_ENABLED only)
+    def message(self, token: str, mid: str) -> dict[str, Any]:
+        """``GET /<MESSAGE_ID>`` with the Page token: the message a webhook announced (the webhook log keeps no text)."""
+        return self._get(mid, token, {"fields": MESSAGE_FIELDS})
+
+    def send_message(self, token: str, page_id: str, recipient_id: str, text: str, *, tag: str | None = None) -> str:
+        """``POST /<PAGE_ID>/messages`` (Send API) as the Page; never retried, so a reply is never sent twice. Returns the mid.
+        Without ``tag`` the message is a standard RESPONSE (inside 24 h); ``HUMAN_AGENT`` needs Meta's Human Agent approval."""
+        _guard_write("facebook.send_message")
+        data = {"recipient": json.dumps({"id": recipient_id}), "message": json.dumps({"text": text}),
+                "messaging_type": "MESSAGE_TAG" if tag else "RESPONSE"}
+        if tag:
+            data["tag"] = tag
+        body = self._post(f"{page_id}/messages", token, data)
+        mid = body.get("message_id")
+        if not isinstance(mid, str) or not mid:
+            raise FacebookError("bad_response")
+        return mid
 
     # ------------------------------------------------------------------ plumbing
     def _url(self, path: str) -> str:

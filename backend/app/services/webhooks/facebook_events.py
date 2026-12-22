@@ -50,6 +50,7 @@ from app.services.facebook import connections as fb_conn
 from app.services.facebook.sync import parse_time, purge_post
 from app.services.instagram.crypto import TokenCipher
 
+from . import messaging_events
 from .processing import Context, Outcome, PermanentFailure, RetryLater
 
 LEAD_FETCH_FIELDS = f"{LEAD_FIELDS},ad_id,form_id"
@@ -362,9 +363,7 @@ def handle_feed(ctx: Context) -> Outcome:
 
 
 def handle_recorded(ctx: Context) -> Outcome:
-    """Permissions / ad account / Page messaging: recorded for the operations view, no action."""
-    if ctx.event.object == "page":
-        return Outcome("ignored", "messaging_not_enabled")
+    """Permissions / ad account: recorded for the operations view, no action (Page messages: ``messaging_events``)."""
     return Outcome("processed", "recorded")
 
 
@@ -395,7 +394,7 @@ def handle_ad_account(ctx: Context) -> Outcome:
 HANDLERS = {
     ("facebook", "page", "leadgen"): handle_leadgen,
     ("facebook", "page", "feed"): handle_feed,
-    ("facebook", "page", "messages"): handle_recorded,
+    ("facebook", "page", "messages"): messaging_events.handle_page_message,
     ("facebook", "permissions", "*"): handle_permissions,
     ("facebook", "ad_account", "*"): handle_ad_account,
 }
