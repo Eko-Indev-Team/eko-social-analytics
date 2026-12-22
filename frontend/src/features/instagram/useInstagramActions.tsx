@@ -21,6 +21,17 @@ function describeError(err: Error, t: Translate): { title: string; description: 
 }
 
 /** Connect (redirects to Instagram) and Disconnect (with confirmation). Syncing: see ``useSyncState``. */
+/**
+ * The only places Connect may send someone: Instagram's own login (legacy "Instagram login" setup) or
+ * Facebook Login for Business (the "Unified login" setup, INSTAGRAM_CONFIG_ID set on the API).
+ */
+export function isOfficialAuthorizationUrl(url: URL): boolean {
+  if (url.protocol !== 'https:') return false;
+  if (url.hostname === 'www.instagram.com') return url.pathname === '/oauth/authorize';
+  if (url.hostname === 'www.facebook.com') return /^\/(v\d+\.\d+\/)?dialog\/oauth\/?$/.test(url.pathname);
+  return false;
+}
+
 export function useInstagramActions(opts: { onDisconnected?: () => void } = {}) {
   const t = useT();
   const toast = useToast();
@@ -33,8 +44,8 @@ export function useInstagramActions(opts: { onDisconnected?: () => void } = {}) 
     try {
       const { authorizationUrl } = await instagramService.connect();
       const url = new URL(authorizationUrl);
-      if (url.protocol !== 'https:' || url.hostname !== 'www.instagram.com') throw new Error('Unexpected authorization URL.');
-      window.location.assign(url.toString()); // official Instagram authorization window
+      if (!isOfficialAuthorizationUrl(url)) throw new Error('Unexpected authorization URL.');
+      window.location.assign(url.toString()); // official Instagram / Facebook Login for Business window
     } catch (err) {
       setConnecting(false);
       toast({ tone: 'error', ...describeError(err instanceof Error ? err : new Error(String(err)), t) });
