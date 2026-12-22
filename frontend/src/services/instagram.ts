@@ -1,6 +1,6 @@
 import { apiClient } from '@/lib/api/client';
 import type {
-  AccountHistory, AccountInsights, EnqueuedJob, InstagramComment, InstagramConnection, InstagramMedia, IntegrationStatus, MediaHistory, SyncJob, SyncStatus,
+  AccountHistory, AccountInsights, EnqueuedJob, InstagramComment, InstagramConnection, InstagramMedia, InstagramMention, IntegrationStatus, MediaHistory, SyncJob, SyncStatus,
 } from '@/types/instagram';
 
 const base = '/integrations/instagram';
@@ -19,6 +19,7 @@ export const instagramService = {
   media: (id: string) => apiClient.get<InstagramMedia[]>(`${acc(id)}/media?limit=50`),
   insights: (id: string) => apiClient.get<AccountInsights>(`${acc(id)}/insights`),
   comments: (id: string) => apiClient.get<InstagramComment[]>(`${acc(id)}/comments?limit=50`),
+  mentions: () => apiClient.get<InstagramMention[]>(`${base}/mentions?limit=100`),
   syncHistory: (id: string) => apiClient.get<SyncJob[]>(`${acc(id)}/sync-history`),
   syncStatus: (id: string) => apiClient.get<SyncStatus>(`${acc(id)}/sync-status`),
   history: (id: string, days = 90) => apiClient.get<AccountHistory>(`${acc(id)}/history?days=${days}`),

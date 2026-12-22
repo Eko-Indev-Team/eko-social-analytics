@@ -61,6 +61,8 @@ export function CampaignAnalyticsPanel() {
                     <th className="py-2 px-2 text-right">{t('Engagement')}</th>
                     <th className="py-2 px-2 text-right">{t('Leads')}</th>
                     <th className="py-2 px-2 text-right">{t('Leads per 1,000 reached')}</th>
+                    <th className="py-2 px-2 text-right">{t('Meta ad spend')}</th>
+                    <th className="py-2 px-2 text-right">{t('Meta ad impressions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border-subtle">
@@ -74,6 +76,16 @@ export function CampaignAnalyticsPanel() {
                       </td>
                       <td className="py-2 px-2 text-right tnum">{c.leads}</td>
                       <td className="py-2 px-2 text-right tnum">{c.leadYield === null ? '—' : c.leadYield.toFixed(2)}</td>
+                      <td className="py-2 px-2 text-right tnum">
+                        {(c.paidInsights ?? []).length
+                          ? c.paidInsights!.map((p) => `${p.currency ?? t('Currency unavailable')}: ${p.spend === null ? '—' : p.spend.toFixed(2)}${p.status === 'partial' ? ` (${t('partial')})` : ''}`).join(' · ')
+                          : '—'}
+                      </td>
+                      <td className="py-2 px-2 text-right tnum">
+                        {(c.paidInsights ?? []).length
+                          ? c.paidInsights!.map((p) => p.impressions === null ? '—' : formatNumber(p.impressions)).join(' · ')
+                          : '—'}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

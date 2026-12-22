@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session, object_session
 
 from app.core.config import FACEBOOK_REQUIRED_SCOPES, Settings
 from app.core.errors import ApiError, ConflictError, NotFoundError
-from app.core.tenancy import bind_workspace
+from app.core.tenancy import CROSS_WORKSPACE_OPTION, bind_workspace
 from app.models import FacebookPage, FacebookPageDaily, FacebookPost, InstagramOAuthState, TeamMember
 from app.services.audit import record_activity
 from app.services.auth import AuthContext, AuthError, authenticate
@@ -224,6 +224,12 @@ def save_page(db: Session, settings: Settings, cipher: TokenCipher, *, workspace
     """Store a Page token. Returns (page, stored): ``stored`` is False when a newer OAuth attempt already replaced this
     Page's token (an older attempt finishing later never overwrites it)."""
     page_id = str(data["id"])
+    table = FacebookPage.__table__
+    shared = db.scalar(select(func.count()).select_from(table).where(
+        table.c.page_id == page_id, table.c.workspace_id != workspace_id, table.c.status != "disconnected",
+    ).execution_options(**{CROSS_WORKSPACE_OPTION: True})) or 0
+    if shared:
+        raise ConflictError("This Facebook Page is already connected to another workspace.")
     page = db.scalar(select(FacebookPage).where(FacebookPage.page_id == page_id).with_for_update())
     reconnect = page is not None
     attempt_at = attempt_at or now
@@ -286,8 +292,14 @@ def usable_page(db: Session, page_id: str) -> FacebookPage:
 def page_token(cipher: TokenCipher, page: FacebookPage) -> str:
     db = object_session(page)
     row = business.connection(db, page.workspace_id) if db is not None else None
-    if row is not None and row.page_id == page.page_id and business.status(row) != "connected":
-        raise TokenDecryptError("The Facebook business connection needs reauthorization.")
+    if row is not None:
+        from app.models.facebook_business import FacebookBusinessAsset
+
+        selected = db.get(FacebookBusinessAsset, (page.workspace_id, business.PAGE, page.page_id))
+        if selected is None:
+            raise TokenDecryptError("This Facebook Page is no longer selected in the business connection.")
+        if business.status(row) != "connected":
+            raise TokenDecryptError("The Facebook business connection needs reauthorization.")
     if not page.token_ciphertext or page.token_key_version is None:
         raise TokenDecryptError("no token stored")
     return cipher.decrypt(page.token_ciphertext, page.token_key_version)
@@ -335,6 +347,10 @@ def disconnect(db: Session, ctx: AuthContext, page_id: str) -> FacebookPage:
     page = get_page(db, page_id, lock=True)
     if row is not None and row.page_id == page.page_id:
         business.disconnect_business(db, ctx.workspace_id)
+    elif row is not None:
+        from app.models.facebook_business import FacebookBusinessAsset
+
+        db.delete(db.get(FacebookBusinessAsset, (ctx.workspace_id, business.PAGE, page.page_id)))
     db.execute(delete(FacebookPageDaily).where(FacebookPageDaily.page_id == page.id))
     db.execute(delete(FacebookPost).where(FacebookPost.page_id == page.id))  # comments cascade
     page.token_ciphertext = None

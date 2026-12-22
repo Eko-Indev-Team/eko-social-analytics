@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 
 from pydantic import SecretStr
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -60,6 +60,15 @@ def _digits(value: object) -> str | None:
     return text if text.isascii() and text.isdigit() and len(text) <= 32 else None
 
 
+def _page_owned_elsewhere(db: Session, workspace_id: str, page_id: str) -> bool:
+    from app.core.tenancy import CROSS_WORKSPACE_OPTION
+
+    table = FacebookBusinessAsset.__table__
+    return bool(db.execute(select(func.count()).select_from(table).where(
+        table.c.asset_type == PAGE, table.c.asset_id == page_id, table.c.workspace_id != workspace_id),
+        execution_options={CROSS_WORKSPACE_OPTION: True}).scalar())
+
+
 def bump_generation(row: FacebookBusinessConnection) -> None:
     """The stored grant was replaced or revoked: results computed with an older credential must not change this row."""
     row.credential_generation = (row.credential_generation or 0) + 1
@@ -102,7 +111,8 @@ def onboard(db: Session, settings: Settings, client, cipher: TokenCipher, ctx, t
     data_expires = _expiry(info.get("data_access_expires_at"))
     if any(value is not None and value <= utcnow() for value in (expires, data_expires)):
         raise BusinessAccessError("This credential has expired. Reauthorize the business.")
-    pages = _assets([p for p in client.pages(token) if p.get("access_token")])
+    page_data = [p for p in client.pages(token) if p.get("access_token")]
+    pages = _assets(page_data)
     # Page-only configurations grant no ads permission; an ad account is then simply not offered.
     accounts = _assets(client.business_ad_accounts(token), accounts=True) if ADS_SCOPE in scopes else []
     if not pages:
@@ -121,6 +131,7 @@ def onboard(db: Session, settings: Settings, client, cipher: TokenCipher, ctx, t
         return False
     previous_selection: tuple[str | None, str | None, str | None] = (None, None, None)
     previous_pixel: str | None = None
+    previous_pages: set[str] = set()
     if row is None:
         row = FacebookBusinessConnection(workspace_id=workspace_id, instagram_actors=[])
         db.add(row)
@@ -128,10 +139,25 @@ def onboard(db: Session, settings: Settings, client, cipher: TokenCipher, ctx, t
         if row.business_id == business_id:
             previous_selection = (row.page_id, row.ad_account_id, row.instagram_actor_id)
             previous_pixel = row.pixel_id
+            previous_pages = {asset.asset_id for asset in selected_pages(db, row)}
         # P1-24: another business (or an account it no longer grants) keeps none of the selected ad accounts.
         kept = {str(a["id"]) for a in accounts} if row.business_id == business_id else set()
         db.execute(delete(FacebookBusinessAsset).where(FacebookBusinessAsset.workspace_id == workspace_id,
+                                                       FacebookBusinessAsset.asset_type == AD_ACCOUNT,
                                                        FacebookBusinessAsset.asset_id.not_in(kept or {""})))
+        allowed_pages = {str(p["id"]) for p in pages} if row.business_id == business_id else set()
+        db.execute(delete(FacebookBusinessAsset).where(FacebookBusinessAsset.workspace_id == workspace_id,
+                                                       FacebookBusinessAsset.asset_type == PAGE,
+                                                       FacebookBusinessAsset.asset_id.not_in(allowed_pages or {""})))
+        if not allowed_pages and previous_pages:
+            stale = list(db.scalars(select(FacebookPage.id).where(FacebookPage.workspace_id == workspace_id,
+                                                                  FacebookPage.page_id.in_(previous_pages))))
+            db.execute(update(FacebookPage).where(FacebookPage.id.in_(stale)).values(
+                status="disconnected", token_ciphertext=None, token_key_version=None, disconnected_at=utcnow(),
+                credential_generation=FacebookPage.credential_generation + 1))
+            from . import jobs
+
+            jobs.retire_stale(db, stale)
         drop_page_token(db, row)
     bump_generation(row)
     row.credential_attempt_at = attempt_at
@@ -161,6 +187,14 @@ def onboard(db: Session, settings: Settings, client, cipher: TokenCipher, ctx, t
                 select_pixel(db, settings, client, ctx.workspace_id, previous_pixel)
             except (BusinessAccessError, FacebookError):
                 pass  # ADS-OAUTH-2: no longer assigned or Meta unavailable: an Admin chooses it again
+        for page_id in sorted(previous_pages - {row.page_id}):
+            data = next((p for p in page_data if str(p.get("id")) == page_id), None)
+            if data is not None and db.get(FacebookBusinessAsset, (workspace_id, PAGE, page_id)) is not None:
+                scopes = [s for s in row.scopes if s not in row.granular_scopes or page_id in row.granular_scopes[s]]
+                from .connections import save_page
+
+                save_page(db, settings, cipher, workspace_id=workspace_id, member_id=ctx.member_id,
+                          now=utcnow(), data=data, scopes=scopes)
     return True
 
 
@@ -200,6 +234,8 @@ def select_assets(db: Session, settings: Settings, client, ctx, page_id: str, ad
             raise BusinessAccessError("A selected asset is reserved for another workspace.")
     if page_id not in {p["id"] for p in row.pages} or (ad_account_id and ad_account_id not in {a["id"] for a in row.ad_accounts}):
         raise BusinessAccessError("Select assets authorized by this Facebook business connection.")
+    if _page_owned_elsewhere(db, ctx.workspace_id, page_id):
+        raise BusinessAccessError("This Facebook Page is already connected to another workspace.")
     page = next((p for p in client.pages(token) if str(p.get("id")) == page_id and p.get("access_token") and p.get("name")), None)
     if page is None or (ad_account_id and ad_account_id not in {a["id"] for a in _assets(client.business_ad_accounts(token), accounts=True)}):
         raise BusinessAccessError("Meta no longer grants access to one of the selected assets.")
@@ -207,13 +243,19 @@ def select_assets(db: Session, settings: Settings, client, ctx, page_id: str, ad
         # ADS-OAUTH-2: a Pixel belongs to the ad account's assignments: another account needs it discovered and chosen again.
         row.pixels, row.pixel_id, row.pixel_verified_at = [], None, None
     if row.page_id != page_id:
-        drop_page_token(db, row)
         # The Instagram ad identity is linked to the Page: a different Page needs it chosen again.
         row.instagram_actors, row.instagram_actor_id = [], None
     scopes = [s for s in row.scopes if s not in row.granular_scopes or page_id in row.granular_scopes[s]]
     forms = _assets(client.lead_forms(str(page["access_token"]), page_id)) if "leads_retrieval" in scopes else []
     _replace_default_account(db, row, ad_account_id, member_id=ctx.member_id)
     row.page_id, row.ad_account_id, row.forms = page_id, ad_account_id, forms
+    try:
+        if db.get(FacebookBusinessAsset, (ctx.workspace_id, PAGE, page_id)) is None:
+            db.add(FacebookBusinessAsset(workspace_id=ctx.workspace_id, asset_type=PAGE, asset_id=page_id,
+                                         selected_by=ctx.member_id))
+            db.flush()
+    except IntegrityError as exc:
+        raise BusinessAccessError("This Facebook Page is already connected to another workspace.") from exc
     # ADS-OAUTH-3: a new Page selection starts a new discovery history (forms of the old Page are not carried over).
     row.forms_sync = {"refreshedAt": utcnow().isoformat(), "trigger": "select", "added": 0, "partial": False, "error": None} \
         if "leads_retrieval" in scopes else {}
@@ -224,7 +266,54 @@ def select_assets(db: Session, settings: Settings, client, ctx, page_id: str, ad
 
 # ------------------------------------------------------------------------------------ P1-24: several ad accounts
 AD_ACCOUNT = "ad_account"
+PAGE = "page"
 ENVIRONMENTS = ("production", "sandbox")
+
+
+def selected_pages(db: Session, row: FacebookBusinessConnection) -> list[FacebookBusinessAsset]:
+    rows = db.scalars(select(FacebookBusinessAsset).where(FacebookBusinessAsset.workspace_id == row.workspace_id,
+                                                          FacebookBusinessAsset.asset_type == PAGE)).all()
+    return sorted(rows, key=lambda a: (a.asset_id != row.page_id, a.asset_id))
+
+
+def add_page(db: Session, settings: Settings, client, cipher: TokenCipher, ctx, page_id: str) -> None:
+    """Save one additional Page already authorized by this workspace's current Business grant.
+
+    The global ``(asset_type, asset_id)`` constraint enforces D-3 across workspaces.
+    """
+    row = connection(db, ctx.workspace_id, lock=True)
+    if row is None:
+        raise BusinessAccessError("Connect a Facebook business first.")
+    token = credential(row, settings, "pages_show_list", "pages_read_engagement")
+    if page_id not in {p["id"] for p in row.pages or []}:
+        raise BusinessAccessError("Select a Page authorized by this Facebook business connection.")
+    page = next((p for p in client.pages(token) if str(p.get("id")) == page_id and p.get("access_token") and p.get("name")), None)
+    if page is None:
+        raise BusinessAccessError("Meta no longer grants access to this Page.")
+    from app.core.tenancy import CROSS_WORKSPACE_OPTION
+
+    table = FacebookPage.__table__
+    asset_table = FacebookBusinessAsset.__table__
+    selected_elsewhere = db.execute(select(func.count()).select_from(asset_table).where(
+        asset_table.c.asset_type == PAGE, asset_table.c.asset_id == page_id,
+        asset_table.c.workspace_id != ctx.workspace_id),
+        execution_options={CROSS_WORKSPACE_OPTION: True}).scalar() or 0
+    shared = db.scalar(select(func.count()).select_from(table).where(
+        table.c.page_id == page_id, table.c.workspace_id != ctx.workspace_id, table.c.status != "disconnected",
+    ).execution_options(**{CROSS_WORKSPACE_OPTION: True})) or 0
+    if selected_elsewhere or shared:
+        raise BusinessAccessError("This Facebook Page is already connected to another workspace.")
+    try:
+        if db.get(FacebookBusinessAsset, (ctx.workspace_id, PAGE, page_id)) is None:
+            db.add(FacebookBusinessAsset(workspace_id=ctx.workspace_id, asset_type=PAGE, asset_id=page_id,
+                                         selected_by=ctx.member_id))
+            db.flush()
+    except IntegrityError as exc:
+        raise BusinessAccessError("This Facebook Page is already connected to another workspace.") from exc
+    scopes = [s for s in row.scopes if s not in row.granular_scopes or page_id in row.granular_scopes[s]]
+    from .connections import save_page
+
+    save_page(db, settings, cipher, workspace_id=ctx.workspace_id, member_id=ctx.member_id, now=utcnow(), data=page, scopes=scopes)
 
 
 def _asset(db: Session, workspace_id: str, account: str) -> FacebookBusinessAsset | None:

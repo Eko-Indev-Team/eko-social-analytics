@@ -13,7 +13,7 @@ from .campaign import Campaign, CampaignDetailExtras, CampaignLeadChannel, Campa
 from .content import ContentAnalytics, ContentItem
 from .engagement import Comment, CommentPeriodSummary, CommentSentimentDaily, Lead
 from .instagram import (
-    InstagramAccountInsight, InstagramComment, InstagramConnection, InstagramDataDeletionRequest, InstagramMedia,
+    InstagramAccountInsight, InstagramComment, InstagramConnection, InstagramDataDeletionRequest, InstagramMedia, InstagramMention,
     InstagramMediaInsight, InstagramOAuthState, InstagramSyncRun, InstagramToken, WorkerHeartbeat,
 )
 from .publishing import InstagramPublication, InstagramPublishAsset
@@ -32,7 +32,7 @@ __all__ = [
     "AdsOperation", "AdsDataSyncState", "AdsEntity", "AdsInsightDaily", "AdsSpendingPolicy", "AdsStudioDraft", "AdsSyncRun", "AdsTargetingRecord", "AdsWebsiteSignup",
     "AuthSession", "Invitation", "PasswordResetToken", "User", "WorkspaceDocument",
     "AIAnalysisCache", "AIJob", "AIResponseCache", "AIUsageRecord", "CommentClassification", "LeadAISummary",
-    "InstagramAccountInsight", "InstagramComment", "InstagramConnection", "InstagramDataDeletionRequest", "InstagramMedia",
+    "InstagramAccountInsight", "InstagramComment", "InstagramConnection", "InstagramDataDeletionRequest", "InstagramMedia", "InstagramMention",
     "InstagramMediaInsight", "InstagramOAuthState", "InstagramSyncRun", "InstagramToken", "WorkerHeartbeat",
     "InstagramPublication", "InstagramPublishAsset", "DataRetentionPolicy", "LegalHold",
     "CredentialHealth", "CredentialRevocation", "FacebookBusinessAsset", "FacebookBusinessConnection", "FacebookComment", "FacebookPage", "FacebookPageDaily", "FacebookPost", "FacebookSyncJob", "MetaWebhookEvent",

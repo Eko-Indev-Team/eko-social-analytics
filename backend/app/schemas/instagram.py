@@ -117,6 +117,20 @@ class InstagramCommentOut(ApiModel):
     commented_at: datetime | None
 
 
+class InstagramMentionOut(ApiModel):
+    id: str
+    connection_id: str
+    kind: str
+    ig_media_id: str
+    ig_comment_id: str | None
+    media_type: str | None
+    caption: str | None
+    comment_text: str | None
+    permalink: str | None
+    mentioned_at: datetime | None
+    source: str
+
+
 class CommentReplyIn(ApiModel):
     message: str = Field(min_length=1, max_length=2200)
 

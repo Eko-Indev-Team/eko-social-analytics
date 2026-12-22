@@ -1086,20 +1086,18 @@ def test_page_webhook_subscription_lifecycle(owner, connection):
     assert [r.method for r in meta.calls if r.url.path.endswith("/subscribed_apps")] == ["POST", "DELETE"]
 
 
-def test_a_shared_page_keeps_its_webhook_subscription_for_the_other_workspace(owner, other_page, connection):
+def test_a_page_owned_by_another_workspace_is_refused_without_changing_its_owner(owner, other_page, connection):
     from app.services.facebook import business
 
     meta = BusinessMeta(business.FEATURE_SCOPES)
     business_owner(owner, meta)
-    assert owner.put(api("/facebook/business/assets"), json={"pageId": PAGE_ID, "adAccountId": "42"}).status_code == 200
-    assert owner.post(api("/facebook/business/subscribe")).status_code == 200
-    refused = owner.delete(api("/facebook/business/subscribe"))
-    assert refused.status_code == 409 and "Another workspace" in refused.json()["error"]["message"]
-    own_page = next(p["id"] for p in owner.get(api("/facebook/status")).json()["pages"] if p["pageId"] == PAGE_ID)
-    assert owner.delete(api(f"/facebook/pages/{own_page}")).status_code == 200  # disconnecting still works locally
-    assert [r.method for r in meta.calls if r.url.path.endswith("/subscribed_apps")] == ["POST"]
+    refused = owner.put(api("/facebook/business/assets"), json={"pageId": PAGE_ID, "adAccountId": "42"})
+    assert refused.status_code == 409 and "another workspace" in refused.json()["error"]["message"].lower()
+    assert owner.get(api("/facebook/status")).json()["business"]["pageId"] is None
+    assert not [r for r in meta.calls if r.url.path.endswith("/subscribed_apps")]
     with Session(bind=connection) as db:
-        assert db.get(FacebookPage, other_page).status == "connected"
+        page = db.get(FacebookPage, other_page)
+        assert page.status == "connected" and page.token_ciphertext is not None
 
 
 def test_posts_sync_stores_every_page(owner, graph, connection):

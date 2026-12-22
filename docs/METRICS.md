@@ -1047,3 +1047,7 @@ remaining sample-only screens (Audience, reports, insights; P2-16); **Ads sync u
 Priority order (High first, then by how many live screens are affected): M-9, M-2, M-4, M-5, M-1, M-3 (Unit 11);
 M-27, M-17, M-19 (Ad Studio); M-16, M-18 (ads); then the Medium items with their owning units; Low items close when the
 sample screens are retired.
+
+### Batch 18: linked campaign paid insights
+
+`GET /api/v1/analytics/campaigns` includes `campaigns[].paidInsights` only for live NADIA campaigns linked to a Meta campaign. Values come from stored `ads_insights_daily` rows (`level='campaign'`) for the requested date range; this route does not call Meta. `source` is `meta_ads_api`, `syncedAt` is the newest source-row sync time, and coverage reports distinct stored days against the requested calendar-day count. Spend is grouped by the synced ad-account currency; unknown currency is null. Missing linked rows produce `status='unavailable'` with null figures. Incomplete coverage produces `partial`, with only stored figures shown. A reported zero remains zero. Daily reach is exposed only for a single day and is never summed over a range (`reachStatus='not_additive'` otherwise). Live Meta verification remains open.

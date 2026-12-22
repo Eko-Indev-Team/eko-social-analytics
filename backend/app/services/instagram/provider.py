@@ -380,6 +380,31 @@ class InstagramClient:
                 return items, None
         return items[:max_items], after
 
+    def mentioned_media(self, token: str, ig_user_id: str, media_id: str) -> dict:
+        """Fetch the media object named by a caption-mention webhook, without fetching unrelated media."""
+        field = f"mentioned_media.media_id({media_id}){{id,caption,media_type,permalink,timestamp}}"
+        body = self._graph("GET", ig_user_id, token, {"fields": field})
+        result = body.get("mentioned_media")
+        if not isinstance(result, dict) or str(result.get("id") or "") != media_id:
+            raise ProviderError("bad_response")
+        return result
+
+    def mentioned_comment(self, token: str, ig_user_id: str, comment_id: str) -> dict:
+        """Fetch the comment named by a comment-mention webhook."""
+        field = f"mentioned_comment.comment_id({comment_id}){{id,text,timestamp,username,media{{id}}}}"
+        body = self._graph("GET", ig_user_id, token, {"fields": field})
+        result = body.get("mentioned_comment")
+        if not isinstance(result, dict) or str(result.get("id") or "") != comment_id:
+            raise ProviderError("bad_response")
+        return result
+
+    def tagged_media_page(self, token: str, ig_user_id: str, *, after: str | None = None,
+                          limit: int = 25) -> tuple[list[dict], str | None]:
+        params = {"fields": "id,caption,media_type,permalink,timestamp", "limit": str(limit)}
+        if after:
+            params["after"] = after
+        return self._page(self._graph("GET", f"{ig_user_id}/tags", token, params))
+
     def comments_page(self, token: str, media_id: str, fields: str, *, limit: int = 50, after: str | None = None) -> tuple[list[dict], str | None]:
         params = {"fields": fields, "limit": str(limit)}
         if after:

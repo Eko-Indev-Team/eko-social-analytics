@@ -29,7 +29,8 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import UnprocessableError
 from app.models import (
-    Campaign, ContentItem, InstagramAccountInsight, InstagramConnection, InstagramMedia, InstagramMediaInsight, Lead,
+    AdsDataSyncState, AdsInsightDaily, AdsStudioDraft, Campaign, ContentItem, InstagramAccountInsight, InstagramConnection,
+    InstagramMedia, InstagramMediaInsight, Lead,
 )
 from app.models.enums import IgConnectionStatus
 from app.services.common import current_workspace
@@ -244,8 +245,9 @@ def campaign_report(db: Session, start: date, end: date) -> AnalyticsReport:
     leads_by_campaign: dict[str, list[Lead]] = defaultdict(list)
     for lead in leads:
         leads_by_campaign[lead.campaign_id].append(lead)
+    paid_by_campaign, paid_campaign_ids = _paid_campaign_insights(db, start, end)
     campaign_rows = []
-    for cid in sorted(set(by_campaign) | set(leads_by_campaign)):
+    for cid in sorted(set(by_campaign) | set(leads_by_campaign) | set(paid_campaign_ids)):
         rows = by_campaign.get(cid, [])
         c = campaigns.get(cid)
         name = c.name if c else "Unassigned content"
@@ -263,6 +265,7 @@ def campaign_report(db: Session, start: date, end: date) -> AnalyticsReport:
             "campaignId": cid, "name": name, "posts": len(rows), "views": _sum(rows, "views")[0], "reach": reach_c, "engagements": ce["engagements"],
             "engagementRate": ce["rate"], "engagementRateSufficient": er_fact.sufficient, "leads": len(cl), "converted": conv,
             "conversionRate": safe_ratio(conv, len(cl)), "conversionSufficient": len(cl) >= MIN_LEADS, "leadYield": yield_fact.value,
+            "paidInsights": paid_by_campaign.get(cid),
             "factIds": [er_fact.id, lead_fact.id, yield_fact.id],
         })
 
@@ -292,10 +295,72 @@ def campaign_report(db: Session, start: date, end: date) -> AnalyticsReport:
 
     # Live Instagram accounts (follower trend + media totals from stored observations)
     sources = {source}
+    if paid_campaign_ids:
+        sources.add("meta_ads_api")
     for connection in db.scalars(select(InstagramConnection).where(InstagramConnection.status != IgConnectionStatus.disconnected)):
         sources.add("instagram_api")
         _live_facts(db, connection, start, end, add)
     return AnalyticsReport(start, end, prev_start, prev_end, facts, campaign_rows, formats, comparisons, sorted(set(insufficient)), sorted(sources))
+
+
+def _paid_campaign_insights(db: Session, start: date, end: date) -> tuple[dict[str, list[dict]], set[str]]:
+    """Campaign-linked Meta Ads daily figures, from stored sync rows only; currencies and coverage stay explicit."""
+    drafts = list(db.scalars(select(AdsStudioDraft).where(AdsStudioDraft.mode == "live", AdsStudioDraft.campaign_id.is_not(None))))
+    local_for_meta: dict[str, set[str]] = defaultdict(set)
+    meta_for_local: dict[str, set[str]] = defaultdict(set)
+    for draft in drafts:
+        meta_id = (draft.meta_ids or {}).get("campaign_id")
+        if meta_id and draft.campaign_id:
+            local_for_meta[str(meta_id)].add(str(draft.campaign_id))
+            meta_for_local[str(draft.campaign_id)].add(str(meta_id))
+    if not local_for_meta:
+        return {}, set()
+    rows = list(db.scalars(select(AdsInsightDaily).where(
+        AdsInsightDaily.level == "campaign", AdsInsightDaily.meta_id.in_(tuple(local_for_meta)),
+        AdsInsightDaily.day >= start, AdsInsightDaily.day <= end,
+    ).order_by(AdsInsightDaily.account_id, AdsInsightDaily.meta_id, AdsInsightDaily.day)))
+    states = {state.account_id: state for state in db.scalars(select(AdsDataSyncState))}
+    grouped: dict[str, dict[str, list[AdsInsightDaily]]] = defaultdict(lambda: defaultdict(list))
+    for row in rows:
+        currency = (states.get(row.account_id).currency if states.get(row.account_id) else None) or "unknown"
+        for local_id in local_for_meta[row.meta_id]:
+            grouped[local_id][currency.upper()].append(row)
+    expected = (end - start).days + 1
+    result: dict[str, list[dict]] = {}
+    for local_id, currencies in grouped.items():
+        entries = []
+        for currency, items in sorted(currencies.items()):
+            ids = {row.meta_id for row in items}
+            accounts = {row.account_id for row in items}
+            complete = ids == meta_for_local[local_id] and all(
+                (state := states.get(account)) is not None and state.state == "complete"
+                and state.insights_from is not None and state.insights_from <= start
+                and state.insights_through is not None and state.insights_through >= end
+                for account in accounts
+            )
+            partial = bool(items)
+            latest = max((row.synced_at for row in items if row.synced_at is not None), default=None)
+            reach = items[0].reach if start == end and len(ids) == 1 and len(items) == 1 else None
+            entries.append({
+                "currency": currency if currency != "UNKNOWN" else None,
+                "status": "reported" if complete else "partial" if partial else "unavailable",
+                "coverage": {"reportedDays": len({row.day for row in items}), "expectedDays": expected},
+                "impressions": sum(int(row.impressions or 0) for row in items) if complete or partial else None,
+                "clicks": sum(int(row.clicks or 0) for row in items) if complete or partial else None,
+                "linkClicks": sum(int(row.link_clicks or 0) for row in items) if complete or partial else None,
+                "leads": sum(int(row.leads or 0) for row in items) if complete or partial else None,
+                "spend": round(sum(float(row.spend or 0) for row in items), 2) if complete or partial else None,
+                "reach": reach,
+                "reachStatus": "reported" if reach is not None else "not_additive",
+                "source": "meta_ads_api", "syncedAt": latest.isoformat() if latest else None,
+            })
+        result[local_id] = entries
+    paid_ids = {local_id for ids in local_for_meta.values() for local_id in ids}
+    for local_id in paid_ids:
+        result.setdefault(local_id, [{"currency": None, "status": "unavailable", "coverage": {"reportedDays": 0, "expectedDays": expected},
+                                     "impressions": None, "clicks": None, "linkClicks": None, "leads": None, "spend": None,
+                                     "reach": None, "reachStatus": "not_additive", "source": "meta_ads_api", "syncedAt": None}])
+    return result, paid_ids
 
 
 def _live_facts(db: Session, connection: InstagramConnection, start: date, end: date, add) -> None:

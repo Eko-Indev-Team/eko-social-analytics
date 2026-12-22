@@ -769,7 +769,7 @@ def test_migration_keeps_policies_holds_and_receipt_outcomes_across_a_rollback(e
             command.downgrade(cfg, "c6e301ae482d")
         with engine.connect() as c:
             # The refused downgrade rolls back as a whole (one transaction), so the database stays at the current head.
-            assert c.execute(text("SELECT version_num FROM alembic_version")).scalar() == "e7b9d1f3a5c8"
+            assert c.execute(text("SELECT version_num FROM alembic_version")).scalar() == "b8d2f4a6c0e1"
         with engine.begin() as c:
             c.execute(text("UPDATE legal_holds SET released_at = now() WHERE id = 'hold-u8-mig'"))
         command.downgrade(cfg, "c6e301ae482d")

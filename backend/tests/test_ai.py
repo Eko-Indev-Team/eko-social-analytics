@@ -17,7 +17,10 @@ from app.ai.safety import injection_suspected, sanitize_untrusted, unverified_nu
 from app.ai.schemas import InsightBatch
 from app.ai.service import AIGateway
 from app.main import create_app
-from app.models import AIJob, AIUsageRecord, Comment, CommentClassification, ContentItem, Insight, Lead, LeadAISummary
+from app.models import (
+    AIJob, AIUsageRecord, AdsDataSyncState, AdsInsightDaily, AdsStudioDraft, Campaign, Comment, CommentClassification,
+    ContentItem, Insight, Lead, LeadAISummary,
+)
 from app.services.common import utcnow
 from app.services.intelligence import analytics
 from app.services.intelligence.jobs import execute_ai_job
@@ -136,6 +139,32 @@ def test_campaign_report_matches_independent_sql(connection):
     er = facts[("engagement_rate", "workspace")]
     assert er.kind == "calculated" and er.value == round(eng / reach * 100, 2) and er.sample_size == len(items)
     assert er.source == "demo_dataset"  # provenance of the seeded data is explicit
+
+
+@pytest.mark.parametrize(("state", "expected_status"), [("partial", "partial"), ("complete", "reported")])
+def test_campaign_report_includes_linked_stored_ads_with_currency_and_coverage(connection, state, expected_status):
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        from app.core.tenancy import bind_workspace
+
+        bind_workspace(s, DEV_WORKSPACE)
+        campaign = s.scalar(select(Campaign).limit(1))
+        assert campaign is not None
+        campaign.is_demo = False
+        s.add(AdsStudioDraft(id=f"draft-analytics-{state}", campaign_id=campaign.id, mode="live",
+                             meta_ids={"campaign_id": f"meta-campaign-{state}"}))
+        s.add(AdsDataSyncState(account_id=f"account-{state}", currency="USD", state=state,
+                               insights_from=date(2024, 10, 1), insights_through=date(2024, 10, 2), counts={}, problems=[]))
+        s.add(AdsInsightDaily(level="campaign", meta_id=f"meta-campaign-{state}", account_id=f"account-{state}",
+                              campaign_id=f"meta-campaign-{state}", day=date(2024, 10, 1), impressions=120, clicks=8,
+                              link_clicks=5, leads=2, spend="12.34", reach=100, synced_at=utcnow()))
+        s.flush()
+        result = analytics.campaign_report(s, date(2024, 10, 1), date(2024, 10, 2))
+        linked = next(row for row in result.campaigns if row["campaignId"] == campaign.id)
+        paid = linked["paidInsights"][0]
+        assert paid["currency"] == "USD" and paid["status"] == expected_status
+        assert paid["spend"] == 12.34 and paid["impressions"] == 120 and paid["leads"] == 2
+        assert paid["reach"] is None and paid["reachStatus"] == "not_additive"
+        assert paid["source"] == "meta_ads_api" and result.sources.count("meta_ads_api") == 1
 
 
 def test_insufficient_data_is_flagged_not_concluded(connection):

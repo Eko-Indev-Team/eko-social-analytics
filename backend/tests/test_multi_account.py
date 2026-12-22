@@ -6,6 +6,7 @@ B7/B8 checks (task, scope) for that account; a draft may name its account. Synth
 from __future__ import annotations
 
 import json
+from datetime import date
 
 import httpx
 import pytest
@@ -18,6 +19,7 @@ from app.models.facebook_business import FacebookBusinessAsset, FacebookBusiness
 from app.services.ads import write_policy
 from app.services.facebook import business
 from app.services.instagram.crypto import TokenCipher
+from app.services.common import utcnow
 
 from .conftest import DEV_WORKSPACE, api
 from .test_ads_oauth_status import FERNET_KEY, OTHER_WS, add_business, oauth_client, settings_for  # noqa: F401
@@ -41,6 +43,12 @@ class Accounts:
 
     def business_ad_accounts(self, _token):
         return [{"id": f"act_{i}", "account_id": i, "name": f"Account {i}", "tasks": ["ADVERTISE"]} for i in self.ids]
+
+
+class Pages:
+    def pages(self, _token):
+        return [{"id": "5550000000000032", "name": "Second Page", "access_token": "MOCK-PAGE-2",
+                 "tasks": ["CREATE_CONTENT"], "category": "Community"}]
 
 
 @pytest.fixture
@@ -121,6 +129,67 @@ def test_selecting_labelling_and_removing_accounts(ws, db_url):
         business.remove_ad_account(ws, Ctx(), DEFAULT)
     business.remove_ad_account(ws, Ctx(), THIRD)
     assert business.ad_account_ids(ws, row) == [DEFAULT, SECOND]
+
+
+def test_selecting_multiple_pages_preserves_both_page_tokens(ws, db_url):
+    row = two_accounts(ws)
+    ws.add(FacebookBusinessAsset(workspace_id=DEV_WORKSPACE, asset_type="page", asset_id=row.page_id))
+    row.scopes = sorted(set(row.scopes) | {"pages_show_list", "pages_read_engagement"})
+    row.pages = [{"id": "5550000000000032", "name": "Second Page", "tasks": ["CREATE_CONTENT"]}]
+    settings = settings_for(db_url, instagram_token_encryption_key=FERNET_KEY)
+    business.add_page(ws, settings, Pages(), TokenCipher(FERNET_KEY, 1), Ctx(), "5550000000000032")
+    selected = business.selected_pages(ws, row)
+    assert {asset.asset_id for asset in selected} == {row.page_id, "5550000000000032"}
+    from app.models.facebook import FacebookPage
+
+    saved = ws.scalar(select(FacebookPage).where(FacebookPage.page_id == "5550000000000032"))
+    assert saved is not None and saved.name == "Second Page"
+    assert TokenCipher(FERNET_KEY, 1).decrypt(saved.token_ciphertext, saved.token_key_version) == "MOCK-PAGE-2"
+    assert row.page_id == "5550000000000031" and row.ad_account_id == DEFAULT
+
+
+def test_webhook_page_routing_accepts_selected_pages_and_ignores_unselected_pages(ws, db_url):
+    from types import SimpleNamespace
+
+    from app.models.facebook import FacebookPage
+    from app.services.webhooks.facebook_events import _active_pages
+
+    row = two_accounts(ws)
+    row.scopes = sorted(set(row.scopes) | {"pages_show_list", "pages_read_engagement"})
+    row.pages = [{"id": "5550000000000032", "name": "Second Page", "tasks": ["CREATE_CONTENT"]}]
+    settings = settings_for(db_url, instagram_token_encryption_key=FERNET_KEY)
+    business.add_page(ws, settings, Pages(), TokenCipher(FERNET_KEY, 1), Ctx(), "5550000000000032")
+    unselected_id = "5550000000000099"
+    encrypted, version = TokenCipher(FERNET_KEY, 1).encrypt("MOCK-UNSELECTED")
+    ws.add(FacebookPage(id="fbpg_unselected", workspace_id=DEV_WORKSPACE, page_id=unselected_id, name="Unselected",
+                        status="connected", connected_at=utcnow(), token_ciphertext=encrypted, token_key_version=version))
+    ws.flush()
+    ctx = SimpleNamespace(db=ws)
+    assert [page.page_id for page in _active_pages(ctx, "5550000000000032")] == ["5550000000000032"]
+    assert _active_pages(ctx, unselected_id) == []
+
+
+def test_an_additional_page_selected_by_another_workspace_is_refused(ws, db_url):
+    row = two_accounts(ws)
+    row.scopes = sorted(set(row.scopes) | {"pages_show_list", "pages_read_engagement"})
+    row.pages = [{"id": "5550000000000032", "name": "Second Page", "tasks": ["CREATE_CONTENT"]}]
+    settings = settings_for(db_url, instagram_token_encryption_key=FERNET_KEY)
+    from app.models import Workspace
+
+    ws.add(Workspace(id=OTHER_WS, name="Other", plan="Starter", timezone="UTC", currency="INR", is_demo=False,
+                     reporting_start=date(2026, 11, 1), reporting_end=date(2026, 11, 30), reporting_label="Nov",
+                     baseline_start=date(2026, 10, 1), baseline_end=date(2026, 10, 31), baseline_label="Oct", last_synced_label="never"))
+    ws.flush()
+    bind_workspace(ws, OTHER_WS)
+    other = FacebookBusinessConnection(workspace_id=OTHER_WS, business_id="88002", token_type="system_user", status="connected",
+                                       scopes=["pages_show_list", "pages_read_engagement"], granular_scopes={}, pages=[], ad_accounts=[], forms=[])
+    ws.add(other)
+    ws.flush()
+    ws.add(FacebookBusinessAsset(workspace_id=OTHER_WS, asset_type="page", asset_id="5550000000000032"))
+    ws.flush()
+    bind_workspace(ws, DEV_WORKSPACE)
+    with pytest.raises(business.BusinessAccessError, match="already connected"):
+        business.add_page(ws, settings, Pages(), TokenCipher(FERNET_KEY, 1), Ctx(), "5550000000000032")
 
 
 def test_an_account_must_be_granted_and_still_listed_by_meta(ws, db_url):
@@ -298,8 +367,10 @@ def test_migration_keeps_existing_connections(engine, db_url):
                       {"w": DEV_WORKSPACE, "t": token, "v": version})
         command.upgrade(cfg, "head")
         with engine.connect() as c:
-            assert c.execute(text("SELECT workspace_id, asset_type, asset_id, environment FROM facebook_business_assets")).all() == \
-                [(DEV_WORKSPACE, "ad_account", "5550000000000049", "unlabelled")]
+            assert set(c.execute(text("SELECT workspace_id, asset_type, asset_id, environment FROM facebook_business_assets")).all()) == {
+                (DEV_WORKSPACE, "ad_account", "5550000000000049", "unlabelled"),
+                (DEV_WORKSPACE, "page", "5550000000000038", "unlabelled"),
+            }
             row = c.execute(text("SELECT business_id, page_id, ad_account_id, token_ciphertext FROM facebook_business_connections")).one()
             assert row == ("88009", "5550000000000038", "5550000000000049", token)
             assert c.execute(text("SELECT count(*) FROM information_schema.columns WHERE table_name = 'ads_studio_drafts' "

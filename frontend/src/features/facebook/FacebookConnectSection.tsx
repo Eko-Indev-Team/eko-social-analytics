@@ -194,6 +194,9 @@ export function FacebookConnectSection() {
     () => facebookService.selectBusinessAssets(pageId, adAccountId === PAGE_ONLY ? null : adAccountId), {
       invalidate: [FACEBOOK_QUERY_PREFIX], onSuccess: () => { setPageChoice(''); setAdChoice(''); }, onError: onBusinessError,
     });
+  const addPage = useMutation((id: string) => facebookService.addBusinessPage(id), {
+    invalidate: [FACEBOOK_QUERY_PREFIX], onError: onBusinessError,
+  });
   const refreshIdentities = useMutation(() => facebookService.instagramIdentities(), {
     invalidate: [FACEBOOK_QUERY_PREFIX], onError: onBusinessError,
   });
@@ -287,6 +290,19 @@ export function FacebookConnectSection() {
                   </p>
                 )}
                 <SelectedAdAccounts business={business} canManage={canManage} />
+                <div className="space-y-2 rounded-md border border-border-strong p-3" aria-label={t('Selected Pages')}>
+                  <p className="text-body-sm font-medium">{t('Selected Pages')}</p>
+                  {business.pages.map((asset) => {
+                    const selected = business.selectedPages?.some((page) => page.id === asset.id) ?? asset.id === business.pageId;
+                    return (
+                      <div key={asset.id} className="flex items-center justify-between gap-3 text-body-sm">
+                        <span>{asset.name}{selected ? ` · ${t('Selected')}` : ''}</span>
+                        {!selected && <Button size="sm" variant="ghost" loading={addPage.isPending}
+                          onClick={() => void addPage.mutate(asset.id)}>{t('Add Page')}</Button>}
+                      </div>
+                    );
+                  })}
+                </div>
                 <div className="flex flex-wrap gap-2">
                   <Button variant="primary" disabled={!pageId || !adAccountId} loading={saveAssets.isPending}
                     onClick={() => void saveAssets.mutate()}>{t('Save assets')}</Button>

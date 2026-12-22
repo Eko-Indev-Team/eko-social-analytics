@@ -26,12 +26,14 @@ from app.services.demo_policy import DemoWorkspaceRefused
 from app.agents import events as agent_events
 from app.core.errors import ConflictError
 from app.core.tenancy import bind_workspace
-from app.models import InstagramComment, InstagramConnection, InstagramMedia
+from app.models import InstagramComment, InstagramConnection, InstagramMedia, InstagramMention, InstagramToken
 from app.models.enums import IgConnectionStatus
 from app.services.common import utcnow
 from app.services.instagram import jobs as ig_jobs
+from app.services.instagram.crypto import TokenCipher, TokenDecryptError
+from app.services.instagram.provider import InstagramClient, ProviderError
 
-from .processing import Context, Outcome
+from .processing import Context, Outcome, PermanentFailure, RetryLater
 
 
 def _connections(ctx: Context) -> list[InstagramConnection]:
@@ -102,15 +104,76 @@ def handle_messaging(ctx: Context) -> Outcome:
 
 
 def handle_mentions(ctx: Context) -> Outcome:
-    """Facebook-login setups only (Instagram Login folds mentions into ``comments``): refresh through a normal sync."""
+    """Fetch media/comment references named by the event and store one tenant-scoped row per mention."""
     connections = _connections(ctx)
     if not connections:
         return Outcome("ignored", "unknown_account")
-    codes = []
+    value = ctx.event.payload or {}
+    media_id = str(value.get("media_id") or "")
+    comment_id = str(value.get("comment_id") or "")
+    if not media_id:
+        return Outcome("ignored", "malformed_event")
+    codes: list[str] = []
     for connection in connections:
         bind_workspace(ctx.db, connection.workspace_id)
-        codes.append(_request_sync(ctx, connection))
-    return Outcome("processed", codes[0], connections[0].workspace_id)
+        if connection.status != IgConnectionStatus.connected:
+            codes.append("connection_needs_reauth")
+            continue
+        if not {"instagram_business_manage_comments", "instagram_manage_comments"} & set(connection.granted_scopes or []):
+            codes.append("permission_missing")
+            continue
+        token_row = ctx.db.get(InstagramToken, connection.id)
+        try:
+            if token_row is None:
+                raise TokenDecryptError("no token")
+            cipher = (ctx.clients.get("cipher") or (lambda: TokenCipher.from_settings(ctx.settings)))()
+            token = cipher.decrypt(token_row.ciphertext, token_row.key_version)
+        except Exception:  # noqa: BLE001 — missing or unreadable credentials require reconnect
+            raise PermanentFailure("token_missing", "The Instagram token could not be read; reconnect the account.") from None
+        factory = ctx.clients.get("instagram")
+        client = factory(ctx.settings) if factory else InstagramClient(ctx.settings)
+        try:
+            client.use_flow(connection.auth_mode)
+            media = client.mentioned_media(token, connection.ig_user_id, media_id)
+            comment = client.mentioned_comment(token, connection.ig_user_id, comment_id) if comment_id else None
+        except ProviderError as exc:
+            if exc.kind == "token_invalid":
+                raise PermanentFailure("token_expired", "Meta rejected the Instagram token; reconnect the account.") from None
+            if exc.kind == "permission_denied":
+                raise PermanentFailure("permission_denied", "The Instagram account cannot read mention details.") from None
+            if exc.kind in ("rate_limited", "unavailable", "bad_response"):
+                raise RetryLater("provider_unavailable", exc.safe_message, retry_after=exc.retry_after) from None
+            codes.append("mention_unavailable")
+            continue
+        finally:
+            client.close()
+        mentioned_at = _mention_time((comment or media).get("timestamp"))
+        mention_key = f"comment:{comment_id}" if comment_id else f"caption:{media_id}"
+        values = {"workspace_id": connection.workspace_id, "connection_id": connection.id, "mention_key": mention_key,
+                  "kind": "comment" if comment else "caption", "ig_media_id": media_id,
+                  "ig_comment_id": comment_id or None, "media_type": media.get("media_type"),
+                  "caption": media.get("caption"), "comment_text": comment.get("text") if comment else None,
+                  "permalink": media.get("permalink"), "mentioned_at": mentioned_at}
+        ctx.db.execute(insert(InstagramMention).values(id=f"igm_{secrets.token_hex(8)}", **values)
+                       .on_conflict_do_update(index_elements=["connection_id", "mention_key"],
+                                              set_={k: v for k, v in values.items() if k not in ("workspace_id", "connection_id", "mention_key")}))
+        codes.append("mention_saved")
+    ctx.db.flush()
+    if "mention_saved" in codes:
+        return Outcome("processed", "mention_saved", connections[0].workspace_id)
+    return Outcome("ignored", codes[0] if codes else "unknown_account", connections[0].workspace_id)
+
+
+def _mention_time(value: object):
+    if not isinstance(value, str):
+        return None
+    from datetime import datetime
+
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return parsed if parsed.utcoffset() is not None else parsed.replace(tzinfo=utcnow().tzinfo)
+    except ValueError:
+        return None
 
 
 HANDLERS = {

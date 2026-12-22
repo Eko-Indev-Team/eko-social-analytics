@@ -259,7 +259,7 @@ See §9. The demo build stores nothing server-side. The Playwright harness uses 
 
 ## 14. Table inventory
 
-Generated from the models and the registry (86 tables after migration `d7a4f2c9e1b3`: 84 before it, plus
+Generated from the models and the registry (87 tables after migration `b8d2f4a6c0e1`: 84 before the privacy migration, plus
 `data_retention_policies` and `legal_holds`). "Workspace (cascade)" means the row is deleted with its workspace.
 
 | Table | Class | Workspace-owned | Personal data | Provider identity | Sensitivity | Foreign keys (on delete) | Existing deletion | Existing retention | Unit 8 strategy | Protected evidence |
@@ -325,6 +325,7 @@ Generated from the models and the registry (86 tables after migration `d7a4f2c9e
 | `instagram_account_insights` | platform_content | yes | aggregates | — | low | workspace (cascade); connection_id→instagram_connections (cascade) | deleted on Instagram disconnect and deletion | until disconnect | delete on deletion (Instagram: always; Facebook: policy); not purged by age | — |
 | `instagram_accounts` | business_records | yes | none expected | — | low | workspace (cascade) | none (kept until workspace deletion) | indefinite | retained (no personal data) | — |
 | `instagram_comments` | audience_content | yes | commenter username, text | commenter handle | high | workspace (cascade); connection_id→instagram_connections (cascade); media_id→instagram_media (cascade) | cascade with media | until disconnect | delete by policy (age or deletion request); classification goes with it | — |
+| `instagram_mentions` | audience_content | yes | caption, comment text, permalink | — | high | workspace (cascade); connection_id→instagram_connections (cascade) | deleted on Instagram disconnect and deletion | until disconnect | delete by policy (age or deletion request) | — |
 | `instagram_connections` | provider_identity_links | yes | username, name, picture URL, counts | ig_user_id, app_scoped_user_id, provider_user_id | high | workspace (cascade); connected_by_member_id→team_members (set null) | profile + ids cleared on deletion; row kept | row kept (tombstone) | clear ids + credentials on deletion; keep tombstone row | generation counters (fencing) |
 | `instagram_data_deletion_requests` | deletion_receipts | no (global) | SHA-256 of the provider user id only | hash | low | — | none (kept until workspace deletion) | indefinite | retained (proof of handling) | all |
 | `instagram_media` | platform_content | yes | business's own captions | media id | low | workspace (cascade); connection_id→instagram_connections (cascade) | deleted on Instagram disconnect and deletion | until disconnect | delete on deletion (Instagram: always; Facebook: policy); not purged by age | — |

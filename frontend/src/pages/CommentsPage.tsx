@@ -14,6 +14,8 @@ import { campaignService } from '@/services/campaigns';
 import { commentsService } from '@/services/comments';
 import { contentService } from '@/services/content';
 import { leadService } from '@/services/leads';
+import { instagramService } from '@/services/instagram';
+import type { InstagramMention } from '@/types/instagram';
 import type { CommentIntent, CommentStatus, InstagramComment } from '@/types/comments';
 import type { Lead } from '@/types/domain';
 import { CommentAiRow } from '@/features/comments/CommentAiRow';
@@ -301,6 +303,25 @@ function InstagramComments() {
 
 type CommentsPlatform = 'instagram' | 'facebook';
 
+function LiveMentionsTab() {
+  const t = useT();
+  const query = useQuery('instagram:mentions', instagramService.mentions);
+  const rows = query.data ?? [];
+  if (query.status === 'loading') return <div className="rounded-xl border border-border-subtle p-6 text-text-secondary">{t('Loading mentions')}</div>;
+  if (query.error) return <div role="alert" className="rounded-xl border border-border-subtle p-6 text-text-secondary">{query.error.message}</div>;
+  if (!rows.length) return <div className="rounded-xl border border-border-subtle p-6 text-text-secondary">{t('No Instagram mentions or tagged media have synced yet.')}</div>;
+  return <ul className="divide-y divide-border-subtle rounded-xl border border-border-subtle bg-surface-1">
+    {rows.map((row: InstagramMention) => <li key={row.id} className="flex flex-wrap items-start justify-between gap-3 p-4">
+      <div className="min-w-0">
+        <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-text-secondary">{t(row.kind === 'tag' ? 'Tagged media' : row.kind === 'comment' ? 'Comment mention' : 'Caption mention')}</div>
+        <p className="whitespace-pre-wrap break-words text-sm text-text-primary">{row.commentText ?? row.caption ?? t('No text')}</p>
+        <p className="mt-1 text-xs text-text-secondary">{t('Media ID')}: {row.igMediaId}{row.igCommentId ? ` · ${t('Comment ID')}: ${row.igCommentId}` : ''}</p>
+      </div>
+      {row.permalink && <a className="text-sm text-brand-primary hover:underline" href={row.permalink} target="_blank" rel="noreferrer">{t('Open on Instagram')}</a>}
+    </li>)}
+  </ul>;
+}
+
 /**
  * Live workspace (Unit 10): "All comments" is one read-only list of the synced Instagram and Facebook comments; the
  * Facebook tab keeps its reply / hide / delete screen. Demo build and demo workspace: the sample screens, unchanged.
@@ -308,7 +329,7 @@ type CommentsPlatform = 'instagram' | 'facebook';
 function LiveCommentsPage() {
   const t = useT();
   const [params, setParams] = useSearchParams();
-  const tab: 'all' | 'facebook' = params.get('tab') === 'facebook' ? 'facebook' : 'all';
+  const tab: 'all' | 'facebook' | 'mentions' = params.get('tab') === 'facebook' || params.get('tab') === 'mentions' ? params.get('tab') as 'facebook' | 'mentions' : 'all';
   const filter = params.get('platform');
   const platform: 'all' | 'instagram' | 'facebook' = filter === 'instagram' || filter === 'facebook' ? filter : 'all';
   const postId = params.get('postId') ?? undefined;
@@ -322,18 +343,21 @@ function LiveCommentsPage() {
   };
   return (
     <div>
-      <Tabs<'all' | 'facebook'>
+      <Tabs<'all' | 'facebook' | 'mentions'>
         ariaLabel={t('Comments by platform')}
         value={tab}
-        onChange={(next) => update({ tab: next === 'facebook' ? 'facebook' : null })}
+        onChange={(next) => update({ tab: next === 'all' ? null : next })}
         className="mb-5"
         tabs={[
           { value: 'all', label: <span className="inline-flex items-center gap-1.5">{t('All comments')}</span> },
           { value: 'facebook', label: <span className="inline-flex items-center gap-1.5"><FacebookMark size={14} />{t('Facebook replies')}</span> },
+          { value: 'mentions', label: t('Mentions') },
         ]}
       />
       {tab === 'facebook' ? (
         <FacebookCommentsTab />
+      ) : tab === 'mentions' ? (
+        <LiveMentionsTab />
       ) : (
         <LiveComments
           platform={platform}
