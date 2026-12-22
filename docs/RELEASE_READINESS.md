@@ -168,15 +168,15 @@ See `docs/META_LIVE_VERIFICATION_CHECKLIST.md`. **No item is live verified.**
 
 | Gate | State | Blocker |
 |---|---|---|
-| 1. P0 and P1 done or deferred in writing | **No** | P1-3 and P1-11 remain open. P1-5 and P1-24 Pages are implemented with mocked Meta in Batch 18 but still need live verification. P1-2 campaign-linked stored metrics are implemented; demographics/Reels/Stories and the remaining AI overview remain open. P1-12 (no pre-publish Meta preview), P1-21b (video/Reels) and ADS-DATA-1 (P1-14/15) remain open. See `docs/GAP_INVENTORY.md` §2 |
+| 1. P0 and P1 done or deferred in writing | **No** | P1-3 and P1-11 remain open. P1-5 and P1-24 Pages are implemented with mocked Meta in Batch 18 but still need live verification. Batch 19 exposed stored P1-2 spend, impressions, clicks, link clicks and paid leads with currency/coverage/provenance and honest unavailable states; this closes only that analytics slice. Demographics/Reels/Stories remain open; live AI overview is unavailable unless evidence-backed output exists. P1-12 (no pre-publish Meta preview), P1-21b (video/Reels) and ADS-DATA-1 (P1-14/15) remain open. See `docs/GAP_INVENTORY.md` §2 |
 | 2. No seeded data in non-demo workspaces (crawl evidence) | **No evidence** | P2-16 not started. No automated crawl run yet |
 | 3. App Review Advanced Access; Business Verification | **No** | External (Meta, Eko) |
 | 4. Business admin grants (Pages, ad accounts, Lead Access, Instagram actor) | **No** | External (Eko Business admin) |
 | 5. Legal approval: retention (D-1), privacy/terms, messaging, AI (D-2) | **No** | External (Eko legal). P2-15 legal retention text not started |
-| 6. Live verification on staging | **No** | §7 checklist. X-11 signed-callback identity not started |
-| 7. Suites green; migration rehearsed on a production-like copy, with backup and tested restore | **Partly** | Batch 18 PR #48 CI run 50656759177 passed all 5 jobs; backend suite 1,897 passed / 2 skipped. Migration apply, model drift and downgrade/upgrade checks passed. No production-like rehearsal, backup or restore test was performed |
+| 6. Live verification on staging | **No** | §7 checklist. X-11 signed-callback identity not verified; Batch 19 did not access staging |
+| 7. Suites green; migration rehearsed on a production-like copy, with backup and tested restore | **Partly** | Batch 19 PR #49 CI run 50871249016 passed all 5 jobs; backend suite 1,899 passed / 2 skipped. Migration apply, model drift and downgrade/upgrade checks passed. No production-like rehearsal, backup or restore test was performed |
 | 8. Monitoring reaches Admins | **Not verified** | Worker heartbeat, webhook backlog and sync-failure notifications exist in code. Delivery to Admins (SMTP) is not configured or verified |
-| 9. Security review of new routes | **Partly** | RBAC and isolation tests pass; PR dependency/secret scan passed. No independent review. Full npm audit reports 6 development-tooling advisories (3 moderate, 3 critical); runtime dependency audit is clear (NPM-1) |
+| 9. Security review of new routes | **Partly** | RBAC and isolation tests pass; PR dependency/secret scan passed. No independent review (evidence matrix: `docs/BATCH19_RELEASE_EVIDENCE.md`). Full npm audit reports 6 development-tooling advisories (3 moderate, 3 critical); runtime dependency audit is clear (NPM-1) |
 | 10. Written release approval | **No** | Eko release process |
 
 Other open items carried forward (not blockers by the plan's definition; recorded so they are not lost):

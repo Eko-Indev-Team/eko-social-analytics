@@ -81,7 +81,11 @@ function stubApi(overrides: Record<string, (init: RequestInit) => Response> = {}
     if (path === `/insights/${AI_INSIGHT.id}`) return Promise.resolve(json(200, AI_INSIGHT));
     if (path === '/analytics/campaigns') return Promise.resolve(json(200, {
       periodStart: '2024-10-01', periodEnd: '2024-10-31', previousStart: '2024-08-31', previousEnd: '2024-09-30', facts: [FACT],
-      campaigns: [{ campaignId: 'c1', name: 'SBI CSP October', posts: 4, reach: 1000, engagementRate: 7.4, engagementRateSufficient: true, leads: 3, leadYield: 3 }],
+      campaigns: [{ campaignId: 'c1', name: 'SBI CSP October', posts: 4, reach: 1000, engagementRate: 7.4, engagementRateSufficient: true, leads: 3, leadYield: 3,
+        paidInsights: [{ currency: 'USD', status: 'partial', coverage: { reportedDays: 2, expectedDays: 5 }, impressions: 120, clicks: 8, linkClicks: 5, leads: 2,
+          spend: 12.34, reach: null, reachStatus: 'not_additive', source: 'meta_ads_api', syncedAt: '2024-10-03T12:00:00Z' },
+          { currency: 'EUR', status: 'unavailable', coverage: { reportedDays: 0, expectedDays: 5 }, impressions: null, clicks: null, linkClicks: null, leads: null,
+            spend: null, reach: null, reachStatus: 'not_additive', source: 'meta_ads_api', syncedAt: null }] }],
       formats: [{ type: 'reel', items: 2, engagementRate: 9.1, sufficient: false }], comparisons: [], insufficient: ['period_comparison'],
       sources: ['demo_dataset'], definitions: { engagement_rate: FACT.definition }, thresholds: { minItems: 3, minLeads: 10, notableChangePct: 20 }, evidenceHash: 'x',
     }));
@@ -146,6 +150,11 @@ describe('AI intelligence (api mode)', () => {
     expect(within(card).getByText(/AI-generated · test-model-1/)).toBeInTheDocument();
     expect(within(card).getByText('Evidence: Medium')).toBeInTheDocument();
     expect(await screen.findByText('Numbers used by AI')).toBeInTheDocument();
+    expect(screen.getByText('USD: 8 (partial) · EUR: —')).toBeInTheDocument();
+    expect(screen.getByText('USD: 5 (partial) · EUR: —')).toBeInTheDocument();
+    expect(screen.getByText('USD: 2 (partial) · EUR: —')).toBeInTheDocument();
+    expect(screen.getByText('USD: 2/5 (partial)')).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Date range' })).toBeInTheDocument();
     expect(screen.getByText(/not enough data for: period comparison/i)).toBeInTheDocument();
     expect(screen.getByText(/reel: 9.10% \(2 items\) — too few to compare/)).toBeInTheDocument();
   });
