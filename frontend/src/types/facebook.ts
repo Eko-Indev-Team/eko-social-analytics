@@ -62,6 +62,14 @@ export interface LeadFormsStatus {
   unattributedLeads: number;
   /** Lead notifications waiting for their form to be confirmed. */
   pendingLeadEvents: number;
+  /** ADS-LEADS-CAP: Meta's insights lead count for the ads using these forms. It lags; ad leads are not capped by it. */
+  insightsLeads?: number;
+  /** Stored leads whose own Meta lead object named the ad or campaign (never inferred). */
+  verifiedAttributedLeads?: number;
+  /** Distinct valid mobiles among the stored leads; only these can be de-duplicated. */
+  uniquePeople?: number;
+  /** Stored leads with no valid mobile: not de-duplicable. */
+  leadsWithoutMobile?: number;
 }
 
 /** GET /facebook/status */

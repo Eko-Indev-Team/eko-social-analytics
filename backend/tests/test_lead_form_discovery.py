@@ -269,7 +269,7 @@ def ad_lead_count(sessions) -> int:
         return db.scalar(select(func.count()).select_from(AdsLead).where(AdsLead.ad_id.in_(select(AdsMetaAd.ad_id))))
 
 
-def test_sync_finds_new_forms_and_stores_every_lead_while_ad_assignment_is_unchanged(sessions, db_url, graph):
+def test_sync_finds_new_forms_and_assigns_every_meta_attributed_lead_without_the_insights_cap(sessions, db_url, graph):
     seed(sessions)
     graph.insight_leads = 1                                   # insights report 1 lead; Meta attributes 2 to the campaign
     counts = run_sync(sessions, db_url, graph)
@@ -277,25 +277,25 @@ def test_sync_finds_new_forms_and_stores_every_lead_while_ad_assignment_is_uncha
     assert f"{FORM_B}/leads" in graph.paths and f"{FORM_A}/leads" in graph.paths
     rows = stored_leads(sessions)
     assert set(rows) == {"9100001", "9100002", "9100003", "9100004"}   # every real lead is stored
-    assert rows["9100001"].ad_id == "6200000000000001"                 # newest of Meta's own attribution, up to the insights count
-    assert rows["9100002"].ad_id is None                               # beyond the insights count: no ad (rule unchanged)
+    assert rows["9100001"].ad_id == "6200000000000001"                 # Meta's own lead object names the campaign
+    assert rows["9100002"].ad_id == "6200000000000001"                 # ADS-LEADS-CAP: beyond the lagging insights count, still assigned
     assert rows["9100003"].ad_id is None and rows["9100004"].ad_id is None
-    assert rows["9100004"].form_id == FORM_B and counts["unattributedLeads"] == 3 and counts["newLeads"] == 4
+    assert rows["9100004"].form_id == FORM_B and counts["unattributedLeads"] == 2 and counts["newLeads"] == 4
     assert rows["9100002"].meta_campaign_id == "6100000000000001" and rows["9100003"].meta_campaign_id == "6100000000000999"  # Meta's fields, as given
     assert {r.method for r in graph.requests} == {"GET"}
-    assert ad_lead_count(sessions) == 1                                # ad-lead KPIs unchanged: only assigned leads
+    assert ad_lead_count(sessions) == 2                                # every Meta-attributed lead; insights (1) stays a separate count
     with sessions() as db:
         bind_workspace(db, DEV_WORKSPACE)
         status = lead_forms.status_out(db, db.scalar(select(FacebookBusinessConnection)))
-    assert status["stored_leads"] == 4 and status["unattributed_leads"] == 3 and status["total"] == 2
+    assert status["stored_leads"] == 4 and status["unattributed_leads"] == 2 and status["total"] == 2
 
 
-def test_a_zero_insight_campaign_still_has_its_leads_stored_but_not_counted_as_ad_leads(sessions, db_url, graph):
+def test_a_zero_insight_campaign_still_gets_its_meta_attributed_leads(sessions, db_url, graph):
     seed(sessions)
     graph.insight_leads = 0                                   # insights say 0 (or are late)
     counts = run_sync(sessions, db_url, graph)
-    assert len(stored_leads(sessions)) == 4 and counts["unattributedLeads"] == 4
-    assert ad_lead_count(sessions) == 0                       # as before this unit: no lead assigned beyond the insights count
+    assert len(stored_leads(sessions)) == 4 and counts["unattributedLeads"] == 2
+    assert ad_lead_count(sessions) == 2                       # ADS-LEADS-CAP: lagging insights no longer hide real, Meta-attributed leads
 
 
 def test_a_repeated_sync_is_idempotent_and_leaves_stored_leads_as_they_are(sessions, db_url, graph):
@@ -319,8 +319,8 @@ def test_a_new_lead_meta_attributes_to_a_stored_ad_outside_this_pull_gets_that_a
         db.commit()
     counts = run_sync(sessions, db_url, graph)
     assert stored_leads(sessions)["9100003"].ad_id == "6200000000000999"   # Meta's own ad id, an ad NADIA has stored
-    assert stored_leads(sessions)["9100002"].ad_id is None                 # a pulled ad's leads stay capped
-    assert counts["unattributedLeads"] == 3
+    assert stored_leads(sessions)["9100002"].ad_id == "6200000000000001"   # a pulled ad gets every lead Meta attributes to it
+    assert counts["unattributedLeads"] == 1
 
 
 def test_leads_are_stored_when_meta_returns_no_campaign_or_ad_and_stored_ads_are_untouched(sessions, db_url, graph):
@@ -358,8 +358,8 @@ def test_a_sync_never_touches_what_people_entered_on_a_lead(sessions, db_url, gr
             row = db.scalar(select(AdsLead).where(AdsLead.meta_lead_id == lead_id))
             row.notes, row.status, row.assignee_member_id, row.workflow_version = f"Called {lead_id}", "contacted", "usr-lf3-caller", 3
         db.commit()
-    assert stored_leads(sessions)["9100002"].ad_id is None
-    graph.insight_leads = 2                                       # insights catch up: the unchanged rule now assigns 9100002
+    assert stored_leads(sessions)["9100002"].ad_id == "6200000000000001"  # assigned on the first sync (no insights cap)
+    graph.insight_leads = 2                                       # insights catch up: nothing changes for staff fields
     run_sync(sessions, db_url, graph)
     rows = stored_leads(sessions)
     for lead_id in ("9100001", "9100002"):
@@ -537,3 +537,47 @@ def test_a_demonstration_workspace_never_reads_forms_from_meta(sessions, db_url,
     assert do_refresh(sessions, db_url, graph).error == "demo_workspace"
     r = app_client("usr-mansi").post(api("/facebook/business/forms/refresh"))
     assert r.status_code in (403, 409) and graph.requests == []
+
+
+# ---------------------------------------------------------------------------------------------- ADS-LEADS-CAP
+def test_the_five_lead_counts_stay_separate(sessions, db_url, graph):
+    seed(sessions)
+    graph.insight_leads = 1
+    run_sync(sessions, db_url, graph)
+    rows = stored_leads(sessions)
+    assert rows["9100001"].meta_ad_id == "6200000000000001" and rows["9100003"].meta_ad_id == "6200000000000999"
+    assert rows["9100004"].meta_ad_id is None                     # Meta named no ad: nothing is inferred
+    with sessions() as db:
+        bind_workspace(db, DEV_WORKSPACE)
+        status = lead_forms.status_out(db, db.scalar(select(FacebookBusinessConnection)))
+    assert status["insights_leads"] == 1                          # Meta's insights count, unchanged and shown apart
+    assert status["stored_leads"] == 4
+    assert status["verified_attributed_leads"] == 3               # 9100001-3: Meta's lead object names the ad/campaign
+    assert status["unattributed_leads"] == 2                      # not linked to a stored ad (9100003's ad is not stored)
+    assert status["unique_people"] + status["leads_without_mobile"] == 4  # every lead is either a person or not de-duplicable
+
+
+def test_a_stored_unlinked_lead_is_relinked_when_meta_names_a_stored_ad(sessions, db_url, graph):
+    seed(sessions)
+    run_sync(sessions, db_url, graph)
+    assert stored_leads(sessions)["9100003"].ad_id is None        # its ad is not stored yet
+    with sessions() as db:
+        bind_workspace(db, DEV_WORKSPACE)
+        row = db.scalar(select(AdsLead).where(AdsLead.meta_lead_id == "9100003"))
+        row.notes, row.status = "Called once", "contacted"
+        db.add(AdsMetaAd(ad_id="6200000000000999", campaign_id="6100000000000999", ad_name="Paused ad", last_seen_at=utcnow()))
+        db.commit()
+    counts = run_sync(sessions, db_url, graph)
+    row = stored_leads(sessions)["9100003"]
+    assert row.ad_id == "6200000000000999" and counts["relinkedLeads"] == 1   # Meta's own ad id, now a stored ad
+    assert (row.notes, row.status) == ("Called once", "contacted")            # staff fields untouched
+    assert stored_leads(sessions)["9100004"].ad_id is None                    # no Meta ad id: never linked by a guess
+
+
+def test_a_campaign_with_one_ad_does_not_attract_leads_meta_did_not_attribute(sessions, db_url, graph):
+    seed(sessions)
+    graph.insight_leads = 5                                       # insights claim more leads than Meta attributes
+    run_sync(sessions, db_url, graph)
+    rows = stored_leads(sessions)
+    assert rows["9100004"].ad_id is None                          # an unattributed lead never fills the campaign's count
+    assert ad_lead_count(sessions) == 2

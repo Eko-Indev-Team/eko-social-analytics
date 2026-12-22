@@ -3920,5 +3920,10 @@
   "Partly synced": "పాక్షికంగా సింక్ అయింది",
   "Showing {shown} of {total}.": "{total} లో {shown} చూపిస్తున్నాం.",
   "Up to date": "తాజాగా ఉంది",
-  "Where you are": "మీరు ఎక్కడ ఉన్నారు"
+  "Where you are": "మీరు ఎక్కడ ఉన్నారు",
+  "In Meta ad reports": "Meta ప్రకటన నివేదికల్లో",
+  "Meta's ad reports have not caught up yet": "Meta ప్రకటన నివేదికలు ఇంకా నవీకరించబడలేదు",
+  "Meta-attributed": "Meta జోడించినవి",
+  "no mobile, not de-duplicated": "మొబైల్ లేదు, నకిలీలు తొలగించలేదు",
+  "People (by mobile)": "వ్యక్తులు (మొబైల్ ద్వారా)"
 }

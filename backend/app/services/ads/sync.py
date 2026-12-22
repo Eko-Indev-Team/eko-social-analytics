@@ -455,6 +455,17 @@ def persist_leads(db: Session, result: PullResult, markers: Markers) -> dict[str
     named_ads = {str(lead.get("meta_ad_id")) for _, lead in other.values() if lead.get("meta_ad_id")} - pulled_ad_ids
     stored_ads = set(db.scalars(select(AdsMetaAd.ad_id).where(AdsMetaAd.ad_id.in_(named_ads)))) if named_ads else set()
     unattributed: set[str] = set()
+    relinked = 0
+    if known:
+        # ADS-LEADS-CAP re-attribution: a stored lead keeps everything staff entered; only Meta's own attribution is
+        # recorded, and a lead linked to no ad gets the stored ad Meta's lead object names (never a guess).
+        for row in db.scalars(select(AdsLead).where(AdsLead.meta_lead_id.in_(list(known)))):
+            lead = other[row.meta_lead_id][1]
+            attribution.apply(row, lead_campaign_id=lead.get("meta_campaign_id"), lead_adset_id=lead.get("meta_adset_id"),
+                              lead_ad_id=lead.get("meta_ad_id"))
+            if row.ad_id is None and row.meta_ad_id and row.meta_ad_id in stored_ads:
+                row.ad_id = row.meta_ad_id
+                relinked += 1
     for lead_id, (form_id, lead) in other.items():
         if lead_id in known:
             continue
@@ -482,7 +493,8 @@ def persist_leads(db: Session, result: PullResult, markers: Markers) -> dict[str
         if lead.get("platform"):  # keep what we knew when Meta does not say this time
             row.platform = lead["platform"]
         # Meta's own lead fields (business path only); staff workflow columns are never written by a sync.
-        attribution.apply(row, lead_campaign_id=lead.get("meta_campaign_id"), lead_adset_id=lead.get("meta_adset_id"))
+        attribution.apply(row, lead_campaign_id=lead.get("meta_campaign_id"), lead_adset_id=lead.get("meta_adset_id"),
+                          lead_ad_id=lead.get("meta_ad_id"))
 
     # A lead of a re-fetched form that this run attributed to no ad (or to another ad) loses its old assignment;
     # leads Meta no longer returns (not in this run's form lists) keep theirs.
@@ -506,7 +518,8 @@ def persist_leads(db: Session, result: PullResult, markers: Markers) -> dict[str
     for lead_id in unattributed:
         row = stored[lead_id]
         requalify(row, set(), markers, form_labels.get(row.form_id or ""))
-    return {"leads": assigned, "newLeads": new, "unattributedLeads": sum(1 for i in unattributed if stored[i].ad_id is None)}
+    return {"leads": assigned, "newLeads": new, "relinkedLeads": relinked,
+            "unattributedLeads": sum(1 for i in unattributed if stored[i].ad_id is None)}
 
 
 def studio_form_labels(db: Session) -> dict[str, dict[str, str]]:

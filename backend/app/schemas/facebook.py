@@ -55,6 +55,13 @@ class LeadFormsStatusOut(ApiModel):
     stored_leads: int                  # every stored lead of these forms (one row per Meta lead id)
     unattributed_leads: int            # of which assigned to no stored ad: outside every ad-lead KPI
     pending_lead_events: int           # lead notifications waiting for their form to be confirmed
+    # ADS-LEADS-CAP: five numbers that are never mixed. Meta's insights count (lags; not capped against), the stored leads
+    # whose own Meta lead object names an ad or campaign, and people = distinct valid Indian mobiles (leads without one
+    # cannot be de-duplicated and are counted separately).
+    insights_leads: int = 0
+    verified_attributed_leads: int = 0
+    unique_people: int = 0
+    leads_without_mobile: int = 0
 
 
 class FacebookBusinessAssetsIn(ApiModel):

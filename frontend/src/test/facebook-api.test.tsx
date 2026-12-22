@@ -164,6 +164,7 @@ describe('Facebook connect section (api mode)', () => {
       total: 3, missing: 1, lastRefreshedAt: '2026-12-17T08:00:00Z', lastAttemptedAt: '2026-12-17T08:00:00Z',
       lastError: 'pagination_incomplete', partial: true, lastTrigger: 'sync',
       storedLeads: 12, unattributedLeads: 4, pendingLeadEvents: 2,
+      insightsLeads: 6, verifiedAttributedLeads: 9, uniquePeople: 10, leadsWithoutMobile: 1,
     },
     ...over,
   });
@@ -180,6 +181,8 @@ describe('Facebook connect section (api mode)', () => {
     expect(within(panel).getByTestId('lead-forms-missing')).toHaveTextContent('No longer listed by Meta (kept with their leads): 1');
     expect(within(panel).getByTestId('lead-forms-error')).toHaveTextContent('more forms than NADIA reads at once');
     expect(within(panel).getByTestId('lead-forms-leads')).toHaveTextContent('Leads stored from these forms: 12 · not linked to an ad: 4 · waiting for form check: 2');
+    expect(within(panel).getByTestId('lead-forms-counts')).toHaveTextContent(
+      "Meta-attributed: 9 · In Meta ad reports: 6 · People (by mobile): 10 · no mobile, not de-duplicated: 1 · Meta's ad reports have not caught up yet");
     fireEvent.click(within(panel).getByRole('button', { name: 'Check for new forms' }));
     await waitFor(() => expect(calls.some(({ url, init }) => url.endsWith('/facebook/business/forms/refresh') && init?.method === 'POST')).toBe(true));
   });

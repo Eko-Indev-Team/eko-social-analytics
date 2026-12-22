@@ -64,7 +64,7 @@ _LEAD_ADS = Target(
     kept=("id", "meta_lead_id", "ad_id", "form_id", "created_time", "pincode_qualified", "passes_screening", "qualified",
           "pincode_match", "education_level", "education_ok", "can_invest", "esaf_response", "esaf_response_source",
           "qualification_status", "platform", "workspace_id", "created_at", "updated_at",
-          "status", "assignee_member_id", "status_changed_at", "workflow_version", "meta_campaign_id", "meta_adset_id",
+          "status", "assignee_member_id", "status_changed_at", "workflow_version", "meta_campaign_id", "meta_adset_id", "meta_ad_id",
           "campaign_attribution"),
     anonymise={"name": None, "phone": None, "submitted_pincode": None, "education_answer": None, "answers": {}, "notes": None},
 )

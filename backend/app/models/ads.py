@@ -155,6 +155,8 @@ class AdsLead(WorkspaceOwned, TimestampMixin, Base):
     meta_campaign_id: Mapped[str | None] = mapped_column(String(64))
     meta_adset_id: Mapped[str | None] = mapped_column(String(64))
     campaign_attribution: Mapped[str | None] = mapped_column(String(8))
+    # ADS-LEADS-CAP: the ad Meta's own lead object names (verified ad-level attribution). Never inferred.
+    meta_ad_id: Mapped[str | None] = mapped_column(String(64))
 
 
 class AdsCreative(WorkspaceOwned, TimestampMixin, Base):
