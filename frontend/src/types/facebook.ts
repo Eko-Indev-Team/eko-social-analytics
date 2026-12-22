@@ -73,6 +73,15 @@ export interface LeadFormsStatus {
 }
 
 /** GET /facebook/status */
+export type AdAccountEnvironment = 'production' | 'sandbox' | 'unlabelled';
+
+export interface SelectedAdAccount {
+  id: string;
+  name: string;
+  environment: AdAccountEnvironment;
+  isDefault: boolean;
+}
+
 export interface FacebookBusiness {
   businessId: string;
   status: string;
@@ -83,6 +92,8 @@ export interface FacebookBusiness {
   missingScopes: string[];
   pages: { id: string; name: string }[];
   adAccounts: { id: string; name: string }[];
+  /** P1-24: the ad accounts selected for this workspace, the default first. `environment` is the Admin's label. */
+  selectedAdAccounts?: SelectedAdAccount[];
   forms: FacebookLeadForm[];
   /** ADS-OAUTH-3: the selected Page's lead forms and their leads, as counts. Null when no Page is selected. */
   formsStatus?: LeadFormsStatus | null;

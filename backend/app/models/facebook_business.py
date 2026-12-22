@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -44,3 +44,28 @@ class FacebookBusinessConnection(WorkspaceOwned, Base):
     pixels: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default="[]")
     pixel_id: Mapped[str | None] = mapped_column(String(64))
     pixel_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class FacebookBusinessAsset(WorkspaceOwned, Base):
+    """P1-24: an ad account an Admin selected for the workspace's business connection, besides or including the default
+    (``FacebookBusinessConnection.ad_account_id``). D-3: one asset belongs to one workspace at most (global uniqueness).
+
+    ``environment`` is the Admin's own label (Meta's sandbox flag is not read): ``production``, ``sandbox`` or
+    ``unlabelled`` (a default selected before P1-24). It is shown wherever an account is chosen, so sandbox and production
+    accounts are never confused; it does not change any credential or permission check."""
+
+    __tablename__ = "facebook_business_assets"
+    __table_args__ = (
+        UniqueConstraint("asset_type", "asset_id"),
+        CheckConstraint("asset_type IN ('ad_account')", name="asset_type_values"),
+        CheckConstraint("environment IN ('production', 'sandbox', 'unlabelled')", name="environment_values"),
+    )
+
+    workspace_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("facebook_business_connections.workspace_id", ondelete="CASCADE"), primary_key=True, index=True)
+    asset_type: Mapped[str] = mapped_column(String(16), primary_key=True)
+    asset_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    environment: Mapped[str] = mapped_column(String(16), server_default="unlabelled")
+    selected_by: Mapped[str | None] = mapped_column(String(64))
+    selected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+

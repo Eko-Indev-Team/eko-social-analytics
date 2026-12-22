@@ -242,6 +242,47 @@ describe('Facebook connect section (api mode)', () => {
     });
   });
 
+  it('lists the selected ad accounts with their labels and lets an Admin add, relabel and remove one (P1-24)', async () => {
+    const business = {
+      businessId: '80011', tokenType: 'system_user', status: 'connected', expiresAt: null, dataAccessExpiresAt: null,
+      scopes: ['ads_read'], missingScopes: [], forms: [], pageId: '1010', adAccountId: '42', adsAvailable: true,
+      pages: [{ id: '1010', name: 'Kiosk Page' }],
+      adAccounts: [{ id: '42', name: 'Main account' }, { id: '43', name: 'Test account' }, { id: '44', name: 'Spare account' }],
+      selectedAdAccounts: [
+        { id: '42', name: 'Main account', environment: 'production' as const, isDefault: true },
+        { id: '43', name: 'Test account', environment: 'sandbox' as const, isDefault: false },
+      ],
+    };
+    const calls = mockFetch((url) => {
+      if (url.endsWith('/facebook/status')) return { body: status({ pages: [], business, authTokenType: 'system_user' }) };
+      if (url.includes('/facebook/business/ad-accounts/')) return { body: business };
+    });
+    renderAt('/accounts', <FacebookConnectSection />);
+    const list = await screen.findByTestId('selected-ad-accounts');
+    const main = within(list).getByTestId('ad-account-42');
+    expect(within(main).getByText('Production')).toBeInTheDocument();
+    expect(within(main).getByText('Default')).toBeInTheDocument();
+    expect(within(main).queryByRole('button', { name: 'Stop using' })).toBeNull();
+    expect(within(within(list).getByTestId('ad-account-43')).getByText('Sandbox')).toBeInTheDocument();
+    // Only accounts not yet selected can be added.
+    const add = within(list).getByRole('combobox', { name: 'Add an ad account' });
+    expect(within(add).queryByRole('option', { name: 'Test account' })).toBeNull();
+    fireEvent.change(add, { target: { value: '44' } });
+    fireEvent.change(within(list).getByRole('combobox', { name: 'Label' }), { target: { value: 'production' } });
+    fireEvent.click(within(list).getByRole('button', { name: 'Add ad account' }));
+    await waitFor(() => {
+      const request = calls.find(({ url, init }) => url.endsWith('/facebook/business/ad-accounts/44') && init?.method === 'PUT');
+      expect(JSON.parse(String(request?.init?.body))).toEqual({ environment: 'production' });
+    });
+    fireEvent.click(within(within(list).getByTestId('ad-account-43')).getByRole('button', { name: 'Label as production' }));
+    await waitFor(() => {
+      const request = calls.find(({ url, init }) => url.endsWith('/facebook/business/ad-accounts/43') && init?.method === 'PUT');
+      expect(JSON.parse(String(request?.init?.body))).toEqual({ environment: 'production' });
+    });
+    fireEvent.click(within(within(list).getByTestId('ad-account-43')).getByRole('button', { name: 'Stop using' }));
+    await waitFor(() => expect(calls.some(({ url, init }) => url.endsWith('/facebook/business/ad-accounts/43') && init?.method === 'DELETE')).toBe(true));
+  });
+
   it('chooses the Instagram identity for Kiosk ads and shows the Page webhook state', async () => {
     const business = {
       businessId: '80011', tokenType: 'system_user', status: 'connected', expiresAt: null, dataAccessExpiresAt: null,

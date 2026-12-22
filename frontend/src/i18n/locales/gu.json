@@ -3990,5 +3990,18 @@
   "The end time must be after the start time (and in the future).": "અંત સમય શરૂઆત પછી (અને ભવિષ્યમાં) હોવો જોઈએ.",
   "This will start the ad on Meta and spend up to {amount} per day until {end} or until you pause it.": "આ Meta પર જાહેરાત શરૂ કરશે અને {end} સુધી અથવા તમે થોભાવો ત્યાં સુધી દિવસે {amount} સુધી ખર્ચ કરશે.",
   "This will start the ad on Meta. It can spend at most {total} in total (a lifetime budget, about {amount} per day), ending {end}.": "આ Meta પર જાહેરાત શરૂ કરશે. તે કુલ વધુમાં વધુ {total} ખર્ચ કરી શકે છે (લાઇફટાઇમ બજેટ, દિવસે આશરે {amount}), {end} એ સમાપ્ત.",
-  "Video feeds": "વિડિયો ફીડ"
+  "Video feeds": "વિડિયો ફીડ",
+  "Ad accounts": "જાહેરાત ખાતાં",
+  "Add ad account": "જાહેરાત ખાતું ઉમેરો",
+  "Add an ad account": "એક જાહેરાત ખાતું ઉમેરો",
+  "Default": "ડિફૉલ્ટ",
+  "Label": "લેબલ",
+  "Label as production": "પ્રોડક્શન તરીકે લેબલ આપો",
+  "Label as sandbox": "સેન્ડબૉક્સ તરીકે લેબલ આપો",
+  "Production": "પ્રોડક્શન",
+  "Reports read every account listed here. Each ad is published to one account, chosen when the ad is created. The label is yours: it does not change what NADIA may do.": "રિપોર્ટ અહીં આપેલું દરેક ખાતું વાંચે છે. દરેક જાહેરાત એક જ ખાતામાં પ્રકાશિત થાય છે, જે જાહેરાત બનાવતી વખતે પસંદ કરાય છે. લેબલ તમારું પોતાનું છે: તેનાથી NADIA શું કરી શકે તે બદલાતું નથી.",
+  "Sandbox": "સેન્ડબૉક્સ",
+  "Stop using": "ઉપયોગ બંધ કરો",
+  "The ad is published to this account only. A Meta Pixel is used with the default account only.": "જાહેરાત ફક્ત આ જ ખાતામાં પ્રકાશિત થાય છે. Meta Pixel ફક્ત ડિફૉલ્ટ ખાતા સાથે વપરાય છે.",
+  "Unlabelled": "લેબલ વગર"
 }

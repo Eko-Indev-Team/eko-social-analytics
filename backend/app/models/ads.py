@@ -322,6 +322,8 @@ class AdsStudioDraft(WorkspaceOwned, TimestampMixin, Base):
     mode: Mapped[str] = mapped_column(String(16), server_default="dry_run")
     status: Mapped[str] = mapped_column(String(16), server_default="draft")
     meta_ids: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    # P1-24: the ad account chosen for this draft among the workspace's selected ones (None = the workspace default).
+    ad_account_id: Mapped[str | None] = mapped_column(String(64))
     created_by_member_id: Mapped[str | None] = mapped_column(ForeignKey("team_members.id", ondelete="SET NULL"))
     error: Mapped[str | None] = mapped_column(Text)
 

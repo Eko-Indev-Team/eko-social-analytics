@@ -3990,5 +3990,18 @@
   "The end time must be after the start time (and in the future).": "End time start ke baad (aur future mein) hona chahiye.",
   "This will start the ad on Meta and spend up to {amount} per day until {end} or until you pause it.": "Yeh Meta par ad shuru karega aur {end} tak ya aapke pause karne tak roz {amount} tak kharch karega.",
   "This will start the ad on Meta. It can spend at most {total} in total (a lifetime budget, about {amount} per day), ending {end}.": "Yeh Meta par ad shuru karega. Yeh kul zyada se zyada {total} kharch kar sakta hai (lifetime budget, lagbhag {amount} roz), {end} ko khatam.",
-  "Video feeds": "Video feeds"
+  "Video feeds": "Video feeds",
+  "Ad accounts": "Ad accounts",
+  "Add ad account": "Ad account jodein",
+  "Add an ad account": "Ek ad account jodein",
+  "Default": "Default",
+  "Label": "Label",
+  "Label as production": "Production label dein",
+  "Label as sandbox": "Sandbox label dein",
+  "Production": "Production",
+  "Reports read every account listed here. Each ad is published to one account, chosen when the ad is created. The label is yours: it does not change what NADIA may do.": "Reports yahan diye har account ko padhti hain. Har ad ek hi account mein publish hota hai, jo ad banate samay chuna jaata hai. Label aapka apna hai: isse yeh nahi badalta ki NADIA kya kar sakta hai.",
+  "Sandbox": "Sandbox",
+  "Stop using": "Use karna band karein",
+  "The ad is published to this account only. A Meta Pixel is used with the default account only.": "Ad sirf isi account mein publish hota hai. Meta Pixel sirf default account ke saath use hota hai.",
+  "Unlabelled": "Bina label"
 }

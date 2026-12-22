@@ -3990,5 +3990,18 @@
   "The end time must be after the start time (and in the future).": "ಅಂತ್ಯ ಸಮಯ ಆರಂಭದ ನಂತರ (ಮತ್ತು ಭವಿಷ್ಯದಲ್ಲಿ) ಇರಬೇಕು.",
   "This will start the ad on Meta and spend up to {amount} per day until {end} or until you pause it.": "ಇದು Meta ದಲ್ಲಿ ಜಾಹೀರಾತನ್ನು ಆರಂಭಿಸಿ {end} ವರೆಗೆ ಅಥವಾ ನೀವು ನಿಲ್ಲಿಸುವವರೆಗೆ ದಿನಕ್ಕೆ {amount} ವರೆಗೆ ಖರ್ಚು ಮಾಡುತ್ತದೆ.",
   "This will start the ad on Meta. It can spend at most {total} in total (a lifetime budget, about {amount} per day), ending {end}.": "ಇದು Meta ದಲ್ಲಿ ಜಾಹೀರಾತನ್ನು ಆರಂಭಿಸುತ್ತದೆ. ಇದು ಒಟ್ಟು ಗರಿಷ್ಠ {total} ಖರ್ಚು ಮಾಡಬಹುದು (ಲೈಫ್‌ಟೈಮ್ ಬಜೆಟ್, ದಿನಕ್ಕೆ ಸುಮಾರು {amount}), {end} ರಂದು ಮುಕ್ತಾಯ.",
-  "Video feeds": "ವೀಡಿಯೊ ಫೀಡ್‌ಗಳು"
+  "Video feeds": "ವೀಡಿಯೊ ಫೀಡ್‌ಗಳು",
+  "Ad accounts": "ಜಾಹೀರಾತು ಖಾತೆಗಳು",
+  "Add ad account": "ಜಾಹೀರಾತು ಖಾತೆ ಸೇರಿಸಿ",
+  "Add an ad account": "ಒಂದು ಜಾಹೀರಾತು ಖಾತೆ ಸೇರಿಸಿ",
+  "Default": "ಡೀಫಾಲ್ಟ್",
+  "Label": "ಲೇಬಲ್",
+  "Label as production": "ಪ್ರೊಡಕ್ಷನ್ ಎಂದು ಲೇಬಲ್ ಮಾಡಿ",
+  "Label as sandbox": "ಸ್ಯಾಂಡ್‌ಬಾಕ್ಸ್ ಎಂದು ಲೇಬಲ್ ಮಾಡಿ",
+  "Production": "ಪ್ರೊಡಕ್ಷನ್",
+  "Reports read every account listed here. Each ad is published to one account, chosen when the ad is created. The label is yours: it does not change what NADIA may do.": "ವರದಿಗಳು ಇಲ್ಲಿರುವ ಪ್ರತಿಯೊಂದು ಖಾತೆಯನ್ನೂ ಓದುತ್ತವೆ. ಪ್ರತಿ ಜಾಹೀರಾತು ಒಂದೇ ಖಾತೆಯಲ್ಲಿ ಪ್ರಕಟವಾಗುತ್ತದೆ, ಅದನ್ನು ಜಾಹೀರಾತು ರಚಿಸುವಾಗ ಆಯ್ಕೆಮಾಡಲಾಗುತ್ತದೆ. ಲೇಬಲ್ ನಿಮ್ಮದೇ: NADIA ಏನು ಮಾಡಬಹುದು ಎಂಬುದನ್ನು ಅದು ಬದಲಿಸುವುದಿಲ್ಲ.",
+  "Sandbox": "ಸ್ಯಾಂಡ್‌ಬಾಕ್ಸ್",
+  "Stop using": "ಬಳಕೆ ನಿಲ್ಲಿಸಿ",
+  "The ad is published to this account only. A Meta Pixel is used with the default account only.": "ಜಾಹೀರಾತು ಈ ಖಾತೆಯಲ್ಲಿ ಮಾತ್ರ ಪ್ರಕಟವಾಗುತ್ತದೆ. Meta Pixel ಅನ್ನು ಡೀಫಾಲ್ಟ್ ಖಾತೆಯೊಂದಿಗೆ ಮಾತ್ರ ಬಳಸಲಾಗುತ್ತದೆ.",
+  "Unlabelled": "ಲೇಬಲ್ ಇಲ್ಲ"
 }

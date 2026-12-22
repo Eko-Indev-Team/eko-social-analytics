@@ -3990,5 +3990,18 @@
   "The end time must be after the start time (and in the future).": "শেষ সময় শুরুর পরে (এবং ভবিষ্যতে) হতে হবে।",
   "This will start the ad on Meta and spend up to {amount} per day until {end} or until you pause it.": "এটি Meta-তে বিজ্ঞাপন শুরু করবে এবং {end} পর্যন্ত বা আপনি থামানো পর্যন্ত দিনে {amount} পর্যন্ত খরচ করবে।",
   "This will start the ad on Meta. It can spend at most {total} in total (a lifetime budget, about {amount} per day), ending {end}.": "এটি Meta-তে বিজ্ঞাপন শুরু করবে। এটি মোট সর্বোচ্চ {total} খরচ করতে পারে (লাইফটাইম বাজেট, দিনে প্রায় {amount}), {end}-এ শেষ।",
-  "Video feeds": "ভিডিও ফিড"
+  "Video feeds": "ভিডিও ফিড",
+  "Ad accounts": "বিজ্ঞাপন অ্যাকাউন্ট",
+  "Add ad account": "বিজ্ঞাপন অ্যাকাউন্ট যোগ করুন",
+  "Add an ad account": "একটি বিজ্ঞাপন অ্যাকাউন্ট যোগ করুন",
+  "Default": "ডিফল্ট",
+  "Label": "লেবেল",
+  "Label as production": "প্রোডাকশন হিসেবে লেবেল দিন",
+  "Label as sandbox": "স্যান্ডবক্স হিসেবে লেবেল দিন",
+  "Production": "প্রোডাকশন",
+  "Reports read every account listed here. Each ad is published to one account, chosen when the ad is created. The label is yours: it does not change what NADIA may do.": "রিপোর্ট এখানে থাকা প্রতিটি অ্যাকাউন্ট পড়ে। প্রতিটি বিজ্ঞাপন একটি মাত্র অ্যাকাউন্টে প্রকাশিত হয়, যা বিজ্ঞাপন তৈরির সময় বেছে নেওয়া হয়। লেবেলটি আপনার নিজের: এটি NADIA কী করতে পারে তা বদলায় না।",
+  "Sandbox": "স্যান্ডবক্স",
+  "Stop using": "ব্যবহার বন্ধ করুন",
+  "The ad is published to this account only. A Meta Pixel is used with the default account only.": "বিজ্ঞাপনটি শুধু এই অ্যাকাউন্টেই প্রকাশিত হয়। Meta Pixel শুধু ডিফল্ট অ্যাকাউন্টের সঙ্গে ব্যবহৃত হয়।",
+  "Unlabelled": "লেবেল নেই"
 }

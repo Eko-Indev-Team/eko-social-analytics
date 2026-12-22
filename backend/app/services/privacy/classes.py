@@ -182,6 +182,9 @@ TABLE_CLASS: dict[str, str] = {
     "instagram_tokens": "provider_credentials",
     "facebook_pages": "provider_identity_links", "facebook_business_connections": "provider_identity_links",
     "instagram_connections": "provider_identity_links",
+    # P1-24: the workspace's selected ad accounts (Meta business asset ids and a label; no personal data). Kept with the
+    # connection row and removed with it (cascade); a reconnect to another business removes them.
+    "facebook_business_assets": "business_records",
 }
 for _cls in CLASSES:
     if _cls.kind != MANDATORY:

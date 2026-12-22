@@ -108,6 +108,11 @@ export const facebookService = {
   /** `adAccountId` null = Page only (organic features; Ads stay unavailable). */
   selectBusinessAssets: (pageId: string, adAccountId: string | null) =>
     apiClient.put('/facebook/business/assets', adAccountId ? { pageId, adAccountId } : { pageId }),
+  /** P1-24: selects (or relabels) one more ad account of the business for the workspace. Owner / Admin. */
+  selectAdAccount: (adAccountId: string, environment: 'production' | 'sandbox') =>
+    apiClient.put(`/facebook/business/ad-accounts/${encodeURIComponent(adAccountId)}`, { environment }),
+  /** P1-24: stops using an additional ad account (the default account is changed with Save assets instead). */
+  removeAdAccount: (adAccountId: string) => apiClient.delete(`/facebook/business/ad-accounts/${encodeURIComponent(adAccountId)}`),
   disconnectBusiness: (suffix = '') => apiClient.delete('/facebook/business' + suffix),
   validateBusiness: () => apiClient.post('/facebook/business/validate'),
   /** ADS-OAUTH-3: re-reads the selected Page's lead forms (Admin; read-only at Meta). */

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from typing import Literal
 
 from pydantic import Field
 
@@ -90,6 +91,18 @@ class InstagramIdentityIn(ApiModel):
     instagram_actor_id: str | None = Field(default=None, pattern=r"^[0-9]{1,32}$")
 
 
+class SelectedAdAccountIn(ApiModel):
+    # P1-24: the Admin's own label; Meta's sandbox flag is not read.
+    environment: Literal["production", "sandbox"]
+
+
+class SelectedAdAccountOut(ApiModel):
+    id: str
+    name: str
+    environment: Literal["production", "sandbox", "unlabelled"]
+    is_default: bool
+
+
 class FacebookBusinessOut(ApiModel):
     business_id: str
     status: str
@@ -105,6 +118,7 @@ class FacebookBusinessOut(ApiModel):
     page_id: str | None
     ad_account_id: str | None
     ads_available: bool = False  # a Page and an ad account are selected and ads_read is granted
+    selected_ad_accounts: list[SelectedAdAccountOut] = []  # P1-24: the default first
     instagram_identities: list[InstagramIdentityOut] = []
     instagram_actor_id: str | None = None
     pixels: list[PixelOut] = []
