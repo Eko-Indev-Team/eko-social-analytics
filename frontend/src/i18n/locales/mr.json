@@ -3887,5 +3887,17 @@
   "The Page authorization expired. Reconnect Facebook.": "Page ची अधिकृतता संपली. Facebook पुन्हा जोडा.",
   "The selected Page needs to be reconnected before its forms can be read.": "त्याचे फॉर्म वाचण्यापूर्वी निवडलेले Page पुन्हा जोडावे लागेल.",
   "This Page has more forms than NADIA reads at once. The forms read so far are kept.": "NADIA एकाच वेळी वाचते त्यापेक्षा या Page वर जास्त फॉर्म आहेत. आतापर्यंत वाचलेले फॉर्म राहतील.",
-  "waiting for form check": "फॉर्म तपासणीच्या प्रतीक्षेत"
+  "waiting for form check": "फॉर्म तपासणीच्या प्रतीक्षेत",
+  "Ad account {account}": "जाहिरात खाते {account}",
+  "An admin reconnects the Facebook business on the Facebook page.": "ॲडमिन Facebook पेजवर Facebook बिझनेस पुन्हा जोडतो.",
+  "Connect Meta Ads: an admin connects a Facebook business and selects an ad account on the Facebook page. Then press \"Sync now\".": "Meta Ads जोडा: ॲडमिन Facebook पेजवर Facebook बिझनेस जोडतो आणि एक जाहिरात खाते निवडतो. मग \"आत्ता सिंक करा\" दाबा.",
+  "Showing the ads saved earlier. To get fresh numbers, an admin connects a Facebook business and selects an ad account on the Facebook page.": "आधी जतन केलेल्या जाहिराती दिसत आहेत. नवीन आकड्यांसाठी ॲडमिन Facebook पेजवर Facebook बिझनेस जोडतो आणि एक जाहिरात खाते निवडतो.",
+  "The Meta Ads connection needs attention": "Meta Ads कनेक्शनकडे लक्ष देणे आवश्यक आहे",
+  "These numbers are from the last import or sync and will not refresh. An admin connects Meta Ads on the Facebook page.": "हे आकडे शेवटच्या इम्पोर्ट किंवा सिंकचे आहेत आणि अपडेट होणार नाहीत. ॲडमिन Facebook पेजवर Meta Ads जोडतो.",
+  "Not set up: an admin selects a Facebook Page in Facebook settings. You can still save a dry run.": "सेट नाही: ॲडमिन Facebook सेटिंग्जमध्ये एक Facebook पेज निवडतो. तरीही तुम्ही ड्राय रन जतन करू शकता.",
+  "On Instagram, ads run as @{username}.": "Instagram वर जाहिराती @{username} म्हणून चालतात.",
+  "Pixel for website-conversion ads": "वेबसाइट-कन्व्हर्जन जाहिरातींसाठी Pixel",
+  "None (website-conversion ads unavailable; lead-form ads still work)": "काहीही नाही (वेबसाइट-कन्व्हर्जन जाहिराती उपलब्ध नाहीत; लीड-फॉर्म जाहिराती तरीही चालतात)",
+  "Find Pixels of this ad account": "या जाहिरात खात्याचे Pixel शोधा",
+  "Save Pixel": "Pixel जतन करा"
 }

@@ -3887,5 +3887,17 @@
   "The Page authorization expired. Reconnect Facebook.": "Page ಅಧಿಕಾರದ ಅವಧಿ ಮುಗಿದಿದೆ. Facebook ಅನ್ನು ಮತ್ತೆ ಸಂಪರ್ಕಿಸಿ.",
   "The selected Page needs to be reconnected before its forms can be read.": "ಅದರ ಫಾರ್ಮ್‌ಗಳನ್ನು ಓದುವ ಮೊದಲು ಆಯ್ಕೆ ಮಾಡಿದ Page ಅನ್ನು ಮತ್ತೆ ಸಂಪರ್ಕಿಸಬೇಕು.",
   "This Page has more forms than NADIA reads at once. The forms read so far are kept.": "NADIA ಒಮ್ಮೆಗೆ ಓದುವುದಕ್ಕಿಂತ ಹೆಚ್ಚು ಫಾರ್ಮ್‌ಗಳು ಈ Page ನಲ್ಲಿವೆ. ಇದುವರೆಗೆ ಓದಿದ ಫಾರ್ಮ್‌ಗಳು ಉಳಿಯುತ್ತವೆ.",
-  "waiting for form check": "ಫಾರ್ಮ್ ಪರಿಶೀಲನೆಗಾಗಿ ಕಾಯುತ್ತಿದೆ"
+  "waiting for form check": "ಫಾರ್ಮ್ ಪರಿಶೀಲನೆಗಾಗಿ ಕಾಯುತ್ತಿದೆ",
+  "Ad account {account}": "ಜಾಹೀರಾತು ಖಾತೆ {account}",
+  "An admin reconnects the Facebook business on the Facebook page.": "ಅಡ್ಮಿನ್ Facebook ಪುಟದಲ್ಲಿ Facebook ಬಿಸಿನೆಸ್ ಅನ್ನು ಮತ್ತೆ ಕನೆಕ್ಟ್ ಮಾಡಬೇಕು.",
+  "Connect Meta Ads: an admin connects a Facebook business and selects an ad account on the Facebook page. Then press \"Sync now\".": "Meta Ads ಕನೆಕ್ಟ್ ಮಾಡಿ: ಅಡ್ಮಿನ್ Facebook ಪುಟದಲ್ಲಿ Facebook ಬಿಸಿನೆಸ್ ಕನೆಕ್ಟ್ ಮಾಡಿ ಒಂದು ಜಾಹೀರಾತು ಖಾತೆ ಆಯ್ಕೆ ಮಾಡಬೇಕು. ನಂತರ \"ಈಗ ಸಿಂಕ್ ಮಾಡಿ\" ಒತ್ತಿ.",
+  "Showing the ads saved earlier. To get fresh numbers, an admin connects a Facebook business and selects an ad account on the Facebook page.": "ಹಿಂದೆ ಉಳಿಸಿದ ಜಾಹೀರಾತುಗಳನ್ನು ತೋರಿಸಲಾಗುತ್ತಿದೆ. ಹೊಸ ಅಂಕಿಗಳಿಗಾಗಿ ಅಡ್ಮಿನ್ Facebook ಪುಟದಲ್ಲಿ Facebook ಬಿಸಿನೆಸ್ ಕನೆಕ್ಟ್ ಮಾಡಿ ಒಂದು ಜಾಹೀರಾತು ಖಾತೆ ಆಯ್ಕೆ ಮಾಡಬೇಕು.",
+  "The Meta Ads connection needs attention": "Meta Ads ಕನೆಕ್ಷನ್ ಗಮನಿಸಬೇಕಿದೆ",
+  "These numbers are from the last import or sync and will not refresh. An admin connects Meta Ads on the Facebook page.": "ಈ ಅಂಕಿಗಳು ಕೊನೆಯ ಇಂಪೋರ್ಟ್ ಅಥವಾ ಸಿಂಕ್‌ನಿಂದ ಬಂದವು ಮತ್ತು ಅಪ್‌ಡೇಟ್ ಆಗುವುದಿಲ್ಲ. ಅಡ್ಮಿನ್ Facebook ಪುಟದಲ್ಲಿ Meta Ads ಕನೆಕ್ಟ್ ಮಾಡಬೇಕು.",
+  "Not set up: an admin selects a Facebook Page in Facebook settings. You can still save a dry run.": "ಸೆಟ್ ಆಗಿಲ್ಲ: ಅಡ್ಮಿನ್ Facebook ಸೆಟ್ಟಿಂಗ್‌ಗಳಲ್ಲಿ ಒಂದು Facebook ಪುಟ ಆಯ್ಕೆ ಮಾಡಬೇಕು. ಆದರೂ ನೀವು ಡ್ರೈ ರನ್ ಉಳಿಸಬಹುದು.",
+  "On Instagram, ads run as @{username}.": "Instagram ನಲ್ಲಿ ಜಾಹೀರಾತುಗಳು @{username} ಆಗಿ ನಡೆಯುತ್ತವೆ.",
+  "Pixel for website-conversion ads": "ವೆಬ್‌ಸೈಟ್-ಕನ್ವರ್ಷನ್ ಜಾಹೀರಾತುಗಳಿಗೆ Pixel",
+  "None (website-conversion ads unavailable; lead-form ads still work)": "ಯಾವುದೂ ಇಲ್ಲ (ವೆಬ್‌ಸೈಟ್-ಕನ್ವರ್ಷನ್ ಜಾಹೀರಾತುಗಳು ಲಭ್ಯವಿಲ್ಲ; ಲೀಡ್-ಫಾರ್ಮ್ ಜಾಹೀರಾತುಗಳು ಆದರೂ ನಡೆಯುತ್ತವೆ)",
+  "Find Pixels of this ad account": "ಈ ಜಾಹೀರಾತು ಖಾತೆಯ Pixel ಹುಡುಕಿ",
+  "Save Pixel": "Pixel ಉಳಿಸಿ"
 }

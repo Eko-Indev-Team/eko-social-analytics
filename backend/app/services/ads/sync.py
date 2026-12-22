@@ -130,6 +130,33 @@ def credential_unchanged(db: Session, run: AdsSyncRun) -> bool:
     return current == run.credential_generation
 
 
+def source_state(db: Session, settings: Settings, workspace_id: str) -> dict[str, Any]:
+    """ADS-OAUTH-1: this workspace's Ads connection, with the precedence of ``credentials`` (no network call).
+
+    ``via`` is ``"workspace"`` (Facebook Login for Business), ``"server"`` (the legacy env token, only for the workspace
+    that owns it) or None. ``status`` is ``connected``, ``needs_attention`` (a business connection exists but cannot read
+    Ads now: expired, revoked, missing permission or asset) or ``not_connected``. Stored data never makes it healthy.
+    """
+    row = business.connection(db, workspace_id)
+    if row is not None:
+        account = f"act_{row.ad_account_id}" if row.ad_account_id else None
+        if row.status == "disconnected":
+            return _source(False, "workspace", "not_connected", account, "The Facebook business connection was disconnected.")
+        try:
+            business.ads_settings(db, settings, workspace_id)
+        except business.BusinessAccessError as exc:
+            return _source(False, "workspace", "needs_attention", account, str(exc))
+        return _source(True, "workspace", "connected", account, None)
+    if settings.meta_ads_configured and owns_ads(db, settings, workspace_id):
+        ids = settings.meta_ads_account_ids or []
+        return _source(True, "server", "connected", ids[0] if ids else None, None)
+    return _source(False, None, "not_connected", None, None)
+
+
+def _source(configured: bool, via: str | None, status: str, account: str | None, reason: str | None) -> dict[str, Any]:
+    return {"configured": configured, "via": via, "status": status, "accountId": account, "reason": reason}
+
+
 def owns_ads(db: Session, settings: Settings, workspace_id: str) -> bool:
     try:
         return resolve_workspace_id(db, settings) == workspace_id

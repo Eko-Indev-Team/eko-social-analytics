@@ -3887,5 +3887,17 @@
   "The Page authorization expired. Reconnect Facebook.": "Page అధికారం గడువు ముగిసింది. Facebook ని మళ్లీ కనెక్ట్ చేయండి.",
   "The selected Page needs to be reconnected before its forms can be read.": "దాని ఫారమ్‌లను చదవడానికి ముందు ఎంచుకున్న Page ని మళ్లీ కనెక్ట్ చేయాలి.",
   "This Page has more forms than NADIA reads at once. The forms read so far are kept.": "NADIA ఒకేసారి చదివే దానికంటే ఈ Page లో ఎక్కువ ఫారమ్‌లు ఉన్నాయి. ఇప్పటివరకు చదివిన ఫారమ్‌లు ఉంటాయి.",
-  "waiting for form check": "ఫారమ్ తనిఖీ కోసం వేచి ఉంది"
+  "waiting for form check": "ఫారమ్ తనిఖీ కోసం వేచి ఉంది",
+  "Ad account {account}": "ప్రకటన ఖాతా {account}",
+  "An admin reconnects the Facebook business on the Facebook page.": "అడ్మిన్ Facebook పేజీలో Facebook బిజినెస్‌ను మళ్లీ కనెక్ట్ చేయాలి.",
+  "Connect Meta Ads: an admin connects a Facebook business and selects an ad account on the Facebook page. Then press \"Sync now\".": "Meta Ads కనెక్ట్ చేయండి: అడ్మిన్ Facebook పేజీలో Facebook బిజినెస్‌ను కనెక్ట్ చేసి ఒక ప్రకటన ఖాతాను ఎంచుకోవాలి. తర్వాత \"ఇప్పుడు సింక్ చేయండి\" నొక్కండి.",
+  "Showing the ads saved earlier. To get fresh numbers, an admin connects a Facebook business and selects an ad account on the Facebook page.": "ఇంతకు ముందు సేవ్ చేసిన ప్రకటనలు చూపిస్తున్నాం. కొత్త సంఖ్యల కోసం అడ్మిన్ Facebook పేజీలో Facebook బిజినెస్‌ను కనెక్ట్ చేసి ఒక ప్రకటన ఖాతాను ఎంచుకోవాలి.",
+  "The Meta Ads connection needs attention": "Meta Ads కనెక్షన్‌ను పరిశీలించాలి",
+  "These numbers are from the last import or sync and will not refresh. An admin connects Meta Ads on the Facebook page.": "ఈ సంఖ్యలు చివరి ఇంపోర్ట్ లేదా సింక్ నుండి వచ్చినవి, ఇవి అప్‌డేట్ కావు. అడ్మిన్ Facebook పేజీలో Meta Ads కనెక్ట్ చేయాలి.",
+  "Not set up: an admin selects a Facebook Page in Facebook settings. You can still save a dry run.": "సెట్ కాలేదు: అడ్మిన్ Facebook సెట్టింగ్స్‌లో ఒక Facebook పేజీని ఎంచుకోవాలి. అయినా మీరు డ్రై రన్‌ను సేవ్ చేయవచ్చు.",
+  "On Instagram, ads run as @{username}.": "Instagram లో ప్రకటనలు @{username} గా నడుస్తాయి.",
+  "Pixel for website-conversion ads": "వెబ్‌సైట్-కన్వర్షన్ ప్రకటనల కోసం Pixel",
+  "None (website-conversion ads unavailable; lead-form ads still work)": "ఏదీ లేదు (వెబ్‌సైట్-కన్వర్షన్ ప్రకటనలు అందుబాటులో లేవు; లీడ్-ఫారమ్ ప్రకటనలు అయినా నడుస్తాయి)",
+  "Find Pixels of this ad account": "ఈ ప్రకటన ఖాతా Pixel లను కనుగొను",
+  "Save Pixel": "Pixel సేవ్ చేయి"
 }

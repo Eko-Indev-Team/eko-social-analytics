@@ -22,8 +22,18 @@ class AdsJobRef(ApiModel):
     kind: str
 
 
+class AdsConnectionOut(ApiModel):
+    """ADS-OAUTH-1: this workspace's Ads connection (``via``: workspace | server | None)."""
+    configured: bool
+    via: Literal["workspace", "server"] | None
+    status: Literal["connected", "needs_attention", "not_connected"]
+    account_id: str | None
+    reason: str | None
+
+
 class AdsStatusOut(ApiModel):
     configured: bool
+    connection: AdsConnectionOut
     signups_configured: bool
     studio_publish_configured: bool
     last_synced_at: datetime | None

@@ -27,6 +27,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, undefer
 
 from app.core.config import Settings
+from app.core.tenancy import active_workspace
 from app.core.errors import ApiError, ConflictError, NotFoundError, UnprocessableError
 from app.models import AdsReferenceDataset, AdsStudioDraft, Campaign, InstagramConnection, InstagramToken, TeamMember
 from app.models.enums import IgConnectionStatus
@@ -35,7 +36,7 @@ from app.services.facebook import business, connections as facebook
 from app.services.facebook.queries import connected_business_page
 from app.services.instagram.crypto import TokenCipher, TokenDecryptError
 
-from . import adcopy, images, leadform, optimizer, payload as payload_builder, rules, targeting as tg
+from . import adcopy, images, leadform, optimizer, payload as payload_builder, publish as publish_mod, rules, targeting as tg
 from .meta import MetaConfig, MetaPublishError, MetaStudioClient, parse_insights
 
 UNTESTED_LIVE_NOTE = ("Live publishing, activation and insights follow AdMarketer's Meta calls but have not been tested against real Meta "
@@ -70,7 +71,8 @@ def publish_missing(settings: Settings) -> list[str]:
 def meta_config(settings: Settings) -> MetaConfig:
     missing = publish_missing(settings)
     if missing:
-        raise StudioNotConfiguredError("Live publishing is not configured. Add " + ", ".join(missing) + " to backend/.env.",
+        raise StudioNotConfiguredError("Live publishing is not configured for this workspace: connect a Facebook business, select a Page "
+                                       "and an ad account that grants ADVERTISE or MANAGE (missing: " + ", ".join(missing) + ").",
                                        details={"missing": missing})
     return MetaConfig(token=settings.meta_ads_access_token.get_secret_value(), api_version=settings.meta_ads_api_version,  # type: ignore[union-attr]
                       account_id=settings.meta_ads_publish_account_id or "", page_id=settings.meta_ads_page_id or "",
@@ -106,7 +108,8 @@ def _instagram_token(db: Session, settings: Settings, connection: InstagramConne
 def instagram_meta_config(db: Session, settings: Settings, connection_id: str, *, ad_account_id: str | None = None,
                           transport=None) -> tuple[MetaConfig, InstagramConnection]:
     """MetaConfig using a connected Instagram account's token. The ad account is ``ad_account_id`` (stored after the first
-    publish), else META_ADS_PUBLISH_ACCOUNT_ID if the token may use it, else the only ad account the token has."""
+    publish), else the ad account selected for the workspace in Facebook settings, else META_ADS_PUBLISH_ACCOUNT_ID only for
+    the workspace that owns the server credential (B7), each if the token may use it, else the only ad account it has."""
     connection = next((c for c in instagram_ad_accounts(db, settings) if c.id == connection_id), None)
     if connection is None:
         raise StudioNotConfiguredError("This Instagram account cannot create ads: connect it with Meta Unified login and the "
@@ -127,8 +130,12 @@ def instagram_meta_config(db: Session, settings: Settings, connection_id: str, *
                 accounts = [str(a["account_id"]) for a in client.ad_accounts()]
         except MetaPublishError as exc:
             raise StudioMetaError(exc.safe_message, details={"tokenExpired": exc.token_expired}) from None
-        wanted = (settings.meta_ads_publish_account_id or "").removeprefix("act_")
-        if wanted and wanted in accounts:
+        identity = business.ad_identity(db, connection.workspace_id)
+        chosen = (identity["ad_account_id"] if identity else "").removeprefix("act_")
+        legacy = (settings.meta_ads_publish_account_id or "").removeprefix("act_") \
+            if ads_sync.owns_ads(db, settings, connection.workspace_id) else ""
+        wanted = next((a for a in (chosen, legacy) if a and a in accounts), "")
+        if wanted:
             account = wanted
         elif len(accounts) == 1:
             account = accounts[0]
@@ -136,9 +143,14 @@ def instagram_meta_config(db: Session, settings: Settings, connection_id: str, *
             raise StudioNotConfiguredError(f"@{connection.username} was connected without an ad account. Reconnect it and select "
                                            "the ad account in Meta's login window.")
         else:
-            raise StudioNotConfiguredError(f"@{connection.username} can use {len(accounts)} ad accounts. Set META_ADS_PUBLISH_ACCOUNT_ID "
-                                           "in backend/.env to the one Ad Studio should use.")
-    return MetaConfig(token=token, api_version=settings.meta_ads_api_version, account_id=account, page_id=settings.meta_ads_page_id or "",
+            raise StudioNotConfiguredError(f"@{connection.username} can use {len(accounts)} ad accounts. An admin selects the one "
+                                           "Ad Studio should use in Facebook settings (connect the Facebook business and choose "
+                                           "the ad account).", details={"adAccountChoiceRequired": True})
+    # B7: the workspace's own selected Page; the server META_ADS_PAGE_ID only for the workspace that owns the server credential.
+    identity = business.ad_identity(db, connection.workspace_id)
+    page = identity["page_id"] if identity else (settings.meta_ads_page_id or "" if ads_sync.owns_ads(db, settings, connection.workspace_id)
+                                                 else "")
+    return MetaConfig(token=token, api_version=settings.meta_ads_api_version, account_id=account, page_id=page,
                       timeout=settings.meta_ads_http_timeout_seconds), connection
 
 
@@ -218,7 +230,9 @@ def lead_form_of(draft: AdsStudioDraft) -> dict | None:
     return dest.get("lead_form") if dest.get("type") == "lead_form" else None
 
 
-def _rebuild_payload(draft: AdsStudioDraft, settings: Settings) -> None:
+def _rebuild_payload(draft: AdsStudioDraft, settings: Settings, db: Session | None = None) -> None:
+    """Rebuild the reviewable payload. With ``db`` (drafting and preview), it also names the workspace's chosen Instagram
+    identity; the publish path passes no ``db`` and adds the identity it verified live itself."""
     dest = destination_of(draft)
     spec = lead_form_of(draft)
     if spec is not None and not spec.get("privacy_policy_url") and settings.meta_ads_lead_form_privacy_url:
@@ -226,6 +240,16 @@ def _rebuild_payload(draft: AdsStudioDraft, settings: Settings) -> None:
     draft.payload = payload_builder.build(brief=draft.brief, copy=draft.copy, targeting=draft.targeting, destination=dest,
                                           page_id=settings.meta_ads_page_id, pixel_id=settings.meta_ads_pixel_id,
                                           has_image=draft.image_content_type is not None, platform=draft.platform or "both", lead_form=spec)
+    # ADS-OAUTH-4: the preview names the workspace's chosen Instagram identity exactly as publish will (publish re-checks
+    # it live against the selected Page and refuses if it is no longer linked).
+    workspace_id = (draft.workspace_id or active_workspace(db)) if db is not None else None
+    identity = business.ad_identity(db, workspace_id) if db is not None and workspace_id else None
+    actor = identity["instagram_actor_id"] if identity and identity["page_id"] == settings.meta_ads_page_id else None
+    if actor and (draft.platform or "both") != "facebook" and "ad_creative" in (draft.payload or {}):
+        if (draft.platform or "both") == "instagram":
+            publish_mod.instagram_only(draft.payload, actor, settings.meta_ads_page_id)
+        else:
+            draft.payload["ad_creative"]["object_story_spec"]["instagram_user_id"] = actor
 
 
 def create_draft(db: Session, settings: Settings, *, member_id: str, brief: dict, copy: dict, targeting_in: dict, destination: dict,
@@ -260,7 +284,7 @@ def create_draft(db: Session, settings: Settings, *, member_id: str, brief: dict
                            guardrails={"max_daily_spend": targeting["daily_budget"], "target_cpa": target_cpa}, platform=platform,
                            campaign_id=campaign.id if campaign is not None else None,
                            result={}, meta_ids={}, created_by_member_id=member_id, error=None)
-    _rebuild_payload(draft, settings)
+    _rebuild_payload(draft, settings, db)
     db.add(draft)
     db.flush()
     if campaign is not None:
@@ -292,7 +316,7 @@ def set_image(db: Session, settings: Settings, draft_id: str, data: bytes, decla
     draft.image = data
     draft.image_content_type = content_type
     draft.result = {**(draft.result or {}), "image_source": source, "image_bytes": len(data)}
-    _rebuild_payload(draft, settings)
+    _rebuild_payload(draft, settings, db)
     db.flush()
     return draft
 
@@ -303,7 +327,7 @@ def clear_image(db: Session, settings: Settings, draft_id: str) -> AdsStudioDraf
     draft.image = None
     draft.image_content_type = None
     draft.result = {k: v for k, v in (draft.result or {}).items() if k not in ("image_source", "image_bytes")}
-    _rebuild_payload(draft, settings)
+    _rebuild_payload(draft, settings, db)
     db.flush()
     return draft
 
@@ -370,7 +394,7 @@ def _publish_preconditions(draft: AdsStudioDraft, settings: Settings, *, page_id
         raise UnprocessableError("This is a Facebook-only ad: publish it with the server's Meta settings, not an Instagram account.",
                                  details={"platform": platform})
     if platform in ("facebook", "both") and not page_id:
-        raise StudioNotConfiguredError("Facebook placements need the Facebook Page. Add META_ADS_PAGE_ID to backend/.env.",
+        raise StudioNotConfiguredError("Facebook placements need a Facebook Page: an admin selects one in Facebook settings.",
                                        details={"missing": ["META_ADS_PAGE_ID"]})
     if destination_of(draft).get("type") == "lead_form":
         spec = lead_form_of(draft) or {}
@@ -380,7 +404,7 @@ def _publish_preconditions(draft: AdsStudioDraft, settings: Settings, *, page_id
         if not (spec.get("privacy_policy_url") or settings.meta_ads_lead_form_privacy_url):
             missing.append("META_ADS_LEAD_FORM_PRIVACY_URL")
         if missing:
-            what = {"META_ADS_PAGE_ID": "the Facebook Page (META_ADS_PAGE_ID in backend/.env)",
+            what = {"META_ADS_PAGE_ID": "a Facebook Page (selected in Facebook settings)",
                     "META_ADS_LEAD_FORM_PRIVACY_URL": "a privacy policy link (on the lead form, or META_ADS_LEAD_FORM_PRIVACY_URL in backend/.env)"}
             raise StudioNotConfiguredError("A lead-form ad needs " + " and ".join(what[m] for m in missing) + ".", details={"missing": missing})
 
@@ -402,6 +426,24 @@ def _business_instagram_actor(db: Session, settings: Settings, draft: AdsStudioD
     client = FacebookClient(settings, transport=transport)
     try:
         return business.verified_instagram_actor(db, settings, client, draft.workspace_id)
+    except FacebookError as exc:
+        raise business.BusinessAccessError(exc.safe_message) from None
+    finally:
+        client.close()
+
+
+def _business_pixel_check(db: Session, settings: Settings, draft: AdsStudioDraft, transport) -> None:
+    """ADS-OAUTH-2: an ad set optimised for a Pixel is published only if Meta still lists that Pixel for the workspace's
+    ad account (GET act_<id>/adspixels). Lead-form and other Pixel-free ads skip this read."""
+    from app.services.facebook.provider import FacebookClient, FacebookError
+
+    pixel = (((draft.payload or {}).get("ad_set") or {}).get("promoted_object") or {}).get("pixel_id")
+    if not pixel:
+        return
+    client = FacebookClient(settings, transport=transport)
+    try:
+        if business.verified_pixel(db, settings, client, draft.workspace_id) != pixel:
+            raise business.BusinessAccessError("The selected Pixel changed. Review the ad again before publishing.")
     except FacebookError as exc:
         raise business.BusinessAccessError(exc.safe_message) from None
     finally:

@@ -40,3 +40,7 @@ class FacebookBusinessConnection(WorkspaceOwned, Base):
     instagram_actor_id: Mapped[str | None] = mapped_column(String(64))
     # ADS-OAUTH-3: the last lead-form refresh of the selected Page (attemptedAt, refreshedAt, error, partial, added, trigger).
     forms_sync: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default="{}")
+    # ADS-OAUTH-2: Pixels / Datasets of the selected ad account (as last read from Meta) and the one an Admin selected.
+    pixels: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default="[]")
+    pixel_id: Mapped[str | None] = mapped_column(String(64))
+    pixel_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

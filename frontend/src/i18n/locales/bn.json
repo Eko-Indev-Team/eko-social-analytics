@@ -3887,5 +3887,17 @@
   "The Page authorization expired. Reconnect Facebook.": "Page-এর অনুমোদনের মেয়াদ শেষ হয়েছে। Facebook আবার সংযুক্ত করুন।",
   "The selected Page needs to be reconnected before its forms can be read.": "এর ফর্মগুলি পড়ার আগে নির্বাচিত Page আবার সংযুক্ত করতে হবে।",
   "This Page has more forms than NADIA reads at once. The forms read so far are kept.": "NADIA একবারে যত ফর্ম পড়ে, এই Page-এ তার চেয়ে বেশি ফর্ম আছে। এ পর্যন্ত পড়া ফর্মগুলি থাকবে।",
-  "waiting for form check": "ফর্ম যাচাইয়ের অপেক্ষায়"
+  "waiting for form check": "ফর্ম যাচাইয়ের অপেক্ষায়",
+  "Ad account {account}": "বিজ্ঞাপন অ্যাকাউন্ট {account}",
+  "An admin reconnects the Facebook business on the Facebook page.": "অ্যাডমিন Facebook পেজে Facebook বিজনেস আবার যুক্ত করবেন।",
+  "Connect Meta Ads: an admin connects a Facebook business and selects an ad account on the Facebook page. Then press \"Sync now\".": "Meta Ads যুক্ত করুন: অ্যাডমিন Facebook পেজে Facebook বিজনেস যুক্ত করে একটি বিজ্ঞাপন অ্যাকাউন্ট বেছে নেবেন। তারপর \"এখনই সিঙ্ক করুন\" চাপুন।",
+  "Showing the ads saved earlier. To get fresh numbers, an admin connects a Facebook business and selects an ad account on the Facebook page.": "আগে সংরক্ষিত বিজ্ঞাপন দেখানো হচ্ছে। নতুন সংখ্যার জন্য অ্যাডমিন Facebook পেজে Facebook বিজনেস যুক্ত করে একটি বিজ্ঞাপন অ্যাকাউন্ট বেছে নেবেন।",
+  "The Meta Ads connection needs attention": "Meta Ads সংযোগে মনোযোগ দরকার",
+  "These numbers are from the last import or sync and will not refresh. An admin connects Meta Ads on the Facebook page.": "এই সংখ্যাগুলি শেষ ইমপোর্ট বা সিঙ্কের এবং আর আপডেট হবে না। অ্যাডমিন Facebook পেজে Meta Ads যুক্ত করবেন।",
+  "Not set up: an admin selects a Facebook Page in Facebook settings. You can still save a dry run.": "সেট আপ হয়নি: অ্যাডমিন Facebook সেটিংসে একটি Facebook পেজ বেছে নেবেন। আপনি তবুও ড্রাই রান সেভ করতে পারেন।",
+  "On Instagram, ads run as @{username}.": "Instagram-এ বিজ্ঞাপন @{username} নামে চলে।",
+  "Pixel for website-conversion ads": "ওয়েবসাইট-কনভার্সন বিজ্ঞাপনের জন্য Pixel",
+  "None (website-conversion ads unavailable; lead-form ads still work)": "কোনোটি নয় (ওয়েবসাইট-কনভার্সন বিজ্ঞাপন পাওয়া যাবে না; লিড-ফর্ম বিজ্ঞাপন তবুও চলবে)",
+  "Find Pixels of this ad account": "এই বিজ্ঞাপন অ্যাকাউন্টের Pixel খুঁজুন",
+  "Save Pixel": "Pixel সেভ করুন"
 }

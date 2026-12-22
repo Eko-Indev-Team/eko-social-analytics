@@ -447,6 +447,12 @@ def publish(db: Session, settings: Settings, draft_id: str, *, instagram_account
                 _abort(db, op, "not_sent", exc.message)
                 raise
         studio._rebuild_payload(draft, state["settings"])
+        if facebook_business is not None:
+            try:
+                studio._business_pixel_check(db, state["settings"], draft, transport)
+            except business.BusinessAccessError as exc:
+                _abort(db, op, "not_sent", str(exc))
+                raise
         generation = connection.credential_generation if connection is not None else None
         outcome = publisher.publish(client, draft.payload, image=draft.image, image_content_type=draft.image_content_type,
                                     unresolved=draft.targeting.get("unresolved_districts") or [], instagram_user_id=instagram_user_id,
@@ -805,7 +811,7 @@ def duplicate_draft(db: Session, settings: Settings, draft_id: str, *, member_id
         guardrails=dict(source.guardrails or {}), platform=source.platform or "both", campaign_id=campaign.id if campaign else None,
         result={"duplicated_from": source.id, **({"image_source": (source.result or {}).get("image_source")} if source.image else {})},
         meta_ids={}, created_by_member_id=member_id, error=None, image=source.image, image_content_type=source.image_content_type)
-    studio._rebuild_payload(draft, settings)
+    studio._rebuild_payload(draft, settings, db)
     db.add(draft)
     db.flush()
     if campaign is not None:
@@ -839,7 +845,7 @@ def declare_special_category(db: Session, settings: Settings, draft_id: str, *, 
         "status": "declared", "categories": cats, "country": [special_categories.COUNTRY] if any(c != "NONE" for c in cats) else [],
         "declared_by": member_name, "declared_by_member_id": member_id, "declared_at": now, "statement": text[:1000],
         "decision": "D-12 pending (per-ad declaration)"}}
-    studio._rebuild_payload(draft, settings)
+    studio._rebuild_payload(draft, settings, db)
     record_user_change(db, category="campaigns", kind="Ad Updated", icon="campaign", title="Ad Studio: special ad category declared",
                        summary=f"{member_name} declared {', '.join(cats)} for draft {draft.id}.", target_label=draft.id, target_to="/ads/studio",
                        module="Ads", payload={"draftId": draft.id, "categories": cats, "statement": text[:300], "decision": "D-12 pending"},

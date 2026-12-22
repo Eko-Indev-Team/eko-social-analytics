@@ -206,6 +206,9 @@ class CapabilitiesOut(ApiModel):
     can_publish: bool
     # The Facebook Page ads (and lead forms) are published from (META_ADS_PAGE_ID); null when not set.
     facebook_page: FacebookPageRefOut | None = None
+    instagram_identity: InstagramIdentityRefOut | None = None
+    # The ad account the workspace publishes to (``act_…``); null when none is selected or publishing is not authorized.
+    ad_account_id: str | None = None
     # A lead form can be published (Page set; the privacy link may still come from the form itself).
     lead_form_publish: bool = False
     lead_form_privacy_url_configured: bool = False
@@ -231,6 +234,12 @@ class LeadFormOut(ApiModel):
 class FacebookPageRefOut(ApiModel):
     id: str
     name: str | None = None
+
+
+class InstagramIdentityRefOut(ApiModel):
+    """ADS-OAUTH-4: the Instagram account the workspace's ads run as (chosen among those linked to the selected Page)."""
+    id: str
+    username: str | None = None
 
 
 class StudioDefaultsOut(ApiModel):

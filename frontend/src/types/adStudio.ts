@@ -368,6 +368,10 @@ export interface StudioOptions {
     livePublishMissing: string[];
     /** The Facebook Page ads are sent from (META_ADS_PAGE_ID), when the server reports it. */
     facebookPage?: { id: string; name: string | null } | null;
+    /** ADS-OAUTH-4: the Instagram account the workspace's ads run as (linked to the selected Page). */
+    instagramIdentity?: { id: string; username: string | null } | null;
+    /** ADS-OAUTH-4: the ad account this workspace publishes to (`act_…`); null when publishing is not authorized. */
+    adAccountId?: string | null;
     /** META_ADS_LEAD_FORM_PRIVACY_URL is set: a lead form may leave its own privacy link empty. */
     leadFormPrivacyUrlConfigured?: boolean;
     /** Lead forms can be published (needs the Page). */

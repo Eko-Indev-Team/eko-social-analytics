@@ -3887,5 +3887,17 @@
   "The Page authorization expired. Reconnect Facebook.": "Page அங்கீகாரம் காலாவதியானது. Facebook-ஐ மீண்டும் இணைக்கவும்.",
   "The selected Page needs to be reconnected before its forms can be read.": "அதன் படிவங்களைப் படிக்கும் முன் தேர்ந்தெடுத்த Page-ஐ மீண்டும் இணைக்க வேண்டும்.",
   "This Page has more forms than NADIA reads at once. The forms read so far are kept.": "NADIA ஒரே முறையில் படிப்பதை விட இந்த Page-இல் அதிக படிவங்கள் உள்ளன. இதுவரை படித்த படிவங்கள் வைக்கப்படும்.",
-  "waiting for form check": "படிவச் சரிபார்ப்புக்காகக் காத்திருக்கிறது"
+  "waiting for form check": "படிவச் சரிபார்ப்புக்காகக் காத்திருக்கிறது",
+  "Ad account {account}": "விளம்பரக் கணக்கு {account}",
+  "An admin reconnects the Facebook business on the Facebook page.": "ஒரு Admin Facebook பக்கத்தில் Facebook வணிகத்தை மீண்டும் இணைக்க வேண்டும்.",
+  "Connect Meta Ads: an admin connects a Facebook business and selects an ad account on the Facebook page. Then press \"Sync now\".": "Meta Ads-ஐ இணைக்க: ஒரு Admin Facebook பக்கத்தில் Facebook வணிகத்தை இணைத்து ஒரு விளம்பரக் கணக்கைத் தேர்வு செய்ய வேண்டும். பிறகு \"இப்போது சின்க் செய்\" அழுத்தவும்.",
+  "Showing the ads saved earlier. To get fresh numbers, an admin connects a Facebook business and selects an ad account on the Facebook page.": "முன்பு சேமித்த விளம்பரங்கள் காட்டப்படுகின்றன. புதிய எண்களுக்கு ஒரு Admin Facebook பக்கத்தில் Facebook வணிகத்தை இணைத்து ஒரு விளம்பரக் கணக்கைத் தேர்வு செய்ய வேண்டும்.",
+  "The Meta Ads connection needs attention": "Meta Ads இணைப்பைக் கவனிக்க வேண்டும்",
+  "These numbers are from the last import or sync and will not refresh. An admin connects Meta Ads on the Facebook page.": "இந்த எண்கள் கடைசி இறக்குமதி அல்லது சின்க்கில் இருந்து வந்தவை, இனி புதுப்பிக்கப்படாது. ஒரு Admin Facebook பக்கத்தில் Meta Ads-ஐ இணைக்க வேண்டும்.",
+  "Not set up: an admin selects a Facebook Page in Facebook settings. You can still save a dry run.": "அமைக்கப்படவில்லை: ஒரு Admin Facebook அமைப்புகளில் ஒரு Facebook பக்கத்தைத் தேர்வு செய்ய வேண்டும். இருந்தாலும் நீங்கள் டிரை ரன்னைச் சேமிக்கலாம்.",
+  "On Instagram, ads run as @{username}.": "Instagram-இல் விளம்பரங்கள் @{username} ஆக இயங்கும்.",
+  "Pixel for website-conversion ads": "இணையதள-மாற்ற விளம்பரங்களுக்கான Pixel",
+  "None (website-conversion ads unavailable; lead-form ads still work)": "எதுவும் இல்லை (இணையதள-மாற்ற விளம்பரங்கள் கிடைக்காது; லீட்-படிவ விளம்பரங்கள் இயங்கும்)",
+  "Find Pixels of this ad account": "இந்த விளம்பர கணக்கின் Pixel-களைத் தேடு",
+  "Save Pixel": "Pixel-ஐச் சேமி"
 }

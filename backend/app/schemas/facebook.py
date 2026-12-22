@@ -68,6 +68,16 @@ class InstagramIdentityOut(ApiModel):
     username: str | None = None
 
 
+class PixelOut(ApiModel):
+    id: str
+    name: str
+
+
+class PixelIn(ApiModel):
+    # null clears the selection (website-conversion objectives then become unavailable; lead-form ads are unaffected).
+    pixel_id: str | None = Field(default=None, pattern=r"^[0-9]{1,32}$")
+
+
 class InstagramIdentityIn(ApiModel):
     # null clears the identity (ads then name only the Page).
     instagram_actor_id: str | None = Field(default=None, pattern=r"^[0-9]{1,32}$")
@@ -90,6 +100,9 @@ class FacebookBusinessOut(ApiModel):
     ads_available: bool = False  # a Page and an ad account are selected and ads_read is granted
     instagram_identities: list[InstagramIdentityOut] = []
     instagram_actor_id: str | None = None
+    pixels: list[PixelOut] = []
+    pixel_id: str | None = None
+    pixel_verified_at: datetime | None = None
     page_webhook_status: str | None = None
     credential_health: CredentialHealthOut | None = None
 

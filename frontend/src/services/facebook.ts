@@ -118,6 +118,9 @@ export const facebookService = {
   instagramIdentities: () => apiClient.get<{ id: string; username: string | null }[]>('/facebook/business/instagram-identities'),
   selectInstagramIdentity: (instagramActorId: string | null) =>
     apiClient.put('/facebook/business/instagram-identity', { instagramActorId }),
+  /** ADS-OAUTH-2: re-reads (GET only) the Pixels the selected ad account can use. */
+  pixels: () => apiClient.get<{ id: string; name: string }[]>('/facebook/business/pixels'),
+  selectPixel: (pixelId: string | null) => apiClient.put('/facebook/business/pixel', { pixelId }),
   status: () => fromSource<FacebookStatus>(() => ({ ...demoFacebookStatus, pages: demoPage ? [demoPage] : [] }), '/facebook/status'),
 
   /** Api mode only: the Facebook Login for Business URL to send the browser to. */
