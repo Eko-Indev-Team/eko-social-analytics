@@ -158,6 +158,14 @@ export interface DraftPayload {
     schedule_days: number;
     schedule_note: string;
     call_whatsapp_number: string | null;
+    /** Batch 6 (P1-7, P1-8): the run window and budget as sent; `max_total_spend` null = open-ended (daily, no end). */
+    start_time?: string | null;
+    end_time?: string | null;
+    budget_type?: StudioBudgetType;
+    lifetime_budget?: number | null;
+    daily_equivalent?: number | null;
+    max_total_spend?: number | null;
+    bid_strategy?: StudioBidStrategy;
     /** Unit 5: the server's restriction check for the declared special ad category (authoritative). */
     special_ad_category_violations?: { rule: string; message: string }[];
   };
@@ -421,7 +429,24 @@ export interface CopyRequest {
   brief: BriefInput;
 }
 
-export interface TargetingInput {
+export type StudioBudgetType = 'daily' | 'lifetime';
+export type StudioBidStrategy = 'LOWEST_COST_WITHOUT_CAP' | 'LOWEST_COST_WITH_BID_CAP' | 'COST_CAP';
+export const FACEBOOK_POSITIONS = ['feed', 'story', 'facebook_reels', 'marketplace', 'video_feeds', 'search', 'right_hand_column', 'instream_video'] as const;
+export const INSTAGRAM_POSITIONS = ['stream', 'story', 'reels', 'explore', 'explore_home', 'profile_feed'] as const;
+
+/** Batch 6 delivery settings (validated again by the server). Times are ISO 8601 with an offset. */
+export interface DeliveryInput {
+  facebookPositions?: string[] | null;
+  instagramPositions?: string[] | null;
+  startTime?: string | null;
+  endTime?: string | null;
+  budgetType?: StudioBudgetType;
+  lifetimeBudget?: number | null;
+  bidStrategy?: StudioBidStrategy;
+  bidAmount?: number | null;
+}
+
+export interface TargetingInput extends DeliveryInput {
   districts: string[];
   villageCodes: string[];
   ageMin: number;
