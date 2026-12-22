@@ -1,6 +1,6 @@
 Item	Status	Evidence	Owner / next action
 NPM-1 tooling	Implemented; local verified	Vite 6.4.6, Vitest 4.1.12; 55 files / 508 tests, typecheck/build previously passed; npm audit 0 vulnerabilities	Engineering: confirm final CI
-P1-2 stored campaign analytics	Implemented; follow-up regression pending CI	Stored ads_insights_daily; currency-separated spend/impressions/clicks/link clicks/leads, coverage, provenance, partial/unavailable; reach not added	Engineering: final backend CI verifies currency split regression
+P1-2 stored campaign analytics	Implemented; compatibility fix pending CI	Stored ads_insights_daily; currency-separated spend/impressions/clicks/link clicks/leads, coverage, provenance, partial/unavailable; reach not added; legacy single-account mapping preserved	Engineering: verify fix in new backend CI run
 P1-3 demographics/Reels/Stories	Deferred; provider contract incomplete	Pinned v26 metrics/breakdowns and permissions not fully confirmed; post-expiry story_insights conflicts with AC-P1-3c	Eko product owner + Meta app owner: resolve contract and Story timing; App Review
 P1-11 audiences	Deferred; contract incomplete	No confirmed pinned v26 list/terms contract; D-6 prohibits customer-list upload and personal-data mutation	Meta app owner: verify contract; owner approval required for any expanded scope
 P1-21b Page video/Reels	Deferred; upload contract incomplete	v26 transfer/resume/error contract and D-7 exact scope still need confirmation	Product owner + Meta app owner: settle supported scope and contract

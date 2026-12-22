@@ -3,7 +3,7 @@
 ## Follow-up on `feat/v1-release-closure`
 
 - NPM-1 tooling is updated to Vite 6.4.6 / Vitest 4.1.12. Earlier local verification passed the complete frontend suite (55 files / 508 tests), typecheck, frontend/API builds and localization extraction; the local audit reported zero vulnerabilities. Final PR CI is still required.
-- P1-2 review found that completeness could compare a currency slice against campaign IDs from other currencies. The follow-up change scopes expected linked campaign IDs to the currency of their selected account; a regression test covers USD/EUR separation. Local backend execution is blocked because the existing Python environment lacks `celery`; final backend CI must verify the new test.
+- P1-2 review found that completeness could compare a currency slice against campaign IDs from other currencies. Initial CI exposed a compatibility case: a legacy single-account draft has no stored selected account ID. The fix now permits this unambiguous one-ID legacy mapping while keeping multi-ID unknown mappings partial; CI must reverify the correction.
 - Security self-review notes are in `docs/V1_SECURITY_REVIEW.md`. It is not an independent assessment and adds no live/staging evidence.
 
 This matrix records evidence still required for release. It is a preparation record only: no staging or production access, live Meta operation, callback test, independent review, backup or restore was performed for Batch 19.

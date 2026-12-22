@@ -344,7 +344,12 @@ def _paid_campaign_insights(db: Session, start: date, end: date) -> tuple[dict[s
                        for account_id in accounts_for_meta.get(meta_id, ()))
             }
             mapped_ids = {meta_id for meta_id in linked_ids if accounts_for_meta.get(meta_id)}
-            complete = bool(currency_ids) and mapped_ids == linked_ids and ids == currency_ids and all(
+            # Legacy single-account drafts predate persisted account selection; their
+            # only observed sync account remains an unambiguous currency source.
+            legacy_single_unmapped = len(linked_ids) == 1 and not mapped_ids
+            expected_ids = currency_ids or (linked_ids if legacy_single_unmapped else set())
+            mapping_complete = mapped_ids == linked_ids or legacy_single_unmapped
+            complete = bool(expected_ids) and mapping_complete and ids == expected_ids and all(
                 (state := states.get(account)) is not None and state.state == "complete"
                 and state.insights_from is not None and state.insights_from <= start
                 and state.insights_through is not None and state.insights_through >= end
