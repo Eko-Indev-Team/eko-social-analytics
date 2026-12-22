@@ -21,7 +21,7 @@ from .privacy import DataRetentionPolicy, LegalHold
 from .credentials import CredentialHealth, CredentialRevocation
 from .facebook import FacebookComment, FacebookPage, FacebookPageDaily, FacebookPost, FacebookSyncJob
 from .facebook_business import FacebookBusinessAsset, FacebookBusinessConnection
-from .intelligence import ActivityActor, ActivityEvent, Insight, Notification, NotificationDelivery, NotificationPreference, RecommendedAction, Report, ReportCampaign, ReportContentItem
+from .intelligence import ActivityActor, ActivityEvent, Insight, Notification, NotificationDelivery, NotificationPreference, RecommendedAction, Report, ReportCampaign, ReportContentItem, ReportRun
 from .messaging import Conversation, Message, MessageAttachment
 from .webhooks import MetaWebhookEvent
 from .workspace import ReferenceDocument, TeamMember, Workspace, WorkspaceDocument, WorkspaceSettings
@@ -41,6 +41,6 @@ __all__ = [
     "AudienceBreakdown", "AudienceSnapshot", "Base", "Campaign", "CampaignDetailExtras", "CampaignLeadChannel",
     "CampaignLeadFunnelStage", "CampaignMetrics", "Comment", "CommentPeriodSummary", "CommentSentimentDaily",
     "ContentAnalytics", "ContentItem", "Insight", "InstagramAccount", "Lead", "Notification", "NotificationDelivery", "NotificationPreference", "RecommendedAction",
-    "ReferenceDocument", "Report", "ReportCampaign", "ReportContentItem", "SyncLog", "TeamMember", "Workspace",
+    "ReferenceDocument", "Report", "ReportCampaign", "ReportContentItem", "ReportRun", "SyncLog", "TeamMember", "Workspace",
     "WorkspaceSettings",
 ]

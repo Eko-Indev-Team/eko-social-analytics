@@ -33,7 +33,7 @@ from app.models import (AdsLead, AdsMetaAd, FacebookPage, FacebookPageDaily, Fac
 from app.models.enums import IgConnectionStatus
 from app.schemas import dashboard as s
 from app.services.ads.platform_split import PLATFORM_OF_PLACEMENT
-from app.services.common import current_workspace
+from app.services.common import bound_workspace
 from app.agents.funnel_roi import normalise_phone
 from app.services.qualification import QUALIFIED_STATUSES
 
@@ -85,7 +85,7 @@ class Period:
 
 
 def period(db: Session, days: int, now: datetime | None = None) -> Period:
-    tz = _zone(current_workspace(db).timezone)
+    tz = _zone(bound_workspace(db).timezone)
     today = (now or _now()).astimezone(tz).date()
     date_to = today - timedelta(days=1)
     return Period(days, date_to - timedelta(days=days - 1), date_to, tz)
@@ -394,9 +394,18 @@ def _leads(db: Session, p: Period, platform: str, now: datetime) -> s.DashboardL
 
 
 # ------------------------------------------------------------------------------------------------ endpoints
-def metrics(db: Session, *, platform: str = "all", days: int = 28, now: datetime | None = None) -> s.DashboardMetricsOut:
+def period_between(db: Session, date_from: date, date_to: date) -> Period:
+    """P2-3: an explicit calendar period (inclusive, workspace timezone), e.g. a scheduled report's week or month."""
+    if date_to < date_from:
+        raise ValueError("date_to is before date_from")
+    return Period((date_to - date_from).days + 1, date_from, date_to, _zone(bound_workspace(db).timezone))
+
+
+def metrics(db: Session, *, platform: str = "all", days: int = 28, now: datetime | None = None,
+            p: Period | None = None) -> s.DashboardMetricsOut:
+    """``p`` (P2-3): an explicit period instead of the last ``days`` complete days."""
     now = now or _now()
-    p = period(db, days, now)
+    p = p or period(db, days, now)
     sources: list[s.DashboardSourceOut] = []
     organic: list[s.OrganicSourceKpisOut] = []
     if platform in ("all", "instagram"):

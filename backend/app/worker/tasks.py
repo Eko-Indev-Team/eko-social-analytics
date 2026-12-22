@@ -24,7 +24,7 @@ from app.services.intelligence import jobs as ai_jobs
 from app.services.webhooks import processing as webhooks
 
 from .celery_app import TASK_MAINTENANCE, TASK_RUN_JOB, TASK_SCHEDULE, celery_app
-from .queue import TASK_AGENTS_EXECUTE, TASK_AGENTS_RUN, TASK_AGENTS_TICK, TASK_ADS_JOB, TASK_ADS_SCHEDULE, TASK_AI_JOB, TASK_AI_SCHEDULE, TASK_ADS_OPERATIONS, TASK_CREDENTIALS_CHECK, TASK_FB_SCHEDULE, TASK_FB_SYNC_PAGE, TASK_NOTIFY_EMAIL, TASK_PRIVACY, TASK_REPORT_NOTIFICATIONS, TASK_PUBLISH, TASK_WEBHOOK_EVENT, task_for_job
+from .queue import TASK_AGENTS_EXECUTE, TASK_AGENTS_RUN, TASK_AGENTS_TICK, TASK_ADS_JOB, TASK_ADS_SCHEDULE, TASK_AI_JOB, TASK_AI_SCHEDULE, TASK_ADS_OPERATIONS, TASK_CREDENTIALS_CHECK, TASK_FB_SCHEDULE, TASK_FB_SYNC_PAGE, TASK_NOTIFY_EMAIL, TASK_PRIVACY, TASK_REPORT_NOTIFICATIONS, TASK_LIVE_REPORTS, TASK_PUBLISH, TASK_WEBHOOK_EVENT, task_for_job
 
 logger = logging.getLogger("nadia.worker")
 
@@ -204,6 +204,15 @@ def notify_report_periods() -> dict:
     from app.services import report_notifications
 
     return report_notifications.run(_session_factory(), get_settings())
+
+
+@celery_app.task(name=TASK_LIVE_REPORTS, ignore_result=True)
+def live_reports_tick() -> dict:
+    """P2-3: schedule, generate and deliver saved live reports (each workspace in its own transaction; one run and one
+    delivery per scheduled period)."""
+    from app.services import live_report_delivery
+
+    return live_report_delivery.run(_session_factory(), get_settings())
 
 
 @celery_app.task(name=TASK_WEBHOOK_EVENT, ignore_result=True)

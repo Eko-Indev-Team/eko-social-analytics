@@ -17,6 +17,8 @@ from app.services import comments_live
 from app.schemas import synced as ss
 from app.schemas.reports_live import LiveReportOut
 from app.services import reports_live
+from app.schemas.saved_live_reports import ReportRunDetailOut, SavedLiveReportIn, SavedLiveReportOut
+from app.services import saved_live_reports
 from app.core.errors import UnprocessableError
 
 def IdPath():  # noqa: N802 - a fresh Path() per parameter (FastAPI binds a FieldInfo to one parameter)
@@ -170,6 +172,50 @@ def live_report_csv(db: DB, days: int = Query(28)):
     name = f"nadia-performance-{report.period.date_from.isoformat()}-{report.period.date_to.isoformat()}.csv"
     return Response(content=reports_live.report_csv(report), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@reports.get("/saved-live", response_model=list[SavedLiveReportOut], summary="Saved live reports (P2-3) with their latest runs")
+def list_saved_live(db: DB):
+    return saved_live_reports.list_reports(db)
+
+
+@reports.post("/saved-live", response_model=SavedLiveReportOut, status_code=status.HTTP_201_CREATED,
+              summary="Save a live report and generate it once from synced data (live workspaces only)")
+def create_saved_live(db: DB, body: SavedLiveReportIn, _perm=require("write")):
+    return commit(db, saved_live_reports.create_report(db, body))
+
+
+@reports.get("/saved-live/{report_id}", response_model=SavedLiveReportOut)
+def get_saved_live(db: DB, report_id: str = IdPath()):
+    return saved_live_reports.get_report(db, report_id)
+
+
+@reports.put("/saved-live/{report_id}", response_model=SavedLiveReportOut, summary="Change title, period, schedule or recipients")
+def update_saved_live(db: DB, body: SavedLiveReportIn, report_id: str = IdPath(), _perm=require("write")):
+    return commit(db, saved_live_reports.update_report(db, report_id, body))
+
+
+@reports.delete("/saved-live/{report_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_saved_live(db: DB, report_id: str = IdPath(), _perm=require("write")):
+    saved_live_reports.delete_report(db, report_id)
+    return commit(db, Response(status_code=status.HTTP_204_NO_CONTENT))
+
+
+@reports.post("/saved-live/{report_id}/runs", response_model=ReportRunDetailOut, status_code=status.HTTP_201_CREATED,
+              summary="Generate now: the last period_days complete days, computed by the server")
+def generate_saved_live(db: DB, report_id: str = IdPath(), _perm=require("write")):
+    return commit(db, saved_live_reports.generate_now(db, report_id))
+
+
+@reports.get("/saved-live/{report_id}/runs/{run_id}", response_model=ReportRunDetailOut)
+def get_saved_live_run(db: DB, report_id: str = IdPath(), run_id: str = IdPath()):
+    return saved_live_reports.get_run(db, report_id, run_id)
+
+
+@reports.get("/saved-live/{report_id}/runs/{run_id}/csv", summary="A run's stored figures as CSV")
+def saved_live_run_csv(db: DB, report_id: str = IdPath(), run_id: str = IdPath()):
+    content, name = saved_live_reports.run_csv(db, report_id, run_id)
+    return Response(content=content, media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 def _live_report_days(days: int) -> int:

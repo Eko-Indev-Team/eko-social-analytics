@@ -218,6 +218,27 @@ class ReportStatus(StrEnum):
     scheduled = "scheduled"
     failed = "failed"
     archived = "archived"
+    queued = "queued"  # P2-3: live report waiting for its first generation
+    no_data = "no_data"  # P2-3: live report generated, but no source had synced data for the period
+
+
+class ReportSource(StrEnum):
+    """P2-3: where a saved report reads its figures. ``sample`` = the seeded tables; ``live`` = the workspace's synced data."""
+    sample = "sample"
+    live = "live"
+
+
+class ReportRunStatus(StrEnum):
+    queued = "queued"
+    generating = "generating"
+    ready = "ready"
+    no_data = "no_data"
+    failed = "failed"
+
+
+class ReportRunTrigger(StrEnum):
+    manual = "manual"
+    schedule = "schedule"
 
 
 class ReportScope(StrEnum):

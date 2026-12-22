@@ -56,6 +56,21 @@ def current_workspace(db: Session) -> Workspace:
     return workspace
 
 
+def bound_workspace(db: Session) -> Workspace:
+    """The request's workspace, or in a worker the one the session was bound to with ``bind_workspace`` (P2-3
+    scheduled reports). Fails closed when neither is set."""
+    from app.core.tenancy import active_workspace
+
+    ctx = db.info.get(AUTH_KEY)
+    workspace_id = ctx.workspace_id if ctx is not None else active_workspace(db)
+    if workspace_id is None:
+        raise RuntimeError("No workspace bound to this database session")
+    workspace = db.get(Workspace, workspace_id)
+    if workspace is None:
+        raise NotFoundError("Workspace", workspace_id)
+    return workspace
+
+
 def session_member(db: Session) -> TeamMember:
     """The authenticated user's membership in the active workspace."""
     member = db.get(TeamMember, auth_context(db).member_id)

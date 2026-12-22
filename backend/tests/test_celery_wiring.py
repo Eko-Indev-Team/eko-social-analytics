@@ -6,7 +6,7 @@ import pytest
 
 from app.worker.queue import (
     TASK_ADS_JOB, TASK_ADS_SCHEDULE, TASK_AGENTS_EXECUTE, TASK_ADS_OPERATIONS, TASK_CREDENTIALS_CHECK, TASK_AGENTS_RUN, TASK_AGENTS_TICK, TASK_AI_JOB, TASK_AI_SCHEDULE, TASK_FB_SCHEDULE, TASK_FB_SYNC_PAGE, TASK_MAINTENANCE, TASK_RUN_JOB,
-    TASK_NOTIFY_EMAIL, TASK_PRIVACY, TASK_REPORT_NOTIFICATIONS, TASK_SCHEDULE, build_celery, make_dispatcher,
+    TASK_LIVE_REPORTS, TASK_NOTIFY_EMAIL, TASK_PRIVACY, TASK_REPORT_NOTIFICATIONS, TASK_SCHEDULE, build_celery, make_dispatcher,
 )
 
 
@@ -22,6 +22,7 @@ def test_celery_is_configured_for_safe_redelivery_and_utc_scheduling():
                         TASK_FB_SCHEDULE: 3600.0, TASK_AGENTS_TICK: 300.0, TASK_NOTIFY_EMAIL: 60.0, TASK_REPORT_NOTIFICATIONS: 3600.0,
                         TASK_CREDENTIALS_CHECK: 900.0,  # P1-20: credential revalidation tick (CREDENTIAL_CHECK_TICK_MINUTES)
                         TASK_ADS_OPERATIONS: 120.0,  # P0-2: operation lease reaper + read-only reconciliation
+                        TASK_LIVE_REPORTS: 900.0,  # P2-3: schedule, generate and deliver saved live reports
                         TASK_PRIVACY: 3600.0}  # P0-5/P0-6: pending receipts; purges only when PRIVACY_PURGE_ENABLED
 
 

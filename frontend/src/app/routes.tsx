@@ -16,6 +16,7 @@ const ReelAnalyticsPage = lazy(() => import('@/pages/content/ReelAnalyticsPage')
 const LiveAudiencePage = lazy(() => import('@/features/audience/live/LiveAudiencePage').then((m) => ({ default: m.LiveAudiencePage })));
 const LiveReportsPage = lazy(() => import('@/features/reports/live/LiveReports').then((m) => ({ default: m.LiveReportsPage })));
 const LiveReportDetail = lazy(() => import('@/features/reports/live/LiveReports').then((m) => ({ default: m.LiveReportDetail })));
+const SavedLiveReportDetail = lazy(() => import('@/features/reports/live/SavedLiveReports').then((m) => ({ default: m.SavedLiveReportDetail })));
 const LiveContentLibrary = lazy(() => import('@/features/synced/LiveContentLibrary').then((m) => ({ default: m.LiveContentLibrary })));
 const LiveContentDetail = lazy(() => import('@/features/synced/LiveContentDetail').then((m) => ({ default: m.LiveContentDetail })));
 const AudiencePage = lazy(() => import('@/pages/AudiencePage'));
@@ -109,6 +110,7 @@ export const routes: RouteObject[] = [
       { path: 'ai-insights', element: <AiInsightsPage /> },
       { path: 'ai-insights/:insightId', element: <AiInsightDetailPage /> },
       { path: 'reports', element: <LiveOrSample live={<LiveReportsPage />}><ReportsPage /></LiveOrSample> },
+      { path: 'reports/saved/:savedId', element: <LiveOrSample live={<SavedLiveReportDetail />}><Navigate to="/reports" replace /></LiveOrSample> },
       { path: 'reports/:reportId', element: <LiveOrSample live={<LiveReportDetail />}><ReportDetailPage /></LiveOrSample> },
       { path: 'accounts', element: <AccountsPage /> },
       { path: 'accounts/connect', element: <ConnectAccountPage /> },

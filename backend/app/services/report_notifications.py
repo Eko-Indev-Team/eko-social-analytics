@@ -1,8 +1,8 @@
 """P2-2 producer: an in-app (and opted-in e-mail) notification when a scheduled report's period has ended.
 
 * **What it says.** Only that the weekly / monthly period of a saved report has ended and the report can be opened. It
-  carries no figures and does not claim the report was e-mailed: server-side live figures and scheduled delivery are
-  P2-3, which is not done (``docs/GAP_INVENTORY.md``).
+  carries no figures and does not claim the report was e-mailed. It covers sample reports only: saved live reports
+  (``source = live``) are generated and delivered with their figures by ``live_report_delivery`` (P2-3).
 * **Periods.** Weekly = the last complete Monday–Sunday week, monthly = the last complete calendar month, both in the
   workspace timezone (``dashboard_live._zone``). A period that ended before the report was saved is not announced.
 * **Idempotent.** The event key is ``report.period:<report id>:<period>``; ``notify()`` writes at most one
@@ -90,7 +90,9 @@ def produce_for_workspace(db: Session, workspace: Workspace, *, now: datetime, s
     result = ProduceResult(workspaces=1)
     tz = _zone(workspace.timezone)
     today = now.astimezone(tz).date()
-    reports = db.scalars(select(Report).where(Report.schedule.in_([ReportSchedule.weekly, ReportSchedule.monthly])).order_by(Report.id))
+    # P2-3: live saved reports are generated and delivered by ``live_saved_reports``; this notice is for sample reports.
+    reports = db.scalars(select(Report).where(Report.source == "sample", Report.schedule.in_([ReportSchedule.weekly, ReportSchedule.monthly]))
+                         .order_by(Report.id))
     for report in reports:
         if _value(report.status) in SKIP_STATUSES:
             continue

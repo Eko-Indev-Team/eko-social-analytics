@@ -179,7 +179,7 @@ CLASSES: tuple[DataClass, ...] = (
     DataClass("business_records", PROTECTED, "Business analytics and catalogue",
               ("workspaces", "workspace_settings", "workspace_documents", "reference_documents", "campaigns", "campaign_metrics",
                "campaign_detail_extras", "campaign_lead_channels", "campaign_lead_funnel_stages", "content_items", "content_analytics",
-               "insights", "recommended_actions", "reports", "report_campaigns", "report_content_items", "instagram_accounts",
+               "insights", "recommended_actions", "reports", "report_runs", "report_campaigns", "report_content_items", "instagram_accounts",
                "account_daily_metrics", "account_kpis", "account_reporting_periods", "account_telemetry", "audience_breakdowns",
                "audience_snapshots", "comment_period_summaries", "comment_sentiment_daily", "ads_meta_ads", "ads_creatives",
                "ads_creative_images", "ads_creative_labels", "ads_optimization", "ads_targeting_records", "ads_reference_datasets",

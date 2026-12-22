@@ -59,6 +59,7 @@ function mockFetch(isDemo: boolean, report: LiveReport, csv = 'section,source\n'
     if (url.pathname.endsWith('/reports/live')) return json(200, report);
     if (url.pathname.endsWith('/reports/live.csv'))
       return new Response(csv, { status: 200, headers: { 'Content-Type': 'text/csv', 'Content-Disposition': 'attachment; filename="nadia-performance.csv"' } });
+    if (url.pathname.endsWith('/reports/saved-live')) return json(200, []);
     if (url.pathname.endsWith('/connections')) return json(200, { connections: [], connected: 0, synced: 0 });
     if (/\/(campaigns|notifications|reports)$/.test(url.pathname)) return json(200, []);
     return json(404, { error: { code: 'not_found', message: 'Not found' } });
@@ -82,7 +83,7 @@ describe('live Reports (Batch 14, P1-2)', () => {
     const calls = mockFetch(false, READY);
     const router = renderAt('/reports');
     expect(await screen.findByTestId('live-reports')).toBeInTheDocument();
-    expect(screen.getByText(/Nothing is sent by e-mail/)).toBeInTheDocument();
+    expect(await screen.findByText(/No saved reports yet/, undefined, { timeout: 15000 })).toBeInTheDocument();
     expect(calls.some((u) => /\/reports(\/reference)?$/.test(u.pathname))).toBe(false);
     fireEvent.click(screen.getAllByRole('link', { name: /Open report/ })[1]);
     await vi.waitFor(() => expect(router.state.location.pathname).toBe('/reports/performance-28'), { timeout: 15000 });
