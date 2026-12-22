@@ -14,7 +14,10 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
+import re
 import secrets
 from datetime import datetime, timedelta, timezone
 
@@ -22,7 +25,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.errors import ConflictError, NotFoundError, UnprocessableError
-from app.models import Report, ReportRun, TeamMember
+from app.models import Notification, NotificationDelivery, Report, ReportRun, TeamMember
 from app.models.enums import ReportRunStatus, ReportRunTrigger
 from app.schemas import saved_live_reports as s
 from app.schemas.reports_live import LiveReportOut
@@ -100,7 +103,7 @@ def report_out(db: Session, report: Report) -> s.SavedLiveReportOut:
     latest = runs[0] if runs else None
     return s.SavedLiveReportOut(
         id=report.id, code=report.code, title=report.title, period_days=report.period_days or 28, schedule=_v(report.schedule),
-        recipients=list(report.recipients or []), status=_v(latest.status) if latest else "scheduled",
+        recipients=list(report.recipients or []), attachments=report.attachment_format or "none", status=_v(latest.status) if latest else "scheduled",
         created_by=report.created_by, created_at=report.created_at, latest_run=run_out(latest) if latest else None,
         runs=[run_out(r) for r in runs])
 
@@ -126,6 +129,7 @@ def _apply(db: Session, report: Report, body: s.SavedLiveReportIn) -> None:
     report.period_days = body.period_days
     report.schedule = body.schedule
     report.recipients = _recipients(db, body.recipients)
+    report.attachment_format = None if body.attachments == "none" else body.attachments
 
 
 def create_report(db: Session, body: s.SavedLiveReportIn, *, now: datetime | None = None) -> s.SavedLiveReportOut:
@@ -199,6 +203,7 @@ def process_run(db: Session, run: ReportRun, *, now: datetime) -> None:
             p = dashboard_live.period_between(db, run.period_from, run.period_to)
             figures = reports_live.live_report(db, days=p.days, now=now, period=p)
         run.figures = figures.model_dump(mode="json")
+        run.figures_sha256 = figures_digest(run.figures)  # from here on the database refuses any change to them
         run.status = ReportRunStatus.ready.value if figures.status == "ready" else ReportRunStatus.no_data.value
         run.finished_at = now
     except ConflictError as exc:
@@ -240,7 +245,35 @@ def requeue_stuck(db: Session, *, now: datetime) -> int:
 
 
 def get_run(db: Session, report_id: str, run_id: str) -> s.ReportRunDetailOut:
-    return run_detail(_run(db, _report(db, report_id), run_id))
+    detail = run_detail(_run(db, _report(db, report_id), run_id))
+    detail.email = run_email(db, run_id)
+    return detail
+
+
+def figures_digest(figures: dict) -> str:
+    """SHA-256 of the stored figures in canonical JSON (sorted keys, no spaces); the migration backfills the same form."""
+    return hashlib.sha256(json.dumps(figures, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def run_email(db: Session, run_id: str) -> s.RunEmailOut | None:
+    """What the outbox recorded for this run's delivery e-mails (bound workspace only)."""
+    rows = db.execute(select(NotificationDelivery.status, NotificationDelivery.attachments, NotificationDelivery.attachment_note)
+                      .join(Notification, Notification.id == NotificationDelivery.notification_id)
+                      .where(Notification.entity_type == "report_run", Notification.entity_id == run_id)).all()
+    if not rows:
+        return None
+    out = s.RunEmailOut(pending=0, sent=0, failed=0, attachments_sent=0, attachments_left_out={})
+    for status, attachments, note in rows:
+        if status == "sent":
+            out.sent += 1
+            out.attachments_sent += 1 if attachments else 0
+            if note:
+                out.attachments_left_out[note] = out.attachments_left_out.get(note, 0) + 1
+        elif status == "failed":
+            out.failed += 1
+        else:
+            out.pending += 1  # pending or sending: not accepted yet
+    return out
 
 
 def run_csv(db: Session, report_id: str, run_id: str) -> tuple[str, str]:
@@ -249,5 +282,19 @@ def run_csv(db: Session, report_id: str, run_id: str) -> tuple[str, str]:
     detail = run_detail(_run(db, report, run_id))
     if detail.figures is None:
         raise ConflictError("This run has no figures to export.", details={"reason": "no_figures", "status": detail.status})
-    name = f"nadia-{report.code.strip('#').lower()}-{detail.period_from.isoformat()}-{detail.period_to.isoformat()}.csv"
-    return reports_live.report_csv(detail.figures), name
+    return reports_live.report_csv(detail.figures), export_name(report, detail) + ".csv"
+
+
+def run_xlsx(db: Session, report_id: str, run_id: str) -> tuple[bytes, str]:
+    """The same stored figures as :func:`run_csv`, as a workbook with identical cells."""
+    report = _report(db, report_id)
+    detail = run_detail(_run(db, report, run_id))
+    if detail.figures is None:
+        raise ConflictError("This run has no figures to export.", details={"reason": "no_figures", "status": detail.status})
+    return reports_live.report_xlsx(detail.figures), export_name(report, detail) + ".xlsx"
+
+
+def export_name(report: Report, run: s.ReportRunOut | ReportRun) -> str:
+    """File name without extension; only letters, digits and hyphens (safe in a header and an e-mail attachment)."""
+    code = re.sub(r"[^a-z0-9-]", "", report.code.lower())
+    return f"nadia-{code}-{run.period_from.isoformat()}-{run.period_to.isoformat()}"

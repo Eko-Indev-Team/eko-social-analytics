@@ -54,8 +54,11 @@ const RUN: ReportRun = { id: 'run_1', trigger: 'schedule', periodKey: '2026-W51'
   finishedAt: '2026-12-21T06:00:01Z', notifiedAt: '2026-12-21T06:00:02Z' };
 const FAILED: ReportRun = { ...RUN, id: 'run_0', periodKey: '2026-W50', periodFrom: '2026-12-07', periodTo: '2026-12-13', status: 'failed', attempts: 3, notifiedAt: null };
 const SAVED: SavedLiveReport = { id: 'rep_1', code: '#LIVE-001', title: 'Weekly performance', periodDays: 28, schedule: 'weekly',
-  recipients: ['user@example.test'], status: 'ready', createdBy: 'Test User', createdAt: '2026-12-01T00:00:00Z', latestRun: RUN, runs: [RUN, FAILED] };
-const detail = (run: ReportRun, figures: LiveReport | null): ReportRunDetail => ({ ...run, figures });
+  recipients: ['user@example.test'], attachments: 'both', status: 'ready', createdBy: 'Test User', createdAt: '2026-12-01T00:00:00Z', latestRun: RUN, runs: [RUN, FAILED] };
+const detail = (run: ReportRun, figures: LiveReport | null): ReportRunDetail => ({
+  ...run, figures,
+  email: run.id === 'run_1' ? { pending: 0, sent: 1, failed: 1, attachmentsSent: 1, attachmentsLeftOut: {} } : null,
+});
 
 function mockFetch(write: boolean, list: SavedLiveReport[] = [SAVED]) {
   const calls: { method: string; url: URL; body: unknown }[] = [];
@@ -103,14 +106,15 @@ describe('saved live reports (P2-3)', () => {
     fireEvent.change(screen.getByLabelText(/Report name/), { target: { value: 'Monthly' } });
     fireEvent.change(screen.getByLabelText(/^Schedule/), { target: { value: 'monthly' } });
     fireEvent.change(screen.getByLabelText(/Recipients/), { target: { value: 'a@example.test, b@example.test' } });
+    fireEvent.change(screen.getByLabelText(/Attach to scheduled e-mails/), { target: { value: 'xlsx' } });
     fireEvent.click(screen.getByRole('button', { name: /Save and generate/ }));
     await vi.waitFor(() => expect(router.state.location.pathname).toBe('/reports/saved/rep_new'), W);
     const post = calls.find((c) => c.method === 'POST' && c.url.pathname.endsWith('/reports/saved-live'));
-    expect(post?.body).toEqual({ title: 'Monthly', periodDays: 28, schedule: 'monthly', recipients: ['a@example.test', 'b@example.test'] });
+    expect(post?.body).toEqual({ title: 'Monthly', periodDays: 28, schedule: 'monthly', recipients: ['a@example.test', 'b@example.test'], attachments: 'xlsx' });
     expect(calls.some((c) => /\/reports(\/reference)?$/.test(c.url.pathname))).toBe(false); // never the sample reports
   });
 
-  it('shows the stored figures of the latest run, currencies apart, and downloads that run\'s CSV', async () => {
+  it('shows the stored figures of the latest run, currencies apart, and downloads that run\'s CSV and Excel', async () => {
     const calls = mockFetch(true);
     Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:x'), revokeObjectURL: vi.fn() });
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
@@ -122,9 +126,13 @@ describe('saved live reports (P2-3)', () => {
     expect(within(ads).getAllByText(/INR|₹/).length).toBeGreaterThan(0);
     expect(within(ads).getAllByText(/USD|\$/).length).toBeGreaterThan(0);
     expect(screen.getAllByTestId('report-run-row')).toHaveLength(2);
+    expect(screen.getByTestId('run-email-status')).toHaveTextContent('1 accepted by the mail server (1 with files), 0 waiting, 1 not sent');
+    expect(screen.getByText(/E-mail attachments: CSV and Excel/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Download CSV/ }));
     await vi.waitFor(() => expect(calls.some((c) => c.url.pathname.endsWith('/reports/saved-live/rep_1/runs/run_1/csv'))).toBe(true), W);
     await vi.waitFor(() => expect(click).toHaveBeenCalled(), W);
+    fireEvent.click(screen.getByRole('button', { name: /Download Excel/ }));
+    await vi.waitFor(() => expect(calls.some((c) => c.url.pathname.endsWith('/reports/saved-live/rep_1/runs/run_1/xlsx'))).toBe(true), W);
     click.mockRestore();
   });
 
@@ -134,6 +142,7 @@ describe('saved live reports (P2-3)', () => {
     expect(await screen.findByText(/could not be computed after 3 attempts/, undefined, W)).toBeInTheDocument();
     expect(screen.queryByTestId('dash-source-facebook')).toBeNull();
     expect(screen.queryByRole('button', { name: /Download CSV/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Download Excel/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Generate now/ }));
     await vi.waitFor(() => expect(router.state.location.search).toBe('?run=run_2'), W);
     expect(calls.some((c) => c.method === 'POST' && c.url.pathname.endsWith('/reports/saved-live/rep_1/runs'))).toBe(true);
@@ -144,6 +153,7 @@ describe('saved live reports (P2-3)', () => {
     renderAt('/reports/saved/rep_1');
     await screen.findByTestId('dash-source-facebook', undefined, W);
     expect(screen.getByRole('button', { name: /Download CSV/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Download Excel/ })).toBeInTheDocument();
     for (const name of [/Generate now/, /^Edit$/, /Delete/]) expect(screen.queryByRole('button', { name })).toBeNull();
   });
 });

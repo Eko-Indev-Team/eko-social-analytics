@@ -4269,5 +4269,14 @@
   "Sent {time}": "{time} bheji gayi",
   "The figures could not be computed after {n} attempts. Generate it again.": "{n} koshishon ke baad bhi figures nahi nikal sake. Phir se banayein.",
   "Waiting for the first period": "Pehle period ka intezaar",
-  "Weekly (last complete Monday to Sunday)": "Weekly (pichhla poora Monday se Sunday)"
+  "Weekly (last complete Monday to Sunday)": "Weekly (pichhla poora Monday se Sunday)",
+  "{n} sent without files (too large or not verifiable).": "{n} bina files ke bheje gaye (bahut badi ya verify nahi ho saki).",
+  "Attach to scheduled e-mails": "Scheduled e-mails mein attach karein",
+  "CSV and Excel": "CSV aur Excel",
+  "E-mail attachments: {what}.": "E-mail attachments: {what}.",
+  "E-mail: {sent} accepted by the mail server ({files} with files), {pending} waiting, {failed} not sent.": "E-mail: {sent} mail server ne accept kiye ({files} files ke saath), {pending} intezaar mein, {failed} nahi bheje gaye.",
+  "Each completed period is generated once and sent as a notification to {who}. E-mail goes only to members who switched it on, when e-mail is set up.": "Har poori hui period ek baar banti hai aur {who} ko notification ke roop mein bheji jaati hai. E-mail set hone par, yeh sirf un members ko jaata hai jinhone ise on kiya hai.",
+  "Excel (XLSX)": "Excel (XLSX)",
+  "None (link only)": "Kuch nahi (sirf link)",
+  "The stored figures of the run, never a recalculation. Files too large to attach are left out and the e-mail links to the report.": "Run ke saved figures, kabhi dobara calculation nahi. Bahut badi files attach nahi hoti aur e-mail mein report ka link hota hai."
 }

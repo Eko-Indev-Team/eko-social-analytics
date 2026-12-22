@@ -91,6 +91,19 @@ def test_csv_is_the_stored_figures_not_a_recalculation(client, live, fixed_now):
     assert inter["value"] == "280"
 
 
+def test_xlsx_download_is_the_csv_as_a_workbook(client, live, fixed_now):
+    from openpyxl import load_workbook
+    _seed_page(live, engagements=10)
+    saved = _create(client)
+    base = api(f"/reports/saved-live/{saved['id']}/runs/{saved['latestRun']['id']}")
+    r = client.get(base + "/xlsx")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("application/vnd.openxmlformats-officedocument.spreadsheetml")
+    assert 'filename="nadia-live-' in r.headers["content-disposition"] and r.headers["content-disposition"].endswith('.xlsx"')
+    sheet = load_workbook(io.BytesIO(r.content))["Report"]
+    from_xlsx = [["" if v is None else str(v) for v in row] for row in sheet.iter_rows(values_only=True)]
+    assert from_xlsx == list(csv.reader(io.StringIO(client.get(base + "/csv").text)))
+
+
 def test_demo_workspace_cannot_create_or_generate_and_sample_reports_stay_sample(client, connection):
     r = client.post(api("/reports/saved-live"), json={"title": "x", "periodDays": 28})
     assert r.status_code == 409 and r.json()["error"]["details"]["reason"] == "demo_workspace"
@@ -136,7 +149,8 @@ def test_another_workspaces_saved_report_and_runs_are_not_found(client, live, ot
     for method, path in [("get", "/reports/saved-live/rep_other_live"), ("put", "/reports/saved-live/rep_other_live"),
                          ("delete", "/reports/saved-live/rep_other_live"), ("post", "/reports/saved-live/rep_other_live/runs"),
                          ("get", "/reports/saved-live/rep_other_live/runs/run_other"),
-                         ("get", "/reports/saved-live/rep_other_live/runs/run_other/csv")]:
+                         ("get", "/reports/saved-live/rep_other_live/runs/run_other/csv"),
+                         ("get", "/reports/saved-live/rep_other_live/runs/run_other/xlsx")]:
         kw = {"json": {"title": "x", "periodDays": 28}} if method == "put" else {}
         assert getattr(client, method)(api(path), **kw).status_code == 404, (method, path)
     mine = _create(client)  # a run id from another report is not found under mine
@@ -209,3 +223,14 @@ def test_explicit_period_dates_are_inclusive_in_the_workspace_timezone(live, fix
         with pytest.raises(ValueError):
             dashboard_live.period_between(s, date(2026, 12, 7), date(2026, 12, 1))
         s.rollback()
+
+
+def test_attachment_choice_is_saved_and_validated(client, live, fixed_now):
+    saved = _create(client, attachments="both")
+    assert saved["attachments"] == "both"
+    r = client.put(api(f"/reports/saved-live/{saved['id']}"), json={"title": "x", "periodDays": 28, "attachments": "xlsx"})
+    assert r.status_code == 200 and r.json()["attachments"] == "xlsx"
+    assert client.put(api(f"/reports/saved-live/{saved['id']}"), json={"title": "x", "periodDays": 28, "attachments": "pdf"}).status_code == 422
+    assert _create(client)["attachments"] == "none"
+    detail = client.get(api(f"/reports/saved-live/{saved['id']}/runs/{saved['latestRun']['id']}")).json()
+    assert detail["email"] is None  # a manual run queues no delivery e-mail

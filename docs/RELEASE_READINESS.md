@@ -173,7 +173,14 @@ See `docs/META_LIVE_VERIFICATION_CHECKLIST.md`. **No item is live verified.**
 Other open items carried forward (not blockers by the plan's definition; recorded so they are not lost):
 - I18N-2 review of the machine translations; I18N-SRV-1 (~400 server messages still English).
 - METRICS-1 ads M-items; ADS-DATA-1.
-- P2-1 remainder; P2-2 notification rules; P2-3 remainder (Batch 15 built saved live reports and scheduled delivery; open: e-mail attachments, XLSX export of live reports).
+- P2-1 remainder; P2-2 notification rules; P2-3 remainder (Batches 15–16 built saved live reports, scheduled delivery, XLSX export and bounded e-mail attachments; open: report kinds other than the performance summary, PDF, and the live verification below).
+- P2-3 live verification (needs a staging host with real SMTP and synced data; none of it was done in development):
+  1. Set `NOTIFICATIONS_EMAIL_ENABLED=true` and SMTP; one member opts in; save a weekly live report with attachments "CSV and Excel" and that member as recipient.
+  2. After the next Monday 00:00 (workspace timezone) plus one 15-minute tick, the member receives one e-mail with two files; the run page shows "1 accepted by the mail server (1 with files)".
+  3. Open the XLSX in Excel and LibreOffice: the "Report" sheet equals the CSV cell for cell; no cell is a formula; dates are the run's period.
+  4. Compare the figures with Meta Business Suite / Ads Manager for the same dates and currency.
+  5. Stop SMTP before a tick: the e-mail retries with backoff, ends `failed` after `NOTIFICATIONS_EMAIL_MAX_ATTEMPTS`, and the run page never shows it as accepted.
+  6. Check the provider's limits on attachment size against `REPORT_ATTACHMENT_MAX_BYTES` (default 5 MiB) and its spam handling of `.xlsx`.
 - P2-6, P2-12, P2-13, P2-15, P2-16; all P3 items.
 - T-1, LEADS-2, AGENTS-T-1.
 - NPM-1: Vite 5→8 and Vitest 2→4 majors, which need a planned upgrade.

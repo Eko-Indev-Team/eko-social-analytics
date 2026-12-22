@@ -45,4 +45,7 @@ export const reportsLiveService = {
   /** The run's stored figures as CSV (what was generated and delivered, not a recalculation). */
   downloadRunCsv: (id: string, runId: string) =>
     downloadFile(`${saved(id)}/runs/${encodeURIComponent(runId)}/csv`, `nadia-report-${runId}.csv`),
+  /** The same stored figures as an Excel workbook: the "Report" sheet holds exactly the CSV's cells. */
+  downloadRunXlsx: (id: string, runId: string) =>
+    downloadFile(`${saved(id)}/runs/${encodeURIComponent(runId)}/xlsx`, `nadia-report-${runId}.xlsx`),
 };

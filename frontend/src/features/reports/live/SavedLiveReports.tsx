@@ -14,7 +14,7 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useQuery } from '@/hooks/useQuery';
 import { useT } from '@/i18n/I18nContext';
 import { reportsLiveService } from '@/services/reportsLive';
-import type { LiveSchedule, ReportRun, SavedLiveReport, SavedLiveReportInput } from '@/types/reportsLive';
+import type { AttachmentFormat, LiveSchedule, ReportRun, RunEmail, SavedLiveReport, SavedLiveReportInput } from '@/types/reportsLive';
 import { ReportFigures } from './ReportFigures';
 
 const PERIODS = [7, 28, 30, 90] as const;
@@ -40,6 +40,24 @@ function useScheduleLabel() {
   return (s: LiveSchedule) => ({ none: t('Not scheduled'), weekly: t('Weekly (last complete Monday to Sunday)'), monthly: t('Monthly (last complete month)') })[s];
 }
 
+function useAttachmentLabel() {
+  const t = useT();
+  return (a: AttachmentFormat) => ({ none: t('None (link only)'), csv: t('CSV'), xlsx: t('Excel (XLSX)'), both: t('CSV and Excel') })[a];
+}
+
+/** What the outbox recorded: "sent" only counts e-mails the mail server accepted. */
+function RunEmailStatus({ email }: { email: RunEmail }) {
+  const t = useT();
+  const leftOut = Object.values(email.attachmentsLeftOut).reduce((a, b) => a + b, 0);
+  return (
+    <p className="text-body-sm text-text-secondary" data-testid="run-email-status">
+      {t('E-mail: {sent} accepted by the mail server ({files} with files), {pending} waiting, {failed} not sent.',
+        { sent: email.sent, files: email.attachmentsSent, pending: email.pending, failed: email.failed })}
+      {leftOut > 0 && ` ${t('{n} sent without files (too large or not verifiable).', { n: leftOut })}`}
+    </p>
+  );
+}
+
 export function StatusBadge({ status }: { status: SavedLiveReport['status'] }) {
   const label = useStatusLabel();
   return <Badge tone={TONES[status]} dot>{label(status)}</Badge>;
@@ -52,16 +70,18 @@ function SavedReportForm({ initial, onSaved, onCancel }: { initial?: SavedLiveRe
   const t = useT();
   const toast = useToast();
   const scheduleLabel = useScheduleLabel();
+  const attachmentLabel = useAttachmentLabel();
   const [title, setTitle] = useState(initial?.title ?? '');
   const [periodDays, setPeriodDays] = useState<SavedLiveReportInput['periodDays']>((initial?.periodDays as SavedLiveReportInput['periodDays']) ?? 28);
   const [schedule, setSchedule] = useState<LiveSchedule>(initial?.schedule ?? 'none');
   const [recipients, setRecipients] = useState((initial?.recipients ?? []).join(', '));
+  const [attachments, setAttachments] = useState<AttachmentFormat>(initial?.attachments ?? 'none');
   const [saving, setSaving] = useState(false);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const body: SavedLiveReportInput = {
-      title: title.trim(), periodDays, schedule, recipients: recipients.split(/[,\s;]+/).map((x) => x.trim()).filter(Boolean),
+      title: title.trim(), periodDays, schedule, recipients: recipients.split(/[,\s;]+/).map((x) => x.trim()).filter(Boolean), attachments,
     };
     setSaving(true);
     try {
@@ -92,6 +112,12 @@ function SavedReportForm({ initial, onSaved, onCancel }: { initial?: SavedLiveRe
       <Field label={t('Recipients')} htmlFor="srf-recipients"
         hint={t('E-mails of members of this workspace, separated by commas. Empty: Admins and Owners. E-mail is sent only to members who switched it on.')}>
         <TextInput id="srf-recipients" value={recipients} onChange={(e) => setRecipients(e.target.value)} placeholder="name@company.com" />
+      </Field>
+      <Field label={t('Attach to scheduled e-mails')} htmlFor="srf-attachments"
+        hint={t('The stored figures of the run, never a recalculation. Files too large to attach are left out and the e-mail links to the report.')}>
+        <Select id="srf-attachments" value={attachments} onChange={(e) => setAttachments(e.target.value as AttachmentFormat)}>
+          {(['none', 'csv', 'xlsx', 'both'] as const).map((a) => <option key={a} value={a}>{attachmentLabel(a)}</option>)}
+        </Select>
       </Field>
       <div className="md:col-span-2 flex gap-2">
         <Button type="submit" variant="primary" loading={saving} icon="save">{initial ? t('Save changes') : t('Save and generate')}</Button>
@@ -163,10 +189,11 @@ export function SavedLiveReportDetail() {
   const navigate = useNavigate();
   const { can } = useAuth();
   const scheduleLabel = useScheduleLabel();
+  const attachmentLabel = useAttachmentLabel();
   const { savedId = '' } = useParams();
   const [params] = useSearchParams();
   const [editing, setEditing] = useState(false);
-  const [busy, setBusy] = useState<'generate' | 'csv' | 'delete' | null>(null);
+  const [busy, setBusy] = useState<'generate' | 'csv' | 'xlsx' | 'delete' | null>(null);
   const q = useQuery(`reports:saved-live:${savedId}`, () => reportsLiveService.getSaved(savedId), { enabled: !!savedId, isEmpty: () => false });
   const r = q.data;
   const runId = params.get('run') ?? r?.latestRun?.id ?? '';
@@ -178,7 +205,7 @@ export function SavedLiveReportDetail() {
   const canWrite = can('write');
   const base = `/reports/saved/${encodeURIComponent(savedId)}`;
 
-  const act = async (kind: 'generate' | 'csv' | 'delete') => {
+  const act = async (kind: 'generate' | 'csv' | 'xlsx' | 'delete') => {
     setBusy(kind);
     try {
       if (kind === 'generate') {
@@ -187,6 +214,8 @@ export function SavedLiveReportDetail() {
         navigate(`${base}?run=${encodeURIComponent(created.id)}`);
       } else if (kind === 'csv') {
         await reportsLiveService.downloadRunCsv(savedId, runId);
+      } else if (kind === 'xlsx') {
+        await reportsLiveService.downloadRunXlsx(savedId, runId);
       } else if (window.confirm(t('Delete this saved report and all its runs?'))) {
         await reportsLiveService.deleteSaved(savedId);
         navigate('/reports');
@@ -208,6 +237,7 @@ export function SavedLiveReportDetail() {
           <div className="flex flex-wrap gap-2">
             <LinkButton to="/reports" icon="arrow_back">{t('Reports')}</LinkButton>
             {detail?.figures && <Button icon="download" onClick={() => act('csv')} loading={busy === 'csv'}>{t('Download CSV')}</Button>}
+            {detail?.figures && <Button icon="table_view" onClick={() => act('xlsx')} loading={busy === 'xlsx'}>{t('Download Excel')}</Button>}
             {canWrite && r && <Button icon="refresh" onClick={() => act('generate')} loading={busy === 'generate'}>{t('Generate now')}</Button>}
             {canWrite && r && !editing && <Button icon="edit" onClick={() => setEditing(true)}>{t('Edit')}</Button>}
             {canWrite && r && <Button variant="danger" icon="delete" onClick={() => act('delete')} loading={busy === 'delete'}>{t('Delete')}</Button>}
@@ -226,8 +256,8 @@ export function SavedLiveReportDetail() {
           <Notice tone="info">
             {r.schedule === 'none'
               ? t('Not scheduled: generate it when you need it.')
-              : t('Each completed period is generated once and sent as a notification to {who}. E-mail goes only to members who switched it on, when e-mail is set up. No file is attached: download the CSV here.',
-                { who: r.recipients.length ? r.recipients.join(', ') : t('Admins and Owners') })}
+              : `${t('Each completed period is generated once and sent as a notification to {who}. E-mail goes only to members who switched it on, when e-mail is set up.',
+                { who: r.recipients.length ? r.recipients.join(', ') : t('Admins and Owners') })} ${t('E-mail attachments: {what}.', { what: attachmentLabel(r.attachments) })}`}
           </Notice>
           <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_20rem] gap-6">
             <div className="space-y-6 min-w-0">
@@ -247,6 +277,7 @@ export function SavedLiveReportDetail() {
                   </div>
                   {detail.status === 'failed' && <Notice tone="warning">{t('The figures could not be computed after {n} attempts. Generate it again.', { n: detail.attempts })}</Notice>}
                   {(detail.status === 'queued' || detail.status === 'generating') && <Notice tone="info">{t('Being generated. Figures appear when it is done.')}</Notice>}
+                  {detail.email && <RunEmailStatus email={detail.email} />}
                   {detail.figures && <ReportFigures r={detail.figures} />}
                 </>
               )}

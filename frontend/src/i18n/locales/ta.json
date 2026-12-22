@@ -4269,5 +4269,14 @@
   "Sent {time}": "{time} அனுப்பப்பட்டது",
   "The figures could not be computed after {n} attempts. Generate it again.": "{n} முயற்சிகளுக்குப் பிறகும் எண்களைக் கணக்கிட முடியவில்லை. மீண்டும் உருவாக்கவும்.",
   "Waiting for the first period": "முதல் காலத்திற்காகக் காத்திருக்கிறது",
-  "Weekly (last complete Monday to Sunday)": "வாராந்திரம் (கடைசி முழு திங்கள் முதல் ஞாயிறு வரை)"
+  "Weekly (last complete Monday to Sunday)": "வாராந்திரம் (கடைசி முழு திங்கள் முதல் ஞாயிறு வரை)",
+  "{n} sent without files (too large or not verifiable).": "{n} கோப்புகள் இல்லாமல் அனுப்பப்பட்டன (மிகப் பெரியவை அல்லது சரிபார்க்க முடியவில்லை).",
+  "Attach to scheduled e-mails": "திட்டமிட்ட மின்னஞ்சல்களில் இணைக்கவும்",
+  "CSV and Excel": "CSV மற்றும் Excel",
+  "E-mail attachments: {what}.": "மின்னஞ்சல் இணைப்புகள்: {what}.",
+  "E-mail: {sent} accepted by the mail server ({files} with files), {pending} waiting, {failed} not sent.": "மின்னஞ்சல்: {sent} அஞ்சல் சேவையகம் ஏற்றது ({files} கோப்புகளுடன்), {pending} காத்திருக்கின்றன, {failed} அனுப்பப்படவில்லை.",
+  "Each completed period is generated once and sent as a notification to {who}. E-mail goes only to members who switched it on, when e-mail is set up.": "ஒவ்வொரு முடிந்த காலமும் ஒருமுறை உருவாக்கப்பட்டு {who} அவர்களுக்கு அறிவிப்பாக அனுப்பப்படும். மின்னஞ்சல் அமைக்கப்பட்டிருந்தால், அதை இயக்கிய உறுப்பினர்களுக்கு மட்டுமே செல்லும்.",
+  "Excel (XLSX)": "Excel (XLSX)",
+  "None (link only)": "எதுவும் இல்லை (இணைப்பு மட்டும்)",
+  "The stored figures of the run, never a recalculation. Files too large to attach are left out and the e-mail links to the report.": "ரன்னின் சேமித்த எண்ணிக்கைகள், மீண்டும் கணக்கிடப்படுவதில்லை. மிகப் பெரிய கோப்புகள் இணைக்கப்படாது, மின்னஞ்சலில் அறிக்கையின் இணைப்பு இருக்கும்."
 }

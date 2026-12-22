@@ -97,6 +97,8 @@ class Report(WorkspaceOwned, TimestampMixin, DemoMixin, Base):
         CheckConstraint("period_end >= period_start", name="period_order"),
         CheckConstraint("(source = 'sample' AND account_id IS NOT NULL AND period_days IS NULL) OR "
                         "(source = 'live' AND account_id IS NULL AND period_days IS NOT NULL AND period_days IN (7, 28, 30, 90))", name="source_fields"),
+        CheckConstraint("attachment_format IS NULL OR (source = 'live' AND attachment_format IN ('csv', 'xlsx', 'both'))",
+                        name="attachment_format"),
         UniqueConstraint("workspace_id", "code"),
     )
 
@@ -108,6 +110,7 @@ class Report(WorkspaceOwned, TimestampMixin, DemoMixin, Base):
     source: Mapped[ReportSource] = mapped_column(str_enum(ReportSource, "report_source"), server_default="sample")
     account_id: Mapped[str | None] = mapped_column(ForeignKey("instagram_accounts.id", ondelete="RESTRICT"), index=True)
     period_days: Mapped[int | None] = mapped_column(Integer)
+    attachment_format: Mapped[str | None] = mapped_column(String(8))  # live only: what delivery e-mails attach (None = nothing)
     period_start: Mapped[date] = mapped_column(Date)
     period_end: Mapped[date] = mapped_column(Date)
     metrics: Mapped[list[Any]] = mapped_column()
@@ -139,6 +142,7 @@ class ReportRun(WorkspaceOwned, TimestampMixin, Base):
     __table_args__ = (
         CheckConstraint("period_to >= period_from", name="period_order"),
         CheckConstraint("(trigger = 'schedule') = (period_key IS NOT NULL)", name="schedule_key"),
+        CheckConstraint("figures_sha256 IS NULL OR figures IS NOT NULL", name="figures_digest"),
         Index("ix_report_runs_status_created", "status", "created_at"),
         Index("uq_report_runs_scheduled_period", "report_id", "period_key", unique=True, postgresql_where=text("trigger = 'schedule'")),
     )
@@ -152,6 +156,8 @@ class ReportRun(WorkspaceOwned, TimestampMixin, Base):
     status: Mapped[ReportRunStatus] = mapped_column(str_enum(ReportRunStatus, "report_run_status"))
     attempts: Mapped[int] = mapped_column(Integer, server_default="0")
     figures: Mapped[dict[str, Any] | None] = mapped_column()
+    # SHA-256 of the stored figures; once set, a database trigger refuses any change to figures or digest
+    figures_sha256: Mapped[str | None] = mapped_column(String(64))
     error: Mapped[str | None] = mapped_column(Text)
     requested_by: Mapped[str | None] = mapped_column(String(160))
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -246,6 +252,9 @@ class NotificationDelivery(WorkspaceOwned, TimestampMixin, Base):
     claimed_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_error: Mapped[str | None] = mapped_column(String(120))  # an error class or reason code, never message content
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # files the SMTP server accepted with the message (name, bytes, sha256), written only after acceptance
+    attachments: Mapped[list[Any] | None] = mapped_column()
+    attachment_note: Mapped[str | None] = mapped_column(String(40))  # why files were left out, if they were
 
 
 class ActivityActor(DemoMixin, Base):
