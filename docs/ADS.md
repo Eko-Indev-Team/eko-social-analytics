@@ -95,6 +95,15 @@ Meta requires every campaign to declare `special_ad_categories` (`NONE` when non
 
 In a demo workspace every Meta write path NADIA has is refused, whatever triggers it (person, agent, worker, retry, webhook), and the tests cover each path: posts, scheduled posts, comment replies / hides / deletes, webhook (un)subscriptions, every advertising write. Refused at the initiating side (`409 demo_workspace`, `simulated: false`) and at the provider boundary. Local planning (drafts, dry-run payloads, duplicates, declarations, NADIA-only campaign statuses) keeps working; nothing simulated is presented as a Meta result. Operations that cannot be supported in demo mode: publishing, starting, pausing and editing ads; Facebook / Instagram posting and comment moderation; webhook subscription changes (a disconnect in a demo workspace leaves Meta's subscription as it is). OAuth connections still store credentials (no customer asset is changed by a token exchange).
 
+## Metric provenance (X-12)
+
+Every ad metric the API returns (spend, impressions, reach, clicks, CTR, CPC, CPM, frequency, leads, cost per lead,
+quality rate, pincode estimates …) is defined in [docs/METRICS.md](METRICS.md), section 4: its Meta source, formula,
+period, whether it may be summed, and what null means. `backend/tests/test_metrics_doc.py` fails when an ad metric field
+is added without an entry there. Known accuracy issues in the existing ad metrics (reach summed across campaigns, two
+CTR definitions, missing values stored as 0, campaign-level "ad" metrics, …) are listed in METRICS.md §5 (M-16 to M-29)
+and tracked as METRICS-1. No ad behaviour changed in Unit 10.
+
 ## Not verified live
 
 Nothing in this unit was verified against the real Marketing API, and no real ad, budget or status was changed. (One read request with a synthetic test token reached `graph.facebook.com` from a test during development and was refused by Meta; the cause was fixed and the test suite now blocks every non-loopback connection: see the Unit 5 report.) To verify on a Meta test app and test ad account (staging): the `filtering` syntax on `/act_X/campaigns` and `/act_X/adcreatives`; status read-back fields; the ad-account health fields and `spend_cap` units; the compatibility table; `special_ad_categories: ["NONE"]`, `special_ad_category_country` and the restriction errors; the classification of timeouts after a write.
