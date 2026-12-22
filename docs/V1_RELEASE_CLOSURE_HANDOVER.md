@@ -22,3 +22,7 @@ P0 live Meta checks; X-11 signed callback identity; independent tenant-isolation
 ## Safety and next action
 
 Only `eko/feat/v1-release-closure` was pushed. No merge, deploy, origin/main push, production configuration change, real Meta write or customer email occurred. PR #50 remains draft and all five checks passed on run `50975651705`. The first failed run's legacy fixture issue was corrected and verified in the full backend suite.
+
+## Final verification continuation — 23 December 2026
+
+See `docs/FINAL_RELEASE_READINESS_EXECUTION.md` for the current checkpoint and evidence. On `feat/final-release-readiness`, the Instagram public-media URL validation fix is retained. Dev `jsdom` was updated to 29.1.1; the full frontend suite passed (55 files / 508 tests), typecheck and production build passed, and `npm audit --audit-level=moderate` reports zero vulnerabilities. PR #51 CI run `51026732163` passed 5/5 on `b78dfd9`; backend was 1,900 passed / 2 skipped, including migrations, lint and runtime dependency audit. Docker Desktop was reachable with elevated access: six explicitly labeled `nadia.test=final-release-readiness` containers and their anonymous volumes, the empty rehearsal network, and the temporary API image were removed; unrelated resources were untouched. This note records the subsequent CI result. Independent review, staging/X-11, external Meta/business/legal approvals and release approval remain open.

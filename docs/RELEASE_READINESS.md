@@ -212,3 +212,7 @@ Other open items carried forward (not blockers by the plan's definition; recorde
 9. After the deploy: check `/ready`, worker and beat. Keep read-only mode. Switch to `live` and turn on each gated switch
    one at a time, each with its own approval and a check.
 10. Rollback: previous image first, then schema downgrade (§4) or the backup restore (§5).
+
+## Final readiness execution update — 22 Dec 2026
+
+The detailed current evidence and blockers are in `docs/FINAL_RELEASE_READINESS_EXECUTION.md`. Synthetic PostgreSQL backup/restore and one-step downgrade/upgrade were exercised with demo data only; they do not replace staging or production-like recovery. PR #51 CI run `51026732163` passed all five jobs on head `b78dfd9` (backend 1,900 passed / 2 skipped). `jsdom` 29.1.1 resolves the parse5 advisory; frontend 508 tests, typecheck and build pass, and npm audit reports zero vulnerabilities. Release remains no-go pending all live/external gates.

@@ -20,6 +20,7 @@ Uploaded pictures (``InstagramPublishAsset``) are served to Meta at ``<API>/inte
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 import re
 import secrets
@@ -156,9 +157,16 @@ class ItemIn:
 def _check_url(url: str, what: str) -> str:
     url = url.strip()
     parsed = urlparse(url)
-    if parsed.scheme != "https" or not parsed.hostname or len(url) > 2000 or any(c.isspace() for c in url):
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None or parsed.password is not None
+            or len(url) > 2000 or any(c.isspace() for c in url)):
         raise UnprocessableError(f"The {what} link must be a public https:// address that Instagram can open.")
-    if parsed.hostname in ("localhost", "127.0.0.1") or parsed.hostname.endswith((".local", ".localhost")):
+    host = parsed.hostname.lower().rstrip(".")
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        address = None
+    if ((address is not None and not address.is_global)
+            or host == "localhost" or host.endswith((".local", ".localhost", ".internal", ".home.arpa"))):
         raise UnprocessableError(f"The {what} link points at this computer; Instagram must be able to download it from the internet.")
     return url
 
