@@ -536,8 +536,16 @@ def test_live_workspace_shows_only_its_real_leads_and_counts(client, connection,
     with session(connection) as s:
         samples = set(s.scalars(text("SELECT id FROM leads WHERE workspace_id = :w AND is_demo"), {"w": DEV_WORKSPACE}))
     assert samples and not ({f"ig:{i}" for i in samples} & {i["id"] for i in items})
-    body = client.get(api("/dashboard/summary")).json()
-    assert body["kpis"]["adLeads"] == N_AD
+    assert client.get(api("/dashboard/summary")).status_code == 409  # Unit 11: legacy sample summary refused when live
+    leads = client.get(api("/dashboard/metrics?days=90")).json()["leads"]
+    listed = [i for i in items if i["kind"] == "ad"]
+    assert leads["adLeadSubmissions"]["value"] == len(listed) == N_AD  # the lead list's definition; the unassigned lead is not counted
+    assert leads["adLeadPeople"]["value"] == N_AD  # every dataset lead has its own number
+    assert leads["adLeadsFacebook"]["value"] == sum(1 for i in listed if i["platform"] == "facebook")
+    assert leads["adLeadsInstagram"]["value"] == sum(1 for i in listed if i["platform"] == "instagram")
+    # The dataset's twelve real Instagram leads are stored now (today), after the period (complete days ending yesterday);
+    # the ten sample leads are never counted in a live workspace.
+    assert leads["instagramConversations"]["value"] == 0
 
 
 # ============================================================================== privacy (Unit 8 registry)

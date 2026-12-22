@@ -16,6 +16,10 @@ from app.services import core as svc
 from app.services import engagement as eng
 from app.services import unified as uni
 from app.services import content_live
+from app.services import dashboard_live as dash_live
+from app.services.common import require_demo_view
+from app.core.errors import UnprocessableError
+from app.schemas import dashboard as ds
 from app.schemas import synced as ss
 from app.schemas import unified as us
 
@@ -270,10 +274,41 @@ def audience_intelligence(db: DB):
     return svc.audience_intelligence(db)
 
 
-@dashboard.get("/summary", response_model=us.DashboardSummaryOut,
-               summary="KPIs for all / Facebook / Instagram from stored data; a missing source is reported and its numbers are null")
+@dashboard.get("/summary", response_model=us.DashboardSummaryOut, deprecated=True,
+               summary="Deprecated (demo dataset only): sample KPIs. A live workspace gets 409 data_unavailable; use /dashboard/metrics")
 def dashboard_summary(db: DB, platform: Literal["all", "facebook", "instagram"] = "all"):
+    # Its live definitions summed reach across sources and days, treated views as impressions and zero-filled ads
+    # (docs/METRICS.md M-1..M-5, M-9): live workspaces read /dashboard/metrics instead (Unit 11).
+    require_demo_view(db, "The legacy dashboard summary")
     return uni.dashboard_summary(db, platform=platform)
+
+
+DashDays = Annotated[int, Query(description="Complete days ending yesterday, in the workspace timezone", ge=1)]
+
+
+def _days(days: int) -> int:
+    if days not in dash_live.PERIOD_DAYS:
+        raise UnprocessableError(f"days must be one of {', '.join(map(str, dash_live.PERIOD_DAYS))}", details={"field": "days"})
+    return days
+
+
+@dashboard.get("/metrics", response_model=ds.DashboardMetricsOut,
+               summary="Live dashboard KPIs per source with status (reported / partial / unavailable / not applicable); reach is never added")
+def dashboard_metrics(request: Request, db: DB, platform: Literal["all", "facebook", "instagram"] = "all", days: DashDays = 28):
+    dash_live.configure(request.app.state.settings)
+    return dash_live.metrics(db, platform=platform, days=_days(days))
+
+
+@dashboard.get("/growth", response_model=ds.DashboardGrowthOut, summary="Daily stored values per source (gaps are null, never 0)")
+def dashboard_growth(db: DB, days: DashDays = 28):
+    return dash_live.growth(db, days=_days(days))
+
+
+@dashboard.get("/best-posts", response_model=ds.DashboardBestPostsOut,
+               summary="Top posts per platform published in the period, ranked by one reported metric")
+def dashboard_best_posts(db: DB, days: DashDays = 28,
+                         metric: Literal["reach", "likes", "comments", "shares", "saves", "views"] = "reach"):
+    return dash_live.best_posts(db, days=_days(days), metric=metric)
 
 
 @dashboard.get("/executive-brief", response_model=JsonDoc, summary="Stored AI executive brief (demo output; no model is called)")
