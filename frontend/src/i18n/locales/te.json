@@ -3465,5 +3465,20 @@
   "No campaign linked": "ఏ క్యాంపెయిన్ లింక్ కాలేదు",
   "Request": "అభ్యర్థన",
   "The compliance check could not run": "కంప్లయన్స్ తనిఖీ నడవలేదు",
-  "This text has not been checked. Review it yourself or try again. ({reason})": "ఈ టెక్స్ట్ తనిఖీ కాలేదు. మీరే చూడండి లేదా మళ్లీ ప్రయత్నించండి. ({reason})"
+  "This text has not been checked. Review it yourself or try again. ({reason})": "ఈ టెక్స్ట్ తనిఖీ కాలేదు. మీరే చూడండి లేదా మళ్లీ ప్రయత్నించండి. ({reason})",
+  "{count} of {total} connected accounts are syncing. {skipped} could not sync: {reason}": "{total} లో {count} కనెక్ట్ చేసిన ఖాతాలు సింక్ అవుతున్నాయి. {skipped} సింక్ కాలేదు: {reason}",
+  "{count} of {total} connected accounts are syncing. The numbers update when it finishes.": "{total} లో {count} కనెక్ట్ చేసిన ఖాతాలు సింక్ అవుతున్నాయి. పూర్తయ్యాక సంఖ్యలు అప్‌డేట్ అవుతాయి.",
+  "{view} does not read synced data yet, and live workspaces never show sample numbers. Your synced posts, comments and insights are on the account pages.": "{view} ఇంకా సింక్ చేసిన డేటాను చదవదు, లైవ్ వర్క్‌స్పేస్‌లలో నమూనా సంఖ్యలు ఎప్పుడూ చూపించబడవు. మీ సింక్ చేసిన పోస్ట్‌లు, కామెంట్‌లు మరియు ఇన్‌సైట్‌లు ఖాతా పేజీలలో ఉన్నాయి.",
+  "{view} needs a connected Instagram account or Facebook Page. Connect one to see live data.": "{view}కు కనెక్ట్ చేసిన Instagram ఖాతా లేదా Facebook పేజీ కావాలి. లైవ్ డేటా చూడటానికి ఒకటి కనెక్ట్ చేయండి.",
+  "{view}: your accounts are connected, but the first sync has not finished yet.": "{view}: మీ ఖాతాలు కనెక్ట్ అయ్యాయి, కానీ మొదటి సింక్ ఇంకా పూర్తి కాలేదు.",
+  "{view}: your role cannot see the connected accounts of this workspace.": "{view}: మీ పాత్రకు ఈ వర్క్‌స్పేస్ కనెక్ట్ చేసిన ఖాతాలను చూసే అనుమతి లేదు.",
+  "Connect an Instagram account or Facebook Page first. Nothing was synced.": "ముందుగా ఒక Instagram ఖాతా లేదా Facebook పేజీని కనెక్ట్ చేయండి. ఏదీ సింక్ కాలేదు.",
+  "Could not check your connected accounts": "మీ కనెక్ట్ చేసిన ఖాతాలను తనిఖీ చేయలేకపోయాం",
+  "No connected accounts": "కనెక్ట్ చేసిన ఖాతాలు లేవు",
+  "None of your connected accounts can sync right now.": "మీ కనెక్ట్ చేసిన ఖాతాలలో ఏదీ ఇప్పుడు సింక్ కాలేదు.",
+  "Nothing was synced": "ఏదీ సింక్ కాలేదు",
+  "Sample accounts cannot be synced or disconnected": "నమూనా ఖాతాలను సింక్ లేదా డిస్‌కనెక్ట్ చేయలేము",
+  "Syncs, AI and scheduled jobs · no automated runs in this period": "సింక్‌లు, AI మరియు షెడ్యూల్ చేసిన పనులు · ఈ కాలంలో ఆటోమేటిక్ రన్‌లు లేవు",
+  "They are demonstration data with no Instagram login. Connect a real account to sync it.": "ఇవి డెమో డేటా, వీటికి Instagram లాగిన్ లేదు. సింక్ చేయడానికి నిజమైన ఖాతాను కనెక్ట్ చేయండి.",
+  "Waiting for the first sync": "మొదటి సింక్ కోసం వేచి ఉంది"
 }

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useWorkspaceMode } from '@/features/live/workspaceMode';
 import { useSearchParams } from 'react-router-dom';
 import { useAppUi } from '@/app/AppUiContext';
 import { PageHeader } from '@/components/layout/PageHeader';
@@ -61,7 +62,9 @@ export default function CampaignsPage() {
     );
   const setPlatform = (p: PlatformFilter) => setParam('platform', p === 'all' ? null : p);
   const campaignsQ = useQuery('campaigns:list', campaignService.list);
-  const overviewQ = useQuery('accounts:overview', accountService.overview);
+  // Account-level sample numbers: never requested in a live workspace (the strip then uses the campaigns only).
+  const sampleViews = useWorkspaceMode() !== 'live';
+  const overviewQ = useQuery('accounts:overview', accountService.overview, { enabled: sampleViews });
   const actions = useCampaignActions();
 
   const [status, setStatus] = useState<StatusFilter>('all');
@@ -138,7 +141,7 @@ export default function CampaignsPage() {
         }
       />
 
-      {campaignsQ.status === 'loading' || overviewQ.status === 'loading' ? <CampaignsKpiSkeleton /> : <CampaignsKpiStrip campaigns={all} overview={overviewQ.data} />}
+      {campaignsQ.status === 'loading' || (sampleViews && overviewQ.status === 'loading') ? <CampaignsKpiSkeleton /> : <CampaignsKpiStrip campaigns={all} overview={overviewQ.data} />}
 
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-3">
         <Tabs<View>

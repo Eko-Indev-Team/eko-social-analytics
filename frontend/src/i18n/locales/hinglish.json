@@ -3465,5 +3465,20 @@
   "No campaign linked": "Koi campaign linked nahi",
   "Request": "Request",
   "The compliance check could not run": "Compliance check nahi chal saka",
-  "This text has not been checked. Review it yourself or try again. ({reason})": "Yeh text check nahi hua hai. Khud review karein ya dobara try karein. ({reason})"
+  "This text has not been checked. Review it yourself or try again. ({reason})": "Yeh text check nahi hua hai. Khud review karein ya dobara try karein. ({reason})",
+  "{count} of {total} connected accounts are syncing. {skipped} could not sync: {reason}": "{total} mein se {count} connected accounts sync ho rahe hain. {skipped} sync nahi ho sake: {reason}",
+  "{count} of {total} connected accounts are syncing. The numbers update when it finishes.": "{total} mein se {count} connected accounts sync ho rahe hain. Poora hone par numbers update honge.",
+  "{view} does not read synced data yet, and live workspaces never show sample numbers. Your synced posts, comments and insights are on the account pages.": "{view} abhi synced data nahi padhta, aur live workspace mein kabhi sample numbers nahi dikhte. Aapke synced posts, comments aur insights account pages par hain.",
+  "{view} needs a connected Instagram account or Facebook Page. Connect one to see live data.": "{view} ke liye connected Instagram account ya Facebook Page chahiye. Live data dekhne ke liye ek connect karein.",
+  "{view}: your accounts are connected, but the first sync has not finished yet.": "{view}: aapke accounts connected hain, lekin pehla sync abhi poora nahi hua.",
+  "{view}: your role cannot see the connected accounts of this workspace.": "{view}: aapka role is workspace ke connected accounts nahi dekh sakta.",
+  "Connect an Instagram account or Facebook Page first. Nothing was synced.": "Pehle ek Instagram account ya Facebook Page connect karein. Kuch bhi sync nahi hua.",
+  "Could not check your connected accounts": "Aapke connected accounts check nahi ho sake",
+  "No connected accounts": "Koi connected account nahi",
+  "None of your connected accounts can sync right now.": "Aapka koi bhi connected account abhi sync nahi ho sakta.",
+  "Nothing was synced": "Kuch bhi sync nahi hua",
+  "Sample accounts cannot be synced or disconnected": "Sample accounts sync ya disconnect nahi ho sakte",
+  "Syncs, AI and scheduled jobs · no automated runs in this period": "Syncs, AI aur scheduled jobs · is period mein koi automatic run nahi",
+  "They are demonstration data with no Instagram login. Connect a real account to sync it.": "Yeh demo data hain, inka koi Instagram login nahi hai. Sync karne ke liye asli account connect karein.",
+  "Waiting for the first sync": "Pehle sync ka intezaar"
 }

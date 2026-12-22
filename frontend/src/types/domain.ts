@@ -34,6 +34,11 @@ export interface Workspace {
   reportingPeriod: { start: ISODate; end: ISODate; label: string };
   baselinePeriod: { start: ISODate; end: ISODate; label: string };
   lastSyncedLabel: string;
+  /**
+   * API mode: set by the server (`workspaces.is_demo`), never by the client. A live workspace (false or missing) never
+   * receives demonstration rows. Absent in the browser-only demo build.
+   */
+  isDemo?: boolean;
 }
 
 /* ------------------------------ Instagram accounts -------------------------- */

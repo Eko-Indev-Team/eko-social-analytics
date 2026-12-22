@@ -31,6 +31,8 @@ class WorkspaceOut(ApiModel):
     reporting_period: Period
     baseline_period: Period
     last_synced_label: str
+    # Decided by the server (``workspaces.is_demo``), never by the client. A live workspace never receives demo rows.
+    is_demo: bool = False
 
 
 class TeamMemberOut(ApiModel):

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useWorkspaceMode } from '@/features/live/workspaceMode';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/app/AuthContext';
 import { PageHeader } from '@/components/layout/PageHeader';
@@ -73,7 +74,10 @@ export default function LeadsPage() {
 
   const query: UnifiedLeadsQuery = { platform, q, status: status === 'all' ? undefined : status, qualification: fit === 'all' ? undefined : fit, origin: origin === 'all' ? undefined : origin, page, pageSize };
   const leads = useQuery(`leads:unified:${JSON.stringify(query)}`, () => unifiedLeadsService.list(query), { isEmpty: () => false });
-  const summary = useQuery('leads:summary', leadService.summary, { enabled: platform === 'instagram' });
+  // The Instagram lead KPI strip is built from sample data: a live workspace does not request or show it (the tab
+  // counts and the list below are its real leads).
+  const sampleViews = useWorkspaceMode() !== 'live';
+  const summary = useQuery('leads:summary', leadService.summary, { enabled: platform === 'instagram' && sampleViews });
 
   // The Instagram drawer works on the Instagram lead record (with campaign and post names), as before.
   const igOpen = selectedRef?.kind === 'instagram';
@@ -170,7 +174,7 @@ export default function LeadsPage() {
         tabs={(['all', 'facebook', 'instagram'] as const).map((p) => ({ value: p, label: tabLabel(p), count: counts?.[p] }))}
       />
 
-      {platform === 'instagram' && (
+      {platform === 'instagram' && sampleViews && (
         <QueryState query={summary} loading={<LeadKpisSkeleton />} error={(err, retry) => <ErrorState title={t('Could not load lead numbers')} error={err} onRetry={retry} />}>
           {(s) => <LeadKpis summary={s} />}
         </QueryState>

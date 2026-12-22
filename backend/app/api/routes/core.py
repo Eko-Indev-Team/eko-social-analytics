@@ -54,7 +54,7 @@ def me(db: DB):
 
 
 # --- accounts (static paths before /{account_id}) ----------------------------------------------
-@accounts.get("", response_model=list[s.InstagramAccountOut], summary="Instagram accounts (demo records; nothing is connected)")
+@accounts.get("", response_model=list[s.InstagramAccountOut], summary="Sample Instagram accounts (demo workspace only; empty in a live workspace)")
 def list_accounts(db: DB, status_: AccountStatus | None = Query(default=None, alias="status")):
     return svc.list_accounts(db, status_)
 
@@ -99,20 +99,23 @@ def account_sync_logs(db: DB, account_id: str = IdPath(), limit: int | None = Qu
     return svc.sync_logs(db, account_id, limit=limit, offset=offset)
 
 
-@accounts.post("/{account_id}/sync", status_code=status.HTTP_501_NOT_IMPLEMENTED, summary="Not available: no Meta integration in this phase")
+@accounts.post("/{account_id}/sync", status_code=status.HTTP_409_CONFLICT,
+               summary="Sample accounts cannot sync (409); live connections use POST /connections/sync-all")
 def request_sync(db: DB, account_id: str = IdPath(), _perm=require("accounts:manage")):
     svc.request_sync(db, account_id)
 
 
-@accounts.delete("/{account_id}", status_code=status.HTTP_501_NOT_IMPLEMENTED, summary="Not available: needs Meta token revocation")
+@accounts.delete("/{account_id}", status_code=status.HTTP_409_CONFLICT,
+                 summary="Sample accounts are not connected (409); live connections disconnect through their own routes")
 def disconnect_account(db: DB, account_id: str = IdPath(), _perm=require("accounts:manage")):
     svc.disconnect_account(db, account_id)
 
 
-@meta.get("/scopes", response_model=list[JsonDoc], summary="Instagram Graph API scope descriptions (reference copy)")
+@meta.get("/scopes", response_model=list[JsonDoc], summary="Instagram Graph API scope descriptions (sample connect flow, demo workspace only)")
 def scope_catalog(db: DB):
-    from app.services.common import reference
+    from app.services.common import reference, require_demo_view
 
+    require_demo_view(db, "The sample scope catalog")
     return reference(db, "meta_scope_catalog")
 
 

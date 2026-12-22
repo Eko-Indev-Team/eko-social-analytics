@@ -71,6 +71,16 @@ def get_account(db: Session, account_id: str) -> InstagramAccount:
     return account
 
 
+def require_demo_view(db: Session, view: str) -> None:
+    """Views backed only by the demonstration dataset (until their real-data version, P1-2, ships). A live workspace gets
+    ``DataUnavailableError`` instead of an empty or sample document. The mode is the server's, never the client's."""
+    from app.core.errors import DataUnavailableError
+    from app.core.tenancy import workspace_is_demo
+
+    if not workspace_is_demo(db):
+        raise DataUnavailableError(view)
+
+
 def reference(db: Session, key: str):
     """Global (non-tenant) reference content."""
     doc = db.get(ReferenceDocument, key)

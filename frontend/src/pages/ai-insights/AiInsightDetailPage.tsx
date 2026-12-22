@@ -1,4 +1,5 @@
 import { AiInsightBody } from '@/features/ai/AiInsightBody';
+import { useWorkspaceMode } from '@/features/live/workspaceMode';
 import { modeText } from '@/lib/config';
 import { useMemo } from 'react';
 import { useParams } from 'react-router-dom';
@@ -48,7 +49,8 @@ export default function AiInsightDetailPage() {
   const toast = useToast();
 
   const insightQ = useQuery(`insights:detail:${insightId}`, () => insightsService.get(insightId));
-  const overviewQ = useQuery('insights:overview', insightsService.overview);
+  // The overview (only its disclaimer is read here) is sample data: a live workspace does not request it.
+  const overviewQ = useQuery('insights:overview', insightsService.overview, { enabled: useWorkspaceMode() !== 'live' });
   const contentQ = useQuery('content:list', contentService.list);
   const campaignsQ = useQuery('campaigns:list', campaignService.list);
   const commentsQ = useQuery('comments:list', commentsService.list);

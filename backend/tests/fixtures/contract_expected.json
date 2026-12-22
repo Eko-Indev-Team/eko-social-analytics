@@ -15,7 +15,8 @@
       "end": "2024-09-30",
       "label": "Sep 1 - Sep 30, 2024"
     },
-    "lastSyncedLabel": "Synced 12m ago"
+    "lastSyncedLabel": "Synced 12m ago",
+    "isDemo": true
   },
   "/workspace/members": [
     {
