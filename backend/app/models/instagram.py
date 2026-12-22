@@ -287,3 +287,15 @@ class InstagramDataDeletionRequest(Base):
     connections_affected: Mapped[int] = mapped_column(Integer, server_default="0")
     # Which app's callback produced the receipt ("instagram" or "facebook"); each status route reads only its own.
     provider: Mapped[str] = mapped_column(String(16), server_default="instagram")
+    # Unit 8 (P0-5), all nullable so receipts written before it read as before (completed_at set → completed, else pending).
+    # ``state``: pending | completed | partially_retained | failed (app.services.privacy.deletion.RECEIPT_STATES).
+    state: Mapped[str | None] = mapped_column(String(24))
+    # Per data class: {"result": deleted|anonymised|retained|none|not_applicable, "count": n, "reason": code}. Counts and
+    # codes only, never identifiers; this is what the public status page shows.
+    outcome: Mapped[dict[str, Any] | None] = mapped_column()
+    # Internal: the same outcome per affected workspace, keyed by workspace id, so a workspace's administrators see only
+    # their own part. Never returned by the public status route.
+    workspace_outcomes: Mapped[dict[str, Any] | None] = mapped_column()
+    # SHA-256 of the verified signed payload: a replayed request returns this receipt and deletes nothing new.
+    request_digest: Mapped[str | None] = mapped_column(String(64), unique=True)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

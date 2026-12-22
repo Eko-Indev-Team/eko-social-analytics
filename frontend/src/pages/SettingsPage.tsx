@@ -12,6 +12,7 @@ import { DataSyncTab } from '@/features/settings/DataSyncTab';
 import { GeneralTab } from '@/features/settings/GeneralTab';
 import { InstagramTab } from '@/features/settings/InstagramTab';
 import { NotificationsTab } from '@/features/settings/NotificationsTab';
+import { PrivacyTab } from '@/features/settings/PrivacyTab';
 import { SecurityTab } from '@/features/settings/SecurityTab';
 import { TeamTab } from '@/features/settings/TeamTab';
 import { sectionLabels, useSettingsDraft } from '@/features/settings/useSettingsDraft';
@@ -25,7 +26,7 @@ import { settingsService } from '@/services/settings';
 import { workspaceService } from '@/services/workspace';
 import type { SettingsSection, SettingsTab } from '@/types/settings';
 
-const TAB_IDS: SettingsTab[] = ['general', 'workspace', 'instagram', 'data-sync', 'ai', 'notifications', 'security'];
+const TAB_IDS: SettingsTab[] = ['general', 'workspace', 'instagram', 'data-sync', 'ai', 'notifications', 'security', 'privacy'];
 const sectionForTab: Partial<Record<SettingsTab, SettingsSection>> = { general: 'general', 'data-sync': 'sync', ai: 'ai', notifications: 'notifications' };
 
 function DirtyDot() {
@@ -105,6 +106,8 @@ export default function SettingsPage() {
     { value: 'ai' as const, icon: 'auto_awesome', iconClassName: 'text-ai-accent', label: <>{t('AI')}{dirty('ai') && <DirtyDot />}</> },
     { value: 'notifications' as const, icon: 'notifications', label: <>{t('Notifications')}{dirty('notifications') && <DirtyDot />}</> },
     { value: 'security' as const, icon: 'lock', label: t('Security') },
+    // P0-5 / P0-6: Owners and Admins only (the server enforces it; the tab is hidden from others).
+    ...(canManageSettings ? [{ value: 'privacy' as const, icon: 'shield', label: t('Privacy') }] : []),
   ];
 
   return (
@@ -166,6 +169,7 @@ export default function SettingsPage() {
                 {tab === 'ai' && <AiTab s={form.draft} update={form.update} errors={form.errors} />}
                 {tab === 'notifications' && <NotificationsTab s={form.draft} update={form.update} errors={form.errors} />}
                 {tab === 'security' && <SecurityTab session={sessionQ.data} retentionDays={form.draft.sync.retentionDays} />}
+                {tab === 'privacy' && canManageSettings && <PrivacyTab />}
                 {form.baseline && (
                   <p className="mt-4 text-[0.6875rem] text-text-tertiary">
                     {t('Last saved {date} by {name}.', { date: form.baseline.updatedAt, name: form.baseline.updatedBy })}

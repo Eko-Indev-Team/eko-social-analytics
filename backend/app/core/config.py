@@ -249,6 +249,17 @@ class Settings(BaseSettings):
     # Finished webhook events (processed / ignored / failed) are deleted after this many days (they may hold comment text).
     meta_webhook_retention_days: int = Field(default=30, ge=1, le=365)
 
+    # --- Privacy retention (P0-5, P0-6; docs/PRIVACY.md) -----------------------------------------
+    # Global switch for destructive retention purges (time-based delete / anonymise). Off by default: with it off only
+    # previews (dry runs) work, by schedule or by API. Even when on, a purge also needs an Owner-approved workspace policy
+    # with a period; no period is set by the code (D-1, Eko legal).
+    privacy_purge_enabled: bool = False
+    # A planned purge larger than this (rows per workspace and class) is not executed; Owners are notified instead.
+    privacy_purge_max_rows: int = Field(default=1000, ge=1, le=10000)
+    # Who may release a legal hold is an Eko decision (D-1). Until it is made, releasing is switched off: holds can be
+    # placed (protective) but not lifted from the application.
+    privacy_hold_release_enabled: bool = False
+
     # --- AI intelligence (Phase 7) ----------------------------------------------------------
     # Provider-independent: "none" (default — AI features off, deterministic analytics still work),
     # "anthropic" (Messages API), "openai_compatible" (any /chat/completions endpoint with JSON-schema output) or

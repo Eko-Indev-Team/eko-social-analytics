@@ -26,6 +26,8 @@ TASK_WEBHOOK_EVENT = "nadia.meta.webhook_event"
 TASK_NOTIFY_EMAIL = "nadia.notifications.deliver_email"
 TASK_CREDENTIALS_CHECK = "nadia.credentials.check"
 TASK_ADS_OPERATIONS = "nadia.ads.operations.maintain"
+TASK_PRIVACY = "nadia.privacy.maintain"
+PRIVACY_SECONDS = 3600.0
 ADS_OPERATIONS_SECONDS = 120.0
 AGENTS_TICK_SECONDS = 300.0
 
@@ -83,6 +85,8 @@ def build_celery(redis_url: str | None, *, tick_seconds: int = 300, concurrency:
             "credentials-check": {"task": TASK_CREDENTIALS_CHECK, "schedule": float(credential_check_minutes * 60)},
             # P0-2: expired operation leases → unknown (never a retry); read-only reconciliation of due unknown operations.
             "ads-operations-maintain": {"task": TASK_ADS_OPERATIONS, "schedule": ADS_OPERATIONS_SECONDS},
+            # P0-5 / P0-6: re-apply pending deletion receipts; retention purges only when PRIVACY_PURGE_ENABLED=true.
+            "privacy-maintain": {"task": TASK_PRIVACY, "schedule": PRIVACY_SECONDS},
         },
     )
     return app
