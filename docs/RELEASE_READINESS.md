@@ -212,3 +212,7 @@ Other open items carried forward (not blockers by the plan's definition; recorde
 9. After the deploy: check `/ready`, worker and beat. Keep read-only mode. Switch to `live` and turn on each gated switch
    one at a time, each with its own approval and a check.
 10. Rollback: previous image first, then schema downgrade (§4) or the backup restore (§5).
+
+## Final readiness execution update — 22 Dec 2026
+
+The detailed current evidence and blockers are in `docs/FINAL_RELEASE_READINESS_EXECUTION.md`. Synthetic PostgreSQL backup/restore and one-step downgrade/upgrade were exercised with demo data only; they do not replace staging or production-like recovery. PR #50 CI is green on its parent. The uncommitted URL-validation patch has Python compile and isolated harness evidence, but its pytest collection is blocked by missing local `celery`, so it has no exact-head CI evidence. Frontend 508 tests passed; npm audit now reports two high parse5 advisories through jsdom. Release remains no-go pending exact-patch backend verification and all live/external gates.
