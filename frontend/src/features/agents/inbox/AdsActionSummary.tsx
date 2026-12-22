@@ -75,8 +75,14 @@ export function ChangeBudgetSummary({ action, payload }: ActionSummaryProps) {
 export function PauseAdSummary({ action, payload }: ActionSummaryProps) {
   const t = useT();
   const resume = action.kind === 'resume_ad';
+  const external = payload.external === true;
   return (
     <Box testId={`summary-${action.kind}-${action.id}`} title={payload.title}>
+      {external && (
+        <Badge tone="amber">
+          {t('External campaign created in Ads Manager')}
+        </Badge>
+      )}
       <Row label={t('Ad')}>{str(payload.adName) || str(payload.adId)}</Row>
       {payload.campaignName !== undefined && <Row label={t('Campaign')}>{str(payload.campaignName)}</Row>}
       {!resume && (
@@ -88,7 +94,13 @@ export function PauseAdSummary({ action, payload }: ActionSummaryProps) {
           </span>
         </Row>
       )}
-      <p className="text-[0.75rem] text-text-tertiary">{resume ? t('Undo pauses the ad again.') : t('Undo resumes the ad.')}</p>
+      <p className="text-[0.75rem] text-text-tertiary">
+        {resume
+          ? t('Undo pauses the ad again.')
+          : external
+            ? t('NADIA does not resume external ads: resume it in Ads Manager if needed.')
+            : t('Undo resumes the ad.')}
+      </p>
     </Box>
   );
 }

@@ -113,7 +113,8 @@ def post_out(post: FacebookPost) -> s.FacebookPostOut:
         id=post.id, page_id=post.page_id, fb_post_id=post.fb_post_id, message=post.message, link=post.link_url, permalink=post.permalink,
         created_time=post.created_time, type=post.type, media_url=post.media_url, likes=post.likes, comments=post.comments, shares=post.shares,
         reach=post.reach, impressions=post.impressions, engaged_users=post.engaged_users, status=post.status,
-        scheduled_publish_time=post.scheduled_publish_time, last_synced_at=post.last_synced_at)
+        scheduled_publish_time=post.scheduled_publish_time, last_synced_at=post.last_synced_at,
+        created_in_nadia=post.created_by_member_id is not None)
 
 
 def posts(db: Session, page: FacebookPage, *, status_filter: str | None, page_no: int, page_size: int) -> s.PostsPageOut:

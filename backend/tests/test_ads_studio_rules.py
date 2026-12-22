@@ -200,7 +200,8 @@ def test_destination_url_is_normalised_and_validated():
     ({"spend": 0, "cpa": None}, {"max_daily_spend": 500, "target_cpa": None}, ["hold"]),
 ])
 def test_optimizer_rules(metrics, guard, expected):
-    actions = optimizer.evaluate(metrics, guard)
+    # Here "spend" stands for today's spend (M-27: the daily check never reads a total over another window).
+    actions = optimizer.evaluate(metrics, guard, today_spend=metrics["spend"])
     assert [a for a, _ in actions] == expected
     assert all(e["text"] for e in optimizer.explain(actions))
 
@@ -245,7 +246,7 @@ class FakeMeta:
         self.requests: list[tuple[str, str, dict | None, httpx.Request]] = []
         self.fail_on, self.error = fail_on, error
         self.account = {"account_status": 1, "disable_reason": 0, "currency": "INR", "spend_cap": "0", "amount_spent": "0", "name": "Test account",
-                        **(account or {})}
+                        "timezone_name": "Asia/Kolkata", **(account or {})}
         self.statuses: dict[str, str] = {}
         self.transport = httpx.MockTransport(self.handle)
 
@@ -261,7 +262,12 @@ class FakeMeta:
             return httpx.Response(200, json={"data": [{"key": "111", "name": "Unknownabad", "country_code": "IN", "region": "Haryana"},
                                                       {"key": "222", "name": "Unknownabad", "country_code": "IN", "region": "Uttar Pradesh"}]})
         if path.endswith("/insights"):
-            return httpx.Response(200, json={"data": [{"reach": "900", "impressions": "1500", "frequency": "1.6", "clicks": "30", "ctr": "2.0",
+            from datetime import datetime
+            from zoneinfo import ZoneInfo
+
+            day = datetime.now(ZoneInfo(self.account["timezone_name"])).date().isoformat() \
+                if request.url.params.get("date_preset") == "today" else "2026-12-01"
+            return httpx.Response(200, json={"data": [{"date_start": day, "date_stop": day if day != "2026-12-01" else "2026-12-18", "reach": "900", "impressions": "1500", "frequency": "1.6", "clicks": "30", "ctr": "2.0",
                                                        "cpc": "5", "cpm": "100", "spend": "150", "actions": [{"action_type": "lead", "value": "3"}]}]})
         if path.endswith("adimages"):
             return httpx.Response(200, json={"images": {"ad_image.png": {"hash": "hash123"}}})
@@ -334,7 +340,7 @@ def test_activate_and_insights_live(provider_write_scope):
     assert [(r[1], r[2]) for r in meta.requests[:3]] == [("c1", {"status": "ACTIVE"}), ("s1", {"status": "ACTIVE"}), ("a1", {"status": "ACTIVE"})]
     m = parse_insights(row)
     assert m["leads"] == 3 and m["cpa"] == 50.0 and m["reach"] == 900
-    assert parse_insights(None)["impressions"] == 0
+    assert parse_insights(None) is None  # M-19: no row is unavailable, never zeros
 
 
 def test_clean_error():

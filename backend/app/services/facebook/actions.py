@@ -150,11 +150,48 @@ def get_post(db: Session, post_id: str) -> FacebookPost:
     return post
 
 
-def delete_post(db: Session, client: FacebookClient, cipher: TokenCipher, post: FacebookPost) -> FacebookPost:
+DELETE_CONFIRMATION = "DELETE"
+
+
+class PostUsedByAd(ConflictError):
+    code = "post_used_by_ad"
+
+
+def ads_using_post(db: Session, post: FacebookPost, page_fb_id: str | None) -> list[str]:
+    """B6: names of stored Meta ads (NADIA's or external) whose creative runs this Page post."""
+    from app.models import AdsMetaAd
+
+    raw = post.fb_post_id
+    ids = {raw}
+    if "_" in raw:
+        ids.add(raw.split("_", 1)[1])
+    elif page_fb_id:
+        ids.add(f"{page_fb_id}_{raw}")
+    rows = db.execute(select(AdsMetaAd.ad_name, AdsMetaAd.ad_id).where(
+        AdsMetaAd.creative["effective_object_story_id"].astext.in_(ids) | AdsMetaAd.creative["object_story_id"].astext.in_(ids))).all()
+    return sorted({(name or ad_id) for name, ad_id in rows})
+
+
+def delete_post(db: Session, client: FacebookClient, cipher: TokenCipher, post: FacebookPost, *, confirm_text: str | None = None) -> FacebookPost:
+    """B6: a post any ad uses is never deleted (it would break the ad); a post NADIA did not create needs the workspace's
+    external-campaign setting ``full`` and the typed confirmation ``DELETE``."""
     if post.status == "deleted":
         return post
     ensure_provider_writes_allowed(db, post.workspace_id, "facebook.delete_post")
     page = conn.usable_page(db, post.page_id)
+    used_by = ads_using_post(db, post, page.page_id)
+    if used_by:
+        raise PostUsedByAd("This post is used by an ad, so deleting it would break the ad: " + ", ".join(used_by[:10]) +
+                           ". Stop or change the ad in Ads Manager first. Nothing was deleted.", details={"ads": used_by[:50]})
+    if post.created_by_member_id is None:
+        from app.services.ads.write_policy import external_control
+
+        if external_control(db, post.workspace_id) != "full":
+            raise ConflictError("This post was not created in NADIA. Deleting it needs the Owner setting that allows NADIA to fully "
+                                "manage content created outside NADIA. Nothing was deleted.", details={"reason": "external_not_allowed"})
+        if (confirm_text or "").strip() != DELETE_CONFIRMATION:
+            raise UnprocessableError(f"This post was not created in NADIA: type {DELETE_CONFIRMATION} to confirm deleting it.",
+                                     details={"field": "confirm", "required": DELETE_CONFIRMATION})
     token = _token(db, cipher, page)
     try:
         with provider_writes(db, page.workspace_id, "facebook.delete_post"):

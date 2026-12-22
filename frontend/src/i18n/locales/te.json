@@ -3925,5 +3925,22 @@
   "Meta's ad reports have not caught up yet": "Meta ప్రకటన నివేదికలు ఇంకా నవీకరించబడలేదు",
   "Meta-attributed": "Meta జోడించినవి",
   "no mobile, not de-duplicated": "మొబైల్ లేదు, నకిలీలు తొలగించలేదు",
-  "People (by mobile)": "వ్యక్తులు (మొబైల్ ద్వారా)"
+  "People (by mobile)": "వ్యక్తులు (మొబైల్ ద్వారా)",
+  "Campaigns created in Ads Manager": "Ads Manager‌లో సృష్టించిన ప్రచారాలు",
+  "Could not save the setting": "సెట్టింగ్‌ను సేవ్ చేయలేకపోయాం",
+  "External campaign created in Ads Manager": "Ads Manager‌లో సృష్టించిన బాహ్య ప్రచారం",
+  "Full: pause, resume, budget and name (spending checks still apply)": "పూర్తి: ఆపడం, మళ్లీ ప్రారంభం, బడ్జెట్ మరియు పేరు (ఖర్చు తనిఖీలు అయినా వర్తిస్తాయి)",
+  "I am the Owner and I approve this setting": "నేను Owner, ఈ సెట్టింగ్‌ను ఆమోదిస్తున్నాను",
+  "NADIA does not resume external ads: resume it in Ads Manager if needed.": "NADIA బాహ్య ప్రకటనలను మళ్లీ ప్రారంభించదు: అవసరమైతే Ads Manager‌లో ప్రారంభించండి.",
+  "NADIA reads these ids from Meta (read only) and checks the ad account, the campaign / ad set / ad order and the reference in their names before recording them.": "నమోదు చేసే ముందు NADIA ఈ ids‌ను Meta నుండి చదువుతుంది (చదవడం మాత్రమే) మరియు ప్రకటన ఖాతా, ప్రచారం / ప్రకటన సెట్ / ప్రకటన క్రమం మరియు వాటి పేర్లలోని సూచనను తనిఖీ చేస్తుంది.",
+  "Off: NADIA never changes them": "ఆఫ్: NADIA వీటిని ఎప్పుడూ మార్చదు",
+  "Pause only: NADIA may pause them for safety": "ఆపడం మాత్రమే: భద్రత కోసం NADIA వీటిని ఆపవచ్చు",
+  "Save setting": "సెట్టింగ్ సేవ్ చేయండి",
+  "Setting saved": "సెట్టింగ్ సేవ్ అయింది",
+  "These objects were created in Ads Manager, not by this operation (external)": "ఇవి Ads Manager‌లో సృష్టించబడ్డాయి, ఈ ప్రక్రియ ద్వారా కాదు (బాహ్య)",
+  "This post was not created in NADIA. It can be deleted only if the Owner allows NADIA to fully manage content created outside NADIA.": "ఈ పోస్ట్ NADIA‌లో సృష్టించబడలేదు. బయట సృష్టించిన కంటెంట్‌ను పూర్తిగా నిర్వహించడానికి Owner NADIA‌కు అనుమతిస్తేనే దీన్ని తొలగించవచ్చు.",
+  "Today's spend ({date}, {timezone}): {spend} of {cap} daily limit": "నేటి ఖర్చు ({date}, {timezone}): {cap} రోజువారీ పరిమితిలో {spend}",
+  "Totals since the ad started": "ప్రకటన ప్రారంభమైనప్పటి నుండి మొత్తం",
+  "Type DELETE to confirm": "నిర్ధారించడానికి DELETE అని టైప్ చేయండి",
+  "Whether NADIA may change campaigns that were not created in NADIA. Checked again when each change is sent. NADIA never deletes ads.": "NADIA‌లో సృష్టించని ప్రచారాలను NADIA మార్చవచ్చా. ప్రతి మార్పు పంపేటప్పుడు మళ్లీ తనిఖీ చేయబడుతుంది. NADIA ఎప్పుడూ ప్రకటనలను తొలగించదు."
 }

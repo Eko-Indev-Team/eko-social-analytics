@@ -140,7 +140,8 @@ function ResolveModal({ op, onClose }: { op: AdsOperation; onClose: () => void }
   const [statement, setStatement] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const [ids, setIds] = useState<Record<string, string>>({});
-  const resolve = useMutation((o: string, s: string, p: Record<string, string>) => adStudioService.resolve(op.id, o, s, p), {
+  const [external, setExternal] = useState(false);
+  const resolve = useMutation((o: string, s: string, p: Record<string, string>) => adStudioService.resolve(op.id, o, s, p, external), {
     invalidate: ['ads:studio:'],
     onSuccess: () => {
       onClose();
@@ -182,6 +183,18 @@ function ResolveModal({ op, onClose }: { op: AdsOperation; onClose: () => void }
               <TextInput id={`id-${op.id}-${k}`} inputMode="numeric" value={ids[k] ?? op.providerIds[k] ?? ''} onChange={(e) => setIds({ ...ids, [k]: e.target.value.trim() })} />
             </Field>
           ))}
+        {needsIds && (
+          <>
+            <p className="text-text-secondary">
+              {t('NADIA reads these ids from Meta (read only) and checks the ad account, the campaign / ad set / ad order and the reference in their names before recording them.')}
+            </p>
+            <Confirmation
+              checked={external}
+              onChange={setExternal}
+              label={t('These objects were created in Ads Manager, not by this operation (external)')}
+            />
+          </>
+        )}
         <Field label={t('What you checked')} htmlFor={`statement-${op.id}`} hint={t('At least 10 characters.')}>
           <textarea
             id={`statement-${op.id}`}
@@ -445,6 +458,67 @@ export function DeliveryControls({ draft }: { draft: Draft }) {
         </div>
       </Modal>
     </div>
+  );
+}
+
+const EXTERNAL_OPTIONS = [
+  { value: 'off', label: msg('Off: NADIA never changes them') },
+  { value: 'pause_only', label: msg('Pause only: NADIA may pause them for safety') },
+  { value: 'full', label: msg('Full: pause, resume, budget and name (spending checks still apply)') },
+] as const;
+
+/** Wave 0 B3: may NADIA change campaigns created in Ads Manager? Shown to everyone; only the Owner changes it. */
+export function ExternalControlCard({ options }: { options: StudioOptions }) {
+  const t = useT();
+  const toast = useToast();
+  const q = useQuery('ads:studio:external-control', () => adStudioService.externalControl());
+  const [value, setValue] = useState<string | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
+  const save = useMutation((v: 'off' | 'pause_only' | 'full') => adStudioService.setExternalControl(v), {
+    invalidate: ['ads:studio:'],
+    onSuccess: () => {
+      setConfirmed(false);
+      toast({ tone: 'success', title: t('Setting saved') });
+    },
+    onError: (e) => toast({ tone: 'error', title: t('Could not save the setting'), description: e.message }),
+  });
+  return (
+    <Card className="p-5 space-y-3">
+      <CardHeader
+        title={t('Campaigns created in Ads Manager')}
+        subtitle={t('Whether NADIA may change campaigns that were not created in NADIA. Checked again when each change is sent. NADIA never deletes ads.')}
+      />
+      <QueryState query={q} loading={<Skeleton className="h-10" />} error={(err, retry) => <ErrorState error={err} onRetry={retry} />}>
+        {(c) => {
+          const current = value ?? c.externalAdsControl;
+          const label = EXTERNAL_OPTIONS.find((o) => o.value === c.externalAdsControl)?.label;
+          return c.canChange && !options.workspaceDemo ? (
+            <div className="space-y-2">
+              <Field label={t('Setting')} htmlFor="external-ads-control">
+                <Select id="external-ads-control" value={current} onChange={(e) => setValue(e.target.value)} className="w-full">
+                  {EXTERNAL_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {t(o.label)}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Confirmation checked={confirmed} onChange={setConfirmed} label={t('I am the Owner and I approve this setting')} />
+              <Button
+                size="xs"
+                loading={save.isPending}
+                disabled={!confirmed || save.isPending || current === c.externalAdsControl}
+                onClick={() => void save.mutate(current as 'off' | 'pause_only' | 'full')}
+              >
+                {t('Save setting')}
+              </Button>
+            </div>
+          ) : (
+            <p className="text-body-sm text-text-primary">{label ? t(label) : c.externalAdsControl}</p>
+          );
+        }}
+      </QueryState>
+    </Card>
   );
 }
 

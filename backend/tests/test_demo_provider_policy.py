@@ -88,7 +88,7 @@ def demo_business(owner, connection):
         s.add(FacebookBusinessConnection(workspace_id=DEV_WORKSPACE, business_id="80012", token_ciphertext=ct, token_key_version=kv,
                                          token_type="system_user", status="connected",
                                          scopes=sorted(set(business.REQUIRED_SCOPES) | {business.ADS_SCOPE}), granular_scopes={},
-                                         pages=[], ad_accounts=[], forms=[], page_id=PAGE_ID, ad_account_id="42"))
+                                         pages=[], ad_accounts=[{"id": "42", "tasks": ["ADVERTISE"]}], forms=[], page_id=PAGE_ID, ad_account_id="42"))
         s.commit()
     return DEV_WORKSPACE
 

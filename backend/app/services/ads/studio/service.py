@@ -132,8 +132,9 @@ def instagram_meta_config(db: Session, settings: Settings, connection_id: str, *
             raise StudioMetaError(exc.safe_message, details={"tokenExpired": exc.token_expired}) from None
         identity = business.ad_identity(db, connection.workspace_id)
         chosen = (identity["ad_account_id"] if identity else "").removeprefix("act_")
+        # B7: the env publish account never applies to a workspace that uses its own Facebook business connection.
         legacy = (settings.meta_ads_publish_account_id or "").removeprefix("act_") \
-            if ads_sync.owns_ads(db, settings, connection.workspace_id) else ""
+            if identity is None and ads_sync.owns_ads(db, settings, connection.workspace_id) else ""
         wanted = next((a for a in (chosen, legacy) if a and a in accounts), "")
         if wanted:
             account = wanted
@@ -491,23 +492,79 @@ def update_business_draft(db: Session, settings: Settings, draft_id: str, *, nam
                                  idempotency_key=idempotency_key, actor=actor).draft
 
 
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _today_spend(client: MetaStudioClient, campaign_id: str) -> dict:
+    """Today's spend for the daily budget check (M-27): Meta ``date_preset=today`` is a day in the ad account's timezone,
+    so the account's ``timezone_name`` is read and the returned row must be for that local date. Anything missing or
+    inconsistent → ``unavailable`` with the reason; never a number from another window, never 0 by default."""
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+    out: dict = {"status": "unavailable", "window": "today", "timezone": None, "date": None, "spend": None, "reason": None}
+    try:
+        tz_name = client.account_timezone()
+    except MetaPublishError as exc:
+        if exc.token_expired:
+            raise
+        tz_name = None
+    if not tz_name:
+        return {**out, "reason": "The ad account's timezone could not be read."}
+    try:
+        local_today = _utcnow().astimezone(ZoneInfo(tz_name)).date().isoformat()
+    except (ZoneInfoNotFoundError, ValueError):
+        return {**out, "timezone": tz_name, "reason": "The ad account's timezone is not recognised."}
+    out = {**out, "timezone": tz_name, "date": local_today}
+    try:
+        row = client.campaign_insights(campaign_id, date_preset="today")
+    except MetaPublishError as exc:
+        if exc.token_expired:
+            raise
+        return {**out, "reason": "Meta did not answer for today's spend."}
+    if not row:
+        return {**out, "reason": "Meta has no row for today."}
+    if row.get("date_start") != local_today or row.get("date_stop", local_today) != local_today:
+        return {**out, "reason": "Meta's row is not for today in the ad account's timezone."}
+    try:
+        spend = float(row.get("spend"))
+    except (TypeError, ValueError):
+        return {**out, "reason": "Meta's row has no spend value."}
+    return {**out, "status": "ok", "spend": spend}
+
+
 def insights(db: Session, settings: Settings, draft_id: str, *, transport=None) -> dict:
     draft = get_draft(db, draft_id)
     guardrails = {"max_daily_spend": draft.guardrails.get("max_daily_spend"), "target_cpa": draft.guardrails.get("target_cpa")}
-    base = {"draft_id": draft.id, "mode": draft.mode, "guardrails": guardrails, "metrics": None, "advice": [], "fetched_at": None, "source": "none"}
+    base = {"draft_id": draft.id, "mode": draft.mode, "guardrails": guardrails, "metrics": None, "advice": [], "fetched_at": None,
+            "source": "none", "metrics_status": "none", "metrics_window": None, "captured_at": None, "daily_check": None}
     if draft.mode != "live" or not draft.meta_ids.get("campaign_id"):
         return {**base, "available": False,
                 "note": "No results: this ad was not published to Meta (dry run), so there are no real numbers. "
                         "NADIA does not show example numbers."}
+    campaign_id = draft.meta_ids["campaign_id"]
     try:
         with _client_for(db, settings, draft, transport) as client:
-            row = client.campaign_insights(draft.meta_ids["campaign_id"])
+            row = client.campaign_insights(campaign_id, date_preset="maximum")
+            daily = _today_spend(client, campaign_id) if row else None
     except MetaPublishError as exc:
         raise StudioMetaError(exc.safe_message, details={"tokenExpired": exc.token_expired}) from None
+    captured = _now()
     metrics = parse_insights(row)
-    advice = optimizer.explain(optimizer.evaluate(metrics, guardrails))
-    note = "Pulled directly from your ad on Facebook." if row else "Meta has no results for this ad yet (it may be paused or just started)."
-    return {**base, "available": True, "source": "live", "metrics": metrics, "advice": advice, "fetched_at": _now(), "note": note + " " + UNTESTED_LIVE_NOTE}
+    common = {**base, "available": True, "source": "live", "fetched_at": captured, "captured_at": captured, "metrics_window": "maximum"}
+    if metrics is None:  # M-19: no row is "unavailable", never zeros, and no advice is given on it
+        return {**common, "metrics_status": "unavailable",
+                "note": "Meta has no results for this ad yet (it may be paused or just started), so NADIA shows no numbers and "
+                        "gives no advice. " + UNTESTED_LIVE_NOTE}
+    if guardrails["max_daily_spend"] is None:
+        daily = {**daily, "status": "not_set"}
+    elif daily["status"] == "ok":
+        daily = {**daily, "status": "over" if daily["spend"] > guardrails["max_daily_spend"] else "within"}
+    today = daily["spend"] if daily["status"] in ("over", "within") else None
+    advice = optimizer.explain(optimizer.evaluate(metrics, guardrails, today_spend=today))
+    return {**common, "metrics_status": "ok", "metrics": metrics, "advice": advice, "daily_check": daily,
+            "note": "Pulled directly from your ad on Facebook. Totals are since the ad started; the daily budget check uses "
+                    "today's spend in the ad account's timezone. " + UNTESTED_LIVE_NOTE}
 
 
 def _now() -> str:

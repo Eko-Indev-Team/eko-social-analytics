@@ -289,6 +289,11 @@ def test_live_publish_activate_and_insights_with_mocked_meta(studio, reference, 
     ins = admin.get(api(f"/ads/studio/drafts/{d['id']}/insights")).json()
     assert ins["available"] and ins["source"] == "live" and ins["metrics"]["leads"] == 3 and ins["metrics"]["cpa"] == 50
     assert [a["action"] for a in ins["advice"]] == ["increase_budget"]
+    # M-27: the daily check used today's spend in the ad account's timezone, the totals are labelled "since the start".
+    assert ins["metricsStatus"] == "ok" and ins["metricsWindow"] == "maximum" and ins["capturedAt"]
+    assert ins["dailyCheck"]["status"] == "within" and ins["dailyCheck"]["timezone"] == "Asia/Kolkata" and ins["dailyCheck"]["spend"] == 150
+    presets = [r[3].url.params.get("date_preset") for r in meta.requests if r[1].endswith("/insights")]
+    assert presets == ["maximum", "today"]
     with Session(bind=connection) as s:
         row = s.scalar(select(AdsStudioDraft).where(AdsStudioDraft.id == d["id"]))
         assert row.status == "active" and row.created_by_member_id == "usr-rahul"
@@ -310,7 +315,7 @@ def test_business_draft_publishes_and_updates_with_the_workspace_credential(stud
         session.add(FacebookBusinessConnection(
             workspace_id=DEV_WORKSPACE, business_id="80012", token_ciphertext=encrypted, token_key_version=version,
             token_type="system_user", status="connected", scopes=["ads_management", "ads_read"], granular_scopes={},
-            pages=[], ad_accounts=[], forms=[], page_id="1010", ad_account_id="42",
+            pages=[], ad_accounts=[{"id": "42", "tasks": ["ADVERTISE"]}], forms=[], page_id="1010", ad_account_id="42",
         ))
         session.commit()
     owner = studio(meta_ads_pixel_id="pixel_1", instagram_token_encryption_key=key, instagram_app_id="1234567890",

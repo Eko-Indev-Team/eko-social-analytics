@@ -172,6 +172,8 @@ class FacebookPostOut(ApiModel):
     status: str  # published | scheduled | deleted
     scheduled_publish_time: datetime | None
     last_synced_at: datetime | None
+    # B6: a post NADIA did not create needs the Owner setting and a typed confirmation before it can be deleted.
+    created_in_nadia: bool = False
 
 
 class PostsPageOut(ApiModel):

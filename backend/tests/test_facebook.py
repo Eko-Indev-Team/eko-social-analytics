@@ -351,7 +351,7 @@ def test_system_user_callback_selects_assets_and_rotates_without_user_exchange(o
         if path == "me/accounts":
             return httpx.Response(200, json={"data": [{"id": PAGE_ID, "name": "Shared Page", "access_token": PAGE_TOKEN}]})
         if path == "me/adaccounts":
-            return httpx.Response(200, json={"data": [{"id": "act_42", "name": "Shared ad account"}]})
+            return httpx.Response(200, json={"data": [{"id": "act_42", "name": "Shared ad account", "user_tasks": ["ADVERTISE", "ANALYZE"]}]})
         if path == f"{PAGE_ID}/leadgen_forms":
             assert params["access_token"] == PAGE_TOKEN
             return httpx.Response(200, json={"data": [{"id": "123", "name": "Instant Form"}]})
@@ -686,12 +686,45 @@ def test_delete_and_resync_a_post(synced, graph, connection):
     graph.posts[0]["likes"] = {"summary": {"total_count": 99}}
     refreshed = owner.post(api(f"/facebook/posts/{post['id']}/sync"))
     assert refreshed.status_code == 200 and refreshed.json()["likes"] == 99
-    deleted = owner.delete(api(f"/facebook/posts/{post['id']}"))
+    # B6: this post came from the Page (not created in NADIA): the Owner setting "full" and a typed DELETE are both needed.
+    assert post["createdInNadia"] is False
+    refused = owner.delete(api(f"/facebook/posts/{post['id']}"))
+    assert refused.status_code == 409 and refused.json()["error"]["details"]["reason"] == "external_not_allowed", refused.text
+    set_external_control(connection, "full")
+    assert owner.delete(api(f"/facebook/posts/{post['id']}")).status_code == 422
+    assert owner.delete(api(f"/facebook/posts/{post['id']}?confirm=delete")).status_code == 422
+    assert graph.count(f"/{PAGE_ID}_1", "DELETE") == 0
+    deleted = owner.delete(api(f"/facebook/posts/{post['id']}?confirm=DELETE"))
     assert deleted.status_code == 200 and deleted.json() == {"ok": True, "id": post["id"]}
     assert graph.count(f"/{PAGE_ID}_1", "DELETE") == 1
     assert count(connection, FacebookComment, FacebookComment.post_id == post["id"]) == 0
     remaining = owner.get(api(f"/facebook/pages/{page_id}/posts")).json()["items"]
     assert post["id"] not in [p["id"] for p in remaining]
+
+
+def set_external_control(connection, mode: str) -> None:
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        s.get(Workspace, DEV_WORKSPACE).external_ads_control = mode
+        s.commit()
+
+
+def test_a_post_used_by_an_ad_is_never_deleted(synced, graph, connection):
+    """B6: deleting a post an ad runs would break the ad: refused even with "full" and DELETE, nothing sent to Facebook."""
+    from app.core.tenancy import bind_workspace
+    from app.models import AdsMetaAd
+
+    owner, page_id = synced
+    post = next(p for p in owner.get(api(f"/facebook/pages/{page_id}/posts")).json()["items"] if p["fbPostId"] == f"{PAGE_ID}_1")
+    set_external_control(connection, "full")
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        bind_workspace(s, DEV_WORKSPACE)
+        s.add(AdsMetaAd(workspace_id=DEV_WORKSPACE, ad_id="ad_boost_1", campaign_id="90001", campaign_name="Boost", ad_name="Boosted post",
+                        status="ACTIVE", channel="other", metrics={}, breakdowns={}, targeting={},
+                        creative={"effective_object_story_id": f"{PAGE_ID}_1"}, last_seen_at=utcnow()))
+        s.commit()
+    r = owner.delete(api(f"/facebook/posts/{post['id']}?confirm=DELETE"))
+    assert r.status_code == 409 and r.json()["error"]["code"] == "post_used_by_ad" and "Boosted post" in r.text, r.text
+    assert graph.count(f"/{PAGE_ID}_1", "DELETE") == 0
 
 
 def test_expired_token_during_an_action_is_reported_and_recorded(synced, graph):

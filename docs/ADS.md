@@ -130,6 +130,21 @@ Mock-tested only (synthetic ids). To verify on the sandbox ad account before tru
 returned with `level=adset`/`level=ad`, cursor paging on insights, the time zone of `date_start`, and that account
 spend equals the sum of campaign spend within Meta's rounding (AC-P1-14c).
 
+## Wave 0 write policy (B1–B4, B6–B8)
+
+One check, `authorize_ad_write()` in `app/services/ads/write_policy.py`, runs **when an ad change is recorded and again right before it is sent** (so work queued before a setting changed cannot run afterwards). It refuses with `ad_write_refused` (409) and sends nothing when:
+
+- **Read-only / demo (B5):** `NADIA_INTEGRATION_MODE=read_only`, or a demonstration workspace.
+- **Credential (B7, B8):** with a workspace business connection, the target ad account must be the one selected in Facebook settings, for the Facebook and the Instagram token alike (the server's `META_ADS_PUBLISH_ACCOUNT_ID` is used only when the workspace has no business identity). Writes with the business token also need `ads_management` (and, when Meta lists granular scopes, for that account) and the ADVERTISE or MANAGE task. **An empty task list is refused** (`tasks_unknown`): NADIA cannot confirm the task. Reads are unaffected.
+- **External campaigns (B2, B3):** a campaign or ad that no NADIA operation created (made in Ads Manager, or ids a person recorded as *external*) follows the workspace setting `workspaces.external_ads_control`: `off` (default, nothing), `pause_only` (pause only), `full` (pause, activate, resume, budget, rename; the spending checks still apply). Only the Owner changes it (`PUT /api/v1/ads/studio/external-control`, audited). Agents never resume an external ad. NADIA never deletes ads.
+- **Member (B4):** the requesting member, or the member who approved an agent action (`decided_by`, also on the worker path), must still be active, in the workspace and hold `ads:manage`. An agent action nobody approved is refused (`no_approver`).
+
+**Manual ids (B1).** When a person records the ids of a publish whose outcome was unknown, NADIA reads each object from Meta (GET only) and refuses (`provider_ids_rejected`, 422; nothing recorded) unless: every object is in the operation's ad account; the ad belongs to the given ad set, campaign and creative, and the ad set to the campaign; and each new object's name carries the operation's `[reference]`. Objects without the reference can be recorded only when the person marks them *external*; from then on the draft follows the external setting. The read-back is stored as evidence.
+
+**Post deletion (B6).** A Page post that any stored ad uses (its creative's `effective_object_story_id` / `object_story_id`) is never deleted (`post_used_by_ad`). A post NADIA did not create needs `external_ads_control = full` and the typed confirmation `DELETE`. Not done: a live read of the post's promotion status before deleting (the Graph field is unverified); ads not yet synced are not seen.
+
+**Studio metrics (M-17, M-19, M-27).** Lead counts use the larger of `lead` and `onsite_conversion.lead_grouped` everywhere (`lead_actions.py`). Studio insights are lifetime totals (`date_preset=maximum`) and say so; no row from Meta → `unavailable`, never zeros. The daily-limit check reads `date_preset=today` and accepts the row only when its dates equal today in the ad account's time zone; otherwise it is `unavailable` and no budget increase is advised.
+
 ## Not verified live
 
 Nothing in this unit was verified against the real Marketing API, and no real ad, budget or status was changed. (One read request with a synthetic test token reached `graph.facebook.com` from a test during development and was refused by Meta; the cause was fixed and the test suite now blocks every non-loopback connection: see the Unit 5 report.) To verify on a Meta test app and test ad account (staging): the `filtering` syntax on `/act_X/campaigns` and `/act_X/adcreatives`; status read-back fields; the ad-account health fields and `spend_cap` units; the compatibility table; `special_ad_categories: ["NONE"]`, `special_ad_category_country` and the restriction errors; the classification of timeouts after a write.

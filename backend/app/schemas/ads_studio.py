@@ -129,6 +129,14 @@ class ResolveOperationIn(ApiModel):
     outcome: str = Field(min_length=3, max_length=40)
     statement: str = Field(min_length=10, max_length=1000)
     provider_ids: dict[str, str] = Field(default_factory=dict)
+    # B1: the ids are objects made outside this operation (Ads Manager); later changes then follow external_ads_control.
+    external: bool = False
+    confirm: Literal[True]
+
+
+class ExternalAdsControlIn(ApiModel):
+    # B3: may NADIA change campaigns created outside NADIA (Ads Manager)? Owner only.
+    external_ads_control: Literal["off", "pause_only", "full"]
     confirm: Literal[True]
 
 
@@ -406,7 +414,7 @@ class DraftOut(DraftSummaryOut):
 
 
 class AdviceOut(ApiModel):
-    action: Literal["pause", "increase_budget", "flag_fatigue", "hold"]
+    action: Literal["pause", "increase_budget", "flag_fatigue", "budget_unavailable", "hold"]
     reason: str
     tone: Literal["good", "warn"]
     text: str
@@ -425,6 +433,16 @@ class InsightMetricsOut(ApiModel):
     cpa: float | None
 
 
+class DailyBudgetCheckOut(ApiModel):
+    """M-27: today's spend (a day in the ad account's timezone) against the draft's max daily spend."""
+    status: Literal["within", "over", "unavailable", "not_set"]
+    window: Literal["today"]
+    timezone: str | None
+    date: str | None
+    spend: float | None
+    reason: str | None
+
+
 class DraftInsightsOut(ApiModel):
     draft_id: str
     mode: str
@@ -435,3 +453,7 @@ class DraftInsightsOut(ApiModel):
     guardrails: DraftGuardrailsOut
     fetched_at: str | None
     note: str
+    metrics_status: Literal["ok", "unavailable", "none"] = "none"
+    metrics_window: Literal["maximum"] | None = None
+    captured_at: str | None = None
+    daily_check: DailyBudgetCheckOut | None = None

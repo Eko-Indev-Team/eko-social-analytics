@@ -227,6 +227,14 @@ def _live_draft(db: Session, *, campaign="90001", budget=1000.0, status="built",
     return draft
 
 
+def _allow_external(db: Session, mode: str = "pause_only") -> None:
+    """Wave 0 B3: the Owner's setting for campaigns created in Ads Manager (default off: NADIA changes none of them)."""
+    from app.models import Workspace
+
+    db.get(Workspace, DEV_WORKSPACE).external_ads_control = mode
+    db.flush()
+
+
 def _set_limit(db: Session, amount: float) -> None:
     from app.models import AdsSpendingPolicy
 
@@ -290,7 +298,7 @@ def test_ad_tools_act_with_the_workspace_business_credential_on_its_own_ad_accou
     with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
         s.add(FacebookBusinessConnection(workspace_id=DEV_WORKSPACE, business_id="80012", token_ciphertext=encrypted, token_key_version=version,
                                          token_type="system_user", status="connected", scopes=["ads_management", "ads_read"],
-                                         granular_scopes={}, pages=[], ad_accounts=[], forms=[], page_id="1010", ad_account_id="42"))
+                                         granular_scopes={}, pages=[], ad_accounts=[{"id": "42", "tasks": ["ADVERTISE"]}], forms=[], page_id="1010", ad_account_id="42"))
         s.commit()
     fake = AdsMeta()
     monkeypatch.setattr(tools_ads, "META_TRANSPORT", fake.transport)
@@ -300,6 +308,7 @@ def test_ad_tools_act_with_the_workspace_business_credential_on_its_own_ad_accou
                              instagram_redirect_uri="http://localhost:8100/api/v1/integrations/instagram/callback")
     _ad(ws, 1, spend=100, leads=1)
     _owned_by_account(ws, "act_42")
+    _allow_external(ws)
     out = get_tool("pause_ad").run(_ctx(ws, settings), {"adId": "ad_c1"})
     assert out["operationState"] == "confirmed"
     sent = [r for r in fake.requests if r[0] == "POST"]
@@ -332,6 +341,7 @@ def test_pause_ad_run_is_journalled_idempotent_and_its_undo_never_resumes_a_sync
     settings = make_settings(db_url, **LIVE_SETTINGS)
     _ad(ws, 1, spend=100, leads=1)
     _owned_by_account(ws)
+    _allow_external(ws)
     ctx = _ctx(ws, settings)
     ctx.action_id = "aga_synthetic_1"
     tool = get_tool("pause_ad")
@@ -433,6 +443,8 @@ def test_approving_a_pause_through_the_api(live_dev_workspace, ws, settings, met
     _owned_by_account(ws)
     _run_, actions = _run(ws, settings, "ads_watchdog")
     action = actions["ads_pause:ad_c4"]
+    assert action.payload["external"] is True
+    _allow_external(ws)
     owner = client_as("usr-mansi")
     owner.app.state.settings = owner.app.state.settings.model_copy(update={
         "meta_ads_access_token": settings.meta_ads_access_token, "meta_ads_publish_account_id": "act_42"})
@@ -631,3 +643,102 @@ def test_other_workspace_ads_are_invisible(connection, ws, settings):
     assert unowned.status == "skipped_not_configured"
     run, actions = _run(ws, settings.model_copy(update={"meta_ads_workspace_id": DEV_WORKSPACE}), "ads_watchdog")
     assert actions == {} and run.context_snapshot["ads"] == []
+
+
+# --------------------------------------------------------------------------------------- Wave 0: write policy at send time
+def test_external_ads_follow_the_owner_setting_off_pause_only_full(live_dev_workspace, ws, db_url, meta):
+    """B2/B3: an ad NADIA did not create is external. off → nothing; pause_only → pause only; full → also never resumed by an
+    agent (no spending authorization for it). Each refusal sends nothing."""
+    settings = make_settings(db_url, **LIVE_SETTINGS)
+    _ad(ws, 1, spend=100, leads=1)
+    _owned_by_account(ws)
+    with pytest.raises(ToolError, match=r"Owner setting: off"):
+        get_tool("pause_ad").run(_ctx(ws, settings), {"adId": "ad_c1"})
+    assert not [r for r in meta.requests if r[0] == "POST"]
+    _allow_external(ws, "pause_only")
+    out = get_tool("pause_ad").run(_ctx(ws, settings), {"adId": "ad_c1"})
+    assert out["operationState"] == "confirmed"
+    _allow_external(ws, "full")
+    with pytest.raises(ToolError, match="resumes only ads this workspace published"):
+        get_tool("resume_ad").run(_ctx(ws, settings), {"adId": "ad_c1"})
+    assert [(p, b) for m, p, b, _r in meta.requests if m == "POST"] == [("ad_c1", {"status": "PAUSED"})]
+
+
+def test_a_mode_change_after_queueing_stops_the_send(live_dev_workspace, ws, db_url, meta, monkeypatch):
+    """Stale queued work: the Owner switches external control off after the pause was recorded → nothing is sent."""
+    from app.models import AdsOperation
+    from app.services.ads import operations
+
+    settings = make_settings(db_url, **LIVE_SETTINGS)
+    _ad(ws, 1, spend=100, leads=1)
+    _owned_by_account(ws)
+    _allow_external(ws, "pause_only")
+    real_begin = operations.begin
+
+    def begin_then_switch_off(*a, **kw):
+        out = real_begin(*a, **kw)
+        _allow_external(ws, "off")
+        return out
+
+    monkeypatch.setattr(operations, "begin", begin_then_switch_off)
+    with pytest.raises(ToolError, match=r"Owner setting: off"):
+        get_tool("pause_ad").run(_ctx(ws, settings), {"adId": "ad_c1"})
+    assert not [r for r in meta.requests if r[0] == "POST"]
+    ops = list(ws.scalars(select(AdsOperation).where(AdsOperation.workspace_id == DEV_WORKSPACE)))
+    assert ops and all(o.state != "confirmed" for o in ops)
+
+
+def test_an_approver_who_lost_ads_manage_or_no_approver_sends_nothing(live_dev_workspace, ws, db_url, meta):
+    """B4: the approving member must still be active, in the workspace and allowed to change ads; no approver → refused."""
+    from app.models import TeamMember
+    from app.models.enums import MemberAccess, MemberStatus
+
+    settings = make_settings(db_url, **LIVE_SETTINGS)
+    _ad(ws, 1, spend=100, leads=1)
+    _owned_by_account(ws)
+    _allow_external(ws, "pause_only")
+    rahul = ws.get(TeamMember, "usr-rahul")
+    rahul.access = MemberAccess.editor  # Admin → Editor: no ads:manage any more
+    ws.flush()
+    ctx = _ctx(ws, settings)
+    ctx.member_id = "usr-rahul"
+    with pytest.raises(ToolError, match="no longer has permission to change ads"):
+        get_tool("pause_ad").run(ctx, {"adId": "ad_c1"})
+    rahul.access, rahul.status = MemberAccess.admin, MemberStatus.suspended
+    ws.flush()
+    with pytest.raises(ToolError, match="no longer has permission to change ads"):
+        get_tool("pause_ad").run(ctx, {"adId": "ad_c1"})
+    ctx.member_id = None
+    with pytest.raises(ToolError, match="no approving member"):
+        get_tool("pause_ad").run(ctx, {"adId": "ad_c1"})
+    assert not [r for r in meta.requests if r[0] == "POST"]
+
+
+def test_the_worker_path_acts_for_the_member_who_approved(live_dev_workspace, ws, settings, meta, monkeypatch):
+    """B4 (Celery/scheduler path): execute_action without a member uses decided_by, so a revoked approver stops the send."""
+    from app.models import TeamMember
+    from app.models.enums import MemberAccess
+
+    _enable(ws, "ads_watchdog")
+    for i, (spend, leads) in enumerate([(1000, 10), (1200, 10), (900, 10), (6000, 10)], start=1):
+        _ad(ws, i, spend=spend, leads=leads)
+    _owned_by_account(ws)
+    _run_, actions = _run(ws, settings, "ads_watchdog")
+    action = actions["ads_pause:ad_c4"]
+    _allow_external(ws, "pause_only")
+    live = settings.model_copy(update={"meta_ads_access_token": TOKEN, "meta_ads_publish_account_id": "act_42"})
+    action.status, action.decided_by = "approved", "usr-rahul"
+    ws.get(TeamMember, "usr-rahul").access = MemberAccess.viewer
+    ws.flush()
+    seen: list[str | None] = []
+    real = runner.tool_context
+
+    def spy(*a, **kw):
+        seen.append(kw.get("member_id"))
+        return real(*a, **kw)
+
+    monkeypatch.setattr(runner, "tool_context", spy)
+    done = runner.execute_action(ws, live, action.id)
+    assert seen == ["usr-rahul"]
+    assert done.status == "failed" and "no longer has permission" in json.dumps(done.result)
+    assert not [r for r in meta.requests if r[0] == "POST"]
