@@ -5,6 +5,7 @@ import { routes } from '@/app/routes';
 import { clearQueryCache } from '@/hooks/useQuery';
 import { adsService } from '@/services/ads';
 import { adsDataService } from '@/services/adsData';
+import { adsReportsService } from '@/services/adsReports';
 import { unifiedLeadsService } from '@/services/unifiedLeads';
 import type { Permission } from '@/types/auth';
 
@@ -193,6 +194,37 @@ describe('Ads dashboard: unreadable insights (M-18)', () => {
     expect(within(row).queryByText('₹0')).toBeNull();
     summary.mockRestore();
     list.mockRestore();
+  }, 30000);
+});
+
+describe('Ads Overview and Experiments: unreadable insights (M-18)', () => {
+  beforeEach(() => clearQueryCache());
+  const missing = [{ adId: '9001', adName: 'Ad that failed', status: 'failed' as const }];
+
+  it('Overview names the ads left out of the Lead Form count', async () => {
+    const real = await adsReportsService.overview();
+    const spy = vi.spyOn(adsReportsService, 'overview').mockResolvedValue({ ...real, insightsMissing: missing });
+    renderAt('/ads/overview');
+    expect(await screen.findByText('Numbers for 1 ads could not be read from Meta', undefined, { timeout: 15000 })).toBeInTheDocument();
+    expect(screen.getByText((text) => text.includes('left out of the comparison') && text.includes('Ad that failed'))).toBeInTheDocument();
+    spy.mockRestore();
+  }, 30000);
+
+  it('Experiments names the ads left out of every experiment', async () => {
+    const real = await adsReportsService.experiments();
+    const spy = vi.spyOn(adsReportsService, 'experiments').mockResolvedValue({ ...real, insightsMissing: missing });
+    renderAt('/ads/experiments');
+    expect(await screen.findByText('Numbers for 1 ads could not be read from Meta', undefined, { timeout: 15000 })).toBeInTheDocument();
+    spy.mockRestore();
+  }, 30000);
+
+  it('Experiments shows no notice when every ad was read', async () => {
+    const real = await adsReportsService.experiments();
+    const spy = vi.spyOn(adsReportsService, 'experiments').mockResolvedValue({ ...real, insightsMissing: [] });
+    renderAt('/ads/experiments');
+    await screen.findByText((text) => text.startsWith('Experiments already run'), undefined, { timeout: 15000 });
+    expect(screen.queryByText(/could not be read from Meta/)).toBeNull();
+    spy.mockRestore();
   }, 30000);
 });
 

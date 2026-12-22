@@ -7,6 +7,7 @@ import { TableShell, Td, Th, Tr } from '@/components/tables/DataTable';
 import { msg, useT } from '@/i18n/I18nContext';
 import { isDemoMode } from '@/lib/config';
 import { cn } from '@/lib/format';
+import type { MissingInsights } from '@/types/ads';
 import type { Confidence, ExperimentVerdict, ReportCell, ReportColumn, StatusCounts } from '@/types/adsReports';
 import { CONFIDENCE_LABEL, formatCell, STATUS_LABEL, STATUS_ORDER, STATUS_TONE, VERDICT_ICON, VERDICT_TONE } from './reportFormat';
 
@@ -47,6 +48,20 @@ export function ReportSection({
  * Honest data-source hints: demo data, "not connected" (data from the last sync/import), signups not connected.
  * Renders nothing when everything is connected.
  */
+/** M-18: ads whose insights the sync could not read are named here; the report leaves their figures out instead of counting 0. */
+export function InsightsMissingNotice({ missing }: { missing?: MissingInsights[] }) {
+  const t = useT();
+  const list = missing ?? [];
+  if (list.length === 0) return null;
+  return (
+    <Notice tone="warning" icon="warning" title={t('Numbers for {count} ads could not be read from Meta', { count: list.length })}>
+      {t('These ads are left out of the comparison until the next successful refresh: {names}', {
+        names: list.map((m) => m.adName ?? m.adId).join(', '),
+      })}
+    </Notice>
+  );
+}
+
 export function SourceNotice({ configured, hasData, signupsConfigured, needsSignups }: { configured: boolean; hasData: boolean; signupsConfigured?: boolean; needsSignups?: boolean }) {
   const t = useT();
   if (isDemoMode)

@@ -372,7 +372,7 @@ def test_overview_counts_both_channels():
         "form_status_counts": ALL_STATUS, "status_labels": performance.STATUS_LABELS,
         "form_pincode_checkable": 140,  # leads on ads whose pincode check worked (A1 + A2; Z has none)
         "url_signups_total": 6, "url_signups_facebook": 5, "url_strong_qualify": 3, "url_not_qualify": 2,
-        "overall_total": 146,
+        "overall_total": 146, "insights_missing": [],
     }
     assert overview.build([], [])["overall_total"] == 0
 
@@ -385,7 +385,34 @@ def test_dashboard_and_signup_totals():
     assert t["reach"] is None and overview.dashboard_totals(make_ads()[:1])["reach"] == 30000  # M-16: never summed
     st = overview.signup_totals(make_signups(), make_ads())
     assert st == {"total_signups": 6, "campaign_matched": 4, "fbclid_only": 1, "not_facebook": 1, "strong_qualify": 3,
-                  "facebook_lead_form_leads": 140, "facebook_attributed": 5}
+                  "facebook_lead_form_leads": 140, "facebook_attributed": 5, "facebook_lead_form_insights_missing": 0}
+
+
+def _failed_read(ad: dict) -> dict:
+    """The record of an ad whose insights read failed: the sync stores placeholder zeros and marks it (M-18)."""
+    zeros = {k: 0 for k in ("impressions", "clicks", "spend", "link_clicks", "landing_page_views", "leads")}
+    return {**ad, "metrics": {**ad["metrics"], **zeros, "insights_status": "failed"}}
+
+
+def test_failed_insights_are_named_and_never_counted_as_zero():  # M-18 (Ads Overview, Experiments, Signups)
+    ads = make_ads()
+    good = overview.dashboard_totals(ads)
+    first = ads[0]
+    broken = [_failed_read(first)] + ads[1:]
+    t = overview.dashboard_totals(broken)
+    # The failed ad's placeholder zeros are left out, not added: totals equal those of the other ads only.
+    rest = overview.dashboard_totals(ads[1:])
+    for k in ("impressions", "clicks", "link_clicks", "landing_page_views", "leads", "spend"):
+        assert t[k] == rest[k] and t[k] <= good[k]
+    assert t["insights_missing"] == [{"ad_id": first["ad_id"], "ad_name": first["ad_name"], "status": "failed"}]
+    # Stored lead records are real whatever the insights read: they still count.
+    assert (t["pincode_qualified_leads"], t["qualified_leads"]) == (good["pincode_qualified_leads"], good["qualified_leads"])
+    assert overview.dashboard_totals([_failed_read(first)])["reach"] is None  # one ad, but its reach was not read
+    o = overview.build(broken, make_signups())
+    assert o["form_leads"] == 140 - first["metrics"]["leads"] and o["overall_total"] == o["form_leads"] + 6
+    assert [m["ad_id"] for m in o["insights_missing"]] == [first["ad_id"]]
+    st = overview.signup_totals(make_signups(), broken)
+    assert st["facebook_lead_form_leads"] == 140 - first["metrics"]["leads"] and st["facebook_lead_form_insights_missing"] == 1
 
 
 @pytest.mark.parametrize("objective,expected", [("LEAD_GENERATION", True), ("OUTCOME_LEADS", True), ("OUTCOME_TRAFFIC", False), ("LINK_CLICKS", False)])

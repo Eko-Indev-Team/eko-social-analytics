@@ -112,6 +112,11 @@ function CampaignDetail({ campaign }: { campaign: Campaign }) {
   };
 
   const onExport = () => {
+    if (!isDemoMode) {
+      // P1-2: a live workspace's reports are computed from synced data; the sample SBI CSP report is never offered.
+      navigate('/reports');
+      return;
+    }
     if (SBI_CSP_CAMPAIGN_IDS.includes(id)) {
       navigate(`/reports/${SBI_CSP_REPORT_ID}`);
       return;

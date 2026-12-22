@@ -20,6 +20,8 @@ from app.services import dashboard_live as dash_live
 from app.services.common import require_demo_view
 from app.core.errors import UnprocessableError
 from app.schemas import dashboard as ds
+from app.schemas.audience_live import LiveAudienceOut
+from app.services import audience_live as live_audience_svc
 from app.schemas import synced as ss
 from app.schemas import unified as us
 
@@ -267,6 +269,11 @@ def update_lead(db: DB, body: LeadPatchIn, lead_id: str = IdPath(), _perm=requir
 @audience.get("/summary", response_model=s.AudienceSummaryOut)
 def audience_summary(db: DB):
     return svc.audience_summary(db)
+
+
+@audience.get("/live", response_model=LiveAudienceOut, summary="Live followers per connected Instagram account (synced data only)")
+def audience_live(db: DB, days: int = Query(28)):
+    return live_audience_svc.live_audience(db, days=_days(days))
 
 
 @audience.get("/intelligence", response_model=JsonDoc)

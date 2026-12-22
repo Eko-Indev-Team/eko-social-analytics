@@ -7,7 +7,7 @@ import { Icon } from '@/components/ui/Icon';
 import { Notice } from '@/components/ui/Misc';
 import { QueryState } from '@/components/ui/States';
 import { AdsTabs } from '@/features/ads/AdsTabs';
-import { DemoTitleBadge, SourceNotice } from '@/features/ads-reports/ReportUi';
+import { DemoTitleBadge, InsightsMissingNotice, SourceNotice } from '@/features/ads-reports/ReportUi';
 import { count, STATUS_LABEL, STATUS_ORDER, STATUS_TONE } from '@/features/ads-reports/reportFormat';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useQuery } from '@/hooks/useQuery';
@@ -43,6 +43,7 @@ export default function AdsOverviewPage() {
         {(d) => (
           <div className="space-y-6">
             <SourceNotice configured={d.configured} hasData={d.hasAdData} />
+            <InsightsMissingNotice missing={d.insightsMissing} />
             {!isDemoMode && !d.hasAdData && (
               <Notice tone="info" title={t('No Lead Form data yet')}>
                 {t('Connect Meta Ads: add META_ADS_ACCESS_TOKEN to backend/.env, then sync.')}

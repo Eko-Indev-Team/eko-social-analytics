@@ -39,7 +39,7 @@ function Tile({ label, value }: { label: string; value: string }) {
   );
 }
 
-function GroupTotals({ group }: { group: AdsPeriodGroup }) {
+export function GroupTotals({ group }: { group: AdsPeriodGroup }) {
   const t = useT();
   const m = group.metrics;
   const cov = COVERAGE[group.coverage];

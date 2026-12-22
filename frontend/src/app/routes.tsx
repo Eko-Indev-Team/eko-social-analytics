@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { LiveOrSample, SeededPage } from '@/features/live/SeededView';
+import { LiveAccountRedirect, LiveOrSample } from '@/features/live/SeededView';
 import { Navigate, useLocation, type RouteObject } from 'react-router-dom';
 import { AppShell } from '@/components/layout/AppShell';
 import { RequireAuth } from '@/components/layout/RequireAuth';
@@ -13,6 +13,9 @@ const NewCampaignPage = lazy(() => import('@/pages/campaigns/NewCampaignPage'));
 const CampaignDetailPage = lazy(() => import('@/pages/campaigns/CampaignDetailPage'));
 const ContentLibraryPage = lazy(() => import('@/pages/content/ContentLibraryPage'));
 const ReelAnalyticsPage = lazy(() => import('@/pages/content/ReelAnalyticsPage'));
+const LiveAudiencePage = lazy(() => import('@/features/audience/live/LiveAudiencePage').then((m) => ({ default: m.LiveAudiencePage })));
+const LiveReportsPage = lazy(() => import('@/features/reports/live/LiveReports').then((m) => ({ default: m.LiveReportsPage })));
+const LiveReportDetail = lazy(() => import('@/features/reports/live/LiveReports').then((m) => ({ default: m.LiveReportDetail })));
 const LiveContentLibrary = lazy(() => import('@/features/synced/LiveContentLibrary').then((m) => ({ default: m.LiveContentLibrary })));
 const LiveContentDetail = lazy(() => import('@/features/synced/LiveContentDetail').then((m) => ({ default: m.LiveContentDetail })));
 const AudiencePage = lazy(() => import('@/pages/AudiencePage'));
@@ -91,7 +94,7 @@ export const routes: RouteObject[] = [
       { path: 'campaigns/:campaignId', element: <CampaignDetailPage /> },
       { path: 'content', element: <LiveOrSample live={<LiveContentLibrary />}><ContentLibraryPage /></LiveOrSample> },
       { path: 'content/:contentId', element: <LiveOrSample live={<LiveContentDetail />}><ReelAnalyticsPage /></LiveOrSample> },
-      { path: 'audience', element: <SeededPage view="Audience"><AudiencePage /></SeededPage> },
+      { path: 'audience', element: <LiveOrSample live={<LiveAudiencePage />}><AudiencePage /></LiveOrSample> },
       { path: 'comments', element: <CommentsPage /> },
       { path: 'messages', element: <MessagesPage /> },
       { path: 'leads', element: <LeadsPage /> },
@@ -105,12 +108,12 @@ export const routes: RouteObject[] = [
       { path: 'ads/studio', element: <AdStudioRedirect /> },
       { path: 'ai-insights', element: <AiInsightsPage /> },
       { path: 'ai-insights/:insightId', element: <AiInsightDetailPage /> },
-      { path: 'reports', element: <SeededPage view="Reports"><ReportsPage /></SeededPage> },
-      { path: 'reports/:reportId', element: <SeededPage view="Report"><ReportDetailPage /></SeededPage> },
+      { path: 'reports', element: <LiveOrSample live={<LiveReportsPage />}><ReportsPage /></LiveOrSample> },
+      { path: 'reports/:reportId', element: <LiveOrSample live={<LiveReportDetail />}><ReportDetailPage /></LiveOrSample> },
       { path: 'accounts', element: <AccountsPage /> },
       { path: 'accounts/connect', element: <ConnectAccountPage /> },
       { path: 'accounts/live/:connectionId', element: <LiveAccountDetailPage /> },
-      { path: 'accounts/:accountId', element: <SeededPage view="Instagram account"><AccountDetailPage /></SeededPage> },
+      { path: 'accounts/:accountId', element: <LiveOrSample live={<LiveAccountRedirect />}><AccountDetailPage /></LiveOrSample> },
       { path: 'instagram/publish', element: <PublishPage /> },
       { path: 'agents', element: <AgentsPage /> },
       { path: 'agents/inbox', element: <AgentsInboxPage /> },

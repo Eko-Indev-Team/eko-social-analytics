@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Navigate, useParams } from 'react-router-dom';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { LinkButton } from '@/components/ui/Button';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/States';
@@ -111,4 +112,13 @@ function LiveUnavailablePage({ view }: { view: string }) {
 export function LiveOrSample({ live, children }: { live: ReactNode; children: ReactNode }) {
   const mode = useWorkspaceMode();
   return <>{mode === 'live' ? live : children}</>;
+}
+
+/**
+ * `/accounts/:accountId` in a live workspace (Batch 14, P1-2): a live workspace has no sample accounts, so the id is a
+ * live Instagram connection; its real page is `/accounts/live/:id` (synced profile, insights, history, sync jobs).
+ */
+export function LiveAccountRedirect() {
+  const { accountId = '' } = useParams();
+  return <Navigate to={`/accounts/live/${encodeURIComponent(accountId)}`} replace />;
 }

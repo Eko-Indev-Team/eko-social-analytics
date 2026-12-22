@@ -27,7 +27,7 @@ acceptance criterion needs live Meta, a Meta approval or Business admin action; 
 | 5 | P1-12 Meta ad previews | Kind M | Not started | `generatepreviews` / `previews`, sandboxed iframe, CSP | Code + Live | — |
 | 6 | P1-10 interests / behaviours | Kind M, X-13 | Not started | Targeting search + X-13 restrictions | Code + Live | — |
 | 7 | P1-11 custom / saved / lookalike audiences | CA terms (Business admin), D-6 | Not started | Audience selection (no list upload) | Code + Live + Decision | — |
-| 8 | P1-2 real-data screens | P0-4 | Partial: content, post details, comments, dashboard KPIs, growth, best posts | Audience, reels metrics, reports, insights overview (campaign metrics → ADS-DATA-1) | Code + Live | — |
+| 8 | P1-2 real-data screens | P0-4 | Partial: content, post details, comments, dashboard KPIs, growth, best posts; **Batch 14:** Audience (`GET /audience/live`, stored follower snapshots; demographics shown "not synced"), Reports + Report detail (`GET /reports/live`, `/reports/live.csv`, computed by the server), Instagram account (`/accounts/:id` → `/accounts/live/:id`). No route shows `SeededPage` any more | Audience demographics (not synced; P1-3), reel-level metrics, campaign metrics derived from linked ads, AI insights overview (sample content, labelled) | Code + Live | — |
 | 9 | P1-3 IG demographics / Reels / Stories | App Review, metric names (AC-P1-3a) | Not started | Metric names must be verified on the pinned Graph version first | Live first, then Code | — |
 | 10 | P1-5 mentions and tags | P1-4 | Not started | Migration + webhook + UI | Code + Live | — |
 | 11 | P1-21 FB posts | Kind M | Partial: paging, edit | Video upload, Facebook Reels (AC-P1-21b) | Code + Live | — |
@@ -39,7 +39,7 @@ acceptance criterion needs live Meta, a Meta approval or Business admin action; 
 |---|---|---|---|
 | M-16 | `GET /ads/summary` added `reach` over every stored ad; the platform split added reach per placement row | Code (period reach from Meta is Live) | Reach is no longer summed in the ads summary, platform split, Ads reports totals or the unified dashboard: the single figure Meta reported, otherwise `null` (`reachStatus` on the summary). Account-level period reach from Meta: still open (live) |
 | M-2 (ads part) | Same summed reach | Code | Same fix |
-| M-18 (Ads screens) | Sync records `insights_status`; Ads screens still treat missing as 0 | Code | Not done |
+| M-18 (Ads screens) | Sync records `insights_status`; Performance (Batch 13) and, in Batch 14, Overview, Experiments (dashboard totals) and Signups leave failed reads out and name the ads (`insights_missing`) | Code | Done in code (tests: `test_ads_reports_builders.py::test_failed_insights_are_named_and_never_counted_as_zero`, `ads-pages.test.tsx` M-18) |
 | M-9 (ads part) | No date-ranged ad totals on the Ads screens | Code | Not done |
 
 Medium and Low items (M-6, 7, 11, 12, 15, 20–22, 24–26, 28, 29) stay open as recorded in METRICS.md.
@@ -48,7 +48,7 @@ Medium and Low items (M-6, 7, 11, 12, 15, 20–22, 24–26, 28, 29) stay open as
 
 | Item | Status found | What remains | Kind | Batch 12 |
 |---|---|---|---|---|
-| P2-3 reports | Partial: Excel/CSV export done (AC-P2-3c) | Server-side live figures (3a), scheduled delivery (3b), live `ready` status | Code; depends on P1-2, P1-14 (ADS-DATA-1), P2-2 | Not done. **Batch 13 dependency check: blocked.** P1-14/ADS-DATA-1 met in code (mocked provider: range sums, day replace, account = Σ campaigns; live verification open); P2-2 producer done; **P1-2 not met**: `/audience`, `/reports`, `/reports/:id`, `/accounts/:id` are still `SeededPage`, and reports are created `ready_demo` (`services/engagement.py`), so audience/reel report figures have no synced source. 3a/3b/`ready` deferred: sending scheduled reports now would deliver sample figures |
+| P2-3 reports | Partial: Excel/CSV export done (AC-P2-3c); **Batch 14: AC-P2-3a met for the live performance report** (`GET /reports/live`, figures equal direct queries of `facebook_page_daily` and `ads_insights_daily` in `tests/test_reports_live.py`; status `ready` only when synced data exists, else `no_data`) | Saved/stored live reports with a `ready` status (the `reports` table needs a migration: `account_id` is a non-null FK to the sample `instagram_accounts`), scheduled delivery (3b) | Code; depends on P1-2, P1-14 (ADS-DATA-1), P2-2 | **Partial.** Batch 14 re-check: P1-2 met for the report screens; P1-14/ADS-DATA-1 met in code (Batch 14 adds tenant-isolation, inclusive-range and currency tests); P2-2 producer done. **3b not built**: the only schedulable reports are saved `reports` rows, which are bound to the sample `instagram_accounts` table, so there is no stored live-derived report to deliver; the live report is on demand only. P2-2 already sends the opted-in "period ended" notice (no figures). Delivering figures needs a migration for stored live report configs, then attachments; SMTP stays unset unless configured (`SMTP_HOST`) |
 | P2-2 notifications | Done; **Batch 13: scheduled-report producer done** (`report_notifications.run`, hourly beat: one notification per report, period and member; tenant-bound per workspace; failed workspace rolled back and retried; no figures, nothing claimed as e-mailed) | Remaining NTF-3 producers | Code | Partial |
 
 ## 5. Review and release blockers
