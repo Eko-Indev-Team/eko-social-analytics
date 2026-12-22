@@ -3873,5 +3873,19 @@
   "Not subscribed by NADIA": "NADIA ने सब्सक्राइब नहीं किया",
   "Read-only mode: NADIA does not subscribe or unsubscribe webhooks. A subscription already set up at Meta stays as it is.": "केवल-पढ़ने वाला मोड: NADIA वेबहुक सब्सक्राइब या अनसब्सक्राइब नहीं करता। Meta पर पहले से बनी सदस्यता जैसी है वैसी रहती है।",
   "Blocked — Read-only mode": "रोका गया — केवल-पढ़ने वाला मोड",
-  "Not sent to Instagram: NADIA was in read-only mode. The caption, media and schedule are kept. It will not be published automatically; schedule it again once NADIA is live.": "Instagram पर नहीं भेजा गया: NADIA केवल-पढ़ने वाले मोड में था। कैप्शन, मीडिया और शेड्यूल सुरक्षित हैं। यह अपने आप प्रकाशित नहीं होगा; NADIA लाइव होने पर इसे फिर से शेड्यूल करें।"
+  "Not sent to Instagram: NADIA was in read-only mode. The caption, media and schedule are kept. It will not be published automatically; schedule it again once NADIA is live.": "Instagram पर नहीं भेजा गया: NADIA केवल-पढ़ने वाले मोड में था। कैप्शन, मीडिया और शेड्यूल सुरक्षित हैं। यह अपने आप प्रकाशित नहीं होगा; NADIA लाइव होने पर इसे फिर से शेड्यूल करें।",
+  "Check for new forms": "नए फ़ॉर्म देखें",
+  "Forms last checked": "फ़ॉर्म आख़िरी बार जाँचे गए",
+  "Lead forms": "लीड फ़ॉर्म",
+  "Leads stored from these forms": "इन फ़ॉर्म से सहेजी गई लीड",
+  "Meta did not answer the last form check. The forms already known are kept.": "Meta ने पिछली फ़ॉर्म जाँच का जवाब नहीं दिया। पहले से ज्ञात फ़ॉर्म बने रहेंगे।",
+  "NADIA lacks the lead permission (leads_retrieval) for this Page. Reconnect Facebook and grant it.": "इस Page के लिए NADIA के पास लीड अनुमति (leads_retrieval) नहीं है। Facebook दोबारा कनेक्ट करें और यह अनुमति दें।",
+  "No longer listed by Meta (kept with their leads)": "Meta की सूची में अब नहीं (अपनी लीड के साथ रखे गए)",
+  "not linked to an ad": "किसी विज्ञापन से नहीं जुड़ी",
+  "Not yet": "अभी नहीं",
+  "The last form check did not complete. The forms already known are kept.": "पिछली फ़ॉर्म जाँच पूरी नहीं हुई। पहले से ज्ञात फ़ॉर्म बने रहेंगे।",
+  "The Page authorization expired. Reconnect Facebook.": "Page की अनुमति समाप्त हो गई। Facebook दोबारा कनेक्ट करें।",
+  "The selected Page needs to be reconnected before its forms can be read.": "इसके फ़ॉर्म पढ़ने से पहले चुने गए Page को दोबारा कनेक्ट करना होगा।",
+  "This Page has more forms than NADIA reads at once. The forms read so far are kept.": "इस Page पर उससे ज़्यादा फ़ॉर्म हैं जितने NADIA एक बार में पढ़ता है। अब तक पढ़े गए फ़ॉर्म बने रहेंगे।",
+  "waiting for form check": "फ़ॉर्म जाँच की प्रतीक्षा में"
 }

@@ -38,3 +38,5 @@ class FacebookBusinessConnection(WorkspaceOwned, Base):
     # Instagram identity for ads, chosen among the accounts linked to the selected Page (re-checked at publish time).
     instagram_actors: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default="[]")
     instagram_actor_id: Mapped[str | None] = mapped_column(String(64))
+    # ADS-OAUTH-3: the last lead-form refresh of the selected Page (attemptedAt, refreshedAt, error, partial, added, trigger).
+    forms_sync: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default="{}")

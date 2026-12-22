@@ -339,6 +339,36 @@ Read-only → live (only with the release decision recorded):
 Live → read-only: set `NADIA_INTEGRATION_MODE=read_only` (or remove the line), recreate the same three containers, and check
 as in step 5. Anything that becomes due meanwhile is blocked as described in the table, and nothing blocked runs later by itself.
 
+## Lead-form discovery (ADS-OAUTH-3)
+
+NADIA reads the selected Page's Instant Forms again with `GET /{page-id}/leadgen_forms`, using the Page token. This is a read only and is allowed in read-only mode. Pages are read 50 at a time, up to 2,000 forms. It happens:
+
+- at the start of every ads sync;
+- when a lead webhook names a form NADIA does not know (at most once per 10 minutes per workspace);
+- from **Accounts → Facebook business → Check for new forms** (Admin and Owner only, at most once a minute; never in a demonstration workspace).
+
+Rules:
+
+- **Forms are never removed.** A form Meta stops listing is shown as "no longer listed" and keeps its leads.
+- **Requires** `leads_retrieval`, both on the business connection and on the selected Page.
+- **The card shows** the form count, the last check, the last error and the lead counts (stored, not linked to an ad, waiting).
+- **Last-error codes:** `permission_missing` (reconnect and grant `leads_retrieval`), `page_token_unavailable` (reconnect the Page), `token_expired`, `meta_error` (temporary; the next sync retries) and `pagination_incomplete` (more than 2,000 forms; what was read is kept).
+
+**Lead webhooks for unknown forms.** The event is not dropped:
+
+1. It waits as `retrying` with result `lead_form_pending_check`, and Meta is not asked for the lead's answers.
+2. After `META_WEBHOOK_MAX_RETRIES` it stays as `failed` with the same code, and the card counts it as waiting.
+3. When a later check finds the form, exactly those events go back to the queue. The beat's dispatcher sends them within minutes.
+4. An event for a Page other than the selected one is still ignored (`page_not_selected`).
+
+**Retention.** Finished events are purged after `META_WEBHOOK_RETENTION_DAYS`.
+
+**To inspect waiting events (read-only):**
+
+```sql
+SELECT count(*) FROM meta_webhook_events WHERE field = 'leadgen' AND result_code = 'lead_form_pending_check';
+```
+
 ## Meta (Instagram) operations
 
 - **Setup and redirect URI:** setup is in `backend/README.md → Instagram integration`. In production the redirect URI is `https://<your-domain>/api/v1/integrations/instagram/callback`. The deauthorize and data-deletion callbacks are under the same prefix.

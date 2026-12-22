@@ -86,6 +86,11 @@ def today_at(hour: int, minute: int = 0, days: int = 0) -> datetime:
     return local.replace(hour=hour, minute=minute, second=0, microsecond=0)
 
 
+def not_weekly_day(now: datetime) -> str:
+    """A weekly-report day other than ``now``'s, so a daily-only test never also gets the weekly report (AGENTS-T-1)."""
+    return DAYS[(now.weekday() + 1) % 7]
+
+
 def meta_time(at: datetime) -> str:
     return at.astimezone(IST).strftime("%Y-%m-%dT%H:%M:%S+0530")
 
@@ -136,6 +141,8 @@ def test_due_slots():
     later = datetime.fromisoformat("2026-12-04T19:05:00+05:30")
     assert [k for k, _ in due_kinds(cfg, later, "schedule", {"report:weekly:2026-W49"})] == ["daily"]
     assert due_kinds(cfg, later, "schedule", {"report:weekly:2026-W49", "report:daily:2026-12-04"}) == []
+    # Friday evening with neither report sent yet: both are due (the case AGENTS-T-1 hit on a real Friday).
+    assert due_kinds(cfg, later, "schedule", set()) == [("daily", "report:daily:2026-12-04"), ("weekly", "report:weekly:2026-W49")]
     assert due_kinds(cfg, datetime.fromisoformat("2026-12-03T10:00:00+05:30"), "schedule", set()) == []
     manual = due_kinds(cfg, datetime.fromisoformat("2026-12-03T10:00:00+05:30"), "manual", set())
     assert manual == [("daily", "report:daily:2026-12-03:manual:1000")]
@@ -187,7 +194,7 @@ def test_not_due_records_spend_only(ws, settings, mails):
 
 
 def test_daily_report_numbers_and_email(ws, settings, mails, team):
-    _enable(ws, recipients=["owner@eko.co.in", "Team@Eko.co.in"])
+    _enable(ws, recipients=["owner@eko.co.in", "Team@Eko.co.in"], weeklyDay=not_weekly_day(today_at(19, 10)))
     _ad(ws, spend=1000.0, fb=600.0, ig=400.0)
     _run(ws, settings, today_at(18, days=-1))  # yesterday 18:00 IST: the spend baseline (not due: the 19:00 slot of yesterday is earlier)
     ws.execute(AdsMetaAd.__table__.update().where(AdsMetaAd.ad_id == "ad_rep_1").values(
@@ -219,10 +226,20 @@ def test_daily_report_numbers_and_email(ws, settings, mails, team):
     assert again == []
 
 
+def test_weekly_report_day_evening_sends_daily_and_weekly(ws, db_url, mails, team):
+    settings = make_settings(db_url, smtp_host="smtp.test", smtp_from="nadia@eko.co.in", notifications_email_enabled=True)
+    now = today_at(19, 10)
+    _enable(ws, recipients=["owner@eko.co.in"], weeklyDay=DAYS[now.weekday()], weeklyAt="17:00", dailyAt="19:00")
+    run, actions = _run(ws, settings, now)
+    assert sorted(a.fingerprint.split(":")[1] for a in actions) == ["daily", "weekly"]
+    assert {a.kind for a in actions} == {"send_email_report"}
+    assert set(run.context_snapshot["reports"]) == {"daily", "weekly"}
+
+
 def test_recipients_restricted_to_the_allowed_domain(ws, db_url, mails, team):
     settings = make_settings(db_url, smtp_host="smtp.test", smtp_from="nadia@eko.co.in", allowed_email_domains=["eko.co.in"],
                              notifications_email_enabled=True)
-    _enable(ws, recipients=["boss@eko.co.in", "someone@gmail.com"])
+    _enable(ws, recipients=["boss@eko.co.in", "someone@gmail.com"], weeklyDay=not_weekly_day(today_at(19, 10)))
     run, actions = _run(ws, settings, today_at(19, 10))
     assert actions[0].payload["recipients"] == ["boss@eko.co.in"]
     assert "outside the allowed email domain" in " ".join(run.context_snapshot["notes"])
@@ -295,7 +312,7 @@ def test_tracker_sheet_append_update_undo_with_fake_sheets_api(ws, db_url, tmp_p
         return httpx.Response(404)
 
     monkeypatch.setattr(tools_reporting, "SHEETS_TRANSPORT", httpx.MockTransport(handler))
-    _enable(ws, sheetId=SHEET_ID)
+    _enable(ws, sheetId=SHEET_ID, weeklyDay=not_weekly_day(today_at(19, 10)))
     now = today_at(19, 10)
     run, actions = _run(ws, settings, now)
     by_kind = {a.kind: a for a in actions}

@@ -110,6 +110,8 @@ export const facebookService = {
     apiClient.put('/facebook/business/assets', adAccountId ? { pageId, adAccountId } : { pageId }),
   disconnectBusiness: (suffix = '') => apiClient.delete('/facebook/business' + suffix),
   validateBusiness: () => apiClient.post('/facebook/business/validate'),
+  /** ADS-OAUTH-3: re-reads the selected Page's lead forms (Admin; read-only at Meta). */
+  refreshLeadForms: () => apiClient.post('/facebook/business/forms/refresh'),
   subscribeBusinessPage: () => apiClient.post('/facebook/business/subscribe'),
   unsubscribeBusinessPage: () => apiClient.delete('/facebook/business/subscribe'),
   /** Re-reads, live, the Instagram account linked to the selected Page. */

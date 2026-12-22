@@ -135,7 +135,7 @@ def onboard(db: Session, settings: Settings, client, cipher: TokenCipher, ctx, t
     row.token_ciphertext, row.token_key_version = cipher.encrypt(token)
     row.expires_at, row.data_access_expires_at = expires, data_expires
     row.scopes, row.granular_scopes, row.pages, row.ad_accounts = sorted(scopes), granular, pages, accounts
-    row.forms, row.page_id, row.ad_account_id = [], None, None
+    row.forms, row.page_id, row.ad_account_id, row.forms_sync = [], None, None, {}
     flush_assets(db)
     page_id, ad_account_id, actor_id = previous_selection
     if page_id in {p["id"] for p in pages}:
@@ -197,6 +197,9 @@ def select_assets(db: Session, settings: Settings, client, ctx, page_id: str, ad
     scopes = [s for s in row.scopes if s not in row.granular_scopes or page_id in row.granular_scopes[s]]
     forms = _assets(client.lead_forms(str(page["access_token"]), page_id)) if "leads_retrieval" in scopes else []
     row.page_id, row.ad_account_id, row.forms = page_id, ad_account_id, forms
+    # ADS-OAUTH-3: a new Page selection starts a new discovery history (forms of the old Page are not carried over).
+    row.forms_sync = {"refreshedAt": utcnow().isoformat(), "trigger": "select", "added": 0, "partial": False, "error": None} \
+        if "leads_retrieval" in scopes else {}
     flush_assets(db)
     save_page(db, settings, TokenCipher.from_settings(settings), workspace_id=ctx.workspace_id,
               member_id=ctx.member_id, now=utcnow(), data=page, scopes=scopes)
@@ -272,6 +275,7 @@ def disconnect_business(db: Session, workspace_id: str) -> None:
         row.instagram_actors, row.instagram_actor_id = [], None
         row.token_ciphertext = row.token_key_version = None
         row.pages, row.ad_accounts, row.forms, row.scopes, row.granular_scopes = [], [], [], [], {}
+        row.forms_sync = {}
         # Preserve selected IDs so subsequent webhooks cannot fall back to the server token.
 
 
