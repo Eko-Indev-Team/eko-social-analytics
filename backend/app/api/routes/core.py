@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Path, Query, Response, status
+from fastapi import APIRouter, Body, Header, Path, Query, Request, Response, status
+
+from pydantic import Field
 
 from app.api.deps import DB, Ctx, commit, require
 from app.schemas import core as s
-from app.schemas.base import JsonDoc
+from app.schemas.base import ApiModel, JsonDoc
 from app.schemas.inputs import CampaignCreateIn, CampaignPatchIn, LeadCreateIn, LeadPatchIn
 from app.services import core as svc
 from app.services import engagement as eng
@@ -141,6 +143,28 @@ def get_campaign(db: DB, campaign_id: str = IdPath()):
 @campaigns.patch("/{campaign_id}", response_model=s.CampaignOut, summary="Edit fields and/or status (NADIA only)")
 def update_campaign(db: DB, body: CampaignPatchIn, campaign_id: str = IdPath(), _perm=require("write")):
     return commit(db, svc.update_campaign(db, campaign_id, body))
+
+
+class MetaStatusIn(ApiModel):
+    status: Literal["active", "paused"]
+    confirm_daily_budget: float | None = Field(default=None, gt=0)
+
+
+@campaigns.post("/{campaign_id}/meta-status", response_model=s.CampaignOut, dependencies=[require("ads:manage")],
+                summary="Pause / resume the campaign's ad on Meta (provider-backed; resume confirms the daily budget)")
+def campaign_meta_status(request: Request, db: DB, ctx: Ctx, body: MetaStatusIn, campaign_id: str = IdPath(),
+                         idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key", max_length=128)] = None):
+    out = svc.meta_status(db, request.app.state.settings, campaign_id, status=body.status, confirm_daily_budget=body.confirm_daily_budget,
+                          transport=getattr(request.app.state, "ads_studio_meta_transport", None), idempotency_key=idempotency_key,
+                          member_id=ctx.member_id)
+    return commit(db, out)
+
+
+@campaigns.post("/{campaign_id}/duplicate", response_model=s.CampaignOut, status_code=status.HTTP_201_CREATED,
+                summary="Copy a campaign as a local draft (its ad is copied as a dry run: nothing is created on Meta)")
+def duplicate_campaign(request: Request, db: DB, ctx: Ctx, campaign_id: str = IdPath(), _perm=require("write"),
+                       _body: Annotated[dict | None, Body()] = None):
+    return commit(db, svc.duplicate_campaign(db, request.app.state.settings, campaign_id, member_id=ctx.member_id))
 
 
 @campaigns.get("/{campaign_id}/detail", response_model=s.CampaignDetailExtrasOut | None, summary="Detail extras, or null when none exist")

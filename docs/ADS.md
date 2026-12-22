@@ -1,0 +1,104 @@
+# Advertising safety (Unit 5)
+
+How NADIA changes ads on Meta, and what it refuses to do. Scope: Ad Studio drafts (the Eko Kiosk recruitment ads), the campaigns linked to them, and the ads agents. Everything here is tested against a **simulated** Meta (`httpx.MockTransport`); see "Not verified live" at the end.
+
+## Operation journal (P0-2, ADS-R)
+
+Every Meta write — publish, activate, pause, resume, budget, rename — is an **operation** (`ads_operations`), recorded **before** anything is sent and committed, then completed with Meta's answer.
+
+| State | Meaning |
+| --- | --- |
+| `pending` / `in_progress` | Recorded; being sent. A request or worker that dies leaves it `pending`; after the 10-minute lease the maintenance task turns it into `unknown` (never a retry). |
+| `confirmed` | Meta confirmed it (an answer, or a read-back / lookup with enough evidence). Statuses are read back after every status change. |
+| `rejected` | Not applied, on definite evidence: Meta refused it (`provider_rejected`), NADIA never sent it (`not_sent`, `credential_changed`), or a publish stopped after a step NADIA found by its reference (`partial`: nothing after that step was ever sent). Never inferred from the passage of time. |
+| `unknown` | Sent but never confirmed (timeout, dropped connection, 5xx, interrupted worker). **Never resent**, never shown as success or failure. |
+| `reconciliation_required` | Automatic checks could not decide; a person must. |
+| `manually_resolved` | An Owner/Admin recorded what Meta Ads Manager shows (human evidence, audited, never shown as Meta's). |
+
+- **One open operation per ad** (partial unique index on `(workspace_id, target_key)`): double clicks, concurrent requests, duplicate deliveries and anything while an outcome is unknown get `409 operation_in_progress` / `409 operation_unresolved`, before any Meta call.
+- **Idempotency keys** (`Idempotency-Key` header; agents use their action id): the same key + the same intent returns the recorded outcome without sending; the same key with a different intent is `422 idempotency_key_reused`. The fingerprint covers the client's intent only, never derived state. Meta documents no idempotency key for these calls, so none is sent.
+- **Credential fencing:** the operation records the credential kind, generation and ad account. Sending locks the credential row first (business `FOR UPDATE` / Instagram connection `FOR SHARE`), then the draft, then the operation; if the credential changed since the intent was recorded, nothing is sent (`credential_changed`).
+- **One key per provider object tree (canonical identity):** an operation on a synced ad or campaign that NADIA published uses the publishing draft's key (`draft:<id>`); otherwise `meta_campaign:<id>`. So the same Meta tree cannot be changed through two entry points (draft, synced ad, agent, background) at once, nor while an outcome is unknown.
+- **Checks at execution time:** right before sending, NADIA re-checks that the workspace is still live, the member (or the approving member of an agent action) still has `ads:manage` and is active, the credential is unchanged, and (for spend-enabling changes) the spending limit still allows it. Otherwise the operation ends `rejected / not_sent` and nothing is sent.
+- **Publish references:** created objects carry the operation reference in their names (`… [N1a2b3c4d5e]`) so a lookup can find an object whose create answer never arrived.
+
+### Reconciliation (read-only)
+
+"Check with Meta" (`POST /ads/studio/operations/{id}/reconcile`, Owner/Admin) and the maintenance task use a **read-only client** (any write is refused before it is built):
+
+- status changes: read the known objects' `status` / `effective_status`. All at the target → `confirmed`. All still at the previous value, or only some objects changed, **10 minutes or more** after the attempt → `reconciliation_required` (per-object state kept): Meta documents no deadline after which an accepted write can no longer apply, so the previous value is evidence for a person, never proof of failure, and the target stays blocked (no second write can collide with a late execution). Before 10 minutes → stays `unknown`.
+- budget / rename: read the ad set's `daily_budget` / the campaign's `name` the same way: the requested value → `confirmed`; the previous value or a third value → a person decides.
+- publish: look up the step whose answer never arrived by its reference under its parent. Exactly one match → that step is `confirmed`; if it was the ad, the publish completed (paused), otherwise it stopped there (`partial`, objects paused, nothing after them sent). **Several matches** → `reconciliation_required` with every id (duplicate). **No match is not proof that nothing was created** (eventual consistency, filters): the operation stays `unknown`. Lead forms and image uploads cannot be searched by name: a person decides.
+- unavailable lookups, a different credential or ad account → never decide; after 5 inconclusive checks → `reconciliation_required`.
+
+Unit 4 `unresolved` drafts were carried into the journal by the migration (`reconciliation_required`, evidence copied).
+
+## Provider-backed controls (P0-1)
+
+- `POST /ads/studio/drafts/{id}/delivery {status: paused}` pauses the **campaign** on Meta (stops all spending); `{status: active, confirmDailyBudget}` resumes (campaign, ad set and ad), with eligibility. `POST /ads/studio/drafts/{id}/activate` is the first start.
+- NADIA's draft and campaign statuses change **only after Meta confirmed** (or a person recorded) the change. The interface shows three statuses: in NADIA (desired), on Meta (set: `status`) and on Meta (delivering: `effective_status`), with the time they were read; "Not confirmed" when unknown.
+- A NADIA campaign linked to a published ad (`meta.managedByMeta`) refuses local status changes (`409 managed_by_meta`); `POST /campaigns/{id}/meta-status` goes through Meta. Bulk resume of such campaigns is refused in the interface: starting spend is confirmed on the ad itself.
+- **Duplication** (`POST /ads/studio/drafts/{id}/duplicate`, `POST /campaigns/{id}/duplicate`) creates a **local dry run**: no Meta object, no Meta ids, no results, and no special-category declaration are copied. Publishing the copy is a separate, authorized action.
+- **Agents** (`pause_ad`, `resume_ad`, `change_budget`) use the same controls with the workspace's own credential (P1-16): pause only ads the workspace owns (Ad Studio, or its own sync under its selected ad account); resume and budget changes only for Ad Studio ads, with eligibility; never an arbitrary Meta ad.
+
+## Account health and spending eligibility (P0-3, D-11)
+
+`GET /ads/studio/drafts/{id}/eligibility?action=` and every spend-enabling action run one central check; **eligible only if every required check is `ok`** (unknown blocks):
+
+| Check | Source |
+| --- | --- |
+| workspace is live | `workspaces.is_demo` |
+| credential connected, decryptable, current, task ADVERTISE/MANAGE, granular `ads_management` | business connection / Instagram connection / bound server credential |
+| scheduled credential verdict not negative | `credential_health` (Unit 4) |
+| `account_status` = 1 (ACTIVE); anything else blocks, `disable_reason` shown | Meta ad account (live read) |
+| spend cap not reached (`amount_spent` < `spend_cap`, Meta's own units; 0 = no cap) | Meta ad account |
+| currency INR | Meta ad account |
+| Page / Instagram identity selected (publish) | business connection |
+| objective combination supported, special ad category declared and its restrictions met | draft |
+| no open operation on the ad | journal |
+| daily budget ≤ workspace limit, and the workspace aggregate stays within it (activate, resume, budget increase) | `ads_spending_policies` (unset ⇒ blocked) |
+
+Four different limits, not to be confused:
+
+| Limit | What it caps | Where |
+| --- | --- | --- |
+| Per operation / per ad | the ad's daily budget ≤ the workspace limit | eligibility, re-checked at execution |
+| Per campaign | a budget change never above the budget the draft was created with (draft guardrail) | budget changes |
+| **Workspace aggregate** | the sum of the **configured daily budgets** of NADIA-managed ads that are or may be running (active; an open activate / resume; any open operation started while the ad was active, so an **unconfirmed pause releases nothing**; an activation or resume that ended `partial`; the higher of current and requested budget for an open budget change) plus the new one ≤ the workspace limit. Lowering the limit stops nothing that is already running; admissions are serialized per workspace (transaction advisory lock, never held across a Meta call) | eligibility + admission |
+| Actual spend | **not enforced by NADIA.** Meta's reported spend counts only through the ad account's own spend cap (`spend_cap` / `amount_spent` check). Ads not published by NADIA are not in the aggregate | — |
+
+Payment-method details (`funding_source_details`) need extra Meta access and are not read; payment problems show in `account_status` (UNSETTLED, grace period). Pausing is never blocked by spending checks.
+
+## Objective compatibility (P0-9)
+
+Source: Marketing API reference, campaign `#odax-mapping` and ad set objects, read 15 Dec 2026 for `META_ADS_API_VERSION` v26.0 (<https://developers.facebook.com/docs/marketing-api/reference/ad-campaign-group/>). The backend is authoritative (`services/ads/studio/compatibility.py`); the wizard reads the same table from `GET /ads/studio/options` (`compatibility`).
+
+| Objective | Destination | Status | Meta objective | Optimisation | Billing | Destination type | Promoted object |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Leads | Meta lead form | supported | OUTCOME_LEADS | LEAD_GENERATION | IMPRESSIONS | ON_AD | `page_id` |
+| Leads | Website, pixel set | supported | OUTCOME_LEADS | OFFSITE_CONVERSIONS | IMPRESSIONS | — | `pixel_id` + `custom_event_type: LEAD` |
+| Leads | Website, no pixel | not implemented | — | (Leads + LINK_CLICKS is not documented) | | | |
+| Traffic | Website | supported | OUTCOME_TRAFFIC | LINK_CLICKS | IMPRESSIONS | — | — |
+| Awareness | Website | supported | OUTCOME_AWARENESS | REACH | IMPRESSIONS | — | `page_id` |
+| Engagement, Sales | any | not implemented | | | | | |
+| anything but Leads | Meta lead form | unsupported | | | | | |
+
+Before Unit 5 NADIA built Leads → website as `LINK_CLICKS` and Traffic + pixel as `OFFSITE_CONVERSIONS`; neither is a documented combination, and both are now refused or corrected. NADIA does not claim Ads Manager parity.
+
+## Special ad categories (X-13) and decision D-12
+
+Meta requires every campaign to declare `special_ad_categories` (`NONE` when none applies) and a `special_ad_category_country` when one does (<https://developers.facebook.com/docs/marketing-api/audiences/special-ad-category/>). For housing, employment and financial products and services the validator enforces, before any call: age 18–65+, no gender narrowing, no PIN codes or sub-city locations, no location exclusion, location radius at least 15 miles (24.2 km; India is not named, the stricter documented minimum is used), no detailed / custom audiences. Social issues / elections / politics is refused (separate Meta authorization, not built).
+
+**D-12 is pending.** NADIA does not decide whether the SBI CSP / ESAF Banking Touch Point recruitment ads are financial products and services, employment or neither. Until Eko decides, an Owner or Admin must declare the category for each ad (audited, with a statement) before it can be published or started; an undeclared ad is shown as such and cannot spend. Meta also documents an ad-set field `regional_regulated_categories` (`INDIA_FINSERV` for ad sets targeting India); it is an input to D-12 and is not sent.
+
+## Demonstration workspaces (DEMO-2)
+
+In a demo workspace every Meta write path NADIA has is refused, whatever triggers it (person, agent, worker, retry, webhook), and the tests cover each path: posts, scheduled posts, comment replies / hides / deletes, webhook (un)subscriptions, every advertising write. Refused at the initiating side (`409 demo_workspace`, `simulated: false`) and at the provider boundary. Local planning (drafts, dry-run payloads, duplicates, declarations, NADIA-only campaign statuses) keeps working; nothing simulated is presented as a Meta result. Operations that cannot be supported in demo mode: publishing, starting, pausing and editing ads; Facebook / Instagram posting and comment moderation; webhook subscription changes (a disconnect in a demo workspace leaves Meta's subscription as it is). OAuth connections still store credentials (no customer asset is changed by a token exchange).
+
+## Not verified live
+
+Nothing in this unit was verified against the real Marketing API, and no real ad, budget or status was changed. (One read request with a synthetic test token reached `graph.facebook.com` from a test during development and was refused by Meta; the cause was fixed and the test suite now blocks every non-loopback connection: see the Unit 5 report.) To verify on a Meta test app and test ad account (staging): the `filtering` syntax on `/act_X/campaigns` and `/act_X/adcreatives`; status read-back fields; the ad-account health fields and `spend_cap` units; the compatibility table; `special_ad_categories: ["NONE"]`, `special_ad_category_country` and the restriction errors; the classification of timeouts after a write.
+
+## Rolling back
+
+A schema downgrade below `b5d2f8a4c6e1` changes nothing on Meta, but the older release has none of these safeguards. Freeze advertising writes first and keep them frozen until a Unit 5 (or later) release is back: see `docs/OPERATIONS.md`, "Rolling back past the advertising safety migration".

@@ -15,8 +15,9 @@ import { useMutation } from '@/hooks/useMutation';
 import { useQuery } from '@/hooks/useQuery';
 import { useT } from '@/i18n/I18nContext';
 import { formatDate } from '@/lib/format';
-import { adStudioService } from '@/services/adStudio';
+import { adStudioService, newIdempotencyKey } from '@/services/adStudio';
 import type { Draft, StudioOptions } from '@/types/adStudio';
+import { ComplianceCard, DeliveryControls, OperationPanel, SpendingLimitCard } from './MetaControls';
 import { CopySourceBadge, DraftStatusBadges, inr } from './studioUi';
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
@@ -160,7 +161,8 @@ function PublishCard({ draft, options }: { draft: Draft; options: StudioOptions 
   const t = useT();
   const toast = useToast();
   const { can } = useAuth();
-  const [confirm, setConfirm] = useState<'publish' | 'activate' | null>(null);
+  const [confirm, setConfirm] = useState<'publish' | null>(null);
+  const publishKey = useRef<string | null>(null);
   const caps = options.capabilities;
   const manage = can('ads:manage');
   const serverAvailable = caps.livePublishMissing.length === 0;
@@ -169,41 +171,34 @@ function PublishCard({ draft, options }: { draft: Draft; options: StudioOptions 
   const [publishWith, setPublishWith] = useState<string>(serverAvailable ? 'server' : igAccounts[0]?.id ?? '');
   const withAccount = igAccounts.find((a) => a.id === publishWith);
   const hasChoice = serverAvailable || igAccounts.length > 0;
-  const publish = useMutation(adStudioService.publish, {
+  const publish = useMutation((id: string, account?: string) => adStudioService.publish(id, account, (publishKey.current ??= newIdempotencyKey())), {
     invalidate: ['ads:studio:'],
     onSuccess: (d) => {
       setConfirm(null);
+      publishKey.current = null;
       if (d.status === 'unresolved') toast({ tone: 'warning', title: t('Meta did not confirm the change'), description: d.error ?? undefined });
       else toast(d.status === 'failed' ? { tone: 'error', title: t('Publishing failed'), description: d.error ?? undefined } : { tone: 'success', title: t('Created on Meta, paused') });
     },
     onError: (e) => {
       setConfirm(null);
+      if (!(e instanceof Error) || (e as { status?: number }).status !== 0) publishKey.current = null; // a network error keeps the key: a retry replays it
       toast({ tone: 'error', title: t('Could not publish'), description: e.message });
-    },
-  });
-  const activate = useMutation(adStudioService.activate, {
-    invalidate: ['ads:studio:'],
-    onSuccess: (d) => {
-      setConfirm(null);
-      if (d.status === 'unresolved') toast({ tone: 'warning', title: t('Meta did not confirm the change'), description: d.error ?? undefined });
-      else toast({ tone: 'success', title: t('The ad is running') });
-    },
-    onError: (e) => {
-      setConfirm(null);
-      toast({ tone: 'error', title: t('Could not start the ad'), description: e.message });
     },
   });
 
   let reason: string | null = null;
-  if (!caps.livePublish) reason = t('Live publishing is not set up. Missing in backend/.env: {missing}.', { missing: caps.livePublishMissing.join(', ') || '-' });
+  if (draft.workspaceDemo) reason = t('Demonstration workspace: nothing is sent to Meta from here. The payload above is what would be sent.');
+  else if (!caps.livePublish) reason = t('Live publishing is not set up. Missing in backend/.env: {missing}.', { missing: caps.livePublishMissing.join(', ') || '-' });
   else if (!manage) reason = t('Only an Admin or Owner can publish ads.');
   else if (draft.mode === 'dry_run' && !draft.hasImage) reason = t('Add a picture first.');
+  else if (draft.compatibility && draft.compatibility.status !== 'supported') reason = draft.compatibility.reason ?? t('This objective and destination are not supported.');
+  else if (draft.specialAdCategory?.status === 'undeclared') reason = t('Declare the special ad category first.');
 
   return (
     <Card className="p-5 space-y-3">
       <CardHeader title={t('Publish to Meta')} subtitle={t('Two steps: create everything paused, then start it when you are ready.')} />
       {draft.error && (
-        <Notice tone="warning" title={t('Last attempt failed')}>
+        <Notice tone="warning" title={draft.status === 'unresolved' ? t('Meta did not confirm the change') : t('Last attempt failed')}>
           {draft.error}
         </Notice>
       )}
@@ -234,24 +229,19 @@ function PublishCard({ draft, options }: { draft: Draft; options: StudioOptions 
           </Select>
         </Field>
       )}
-      {draft.status === 'active' ? (
-        <Notice tone="info" icon="play_circle" title={t('Running')}>
-          {t('Started {date}. Pause it in Meta Ads Manager when you are done.', { date: formatDate(draft.activatedAt) })}
-        </Notice>
-      ) : (
+      {draft.mode === 'dry_run' && (
         <div className="flex flex-wrap gap-2">
-          {draft.mode === 'dry_run' && (
-            <Button variant="primary" icon="cloud_upload" disabled={!draft.canPublish || !caps.livePublish || !manage || !hasChoice || !publishWith} onClick={() => setConfirm('publish')}>
-              {t('Publish (paused)')}
-            </Button>
-          )}
-          {draft.mode === 'live' && (
-            <Button variant="primary" icon="play_arrow" disabled={!draft.canActivate || !manage} onClick={() => setConfirm('activate')}>
-              {t('Start the ad')}
-            </Button>
-          )}
+          <Button
+            variant="primary"
+            icon="cloud_upload"
+            disabled={!draft.canPublish || !caps.livePublish || !manage || !hasChoice || !publishWith || publish.isPending}
+            onClick={() => setConfirm('publish')}
+          >
+            {t('Publish (paused)')}
+          </Button>
         </div>
       )}
+      {draft.mode === 'live' && <DeliveryControls draft={draft} />}
       {reason && draft.mode === 'dry_run' && <p className="text-body-sm text-text-secondary">{reason}</p>}
 
       <Modal
@@ -262,7 +252,7 @@ function PublishCard({ draft, options }: { draft: Draft; options: StudioOptions 
         footer={
           <>
             <Button onClick={() => setConfirm(null)}>{t('Cancel')}</Button>
-            <Button variant="primary" loading={publish.isPending} onClick={() => void publish.mutate(draft.id, withAccount?.id)} data-autofocus>
+            <Button variant="primary" loading={publish.isPending} disabled={publish.isPending} onClick={() => void publish.mutate(draft.id, withAccount?.id)} data-autofocus>
               {t('Create paused')}
             </Button>
           </>
@@ -273,24 +263,6 @@ function PublishCard({ draft, options }: { draft: Draft; options: StudioOptions 
           {withAccount && <p>{t('It is published with @{username}: the ad runs on Instagram only, in the ad account chosen when that account was connected.', { username: withAccount.username })}</p>}
           <p>{t('Live publishing has only been tested against a simulated Meta. Check the result in Meta Ads Manager.')}</p>
         </div>
-      </Modal>
-      <Modal
-        open={confirm === 'activate'}
-        onClose={() => setConfirm(null)}
-        icon="play_arrow"
-        title={t('Start spending money?')}
-        footer={
-          <>
-            <Button onClick={() => setConfirm(null)}>{t('Cancel')}</Button>
-            <Button variant="danger" loading={activate.isPending} onClick={() => void activate.mutate(draft.id, draft.dailyBudget)}>
-              {t('Yes, spend up to {amount}/day', { amount: inr(draft.dailyBudget) })}
-            </Button>
-          </>
-        }
-      >
-        <p className="text-body-sm text-text-secondary">
-          {t('This will start the ad on Meta and spend up to {amount} per day until you pause it. There is no end date.', { amount: inr(draft.dailyBudget) })}
-        </p>
       </Modal>
     </Card>
   );
@@ -347,7 +319,13 @@ export function DraftDetail({ draft, options, onDeleted }: { draft: Draft; optio
   const t = useT();
   const { can } = useAuth();
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const toast = useToast();
   const del = useMutation(adStudioService.deleteDraft, { invalidate: ['ads:studio:drafts'], onSuccess: onDeleted });
+  const duplicate = useMutation(adStudioService.duplicate, {
+    invalidate: ['ads:studio:drafts'],
+    onSuccess: () => toast({ tone: 'success', title: t('Copied as a new dry run'), description: t('Nothing was created on Meta. Publish the copy when it is ready.') }),
+    onError: (e) => toast({ tone: 'error', title: t('Could not copy the draft'), description: e.message }),
+  });
   return (
     <div className="space-y-4">
       <Card className="p-5 space-y-3">
@@ -363,6 +341,11 @@ export function DraftDetail({ draft, options, onDeleted }: { draft: Draft; optio
             <PlatformBadge platform={draft.platform} />
             <DraftStatusBadges status={draft.status} mode={draft.mode} />
             <CopySourceBadge source={draft.copySource} />
+            {can('write') && (
+              <Button size="xs" variant="ghost" icon="content_copy" loading={duplicate.isPending} disabled={duplicate.isPending} onClick={() => void duplicate.mutate(draft.id)}>
+                {t('Duplicate as draft')}
+              </Button>
+            )}
             {can('write') && draft.mode === 'dry_run' && (
               <Button size="xs" variant="ghost" icon="delete" onClick={() => setConfirmDelete(true)}>
                 {t('Delete')}
@@ -400,7 +383,10 @@ export function DraftDetail({ draft, options, onDeleted }: { draft: Draft; optio
         </div>
         <div className="space-y-4">
           <PayloadSummary draft={draft} />
+          <OperationPanel draft={draft} />
           <PublishCard draft={draft} options={options} />
+          <ComplianceCard draft={draft} options={options} />
+          <SpendingLimitCard options={options} />
           <InsightsCard draft={draft} />
         </div>
       </div>

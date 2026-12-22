@@ -38,6 +38,8 @@ from app.models import InstagramConnection, InstagramPublication, InstagramPubli
 from app.models.enums import IgConnectionStatus
 from app.services.audit import record_activity
 from app.services.common import utcnow
+from app.services.demo_policy import WRITE_MESSAGE as DEMO_WRITE_MESSAGE
+from app.services.demo_policy import ensure_provider_writes_allowed, provider_writes, provider_writes_allowed
 
 from .connections import client_for, mark_needs_reauth, still_current
 from .crypto import TokenCipher, TokenDecryptError
@@ -222,6 +224,7 @@ def create_publication(db: Session, settings: Settings, *, member_id: str, conne
     if kind not in ("image", "carousel", "reel", "story"):
         raise UnprocessableError("Unknown post type.")
     connection = usable_connection(db, connection_id)
+    ensure_provider_writes_allowed(db, connection.workspace_id, "instagram.publish")  # DEMO-2, initiating side
     caption = _check_caption(caption, kind)
     stored = _check_items(db, settings, kind, items)
     options: dict = {}
@@ -395,6 +398,11 @@ def execute_publication(session_factory, settings: Settings, *, client_factory: 
         bind_workspace(db, pub.workspace_id)
         connection = db.get(InstagramConnection, pub.connection_id)
         retry_in: float | None = None
+        if not provider_writes_allowed(db, pub.workspace_id):
+            # DEMO-2, worker boundary: a post queued in a demonstration workspace (by any path) never reaches Meta.
+            _finish(db, pub, connection, "failed", code="demo_workspace", message=DEMO_WRITE_MESSAGE)
+            db.commit()
+            return pub.status
         if connection is None or connection.status != IgConnectionStatus.connected:
             _finish(db, pub, connection, "failed", code="connection_unavailable", message="The account is disconnected or must be reconnected.")
             db.commit()
@@ -408,12 +416,13 @@ def execute_publication(session_factory, settings: Settings, *, client_factory: 
         db.commit()
         client = client_for(client_factory(), connection)
         try:
-            token = _token(db, cipher_factory(), connection)
-            if not (pub.containers or {}).get("parent"):
-                _create_containers(db, settings, client, pub, token, connection.ig_user_id)
-                retry_in = FIRST_CHECK_VIDEO if any(i["type"] == "video" for i in pub.items) else FIRST_CHECK_IMAGE
-            else:
-                retry_in = _check_and_publish(db, client, pub, connection, token)
+            with provider_writes(db, pub.workspace_id, "instagram.publish"):  # DEMO-2 provider boundary
+                token = _token(db, cipher_factory(), connection)
+                if not (pub.containers or {}).get("parent"):
+                    _create_containers(db, settings, client, pub, token, connection.ig_user_id)
+                    retry_in = FIRST_CHECK_VIDEO if any(i["type"] == "video" for i in pub.items) else FIRST_CHECK_IMAGE
+                else:
+                    retry_in = _check_and_publish(db, client, pub, connection, token)
         except _Stop as stop:
             db.rollback()
             _finish(db, pub, connection, "failed", code=stop.code, message=stop.message)

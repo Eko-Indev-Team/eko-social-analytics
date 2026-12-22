@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { categoryConflicts, restrictionReason } from './specialCategory';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Checkbox, Field, Select, TextInput } from '@/components/ui/Controls';
@@ -64,6 +65,8 @@ export function useStudioForm(options: StudioOptions) {
   const [targetCpa, setTargetCpa] = useState<number>(d.targetCpa);
   const [leadForm, setLeadForm] = useState<LeadFormSpec>(() => defaultLeadForm());
   const [serverViolations, setServerViolations] = useState<string[]>([]);
+  // X-13: the category the ad is meant for (adapts the controls only; an Owner/Admin declares it on the ad, D-12).
+  const [intendedCategory, setIntendedCategory] = useState<string>('');
 
   const brief = { product, description, objective, language, angle, tone: d.brief.tone, visualStyle: d.brief.visual_style, destination };
   const targetingInput = { districts, villageCodes, ageMin, ageMax, gender, dailyBudget, scheduleDays, placements: d.targeting.placements };
@@ -177,6 +180,26 @@ export function useStudioForm(options: StudioOptions) {
     setLeadForm,
     serverViolations,
     setServerViolations,
+    intendedCategory,
+    setIntendedCategory,
+    restricted: !!options.specialAdCategoryRules?.restricted.includes(intendedCategory),
+    categoryConflicts: categoryConflicts(options.specialAdCategoryRules, intendedCategory, {
+      ageMin,
+      ageMax,
+      gender,
+      pincodeCount: villageCodes.length,
+      radiiKm: (preview?.anchors ?? []).map((a) => a.radiusKm),
+    }),
+    /** Explicit, person-initiated: bring the targeting within the category's restrictions (never done silently). */
+    applyCategoryRestrictions: () => {
+      const r = options.specialAdCategoryRules;
+      if (!r) return;
+      setAgeMin(r.ageMin);
+      setAgeMax(r.ageMax);
+      setGender('all');
+      setVillageCodes([]);
+      setPreview(null);
+    },
     violations: serverViolations.length ? serverViolations : localViolations,
     localViolations,
     ageError,
@@ -374,6 +397,52 @@ export function ViolationList({ violations }: { violations: string[] }) {
   );
 }
 
+/** X-13: pick the category the ad is meant for; restricted ones lock the controls Meta does not allow. */
+function SpecialCategoryPicker({ form }: { form: StudioForm }) {
+  const t = useT();
+  const rules = form.options.specialAdCategoryRules;
+  const categories = form.options.specialAdCategories ?? [];
+  if (!rules || categories.length === 0) return null;
+  return (
+    <div className="space-y-2">
+      <Field
+        label={t('Special ad category (intended)')}
+        htmlFor="t-sac"
+        hint={t('Adapts the targeting controls only. An Owner or Admin still declares the category on the ad; Eko’s classification (D-12) is pending.')}
+      >
+        <Select id="t-sac" value={form.intendedCategory} onChange={(e) => form.setIntendedCategory(e.target.value)} className="w-full sm:w-auto">
+          <option value="">{t('Not decided yet')}</option>
+          {categories.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      {form.restricted && (
+        <Notice tone="warning" title={t('Restricted category: Meta limits the targeting')}>
+          <p>{t('Age is fixed to 18–65+, gender to everyone, and PIN-code (village) targeting is not allowed. Location radius must be at least 15 miles.')}</p>
+          {form.categoryConflicts.length > 0 && (
+            <div className="mt-2 space-y-1" role="alert">
+              <p className="font-semibold">{t('Your current choices conflict with these restrictions:')}</p>
+              <ul className="list-disc pl-5">
+                {form.categoryConflicts.map((c) => (
+                  <li key={c.rule}>{t(c.message, c.vars)}</li>
+                ))}
+              </ul>
+              {form.categoryConflicts.some((c) => c.rule !== 'radius') && (
+                <Button size="xs" icon="rule" onClick={form.applyCategoryRestrictions}>
+                  {t('Apply restrictions to my choices')}
+                </Button>
+              )}
+            </div>
+          )}
+        </Notice>
+      )}
+    </div>
+  );
+}
+
 /** Step "Where and who": districts (and villages), ages, gender, daily budget and planning days. */
 export function StudioTargetingStep({ form }: { form: StudioForm }) {
   const t = useT();
@@ -409,18 +478,21 @@ export function StudioTargetingStep({ form }: { form: StudioForm }) {
         {options.districts.length === 0 && <p className="text-body-sm text-text-tertiary">{t('No districts available.')}</p>}
         {form.districts.length === 0 && <p className="text-[0.75rem] text-text-tertiary mt-1">{t('None picked: the ad can show anywhere in India.')}</p>}
       </fieldset>
-      {form.districts.map((dist) => (
-        <VillagePicker key={dist} district={dist} selected={form.villageCodes} onToggle={form.toggleVillage} />
-      ))}
+      <SpecialCategoryPicker form={form} />
+      {form.restricted ? (
+        form.districts.length > 0 && <p className="text-[0.75rem] text-text-tertiary">{t('Village (PIN code) targeting is not available for this category.')}</p>
+      ) : (
+        form.districts.map((dist) => <VillagePicker key={dist} district={dist} selected={form.villageCodes} onToggle={form.toggleVillage} />)
+      )}
       <div className="grid gap-3 grid-cols-2 md:grid-cols-5">
         <Field label={t('Min age')} htmlFor="t-agemin" error={form.ageError}>
-          <TextInput id="t-agemin" type="number" min={18} max={65} value={form.ageMin} invalid={!!form.ageError} onChange={(e) => form.setAgeMin(Number(e.target.value))} />
+          <TextInput id="t-agemin" type="number" min={18} max={65} value={form.ageMin} invalid={!!form.ageError} disabled={form.restricted} title={form.restricted ? t(restrictionReason) : undefined} onChange={(e) => form.setAgeMin(Number(e.target.value))} />
         </Field>
         <Field label={t('Max age')} htmlFor="t-agemax">
-          <TextInput id="t-agemax" type="number" min={18} max={65} value={form.ageMax} invalid={!!form.ageError} onChange={(e) => form.setAgeMax(Number(e.target.value))} />
+          <TextInput id="t-agemax" type="number" min={18} max={65} value={form.ageMax} invalid={!!form.ageError} disabled={form.restricted} title={form.restricted ? t(restrictionReason) : undefined} onChange={(e) => form.setAgeMax(Number(e.target.value))} />
         </Field>
         <Field label={t('Gender')} htmlFor="t-gender">
-          <Select id="t-gender" value={form.gender} onChange={(e) => form.setGender(e.target.value as StudioGender)}>
+          <Select id="t-gender" value={form.gender} disabled={form.restricted} title={form.restricted ? t(restrictionReason) : undefined} onChange={(e) => form.setGender(e.target.value as StudioGender)}>
             <option value="all">{t('Everyone')}</option>
             <option value="male">{t('Men')}</option>
             <option value="female">{t('Women')}</option>

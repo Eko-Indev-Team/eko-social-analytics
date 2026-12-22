@@ -193,7 +193,7 @@ def test_instagram_without_publish_permission_becomes_team_tasks(ws, settings):
     assert get_tool("create_task").undo(ctx, done.payload, done.undo)["taskRemoved"]
 
 
-def test_instagram_drafts_from_library_schedule_and_undo(ws, settings):
+def test_instagram_drafts_from_library_schedule_and_undo(live_dev_workspace, ws, settings):
     _enable(ws, mediaLibrary=[{"url": f"https://cdn.example.com/csp{i}.jpg", "type": "image"} for i in range(6)], postsPerWeek={"instagram": 2})
     _ig(ws)
     run, actions = _run(ws, settings)
@@ -253,7 +253,7 @@ def test_best_slot_from_history_is_used(ws, settings):
     assert run.context_snapshot["instagramPosts"][0]["interactions"] in (300, 10)
 
 
-def test_top_reel_reposted_to_facebook_as_link_post_then_undo(ws, fb_settings, graph):
+def test_top_reel_reposted_to_facebook_as_link_post_then_undo(live_dev_workspace, ws, fb_settings, graph):
     _enable(ws, postsPerWeek={"facebook": 1, "instagram": 0})
     _ig(ws)
     _page(ws, fb_settings)

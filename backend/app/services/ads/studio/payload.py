@@ -43,32 +43,35 @@ def normalize_url(url: str | None) -> str:
 
 def build(*, brief: dict, copy: dict, targeting: dict, destination: dict, page_id: str | None, pixel_id: str | None,
           has_image: bool, platform: str = "both", lead_form: dict | None = None) -> dict:
-    from . import leadform
+    from . import compatibility, leadform, special_categories
 
     product = brief["product"]
     is_lead_form = destination.get("type") == "lead_form"
-    objective = "OUTCOME_LEADS" if is_lead_form else rules.OBJECTIVE_MAP.get(brief["objective"], "OUTCOME_TRAFFIC")
-    optimization_goal = "LEAD_GENERATION" if is_lead_form else ("OFFSITE_CONVERSIONS" if objective == "OUTCOME_SALES" else "LINK_CLICKS")
+    # P0-9: one validated table decides objective, optimisation goal, billing event, destination type and promoted object.
+    combo = compatibility.evaluate(brief.get("objective") or "leads", "lead_form" if is_lead_form else "website", pixel_configured=bool(pixel_id))
+    objective = combo.meta_objective or rules.OBJECTIVE_MAP.get(brief.get("objective") or "leads", "OUTCOME_TRAFFIC")
     meta_targeting = {**targeting["meta_targeting"], "publisher_platforms": list(PUBLISHER_PLATFORMS.get(platform, PUBLISHER_PLATFORMS["both"]))}
     ad_set: dict = {
         "name": f"{product} - AdSet 1",
         "campaign_id": PLACEHOLDER_CAMPAIGN_ID,
         "daily_budget": int(round(float(targeting["daily_budget"]) * 100)),  # minor units (paise)
-        "billing_event": "IMPRESSIONS",
-        "optimization_goal": optimization_goal,
+        "billing_event": combo.billing_event,
+        "optimization_goal": combo.optimization_goal or "<not supported>",
         "bid_strategy": "LOWEST_COST_WITHOUT_CAP",
         "targeting": meta_targeting,
         "status": "PAUSED",
     }
-    if is_lead_form:
-        # Instant Form inside Facebook / Instagram: the Page is the promoted object.
-        ad_set["destination_type"] = "ON_AD"
+    if combo.destination_type:
+        ad_set["destination_type"] = combo.destination_type
+    if combo.promoted_object == "page":
+        # Instant Form (ON_AD) and Awareness / Reach: the Page is the promoted object.
         ad_set["promoted_object"] = {"page_id": page_id or "<META_ADS_PAGE_ID not set>"}
-    elif objective == "OUTCOME_TRAFFIC" and pixel_id:
+    elif combo.promoted_object == "pixel_lead":
         # AdMarketer: website ads optimised for link clicks found clickers, not signups; with a pixel, optimise for the
-        # "Lead" event the signup site actually fires (it never sends CompleteRegistration).
-        ad_set["optimization_goal"] = "OFFSITE_CONVERSIONS"
+        # "Lead" event the signup site actually fires (it never sends CompleteRegistration). Leads objective (ODAX).
         ad_set["promoted_object"] = {"pixel_id": pixel_id, "custom_event_type": "LEAD"}
+    declaration = special_categories.declaration_of(brief)
+    categories = declaration["categories"] if declaration else None
 
     link = destination["url"]
     call_to_action: dict = {"type": copy["cta"]}
@@ -79,7 +82,7 @@ def build(*, brief: dict, copy: dict, targeting: dict, destination: dict, page_i
             "name": f"{product} - {brief['objective']}",
             "objective": objective,
             "status": "PAUSED",
-            "special_ad_categories": [],
+            **special_categories.campaign_fields(categories),
             # Required by Meta when the budget lives on the ad set (no Campaign Budget Optimization).
             "is_adset_budget_sharing_enabled": False,
         },
@@ -118,6 +121,10 @@ def build(*, brief: dict, copy: dict, targeting: dict, destination: dict, page_i
             "call_whatsapp_number": destination.get("number"),
             "platform": platform,
             "destination": "lead_form" if is_lead_form else "website",
+            "compatibility": combo.as_dict(),
+            "special_ad_category": ({"status": "declared", "categories": categories} if categories else
+                                    {"status": "undeclared", "note": special_categories.D12_NOTE}),
+            "special_ad_category_violations": special_categories.violations(categories or [], meta_targeting),
         },
     }
     if is_lead_form:

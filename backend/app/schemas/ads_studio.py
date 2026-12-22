@@ -109,6 +109,36 @@ class ActivateIn(ApiModel):
     confirm_daily_budget: float = Field(gt=0)
 
 
+class DeliveryIn(ApiModel):
+    """Provider-backed pause / resume (P0-1). Starting delivery spends money: the daily budget must be confirmed."""
+    status: Literal["active", "paused"]
+    confirm_daily_budget: float | None = Field(default=None, gt=0)
+
+
+class DuplicateIn(ApiModel):
+    campaign_id: str | None = Field(default=None, max_length=80)
+
+
+class SpecialCategoryIn(ApiModel):
+    categories: list[str] = Field(min_length=1, max_length=5)
+    statement: str = Field(min_length=10, max_length=1000)
+    confirm: Literal[True]
+
+
+class ResolveOperationIn(ApiModel):
+    outcome: str = Field(min_length=3, max_length=40)
+    statement: str = Field(min_length=10, max_length=1000)
+    provider_ids: dict[str, str] = Field(default_factory=dict)
+    confirm: Literal[True]
+
+
+class SpendingPolicyIn(ApiModel):
+    # D-11: the workspace's own limit (rupees per day); null removes it (then nothing can start spending).
+    max_daily_budget: float | None = Field(default=None, gt=0, le=10_000_000, allow_inf_nan=False)
+    note: str | None = Field(default=None, max_length=300)
+    confirm: Literal[True]
+
+
 # ------------------------------------------------------------------------------------------------ outputs
 class OptionItem(ApiModel):
     id: str
@@ -214,6 +244,13 @@ class StudioDefaultsOut(ApiModel):
 
 
 class StudioOptionsOut(ApiModel):
+    # Unit 5: objective / destination combinations (P0-9), special ad categories and D-12, spending policy (D-11).
+    compatibility: list[dict[str, Any]] = []
+    special_ad_categories: list[str] = []
+    special_ad_category_note: str = ""
+    special_ad_category_rules: dict[str, Any] = {}
+    spending_policy: dict[str, Any] = {}
+    workspace_demo: bool = False
     angles: list[OptionItem]
     ctas: list[CtaOut]
     banned_phrases: list[str]
@@ -346,6 +383,17 @@ class DraftOut(DraftSummaryOut):
     published_at: str | None
     activated_at: str | None
     notes: list[str]
+    # Unit 5: the latest journalled operation (camelCase dict), Meta's statuses as last read (desired / configured /
+    # effective), the special ad category declaration and the objective compatibility. Never fabricated: null = unknown.
+    operation: dict[str, Any] | None = None
+    provider_state: dict[str, Any] | None = None
+    special_ad_category: dict[str, Any] = {}
+    compatibility: dict[str, Any] = {}
+    can_pause: bool = False
+    can_resume: bool = False
+    can_declare_category: bool = False
+    can_resolve: bool = False
+    workspace_demo: bool = False
 
 
 class AdviceOut(ApiModel):

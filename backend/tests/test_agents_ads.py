@@ -11,7 +11,7 @@ from datetime import date, timedelta
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.agents import runner, tools_ads
@@ -49,7 +49,7 @@ class AdsMeta(FakeMeta):
         if path.endswith("/adsets") and request.method == "GET":
             self.requests.append((request.method, path, None, request))
             return httpx.Response(200, json={"data": [{"id": "adset_1", "daily_budget": str(self.budget_minor)}]})
-        if request.method == "POST" and path == "adset_1":
+        if request.method == "POST" and path == "adset_1" and "daily_budget" in json.loads(request.content or b"{}"):
             body = json.loads(request.content)
             self.requests.append((request.method, path, body, request))
             self.budget_minor = int(body["daily_budget"])
@@ -203,69 +203,247 @@ def test_watchdog_golden_cases():
 
 
 # --------------------------------------------------------------------------------------- ads tools
-def test_pause_and_resume_need_a_token_and_ads_management(ws, db_url, settings, monkeypatch):
-    tool = get_tool("pause_ad")
-    assert tool.requires_approval and get_tool("resume_ad").requires_approval and get_tool("change_budget").requires_approval
-    with pytest.raises(ToolError, match="not_configured: META_ADS_ACCESS_TOKEN"):
-        tool.run(_ctx(ws, make_settings(db_url)), {"adId": "ad_c1"})
-    no_scope = AdsMeta(granted=("ads_read",))
-    monkeypatch.setattr(tools_ads, "META_TRANSPORT", no_scope.transport)
-    with pytest.raises(ToolError, match="ads_management"):
-        tool.run(_ctx(ws, settings), {"adId": "ad_c1"})
-    assert [r[0] for r in no_scope.requests] == ["GET"]  # nothing was written
-    dry = tool.dry_run(_ctx(ws, make_settings(db_url)), {"adId": "ad_c1"})
-    assert dry["configured"] is False and "PAUSED" in dry["wouldCall"]
+LIVE_SETTINGS = dict(meta_ads_access_token=TOKEN, meta_ads_publish_account_id="act_42", meta_ads_page_id="page_1")
 
 
-def test_pause_ad_run_and_undo(ws, settings, meta):
+def _owned_by_account(db: Session, account: str = "act_42") -> None:
+    for row in db.scalars(select(AdsMetaAd)):
+        row.account_id = account
+    db.flush()
+
+
+def _live_draft(db: Session, *, campaign="90001", budget=1000.0, status="built", activated=False, declared=True) -> AdsStudioDraft:
+    """A synthetic Ad Studio draft already on (fake) Meta: the only kind of ad an agent may resume or re-budget."""
+    brief = {"objective": "leads", "angle": "general_opportunity", "product": "Synthetic"}
+    if declared:
+        brief["special_ad_category"] = {"status": "declared", "categories": ["NONE"], "declared_by": "Test", "statement": "synthetic"}
+    draft = AdsStudioDraft(id=f"ads_{campaign}ab", workspace_id=DEV_WORKSPACE, platform="facebook", brief=brief, copy={"headline": "H"},
+                           targeting={"daily_budget": budget, "meta_targeting": {"age_min": 21, "age_max": 45}}, mode="live",
+                           status=status, guardrails={"max_daily_spend": budget * 2}, payload={}, meta_ids={
+                               "campaign_id": campaign, "ad_set_id": "adset_1", "ad_id": f"ad_s{campaign}"},
+                           result={"activated_at": "2026-12-01T00:00:00+00:00"} if activated else {})
+    db.add(draft)
+    db.flush()
+    return draft
+
+
+def _set_limit(db: Session, amount: float) -> None:
+    from app.models import AdsSpendingPolicy
+
+    db.add(AdsSpendingPolicy(workspace_id=DEV_WORKSPACE, max_daily_budget=amount))
+    db.flush()
+
+
+def test_ad_tools_refuse_unowned_ads_and_never_resume_synced_ones(live_dev_workspace, ws, db_url, meta):
+    for name in ("pause_ad", "resume_ad", "change_budget"):
+        assert get_tool(name).requires_approval and get_tool(name).provider_mutation and get_tool(name).manages_transaction
+    settings = make_settings(db_url, **LIVE_SETTINGS)
+    # An arbitrary Meta ad (not published by this workspace's Ad Studio, not in its own sync) is never touched.
+    with pytest.raises(ToolError, match="does not belong to this workspace"):
+        get_tool("pause_ad").run(_ctx(ws, settings), {"adId": "ad_foreign"})
+    with pytest.raises(ToolError, match="resumes only ads this workspace published"):
+        get_tool("resume_ad").run(_ctx(ws, settings), {"adId": "ad_foreign"})
+    # A synced ad of the workspace can be paused, never resumed by NADIA (no spending authorization for it).
+    _ad(ws, 1, spend=100, leads=1)
+    _owned_by_account(ws)
+    with pytest.raises(ToolError, match="resumes only ads this workspace published"):
+        get_tool("resume_ad").run(_ctx(ws, settings), {"adId": "ad_c1"})
+    # A synced ad under another ad account than the workspace's selected one is refused.
+    _owned_by_account(ws, "act_999")
+    with pytest.raises(ToolError, match="does not belong to the workspace's selected ad account"):
+        get_tool("pause_ad").run(_ctx(ws, settings), {"adId": "ad_c1"})
+    assert not [r for r in meta.requests if r[0] == "POST"]  # nothing was written
+    dry = get_tool("pause_ad").dry_run(_ctx(ws, settings), {"adId": "ad_c1"})
+    assert dry["configured"] is True and dry["owned"] is True and dry["publishedByAdStudio"] is False and "PAUSED" in dry["wouldCall"]
+
+
+def test_ad_tools_never_use_a_credential_the_workspace_does_not_own(live_dev_workspace, ws, db_url, meta, connection):
+    """P1-16: the server token is used only when it is bound to this workspace (META_ADS_WORKSPACE_ID); otherwise the
+    agent has no credential and nothing is sent — never another workspace's credential, never a silent fallback."""
+    from app.models import Workspace as W
+
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as other:
+        other.add(W(id="ws-other-agents", name="Other", plan="Starter", timezone="UTC", currency="INR", reporting_start=date(2026, 11, 1),
+                    reporting_end=date(2026, 11, 30), reporting_label="Nov", baseline_start=date(2026, 10, 1),
+                    baseline_end=date(2026, 10, 31), baseline_label="Oct", last_synced_label="never"))
+        other.commit()
+    _ad(ws, 1, spend=100, leads=1)
+    _owned_by_account(ws)
+    foreign = make_settings(db_url, **LIVE_SETTINGS, meta_ads_workspace_id="ws-other-agents")
+    with pytest.raises(ToolError, match="No Meta advertising credential"):
+        get_tool("pause_ad").run(_ctx(ws, foreign), {"adId": "ad_c1"})
+    assert not meta.requests
+    assert get_tool("pause_ad").dry_run(_ctx(ws, foreign), {"adId": "ad_c1"})["configured"] is False
+
+
+def test_ad_tools_act_with_the_workspace_business_credential_on_its_own_ad_account(live_dev_workspace, ws, db_url, connection, monkeypatch):
+    """AC-P1-16a: with a business connection, the agent uses that workspace credential (never the server token) on the
+    workspace's selected ad account."""
+    from cryptography.fernet import Fernet
+
+    from app.models.facebook_business import FacebookBusinessConnection
+    from app.services.instagram.crypto import TokenCipher
+
+    key = Fernet.generate_key().decode()
+    business_token = "SYNTHETIC-WORKSPACE-BUSINESS-TOKEN"
+    encrypted, version = TokenCipher(key, 1).encrypt(business_token)
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        s.add(FacebookBusinessConnection(workspace_id=DEV_WORKSPACE, business_id="80012", token_ciphertext=encrypted, token_key_version=version,
+                                         token_type="system_user", status="connected", scopes=["ads_management", "ads_read"],
+                                         granular_scopes={}, pages=[], ad_accounts=[], forms=[], page_id="1010", ad_account_id="42"))
+        s.commit()
+    fake = AdsMeta()
+    monkeypatch.setattr(tools_ads, "META_TRANSPORT", fake.transport)
+    # A server token is configured too: it must not be used for a workspace with its own business credential.
+    settings = make_settings(db_url, **LIVE_SETTINGS, instagram_token_encryption_key=key, instagram_app_id="1234567890",
+                             instagram_app_secret="synthetic-instagram-app-secret", instagram_graph_api_version="v26.0",
+                             instagram_redirect_uri="http://localhost:8100/api/v1/integrations/instagram/callback")
+    _ad(ws, 1, spend=100, leads=1)
+    _owned_by_account(ws, "act_42")
+    out = get_tool("pause_ad").run(_ctx(ws, settings), {"adId": "ad_c1"})
+    assert out["operationState"] == "confirmed"
+    sent = [r for r in fake.requests if r[0] == "POST"]
+    assert [(p, b) for _m, p, b, _r in sent] == [("ad_c1", {"status": "PAUSED"})]
+    assert {r[3].headers["authorization"] for r in fake.requests} == {f"Bearer {business_token}"}
+    from app.models import AdsOperation
+
+    op = ws.get(AdsOperation, out["operationId"])
+    assert (op.credential_kind, op.ad_account_id) == ("facebook_business", "42")
+    # A revoked (or disconnected) workspace credential authorizes nothing more, and the configured server token is not
+    # used as a fallback.
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        s.execute(update(FacebookBusinessConnection).where(FacebookBusinessConnection.workspace_id == DEV_WORKSPACE)
+                  .values(status="revoked", credential_generation=FacebookBusinessConnection.credential_generation + 1))
+        s.commit()
+    _ad(ws, 2, spend=100, leads=1)
+    _owned_by_account(ws, "act_42")
+    fake.requests.clear()
+    ctx = _ctx(ws, settings)
+    ctx.action_id = "aga_after_revoke"
+    with pytest.raises(ToolError):
+        get_tool("pause_ad").run(ctx, {"adId": "ad_c2"})
+    assert [r for r in fake.requests if r[0] == "POST"] == []
+    assert TOKEN not in {r[3].headers.get("authorization", "") for r in fake.requests}
+
+
+def test_pause_ad_run_is_journalled_idempotent_and_its_undo_never_resumes_a_synced_ad(live_dev_workspace, ws, db_url, meta):
+    from app.models import AdsOperation
+
+    settings = make_settings(db_url, **LIVE_SETTINGS)
+    _ad(ws, 1, spend=100, leads=1)
+    _owned_by_account(ws)
+    ctx = _ctx(ws, settings)
+    ctx.action_id = "aga_synthetic_1"
     tool = get_tool("pause_ad")
-    result = tool.run(_ctx(ws, settings), {"adId": "ad_c1"})
-    assert result["status"] == "PAUSED" and result["undo"] == {"adId": "ad_c1", "restoreStatus": "ACTIVE"}
-    writes = [(m, p, b) for m, p, b, _r in meta.requests if m == "POST"]
-    assert writes == [("POST", "ad_c1", {"status": "PAUSED"})]
-    assert tool.undo(_ctx(ws, settings), {"adId": "ad_c1"}, result["undo"]) == {"adId": "ad_c1", "status": "ACTIVE"}
-    assert [(p, b) for m, p, b, _r in meta.requests if m == "POST"][-1] == ("ad_c1", {"status": "ACTIVE"})
+    result = tool.run(ctx, {"adId": "ad_c1"})
+    assert result["status"] == "PAUSED" and result["operationState"] == "confirmed" and result["undo"] == {"adId": "ad_c1", "restoreStatus": "ACTIVE"}
+    assert [(m, p, b) for m, p, b, _r in meta.requests if m == "POST"] == [("POST", "ad_c1", {"status": "PAUSED"})]
+    op = ws.get(AdsOperation, result["operationId"])
+    assert op.initiated_by == "agent:agent" and op.agent_action_id == "aga_synthetic_1" and op.credential_kind == "server"
+    # A duplicated / retried execution of the same action sends nothing again (idempotency key = action id).
+    again = tool.run(ctx, {"adId": "ad_c1"})
+    assert again["operationId"] == result["operationId"]
+    assert len([r for r in meta.requests if r[0] == "POST"]) == 1
+    with pytest.raises(ConflictError, match="resumes only ads"):
+        tool.undo(ctx, {"adId": "ad_c1"}, result["undo"])
     for _m, _p, _b, req in meta.requests:
         assert TOKEN not in str(req.url)
-    resumed = get_tool("resume_ad").run(_ctx(ws, settings), {"adId": "ad_c1"})
-    assert resumed["undo"]["restoreStatus"] == "PAUSED"
 
 
-def test_change_budget_run_cap_and_undo(ws, settings, meta):
-    ws.add(AdsOptimization(workspace_id=DEV_WORKSPACE, campaign_id="90001", daily_budget="100000"))
-    ws.flush()
+def test_agent_resume_obeys_spending_eligibility_and_the_workspace_limit(live_dev_workspace, ws, db_url, meta):
+    settings = make_settings(db_url, **LIVE_SETTINGS)
+    draft = _live_draft(ws, status="built", activated=True)
+    ctx = _ctx(ws, settings)
+    ctx.action_id = "aga_synthetic_2"
+    with pytest.raises(ToolError, match="No daily spending limit"):
+        get_tool("resume_ad").run(ctx, {"adId": draft.meta_ids["ad_id"]})
+    assert not [r for r in meta.requests if r[0] == "POST"]
+    _set_limit(ws, 500)  # below the ad's ₹1,000 a day
+    ctx.action_id = "aga_synthetic_3"
+    with pytest.raises(ToolError, match="above the workspace limit"):
+        get_tool("resume_ad").run(ctx, {"adId": draft.meta_ids["ad_id"]})
+    assert not [r for r in meta.requests if r[0] == "POST"]
+    ws.query(__import__("app.models", fromlist=["AdsSpendingPolicy"]).AdsSpendingPolicy).update({"max_daily_budget": 1500})
+    ctx.action_id = "aga_synthetic_4"
+    out = get_tool("resume_ad").run(ctx, {"adId": draft.meta_ids["ad_id"]})
+    assert out["status"] == "ACTIVE" and out["operationState"] == "confirmed" and out["dailyBudget"] == 1000
+    assert [(p, b) for m, p, b, _r in meta.requests if m == "POST"] == [(i, {"status": "ACTIVE"}) for i in ("90001", "adset_1", "ad_s90001")]
+    ws.refresh(draft)
+    assert draft.status == "active"
+
+
+def test_change_budget_run_cap_and_undo(live_dev_workspace, ws, db_url, meta):
+    settings = make_settings(db_url, **LIVE_SETTINGS)
+    draft = _live_draft(ws, budget=1000, status="built")
     tool = get_tool("change_budget")
     assert tool.editable_fields == ("newDailyBudget",)
     with pytest.raises(ToolError, match="capped at ±20%"):
         tool.run(_ctx(ws, settings), {"campaignId": "90001", "previousDailyBudget": 1000, "newDailyBudget": 1300})
     assert tool.dry_run(_ctx(ws, settings), {"campaignId": "90001", "previousDailyBudget": 1000, "newDailyBudget": "1,200"})["newDailyBudget"] == 1200
     result = tool.run(_ctx(ws, settings), {"campaignId": "90001", "previousDailyBudget": 1000, "newDailyBudget": "1200"})
-    assert meta.budget_minor == 120000 and result["undo"]["previousDailyBudget"] == 1000
-    assert ws.scalar(select(AdsOptimization.daily_budget).where(AdsOptimization.campaign_id == "90001")) == "120000"
+    assert meta.budget_minor == 120000 and result["undo"]["previousDailyBudget"] == 1000 and result["operationId"]
+    ws.refresh(draft)
+    assert draft.targeting["daily_budget"] == 1200
     undone = tool.undo(_ctx(ws, settings), {}, result["undo"])
     assert undone["restoredDailyBudget"] == 1000 and meta.budget_minor == 100000
-    # Someone changed the budget in Ads Manager after the proposal: nothing is written.
-    meta.budget_minor = 90000
+    # Someone changed the budget meanwhile: nothing is written.
+    ws.refresh(draft)
+    draft.targeting = {**draft.targeting, "daily_budget": 900}
+    ws.flush()
+    before = len(meta.requests)
     with pytest.raises(ToolError, match="not ₹1,000.00"):
         tool.run(_ctx(ws, settings), {"campaignId": "90001", "previousDailyBudget": 1000, "newDailyBudget": 1100})
+    assert len(meta.requests) == before
     with pytest.raises(ConflictError):
         tool.undo(_ctx(ws, settings), {}, result["undo"])
+    # A campaign NADIA did not publish: budgets are changed in Ads Manager, not by an agent.
+    with pytest.raises(ToolError, match="only for ads this workspace published"):
+        tool.run(_ctx(ws, settings), {"campaignId": "777001", "previousDailyBudget": 1000, "newDailyBudget": 1100})
 
 
-def test_approving_a_pause_through_the_api(ws, settings, meta, client_as):
+def test_agent_ad_tools_never_change_meta_from_a_demo_workspace(ws, db_url, meta):
+    settings = make_settings(db_url, **LIVE_SETTINGS)
+    _ad(ws, 1, spend=100, leads=1)
+    _owned_by_account(ws)
+    with pytest.raises(ToolError, match="demonstration workspace"):
+        get_tool("pause_ad").run(_ctx(ws, settings), {"adId": "ad_c1"})
+    assert not meta.requests
+
+
+def test_an_approved_agent_pause_fails_safely_in_a_demo_workspace(ws, settings, meta, client_as):
+    """DEMO-2 through the real approval path (inbox → runner → tool): refused, recorded as failed, nothing sent."""
     _enable(ws, "ads_watchdog")
     for i, (spend, leads) in enumerate([(1000, 10), (1200, 10), (900, 10), (6000, 10)], start=1):
         _ad(ws, i, spend=spend, leads=leads)
+    _owned_by_account(ws)
+    _run_, actions = _run(ws, settings, "ads_watchdog")
+    owner = client_as("usr-mansi")
+    owner.app.state.settings = owner.app.state.settings.model_copy(update={
+        "meta_ads_access_token": settings.meta_ads_access_token, "meta_ads_publish_account_id": "act_42"})
+    res = owner.post(api(f"/agents/actions/{actions['ads_pause:ad_c4'].id}/approve"))
+    assert res.status_code == 200 and res.json()["status"] == "failed", res.json()
+    assert res.json()["result"]["reason"] == "demo_workspace" and res.json()["result"]["simulated"] is False
+    assert meta.requests == []
+
+
+def test_approving_a_pause_through_the_api(live_dev_workspace, ws, settings, meta, client_as):
+    _enable(ws, "ads_watchdog")
+    for i, (spend, leads) in enumerate([(1000, 10), (1200, 10), (900, 10), (6000, 10)], start=1):
+        _ad(ws, i, spend=spend, leads=leads)
+    _owned_by_account(ws)
     _run_, actions = _run(ws, settings, "ads_watchdog")
     action = actions["ads_pause:ad_c4"]
     owner = client_as("usr-mansi")
-    owner.app.state.settings = owner.app.state.settings.model_copy(update={"meta_ads_access_token": settings.meta_ads_access_token})
+    owner.app.state.settings = owner.app.state.settings.model_copy(update={
+        "meta_ads_access_token": settings.meta_ads_access_token, "meta_ads_publish_account_id": "act_42"})
     res = owner.post(api(f"/agents/actions/{action.id}/approve"))
     assert res.status_code == 200, res.text
-    assert res.json()["status"] == "done" and res.json()["canUndo"] is True
+    assert res.json()["status"] == "done", res.json().get("result")
     assert ("POST", "ad_c4", {"status": "PAUSED"}) in [(m, p, b) for m, p, b, _r in meta.requests]
+    # Undo would resume a synced (non-Ad Studio) ad: refused, nothing is sent.
+    before = len(meta.requests)
     undone = owner.post(api(f"/agents/actions/{action.id}/undo"))
-    assert undone.status_code == 200 and undone.json()["status"] == "undone"
+    assert undone.status_code == 409 and len(meta.requests) == before
 
 
 def test_after_sync_hook_runs_the_watchdog_only_when_on(connection, db_url):

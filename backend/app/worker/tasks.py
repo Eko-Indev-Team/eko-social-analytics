@@ -24,7 +24,7 @@ from app.services.intelligence import jobs as ai_jobs
 from app.services.webhooks import processing as webhooks
 
 from .celery_app import TASK_MAINTENANCE, TASK_RUN_JOB, TASK_SCHEDULE, celery_app
-from .queue import TASK_AGENTS_EXECUTE, TASK_AGENTS_RUN, TASK_AGENTS_TICK, TASK_ADS_JOB, TASK_ADS_SCHEDULE, TASK_AI_JOB, TASK_AI_SCHEDULE, TASK_CREDENTIALS_CHECK, TASK_FB_SCHEDULE, TASK_FB_SYNC_PAGE, TASK_NOTIFY_EMAIL, TASK_PUBLISH, TASK_WEBHOOK_EVENT, task_for_job
+from .queue import TASK_AGENTS_EXECUTE, TASK_AGENTS_RUN, TASK_AGENTS_TICK, TASK_ADS_JOB, TASK_ADS_SCHEDULE, TASK_AI_JOB, TASK_AI_SCHEDULE, TASK_ADS_OPERATIONS, TASK_CREDENTIALS_CHECK, TASK_FB_SCHEDULE, TASK_FB_SYNC_PAGE, TASK_NOTIFY_EMAIL, TASK_PUBLISH, TASK_WEBHOOK_EVENT, task_for_job
 
 logger = logging.getLogger("nadia.worker")
 
@@ -132,6 +132,15 @@ def check_credentials() -> dict:
     from app.services.credentials import health
 
     return health.run_due_checks(_session_factory(), get_settings())
+
+
+@celery_app.task(name=TASK_ADS_OPERATIONS, ignore_result=True)
+def maintain_ads_operations() -> dict:
+    """P0-2 / ADS-R: reap expired operation leases (→ unknown, never resent) and reconcile due unknown operations with
+    read-only Meta lookups (live workspaces only). Nothing here creates, activates or changes an ad."""
+    from app.services.ads import operations
+
+    return operations.reconcile_due(_session_factory(), get_settings())
 
 
 @celery_app.task(name=TASK_FB_SCHEDULE, ignore_result=True)
