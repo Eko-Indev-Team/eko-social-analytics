@@ -104,6 +104,7 @@ export const facebookCallbackReasons: Record<string, { title: string; detail: st
     detail: msg('Only workspace owners and admins can connect a Facebook Page.'),
   },
   state_used: { title: msg('Already processed'), detail: msg('Refresh the page to see the Facebook Page.') },
+  superseded: { title: msg('A newer connection was kept'), detail: msg('Another sign-in finished after this one started. Refresh the page to see the current connection.') },
   session_mismatch: { title: msg('Different session'), detail: msg('Finish the login in the same browser where you started it.') },
   invalid_callback: { title: msg('Incomplete response'), detail: msg('Facebook did not return an authorization code. Try again.') },
   exchange_failed: { title: msg('Could not complete sign-in'), detail: msg('Facebook did not finish the login. Try again.') },

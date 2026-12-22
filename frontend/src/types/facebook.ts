@@ -1,3 +1,5 @@
+import type { CredentialHealth, PageSync } from './credentials';
+
 /**
  * Facebook Page (organic): connect, growth, posts and comments. Mirrors the `/facebook/*` API in
  * docs/UNIFIED_PLATFORM_PLAN.md (Part B), camelCase like every other NADIA response.
@@ -27,6 +29,10 @@ export interface FacebookPage {
   lastError: string | null;
   /** Public Page link, when the server sends it. */
   link?: string | null;
+  /** Last scheduled check of the Page token (P1-20). */
+  credentialHealth?: CredentialHealth | null;
+  /** The Page's background sync job (SYNC-1). */
+  sync?: PageSync | null;
 }
 
 /** GET /facebook/status */
@@ -50,6 +56,8 @@ export interface FacebookBusiness {
   instagramActorId?: string | null;
   /** subscribed / resubscribe_required / unsubscribed / failed; null = never subscribed. */
   pageWebhookStatus?: string | null;
+  /** Last scheduled check of the business credential (P1-20). */
+  credentialHealth?: CredentialHealth | null;
 }
 
 export interface FacebookStatus {

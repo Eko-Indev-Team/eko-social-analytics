@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { CredentialHealthLine, PageSyncLine } from '@/features/connections/CredentialHealthLine';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Badge, DemoBadge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -93,6 +94,8 @@ function PageRow({
               </span>
             )}
           </div>
+          <CredentialHealthLine health={page.credentialHealth} />
+          <PageSyncLine sync={page.sync} />
           {state === 'action_required' && (
             <p className="text-[0.75rem] text-text-secondary mt-1">
               {t('Meta has not granted the Page permissions yet. Numbers appear once it does.')}
@@ -241,6 +244,7 @@ export function FacebookConnectSection() {
           <section className="space-y-3 rounded-lg border border-border-strong bg-surface-card p-4" aria-label={t('Facebook business connection')}>
             <h3 className="font-semibold">{t('Facebook business connection')}</h3>
             <p className="text-body-sm text-text-secondary">{business.businessId} · {business.status}</p>
+            <CredentialHealthLine health={business.credentialHealth} />
             {business.missingScopes.length > 0 && business.status === 'connected' && (
               <p className="text-body-sm text-text-secondary">{t('Missing permissions')}: {business.missingScopes.join(', ')}</p>
             )}

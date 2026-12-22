@@ -8,6 +8,7 @@ from typing import Literal
 from pydantic import Field
 
 from .base import ApiModel
+from .credentials import CredentialHealthOut
 
 
 class IntegrationStatusOut(ApiModel):
@@ -53,6 +54,7 @@ class InstagramConnectionOut(ApiModel):
     # subscribed / resubscribe_required / unsubscribed / failed; null = never subscribed from NADIA.
     webhook_status: str | None = None
     webhook_fields: list[str] = []
+    credential_health: CredentialHealthOut | None = None
 
 
 class MetricValueOut(ApiModel):

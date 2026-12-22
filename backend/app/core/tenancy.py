@@ -56,6 +56,12 @@ def bind_workspace(session: Session, workspace_id: str) -> None:
     session.info[WORKSPACE_KEY] = workspace_id
 
 
+def unbind_workspace(session: Session) -> None:
+    """Back to an unbound session (schedulers that bound one workspace after another, then touch only job rows by id)."""
+    session.info.pop(WORKSPACE_KEY, None)
+    session.info.pop(DEMO_WORKSPACE_KEY, None)
+
+
 def active_workspace(session: Session) -> str | None:
     return session.info.get(WORKSPACE_KEY)
 

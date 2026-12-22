@@ -33,6 +33,8 @@ class FacebookBusinessConnection(WorkspaceOwned, Base):
     # signed Meta deauthorization/deletion callback; whether Meta sends this ID there is not verified.
     provider_user_id: Mapped[str | None] = mapped_column(String(64), index=True)
     credential_generation: Mapped[int] = mapped_column(Integer, server_default="0")
+    # When the OAuth attempt that produced the stored credential started (an older attempt finishing later is ignored).
+    credential_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Instagram identity for ads, chosen among the accounts linked to the selected Page (re-checked at publish time).
     instagram_actors: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default="[]")
     instagram_actor_id: Mapped[str | None] = mapped_column(String(64))

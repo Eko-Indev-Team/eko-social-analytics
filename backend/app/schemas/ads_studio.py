@@ -311,7 +311,7 @@ class DraftSummaryOut(ApiModel):
     platform: Platform
     campaign_id: str | None
     destination_type: DestinationType
-    status: Literal["draft", "built", "active", "failed"]
+    status: Literal["draft", "built", "active", "failed", "unresolved"]
     mode: Literal["dry_run", "live"]
     created_at: str
     updated_at: str

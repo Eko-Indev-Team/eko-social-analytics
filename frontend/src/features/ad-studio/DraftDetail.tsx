@@ -173,7 +173,8 @@ function PublishCard({ draft, options }: { draft: Draft; options: StudioOptions 
     invalidate: ['ads:studio:'],
     onSuccess: (d) => {
       setConfirm(null);
-      toast(d.status === 'failed' ? { tone: 'error', title: t('Publishing failed'), description: d.error ?? undefined } : { tone: 'success', title: t('Created on Meta, paused') });
+      if (d.status === 'unresolved') toast({ tone: 'warning', title: t('Meta did not confirm the change'), description: d.error ?? undefined });
+      else toast(d.status === 'failed' ? { tone: 'error', title: t('Publishing failed'), description: d.error ?? undefined } : { tone: 'success', title: t('Created on Meta, paused') });
     },
     onError: (e) => {
       setConfirm(null);
@@ -182,9 +183,10 @@ function PublishCard({ draft, options }: { draft: Draft; options: StudioOptions 
   });
   const activate = useMutation(adStudioService.activate, {
     invalidate: ['ads:studio:'],
-    onSuccess: () => {
+    onSuccess: (d) => {
       setConfirm(null);
-      toast({ tone: 'success', title: t('The ad is running') });
+      if (d.status === 'unresolved') toast({ tone: 'warning', title: t('Meta did not confirm the change'), description: d.error ?? undefined });
+      else toast({ tone: 'success', title: t('The ad is running') });
     },
     onError: (e) => {
       setConfirm(null);

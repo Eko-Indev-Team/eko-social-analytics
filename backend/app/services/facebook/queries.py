@@ -17,7 +17,15 @@ from . import connections as conn
 
 
 def page_out(settings: Settings, page: FacebookPage) -> s.FacebookPageOut:
-    return s.FacebookPageOut(
+    from app.services.credentials.health import health_for
+
+    from .jobs import page_sync_status
+
+    db = object_session(page)
+    extra = {}
+    if db is not None and page.status != "disconnected":
+        extra = {"credential_health": health_for(db, "facebook_page", {page.id: page.credential_generation or 0})[page.id], "sync": page_sync_status(db, page.id)}
+    return s.FacebookPageOut(**extra,
         id=page.id, page_id=page.page_id, name=page.name, picture_url=page.picture_url, category=page.category,
         followers_count=page.followers_count, fan_count=page.fan_count, status=page.status, granted_scopes=list(page.granted_scopes or []),
         missing_scopes=conn.missing_scopes(settings, page.granted_scopes) if page.status != "disconnected" else [],
@@ -45,7 +53,14 @@ def business_out(row) -> s.FacebookBusinessOut:
         ads_available=bool(row.page_id and row.ad_account_id and business.ADS_SCOPE in row.scopes),
         instagram_identities=row.instagram_actors or [], instagram_actor_id=row.instagram_actor_id,
         page_webhook_status=page.webhook_status if page is not None else None,
+        credential_health=_business_health(db, row),
     )
+
+
+def _business_health(db, row):
+    from app.services.credentials.health import health_for
+
+    return health_for(db, "facebook_business", {row.workspace_id: row.credential_generation or 0})[row.workspace_id] if db is not None else None
 
 
 def status(db: Session, settings: Settings, ctx: AuthContext) -> s.FacebookStatusOut:

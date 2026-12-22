@@ -27,7 +27,8 @@ from .test_instagram import (  # noqa: F401 — imported fixtures
     APP_SECRET, FERNET_KEY, IG_ID, LONG, FakeMeta, callback, ig_app, ig_client_as, ig_settings, owner, run_job, signed_request, sync,
 )
 
-pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
+# Real Meta synchronization only happens in live workspaces (demo_policy): these tests run in a live dev workspace.
+pytestmark = [pytest.mark.filterwarnings("ignore::DeprecationWarning"), pytest.mark.usefixtures("live_dev_workspace")]
 
 CONFIG_ID = "987654321012345"
 SUAT = LONG  # the base fake accepts this token on Graph reads

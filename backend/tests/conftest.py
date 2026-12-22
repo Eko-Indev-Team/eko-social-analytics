@@ -91,6 +91,55 @@ def provision_test_accounts(session: Session) -> None:
         member.user_id = user.id
 
 
+def make_workspace_live(connection, workspace_id: str = DEV_WORKSPACE, members: tuple[str, ...] = tuple(TEST_ACCOUNTS)) -> None:
+    """Turn the (seeded, demo) dev workspace into a live workspace for this test's transaction only (rolled back).
+    Tests of real Meta synchronization and credential checks need one: a demonstration workspace never syncs with Meta
+    (``app.services.demo_policy``). The test accounts' member rows become live members; sample rows stay demo rows."""
+    from sqlalchemy import update
+
+    from app.models import TeamMember, Workspace, WorkspaceSettings
+
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        s.execute(update(Workspace).where(Workspace.id == workspace_id).values(is_demo=False))
+        s.execute(update(WorkspaceSettings).where(WorkspaceSettings.workspace_id == workspace_id).values(is_demo=False))
+        s.execute(update(TeamMember).where(TeamMember.id.in_(members)).values(is_demo=False))
+        s.commit()
+
+
+def make_workspace_live_with_data(connection, workspace_id: str = DEV_WORKSPACE) -> None:
+    """Like ``make_workspace_live``, but the workspace's sample rows become its live data too (this test's transaction
+    only): a live workspace that already holds campaigns, leads and posts, for journeys that combine real Meta sync with
+    existing data."""
+    from sqlalchemy import update
+
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:  # unbound: plain Core updates
+        for table in Base.metadata.sorted_tables:
+            if "is_demo" in table.c and "workspace_id" in table.c:
+                s.execute(update(table).where(table.c.workspace_id == workspace_id).values(is_demo=False))
+        s.commit()
+    make_workspace_live(connection, workspace_id)
+
+
+@pytest.fixture
+def live_dev_workspace_with_data(request):
+    """The dev workspace as a live workspace holding the seeded data as live data (``make_workspace_live_with_data``)."""
+    if "connection" not in request.fixturenames:
+        return None
+    make_workspace_live_with_data(request.getfixturevalue("connection"))
+    return DEV_WORKSPACE
+
+
+@pytest.fixture
+def live_dev_workspace(request):
+    """The dev workspace as a live workspace (see ``make_workspace_live``), for tests that run in the rolled-back test
+    transaction (``connection``). Tests that use only ``engine`` (migrations, committed concurrency fixtures) are left
+    alone: changing the workspace inside an open transaction would make their DDL / other sessions wait on its locks."""
+    if "connection" not in request.fixturenames:
+        return None
+    make_workspace_live(request.getfixturevalue("connection"))
+    return DEV_WORKSPACE
+
+
 # ------------------------------------------------------------------------------- no database
 @pytest.fixture
 def offline_client() -> Iterator[TestClient]:

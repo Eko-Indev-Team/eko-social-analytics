@@ -70,6 +70,9 @@ class EnqueueResult:
 
 def enqueue(db: Session, settings: Settings, connection: InstagramConnection, *, trigger: str, member_id: str | None,
             enforce_cooldown: bool = False) -> EnqueueResult:
+    from app.services.demo_policy import ensure_live
+
+    ensure_live(db, connection.workspace_id)  # a demonstration workspace never starts real Meta work
     if connection.status == IgConnectionStatus.disconnected:
         raise ConflictError("This Instagram account is disconnected.")
     if connection.status == IgConnectionStatus.needs_reauth:
@@ -148,6 +151,13 @@ def execute_job(session_factory, settings: Settings, *, client_factory: Callable
         bind_workspace(db, job.workspace_id)
         connection = db.get(InstagramConnection, job.connection_id)
         log = {"job": job.id, "connection": job.connection_id, "trigger": job.trigger, "attempt": job.retry_count + 1}
+        from app.services.demo_policy import is_demo_workspace
+
+        if is_demo_workspace(db, job.workspace_id):
+            _finish(job, IgSyncStatus.cancelled, category="demo_workspace",
+                    message="The demonstration workspace is never synced with Meta; nothing was fetched.")
+            db.commit()
+            return job.status.value
         if connection is None or connection.status == IgConnectionStatus.disconnected:
             _finish(job, IgSyncStatus.cancelled, category="connection_disconnected", message="The account was disconnected; nothing was fetched.")
             db.commit()
@@ -273,7 +283,8 @@ def _fail(job: InstagramSyncRun, connection: InstagramConnection, category: str,
         was_reauth = connection.status == IgConnectionStatus.needs_reauth
         mark_needs_reauth(connection, category, message)
         if db is not None and not was_reauth:
-            notification_events.reauth_required(db, platform="instagram", connection_id=connection.id, name=f"@{connection.username}")
+            notification_events.reauth_required(db, platform="instagram", connection_id=connection.id, name=f"@{connection.username}",
+                                                    generation=connection.credential_generation)
     else:
         connection.status = IgConnectionStatus.error
         connection.last_error_code, connection.last_error_message = category, message
@@ -333,6 +344,8 @@ def schedule_due_syncs(db: Session, settings: Settings, dispatcher: Dispatcher) 
     """Create scheduled jobs for connected accounts whose interval elapsed (bounded batch, oldest first).
     A transaction-level advisory lock makes concurrent scheduler ticks (e.g. two beat processes) harmless, and
     the one-active-job index would reject duplicates anyway."""
+    from app.services.demo_policy import live_workspace
+
     if not settings.sync_scheduler_enabled or not settings.instagram_enabled:
         return 0
     if not db.execute(text("SELECT pg_try_advisory_xact_lock(:k)"), {"k": SCHEDULER_LOCK}).scalar():
@@ -346,7 +359,7 @@ def schedule_due_syncs(db: Session, settings: Settings, dispatcher: Dispatcher) 
     due = list(db.scalars(select(InstagramConnection).where(
         InstagramConnection.status.in_((IgConnectionStatus.connected, IgConnectionStatus.error)),  # skip needs_reauth & disconnected
         or_(InstagramConnection.last_sync_attempt_at.is_(None), InstagramConnection.last_sync_attempt_at < cutoff),
-        ~has_active,
+        ~has_active, live_workspace(InstagramConnection.workspace_id),
     ).order_by(InstagramConnection.last_sync_attempt_at.asc().nulls_first()).limit(settings.instagram_scheduler_batch_size)))
     created: list[str] = []
     for connection in due:

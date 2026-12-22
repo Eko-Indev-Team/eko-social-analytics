@@ -217,6 +217,14 @@ class Settings(BaseSettings):
     facebook_sync_max_posts: int = Field(default=50, ge=1, le=100)
     facebook_sync_max_post_insights: int = Field(default=25, ge=0, le=100)
     facebook_sync_comment_posts: int = Field(default=15, ge=0, le=100)
+    # SYNC-1: durable Facebook Page sync jobs (one active job per Page, leases, bounded retries).
+    facebook_job_max_retries: int = Field(default=3, ge=0, le=10)
+    facebook_job_lease_seconds: int = Field(default=900, ge=60, le=3600)
+    # P1-20: scheduled revalidation of stored Meta credentials (debug_token / Instagram-Login probe), bounded per tick.
+    credential_check_enabled: bool = True
+    credential_check_interval_hours: int = Field(default=24, ge=1, le=168)
+    credential_check_tick_minutes: int = Field(default=15, ge=5, le=1440)
+    credential_check_batch_size: int = Field(default=25, ge=1, le=200)
     facebook_insights_days: int = Field(default=30, ge=1, le=90)
 
     # --- Meta webhooks (Facebook Page / Instagram event notifications) ------------------------

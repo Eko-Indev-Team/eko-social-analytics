@@ -69,7 +69,12 @@ def drop_page_token(db: Session, row: FacebookBusinessConnection) -> None:
     if row.page_id:
         db.execute(update(FacebookPage).where(
             FacebookPage.workspace_id == row.workspace_id, FacebookPage.page_id == row.page_id,
-        ).values(status="disconnected", token_ciphertext=None, token_key_version=None, disconnected_at=utcnow()))
+        ).values(status="disconnected", token_ciphertext=None, token_key_version=None, disconnected_at=utcnow(),
+                 credential_generation=FacebookPage.credential_generation + 1))
+        from . import jobs
+
+        ids = list(db.scalars(select(FacebookPage.id).where(FacebookPage.workspace_id == row.workspace_id, FacebookPage.page_id == row.page_id)))
+        jobs.retire_stale(db, ids)  # queued syncs of the removed Page token end without running
 
 
 def _granular_scopes(info: dict) -> dict[str, list[str]]:
@@ -80,7 +85,9 @@ def _granular_scopes(info: dict) -> dict[str, list[str]]:
     return {scope: sorted(ids) for scope, ids in grants.items()}
 
 
-def onboard(db: Session, settings: Settings, client, cipher: TokenCipher, ctx, token: str) -> None:
+def onboard(db: Session, settings: Settings, client, cipher: TokenCipher, ctx, token: str, *, attempt_at: datetime | None = None) -> bool:
+    """Store a Business Integration credential. Returns False (nothing changed) when a newer OAuth attempt for this
+    workspace already completed: an older attempt finishing later never overwrites it."""
     workspace_id = ctx.workspace_id
     info = client.token_info(token)
     if info.get("is_valid") is not True or str(info.get("app_id")) != settings.facebook_app_id:
@@ -102,6 +109,10 @@ def onboard(db: Session, settings: Settings, client, cipher: TokenCipher, ctx, t
         raise BusinessAccessError("Authorize at least one Page.")
     granular = _granular_scopes(info)
     row = connection(db, workspace_id, lock=True)
+    attempt_at = attempt_at or utcnow()
+    if (row is not None and row.status != "disconnected" and row.credential_attempt_at is not None
+            and row.credential_attempt_at > attempt_at):
+        return False
     previous_selection: tuple[str | None, str | None, str | None] = (None, None, None)
     if row is None:
         row = FacebookBusinessConnection(workspace_id=workspace_id, instagram_actors=[])
@@ -111,6 +122,7 @@ def onboard(db: Session, settings: Settings, client, cipher: TokenCipher, ctx, t
             previous_selection = (row.page_id, row.ad_account_id, row.instagram_actor_id)
         drop_page_token(db, row)
     bump_generation(row)
+    row.credential_attempt_at = attempt_at
     row.provider_user_id = _digits(info.get("user_id"))
     row.instagram_actors, row.instagram_actor_id = [], None
     row.business_id, row.token_type, row.status = business_id, "system_user", "connected"
@@ -130,6 +142,7 @@ def onboard(db: Session, settings: Settings, client, cipher: TokenCipher, ctx, t
                 select_instagram_actor(db, settings, client, ctx.workspace_id, actor_id)
             except (BusinessAccessError, FacebookError):
                 pass  # not restorable now (link removed or Meta unavailable): it must be chosen again
+    return True
 
 
 def flush_assets(db: Session) -> None:
@@ -190,9 +203,13 @@ def mark_expired(db: Session, row: FacebookBusinessConnection) -> None:
     row.token_ciphertext = row.token_key_version = None
 
 
-def expire_if_current(db: Session, settings: Settings, workspace_id: str, rejected_token: str) -> None:
+def expire_if_current(db: Session, settings: Settings, workspace_id: str, rejected_token: str, *, generation: int | None = None) -> None:
+    """Expire the business credential only if the rejected token is still the stored one (and, when given, the stored
+    credential generation is still the one the caller started with): a stale error never expires a newer credential."""
     row = connection(db, workspace_id, lock=True)
     if row is None:
+        return
+    if generation is not None and (row.credential_generation or 0) != generation:
         return
     try:
         current_token = credential(row, settings)
@@ -202,21 +219,40 @@ def expire_if_current(db: Session, settings: Settings, workspace_id: str, reject
         mark_expired(db, row)
 
 
+def assess(row: FacebookBusinessConnection, settings: Settings, info: dict) -> tuple[str, list[str]]:
+    """Judge a ``debug_token`` answer for the stored business credential: (outcome, missing scopes), outcome one of
+    valid / invalid / insufficient_permissions / grant_changed. Only what Meta reported is used."""
+    valid = info.get("is_valid") is True and str(info.get("app_id")) == settings.facebook_app_id
+    scopes = {s for s in (info.get("scopes") or []) if isinstance(s, str)}
+    if not valid:
+        return "invalid", []
+    required = set(REQUIRED_SCOPES) | ({ADS_SCOPE} if row.ad_account_id else set())
+    missing = sorted(required - scopes)
+    if missing:
+        return "insufficient_permissions", missing
+    # A changed grant must go through full Meta discovery and Page-token replacement.
+    if scopes != set(row.scopes) or _granular_scopes(info) != row.granular_scopes:
+        return "grant_changed", []
+    return "valid", []
+
+
+def apply_expiry(row: FacebookBusinessConnection, info: dict) -> None:
+    row.expires_at = _expiry(info.get("expires_at"))
+    row.data_access_expires_at = _expiry(info.get("data_access_expires_at"))
+
+
 def revalidate(db: Session, settings: Settings, client, workspace_id: str) -> None:
     row = connection(db, workspace_id, lock=True)
     if row is None:
         raise BusinessAccessError("Connect a Facebook business first.")
     token = credential(row, settings)
     info = client.token_info(token)
-    valid = info.get("is_valid") is True and str(info.get("app_id")) == settings.facebook_app_id
-    scopes = {s for s in (info.get("scopes") or []) if isinstance(s, str)}
-    if not valid or not REQUIRED_SCOPES <= scopes or (row.ad_account_id and ADS_SCOPE not in scopes):
+    outcome, _missing = assess(row, settings, info)
+    if outcome in ("invalid", "insufficient_permissions"):
         mark_expired(db, row)
         return
-    row.expires_at = _expiry(info.get("expires_at"))
-    row.data_access_expires_at = _expiry(info.get("data_access_expires_at"))
-    # A changed grant must go through full Meta discovery and Page-token replacement.
-    if scopes != set(row.scopes) or _granular_scopes(info) != row.granular_scopes or status(row) == "expired":
+    apply_expiry(row, info)
+    if outcome == "grant_changed" or status(row) == "expired":
         mark_expired(db, row)
 
 

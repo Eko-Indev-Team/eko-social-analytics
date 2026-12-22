@@ -9,7 +9,9 @@ Event types and recipients
 =========================  ==========  ===============================  =========================================
 event_type                 category    recipients                       dedupe (one per recipient per …)
 =========================  ==========  ===============================  =========================================
-connection.reauth_required account     accounts:manage (Owner, Admin)   connection per IST day
+connection.reauth_required account     accounts:manage (Owner, Admin)   credential (generation) per IST day
+connection.token_expiring  account     accounts:manage                  credential (generation) per expiry date
+connection.permission_lost account     accounts:manage                  credential (generation) per missing set
 sync.failed                account     accounts:manage                  connection per IST day
 ads.sync_failed            campaigns   ads:manage                       error code per IST day
 publishing.published       content     the post's author (else          post
@@ -19,11 +21,16 @@ security.role_changed      security    the member whose role changed    change
 security.password_changed  security    the member                       change
 =========================  ==========  ===============================  =========================================
 
-Agents (``ops_watchdog``) reporting the same problem use the same key (``reauth_key`` / ``sync_failed_key`` /
-``ads_sync_failed_key``), so a member gets one notice whichever side notices first.
+Agents (``ops_watchdog``) reporting the same problem use the same key (``reauth_key`` / ``token_expiring_key`` /
+``sync_failed_key`` / ``ads_sync_failed_key``), so a member gets one notice whichever side notices first. Credential
+keys carry the credential generation: a reconnected (new) credential gets its own notices, the old one's never repeat.
 
-Not produced yet (no producer exists; see the tracker): token *expiring* (P1-20), spend / pacing alerts (P2-12),
-ad rejected, messaging, webhook backlog, campaign lifecycle.
+Producers of the credential events: the scheduled revalidation (``app.services.credentials.health``), the sync jobs,
+and ``ops_watchdog``. ``platform`` is instagram, facebook (a Page) or facebook_business (the Business Integration /
+Meta Ads credential).
+
+Not produced yet (no producer exists; see the tracker): spend / pacing alerts (P2-12), ad rejected, messaging,
+webhook backlog, campaign lifecycle.
 """
 
 from __future__ import annotations
@@ -36,15 +43,27 @@ from app.services.common import IST, utcnow
 
 from .notifications import Event, NotifyResult, notify
 
-PLATFORM_LABEL = {"instagram": "Instagram account", "facebook": "Facebook Page"}
+PLATFORM_LABEL = {"instagram": "Instagram account", "facebook": "Facebook Page", "facebook_business": "Facebook business connection"}
 
 
 def _day(now: datetime) -> str:
     return now.astimezone(IST).strftime("%Y%m%d")
 
 
-def reauth_key(platform: str, connection_id: str, now: datetime) -> str:
-    return f"reauth:{platform}:{connection_id}:{_day(now)}"
+def _gen(generation: int | None) -> str:
+    return f"g{generation}:" if generation is not None else ""
+
+
+def reauth_key(platform: str, connection_id: str, now: datetime, generation: int | None = None) -> str:
+    return f"reauth:{platform}:{connection_id}:{_gen(generation)}{_day(now)}"
+
+
+def token_expiring_key(platform: str, connection_id: str, expires_at: datetime, generation: int | None = None) -> str:
+    return f"token-expiring:{platform}:{connection_id}:{_gen(generation)}{_day(expires_at)}"
+
+
+def permission_lost_key(platform: str, connection_id: str, missing: list[str], generation: int | None = None) -> str:
+    return f"permission-lost:{platform}:{connection_id}:{_gen(generation)}{'.'.join(sorted(missing))[:120] or 'unknown'}"
 
 
 def sync_failed_key(platform: str, connection_id: str, now: datetime) -> str:
@@ -59,15 +78,47 @@ def _stamp(now: datetime) -> str:
     return now.strftime("%Y%m%d%H%M%S%f")
 
 
-def reauth_required(db: Session, *, platform: str, connection_id: str, name: str | None, now: datetime | None = None) -> NotifyResult:
+def reauth_required(db: Session, *, platform: str, connection_id: str, name: str | None, now: datetime | None = None,
+                    generation: int | None = None) -> NotifyResult:
     now = now or utcnow()
     label = PLATFORM_LABEL[platform]
     who = name or label
     return notify(db, Event(
-        event_type="connection.reauth_required", key=reauth_key(platform, connection_id, now), category="account", severity="urgent",
+        event_type="connection.reauth_required", key=reauth_key(platform, connection_id, now, generation), category="account", severity="urgent",
         title=f"Reconnect {who}", body=f"NADIA can no longer read {who}: its authorization expired or was revoked. Reconnect it to resume syncing.",
         href="/accounts", action_label="Reconnect", entity_type=f"{platform}_connection", entity_id=connection_id, icon="link_off",
         meta=(("Connection", f"{label}: {who}"),),
+    ), permission="accounts:manage", now=now)
+
+
+def token_expiring(db: Session, *, platform: str, connection_id: str, name: str | None, expires_at: datetime,
+                   generation: int | None = None, now: datetime | None = None) -> NotifyResult:
+    """The provider reported an expiry within the workspace's ``tokenExpiryDays``. Never sent for an unknown expiry."""
+    now = now or utcnow()
+    label = PLATFORM_LABEL[platform]
+    who = name or label
+    days = max(0, int((expires_at - now).total_seconds() // 86400))
+    when = expires_at.astimezone(IST).strftime("%d %b %Y")
+    return notify(db, Event(
+        event_type="connection.token_expiring", key=token_expiring_key(platform, connection_id, expires_at, generation), category="account",
+        severity="high", title=f"{who}: authorization expires in {days} day{'s' if days != 1 else ''}",
+        body=f"Meta reports that NADIA's authorization for {who} expires on {when} (IST). Reconnect it before then to keep syncing.",
+        href="/accounts", action_label="Reconnect", entity_type=f"{platform}_connection", entity_id=connection_id, icon="schedule",
+        meta=(("Connection", f"{label}: {who}"), ("Expires", when)),
+    ), permission="accounts:manage", now=now)
+
+
+def permission_lost(db: Session, *, platform: str, connection_id: str, name: str | None, missing: list[str],
+                    generation: int | None = None, now: datetime | None = None) -> NotifyResult:
+    now = now or utcnow()
+    label = PLATFORM_LABEL[platform]
+    who = name or label
+    return notify(db, Event(
+        event_type="connection.permission_lost", key=permission_lost_key(platform, connection_id, missing, generation), category="account",
+        severity="urgent", title=f"{who} is missing permissions",
+        body=f"Meta no longer grants NADIA every permission it needs for {who}. Reconnect it and allow the requested permissions.",
+        href="/accounts", action_label="Reconnect", entity_type=f"{platform}_connection", entity_id=connection_id, icon="key_off",
+        meta=(("Connection", f"{label}: {who}"), ("Missing", ", ".join(sorted(missing))[:200] or "unknown")),
     ), permission="accounts:manage", now=now)
 
 

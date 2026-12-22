@@ -19,6 +19,7 @@ class PublishOutcome:
     sent: dict = field(default_factory=dict)  # the exact bodies sent (placeholders replaced)
     error: str | None = None
     token_expired: bool = False
+    ambiguous: bool = False  # the last write was sent but never confirmed (see MetaPublishError.ambiguous)
 
 
 def _resolve_unresolved(client: MetaStudioClient, ad_set: dict, unresolved: list[str]) -> None:
@@ -111,6 +112,7 @@ def publish(client: MetaStudioClient, payload: dict, *, image: bytes | None, ima
     except MetaPublishError as exc:
         out.error = exc.safe_message
         out.token_expired = exc.token_expired
+        out.ambiguous = exc.ambiguous
     body.pop("ad_image", None)
     if lead_form is not None:
         body["lead_form"] = lead_form

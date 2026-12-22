@@ -106,6 +106,19 @@ In-app notifications always work and need no configuration. E-mail is an optiona
 
 The same switch governs every notification-style e-mail NADIA sends: core notifications, agent alerts and lead hand-overs (queued through the core service), and the reporter agent's report e-mails (sent only to active members of the workspace who switched e-mail on, and never from a demo workspace). Delivery is at-least-once: if a worker dies after the SMTP server accepted a message but before it recorded `sent`, that member can get the e-mail twice. The password-reset e-mail is a transactional message to the person who asked for it, so it does not depend on this switch.
 
+## Credential lifecycle and Facebook sync jobs (P1-20, SYNC-1)
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `CREDENTIAL_CHECK_ENABLED` | `True` | Scheduled revalidation of every stored Meta credential (Facebook business / Meta Ads credential and Page tokens via `debug_token`, Instagram via `debug_token` or the Instagram Login `/me` probe). A failed check (timeout, rate limit, 5xx, inspection refused) is recorded as `unavailable` and retried with backoff: it never disconnects anything. |
+| `CREDENTIAL_CHECK_INTERVAL_HOURS` | `24` | How often each credential is checked after a definite answer (1–168). A reconnected credential is checked on the next tick. |
+| `CREDENTIAL_CHECK_TICK_MINUTES` | `15` | Beat task `nadia.credentials.check` period (5–1440). One tick at a time (advisory lock); each credential is claimed before it is checked. |
+| `CREDENTIAL_CHECK_BATCH_SIZE` | `25` | Most credentials checked per tick (1–200). |
+| `FACEBOOK_JOB_MAX_RETRIES` | `3` | Retries of a Facebook Page sync job after a rate limit, outage or lost worker (0–10), with backoff; then the job ends `failed` and Owners/Admins get a `sync.failed` notification. |
+| `FACEBOOK_JOB_LEASE_SECONDS` | `900` | A running Facebook sync job whose lease expires (worker lost) is recovered by the maintenance task; the lost worker's results are discarded (fencing token). |
+
+"Expiring" uses the workspace's own `thresholds.tokenExpiryDays` (Settings → Notifications, default 7). No expiry is invented: when Meta reports none, the interface says so.
+
 ## AI
 
 | Variable | Default | Notes |

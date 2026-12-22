@@ -262,9 +262,13 @@ def oauth_callback(request: Request, db: DB, state: str | None = Query(None, max
     )
     if result.connection_id and (dispatcher := getattr(request.app.state, "job_dispatcher", None)):
         # First sync runs in the background right away (deduplicated if one is already queued).
-        initial = jobs.enqueue(db, settings, conn.get_connection(db, result.connection_id), trigger="connect", member_id=None)
+        try:
+            initial = jobs.enqueue(db, settings, conn.get_connection(db, result.connection_id), trigger="connect", member_id=None)
+        except ConflictError:  # demo workspace or needs reconnect: the connection is stored, no first sync is queued
+            db.rollback()
+            initial = None
         db.commit()
-        if initial.created:
+        if initial is not None and initial.created:
             dispatcher(initial.job.id, 0.0)
     params = {"instagram": "connected" if result.outcome == "connected" else "error"}
     if result.outcome != "connected":

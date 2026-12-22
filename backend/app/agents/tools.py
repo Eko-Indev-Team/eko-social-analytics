@@ -111,7 +111,7 @@ CATEGORY_AUDIENCE = {"account": "accounts:manage", "campaigns": "ads:manage", "l
                      "reports": "read"}
 # An agent alert about the same problem as a core event uses the core event's key, so a member gets it once (see
 # ops_watchdog). Any other key is the agent's own: ``agent:<action id>:<event type>``.
-_SHARED_KEY = re.compile(r"^(reauth|sync-failed|ads-sync-failed):[A-Za-z0-9_.:\-]{1,180}$")
+_SHARED_KEY = re.compile(r"^(reauth|token-expiring|permission-lost|sync-failed|ads-sync-failed):[A-Za-z0-9_.:\-]{1,180}$")
 
 
 def agent_notify(ctx: AgentContext, *, event_type: str, category: str, title: str, body: str, severity: str = "standard",

@@ -42,7 +42,7 @@ ACTIVE_STATUSES = ("connected", "action_required")
 CALLBACK_REASONS = {
     "connected", "access_denied", "authorization_failed", "invalid_state", "state_expired", "state_used", "session_mismatch",
     "forbidden", "invalid_callback", "exchange_failed", "permission_missing", "no_pages", "rate_limited", "provider_unavailable",
-    "integration_disabled",
+    "integration_disabled", "superseded",
 }
 
 
@@ -113,7 +113,7 @@ def complete_callback(db: Session, settings: Settings, client_factory, cipher_fa
                InstagramOAuthState.id.startswith(STATE_PREFIX, autoescape=True), strategy_state)
         .values(consumed_at=now)
         .returning(InstagramOAuthState.workspace_id, InstagramOAuthState.user_id, InstagramOAuthState.member_id,
-                   InstagramOAuthState.session_id, InstagramOAuthState.expires_at)
+                   InstagramOAuthState.session_id, InstagramOAuthState.expires_at, InstagramOAuthState.created_at)
         .execution_options(synchronize_session=False)
     ).first()
     db.commit()
@@ -122,7 +122,7 @@ def complete_callback(db: Session, settings: Settings, client_factory, cipher_fa
                                                                InstagramOAuthState.id.startswith(STATE_PREFIX, autoescape=True),
                                                                strategy_state))
         return CallbackResult("state_used" if used else "invalid_state")
-    workspace_id, user_id, member_id, session_id, expires_at = row
+    workspace_id, user_id, member_id, session_id, expires_at, attempt_at = row
     if expires_at <= now:
         return CallbackResult("state_expired")
 
@@ -151,7 +151,9 @@ def complete_callback(db: Session, settings: Settings, client_factory, cipher_fa
             if not settings.facebook_config_id:
                 return CallbackResult("integration_disabled")
             bind_workspace(db, workspace_id)
-            business.onboard(db, settings, client, cipher_factory(), ctx, token)
+            if not business.onboard(db, settings, client, cipher_factory(), ctx, token, attempt_at=attempt_at):
+                db.rollback()
+                return CallbackResult("superseded")  # a newer authorization of this workspace finished first
             db.commit()
             return CallbackResult("connected")
         user_token = client.exchange_long_lived(token)
@@ -179,9 +181,12 @@ def complete_callback(db: Session, settings: Settings, client_factory, cipher_fa
     # 5. Store in the state's workspace.
     bind_workspace(db, workspace_id)
     cipher = cipher_factory()
-    ids = [save_page(db, settings, cipher, workspace_id=workspace_id, member_id=member_id, now=now, data=p, scopes=granted,
-                     provider_user_id=provider_user_id).id for p in usable]
+    saved = [save_page(db, settings, cipher, workspace_id=workspace_id, member_id=member_id, now=now, data=p, scopes=granted,
+                       provider_user_id=provider_user_id, attempt_at=attempt_at) for p in usable]
+    ids = [page.id for page, stored in saved if stored]
     db.commit()
+    if not ids:
+        return CallbackResult("superseded")  # a newer authorization of these Pages finished first: nothing was replaced
     return CallbackResult("connected", ids)
 
 
@@ -202,10 +207,15 @@ def apply_page_profile(page: FacebookPage, data: dict) -> None:
 
 
 def save_page(db: Session, settings: Settings, cipher: TokenCipher, *, workspace_id: str, member_id: str, now: datetime, data: dict,
-              scopes: list[str], provider_user_id: str | None = None) -> FacebookPage:
+              scopes: list[str], provider_user_id: str | None = None, attempt_at: datetime | None = None) -> tuple[FacebookPage, bool]:
+    """Store a Page token. Returns (page, stored): ``stored`` is False when a newer OAuth attempt already replaced this
+    Page's token (an older attempt finishing later never overwrites it)."""
     page_id = str(data["id"])
-    page = db.scalar(select(FacebookPage).where(FacebookPage.page_id == page_id))
+    page = db.scalar(select(FacebookPage).where(FacebookPage.page_id == page_id).with_for_update())
     reconnect = page is not None
+    attempt_at = attempt_at or now
+    if page is not None and page.status != "disconnected" and page.credential_attempt_at is not None and page.credential_attempt_at > attempt_at:
+        return page, False
     if page is None:
         page = FacebookPage(id=f"fbpg_{secrets.token_hex(8)}", workspace_id=workspace_id, page_id=page_id, name="", status="connected",
                             connected_at=now, granted_scopes=[])
@@ -221,11 +231,16 @@ def save_page(db: Session, settings: Settings, cipher: TokenCipher, *, workspace
         page.last_error_code = "permission_missing"
         page.last_error = "Some Page permissions were not granted: " + ", ".join(missing_scopes(settings, page.granted_scopes)) + "."
     page.token_ciphertext, page.token_key_version = cipher.encrypt(str(data["access_token"]))
+    page.credential_attempt_at = attempt_at
+    bump_generation(page)  # a new credential: jobs and checks started with the old one may no longer change this Page
     # Business Integration connections keep their identity on facebook_business_connections instead.
     page.provider_user_id = provider_user_id
     if page.webhook_status == "subscribed":
         page.webhook_status = "resubscribe_required"  # a new token/grant: confirm the subscription again
     db.flush()
+    from . import jobs
+
+    jobs.retire_stale(db, [page.id])  # queued syncs of the previous credential end without running
     record_activity(
         db, workspace_id=workspace_id, category="data_sync", kind="Integration", kind_icon="link", kind_tone="neutral",
         kind_icon_class="text-text-secondary", title="Facebook Page Reconnected" if reconnect else "Facebook Page Connected",
@@ -234,7 +249,7 @@ def save_page(db: Session, settings: Settings, cipher: TokenCipher, *, workspace
         target={"label": page.name, "to": "/facebook", "module": "Facebook"}, actor_id=member_id,
         payload={"type": "FACEBOOK_PAGE_CONNECTED", "page_id": page.id, "scopes": page.granted_scopes},
     )
-    return page
+    return page, True
 
 
 # ------------------------------------------------------------------------------ page access
@@ -274,6 +289,18 @@ def shared_with_another_workspace(db: Session, page: FacebookPage) -> bool:
         execution_options={CROSS_WORKSPACE_OPTION: True}).scalar())
 
 
+def bump_generation(page: FacebookPage) -> None:
+    """X-5: the stored Page token was replaced, revoked or removed: work started with the old one must not change the Page."""
+    page.credential_generation = (page.credential_generation or 0) + 1
+
+
+def still_current(db: Session, page: FacebookPage, generation: int) -> bool:
+    """Lock the Page and report whether the credential a worker started with is still the stored, usable one.
+    Call it immediately before persisting a provider outcome (never hold the lock during the HTTP call)."""
+    db.refresh(page, ["status", "credential_generation"], with_for_update=True)
+    return page.credential_generation == generation and page.status != "disconnected"
+
+
 def mark_expired(page: FacebookPage, message: str | None = None) -> None:
     page.status = "expired"
     page.last_error_code = "token_invalid"
@@ -297,12 +324,17 @@ def disconnect(db: Session, ctx: AuthContext, page_id: str) -> FacebookPage:
     db.execute(delete(FacebookPost).where(FacebookPost.page_id == page.id))  # comments cascade
     page.token_ciphertext = None
     page.token_key_version = None
+    bump_generation(page)  # queued jobs and in-flight checks of the old credential end without effect
     page.status = "disconnected"
     page.disconnected_at = utcnow()
     page.followers_count = page.fan_count = None
     if page.webhook_status in ("subscribed", "resubscribe_required"):
         page.webhook_status = "unsubscribed"
     page.last_error_code = page.last_error = None
+    db.flush()
+    from . import jobs
+
+    jobs.retire_stale(db, [page.id])  # queued syncs stop; a running one is fenced by the generation before it commits
     member = db.get(TeamMember, ctx.member_id)
     record_activity(
         db, workspace_id=ctx.workspace_id, category="data_sync", kind="Integration", kind_icon="link_off", kind_tone="neutral",

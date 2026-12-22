@@ -236,7 +236,11 @@ def test_past_schedule_is_refused_not_published_now(ws, settings):
 def test_best_slot_from_history_is_used(ws, settings):
     _enable(ws, mediaLibrary=[{"url": "https://cdn.example.com/one.jpg", "type": "image"}], postsPerWeek={"instagram": 1}, minPostsForSlots=6)
     _ig(ws)
-    base = utcnow().astimezone(IST).replace(hour=20, minute=0, second=0, microsecond=0) - timedelta(days=28)
+    # T-3: the strong slot must be more than the scheduler's 1 h minimum lead (EARLIEST) away whenever the test runs:
+    # from 18:00 IST it uses tomorrow's weekday (between 19:00 and 20:00, today's 20:00 slot is too close and is skipped).
+    now_ist = utcnow().astimezone(IST)
+    day = now_ist if now_ist.hour < 18 else now_ist + timedelta(days=1)
+    base = day.replace(hour=20, minute=0, second=0, microsecond=0) - timedelta(days=28)
     for i in range(4):  # strong slot: this weekday 20:00 IST
         _media(ws, f"igm_hi{i}", base + timedelta(days=7 * i), reach=1000, interactions=300)
     for i in range(4):  # weak slot: the next weekday 09:00 IST
