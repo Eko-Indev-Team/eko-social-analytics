@@ -47,6 +47,12 @@ class AIUnavailableApiError(ApiError):
     code = "ai_disabled"
 
 
+class AISwitchedOffApiError(ApiError):
+    """The workspace switched this AI feature off in Settings → AI (P2-1)."""
+    status_code = 409
+    code = "ai_switched_off"
+
+
 class AIBudgetApiError(ApiError):
     status_code = 429
     code = "ai_budget_exceeded"
@@ -75,6 +81,10 @@ def enqueue(db: Session, settings: Settings, *, workspace_id: str, kind: AIJobKi
             member_id: str | None, trigger: str = "manual") -> tuple[AIJob, bool]:
     if not settings.ai_enabled:
         raise AIUnavailableApiError(AIDisabledError.message)
+    from app.services.workspace_prefs import ai_switched_off_reason
+
+    if (reason := ai_switched_off_reason(db, workspace_id, kind)) is not None:  # P2-1: Settings → AI for this workspace
+        raise AISwitchedOffApiError(reason)
     if kind in CUSTOMER_DATA_KINDS and not customer_data_allowed(settings):
         raise AIProcessingNotApprovedApiError(AIProcessingNotApprovedError.message)
     try:
@@ -238,7 +248,7 @@ def schedule_insights(db: Session, settings: Settings, dispatcher: Dispatcher) -
             job, new = enqueue(db, settings, workspace_id=ws.id, kind=AIJobKind.insights, params={"start": str(ws.reporting_start), "end": str(ws.reporting_end)},
                                idempotency_key=key, member_id=None, trigger="scheduled")
         except ApiError:
-            continue  # budget exhausted for this workspace
+            continue  # budget exhausted, or AI switched off in this workspace's Settings
         if new:
             created.append(job.id)
     db.commit()

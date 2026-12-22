@@ -11,6 +11,80 @@ import { FieldError, inputCls, labelCls } from './settingsUi';
 
 type AssignableAccess = Exclude<TeamMember['access'], 'Owner'>;
 
+/** The extra fields of an invite / resend response (api mode). */
+export interface InviteLinkFields {
+  inviteUrl?: string;
+  inviteExpiresInHours?: number;
+  /** P2-4: true only when the SMTP server accepted the invitation e-mail. */
+  emailSent?: boolean;
+}
+export interface IssuedInvite {
+  email: string;
+  url: string;
+  hours: number;
+  emailSent: boolean;
+}
+export const issuedFrom = (m: TeamMember & InviteLinkFields): IssuedInvite => ({
+  email: m.email,
+  url: m.inviteUrl ?? '',
+  hours: m.inviteExpiresInHours ?? 72,
+  emailSent: m.emailSent === true,
+});
+
+/**
+ * The one-time invitation link, shown once. When the server e-mailed it (SMTP configured) this says so; otherwise the
+ * copy-link fallback is the only way to send it (AC-P2-4).
+ */
+export function InviteLinkDialog({ open, onClose, issued, resent = false }: { open: boolean; onClose: () => void; issued: IssuedInvite; resent?: boolean }) {
+  const t = useT();
+  const toast = useToast();
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(issued.url);
+      toast({ title: t('Link copied') });
+    } catch {
+      toast({ tone: 'error', title: t('Copy failed'), description: t('Select the link and copy it yourself.') });
+    }
+  };
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      size="sm"
+      icon={issued.emailSent ? 'mark_email_read' : 'link'}
+      title={issued.emailSent ? t('Invitation e-mailed') : t('Invitation ready')}
+      subtitle={
+        issued.emailSent
+          ? t('We e-mailed a one-time link to {email}.', { email: issued.email })
+          : t('Send this one-time link to {email}.', { email: issued.email })
+      }
+      footer={
+        <>
+          <Button onClick={() => void copy()} icon="content_copy">
+            {t('Copy link')}
+          </Button>
+          <Button variant="primary" onClick={onClose}>
+            {t('Done')}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <label htmlFor="invite-link" className={labelCls}>
+          {t('Invitation link')}
+        </label>
+        <input id="invite-link" readOnly value={issued.url} onFocus={(e) => e.currentTarget.select()} className={`${inputCls} font-mono text-xs`} />
+        <p className="text-xs text-text-secondary" data-testid="invite-link-note">
+          {issued.emailSent
+            ? t('The link works once and expires in {hours} hours. You can also copy it now; it is shown only once.', { hours: issued.hours })
+            : t('No email was sent. The link works once, expires in {hours} hours and is shown only now.', { hours: issued.hours })}
+        </p>
+        {resent && <p className="text-xs text-text-secondary">{t('The previous invitation link no longer works.')}</p>}
+      </div>
+    </Modal>
+  );
+}
+
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 const roleOptions: Array<{ value: AssignableAccess; label: string }> = [
@@ -26,8 +100,8 @@ export function InviteMemberModal({ open, onClose, existingEmails, canGrantAdmin
   const [jobTitle, setJobTitle] = useState('');
   const [access, setAccess] = useState<AssignableAccess>('Editor');
   const [touched, setTouched] = useState(false);
-  // api mode: the one-time invitation link returned by the server (no email service exists yet).
-  const [issued, setIssued] = useState<{ email: string; url: string; hours: number } | null>(null);
+  // api mode: the one-time invitation link returned by the server (also e-mailed when SMTP is configured, P2-4).
+  const [issued, setIssued] = useState<IssuedInvite | null>(null);
 
   useEffect(() => {
     if (open) {
@@ -51,9 +125,9 @@ export function InviteMemberModal({ open, onClose, existingEmails, canGrantAdmin
   const invite = useMutation(workspaceService.inviteMember, {
     invalidate: ['workspace', 'activity'],
     onSuccess: (m) => {
-      const withLink = m as TeamMember & { inviteUrl?: string; inviteExpiresInHours?: number };
+      const withLink = m as TeamMember & InviteLinkFields;
       if (!isDemoMode && withLink.inviteUrl) {
-        setIssued({ email: m.email, url: withLink.inviteUrl, hours: withLink.inviteExpiresInHours ?? 72 });
+        setIssued(issuedFrom(withLink));
         return;
       }
       toast({ tone: 'demo', title: t('{email} invited', { email: m.email }), description: t('Demo only: added to the sample team. No email was sent.') });
@@ -69,46 +143,7 @@ export function InviteMemberModal({ open, onClose, existingEmails, canGrantAdmin
     invite.mutate({ email: trimmed, access, role: jobTitle });
   };
 
-  if (issued) {
-    const copy = async () => {
-      try {
-        await navigator.clipboard.writeText(issued.url);
-        toast({ title: t('Link copied') });
-      } catch {
-        toast({ tone: 'error', title: t('Copy failed'), description: t('Select the link and copy it yourself.') });
-      }
-    };
-    return (
-      <Modal
-        open={open}
-        onClose={onClose}
-        size="sm"
-        icon="link"
-        title={t('Invitation ready')}
-        subtitle={t('Send this one-time link to {email}.', { email: issued.email })}
-        footer={
-          <>
-            <Button onClick={() => void copy()} icon="content_copy">
-              {t('Copy link')}
-            </Button>
-            <Button variant="primary" onClick={onClose}>
-              {t('Done')}
-            </Button>
-          </>
-        }
-      >
-        <div className="space-y-3">
-          <label htmlFor="invite-link" className={labelCls}>
-            {t('Invitation link')}
-          </label>
-          <input id="invite-link" readOnly value={issued.url} onFocus={(e) => e.currentTarget.select()} className={`${inputCls} font-mono text-xs`} />
-          <p className="text-xs text-text-secondary">
-            {t('No email was sent. The link works once, expires in {hours} hours and is shown only now.', { hours: issued.hours })}
-          </p>
-        </div>
-      </Modal>
-    );
-  }
+  if (issued) return <InviteLinkDialog open={open} onClose={onClose} issued={issued} />;
 
   return (
     <Modal

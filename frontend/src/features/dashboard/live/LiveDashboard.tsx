@@ -82,7 +82,7 @@ export function PeriodPicker({ days, onChange }: { days: DashDays; onChange: (d:
   );
 }
 
-function PeriodLine({ period }: { period: DashPeriod }) {
+export function PeriodLine({ period }: { period: DashPeriod }) {
   const t = useT();
   return (
     <p className="text-body-sm text-text-tertiary" data-testid="dash-period">
@@ -115,7 +115,7 @@ function useShow() {
   };
 }
 
-function Kpi({ label, metric, format, icon, tone, hint, testId }: {
+export function Kpi({ label, metric, format, icon, tone, hint, testId }: {
   label: string; metric: DashMetric; format?: (v: number) => string; icon: string; tone?: KpiTone; hint?: string; testId: string;
 }) {
   const show = useShow();

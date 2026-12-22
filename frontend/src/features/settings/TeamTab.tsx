@@ -10,11 +10,11 @@ import { useToast } from '@/components/ui/Toast';
 import { useMutation } from '@/hooks/useMutation';
 import { useQuery } from '@/hooks/useQuery';
 import { msg, useT } from '@/i18n/I18nContext';
-import { modeText } from '@/lib/config';
+import { isDemoMode, modeText } from '@/lib/config';
 import { cn } from '@/lib/format';
 import { sessionUser, workspaceService } from '@/services/workspace';
 import type { TeamMember } from '@/types/domain';
-import { InviteMemberModal } from './InviteMemberModal';
+import { InviteLinkDialog, InviteMemberModal, issuedFrom, type IssuedInvite } from './InviteMemberModal';
 import { ConfirmModal, roleLabel, SectionTitle } from './settingsUi';
 
 type Access = TeamMember['access'];
@@ -50,6 +50,20 @@ export function TeamTab() {
   const [editing, setEditing] = useState<TeamMember | null>(null);
   const [editAccess, setEditAccess] = useState<AssignableAccess>('Editor');
   const [removing, setRemoving] = useState<TeamMember | null>(null);
+  const [reissued, setReissued] = useState<IssuedInvite | null>(null);
+
+  // P2-4: Resend issues a new one-time link (the old one stops working) and e-mails it when SMTP is configured.
+  const resend = useMutation(workspaceService.resendInvite, {
+    invalidate: ['workspace', 'activity'],
+    onSuccess: (m) => {
+      if (isDemoMode || !m.inviteUrl) {
+        toast({ tone: 'demo', title: t('Invite not sent again'), description: t('Demo only: nothing was sent to {email}.', { email: m.email }) });
+        return;
+      }
+      setReissued(issuedFrom(m));
+    },
+    onError: (e) => toast({ tone: 'error', title: t('Could not resend the invitation'), description: e.message }),
+  });
 
   const updateAccess = useMutation(workspaceService.updateMemberAccess, {
     invalidate: ['workspace', 'activity'],
@@ -216,7 +230,8 @@ export function TeamTab() {
                               <button
                                 type="button"
                                 className="text-label-sm text-primary font-medium hover:underline"
-                                onClick={() => toast({ tone: 'demo', title: t('Invite not sent again'), description: t('There is no email service yet, so nothing was sent to {email}.', { email: m.email }) })}
+                                disabled={resend.isPending}
+                                onClick={() => void resend.mutate(m.id)}
                               >
                                 {t('Resend')}
                               </button>
@@ -252,6 +267,7 @@ export function TeamTab() {
         </QueryState>
       </div>
 
+      {reissued && <InviteLinkDialog open onClose={() => setReissued(null)} issued={reissued} resent />}
       <InviteMemberModal open={inviteOpen} onClose={() => setInviteOpen(false)} existingEmails={team.map((m) => m.email.toLowerCase())} canGrantAdmin={canManageAdmins} />
 
       <Modal

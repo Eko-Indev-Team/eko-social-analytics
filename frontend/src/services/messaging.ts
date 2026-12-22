@@ -1,3 +1,4 @@
+import type { InstagramWebhookChange } from '@/types/instagram';
 import { ApiError, apiClient } from '@/lib/api/client';
 import { fromSource, mutateSource, NotFoundError } from '@/lib/api/source';
 import { msg } from '@/i18n/I18nContext';
@@ -132,9 +133,9 @@ export const messagingService = {
 
   /** Unified-login Instagram accounts only (the server refuses the others, and a shared account on unsubscribe). */
   subscribeInstagram: (connectionId: string) =>
-    apiClient.post(`/integrations/instagram/accounts/${encodeURIComponent(connectionId)}/webhooks/subscribe`),
+    apiClient.post<InstagramWebhookChange>(`/integrations/instagram/accounts/${encodeURIComponent(connectionId)}/webhooks/subscribe`),
   unsubscribeInstagram: (connectionId: string) =>
-    apiClient.post(`/integrations/instagram/accounts/${encodeURIComponent(connectionId)}/webhooks/unsubscribe`),
+    apiClient.post<InstagramWebhookChange>(`/integrations/instagram/accounts/${encodeURIComponent(connectionId)}/webhooks/unsubscribe`),
 
   webhookStatus: () => fromSource<WebhookStatus>(() => ({ subscriptions: [], messagingEnabled: false }), '/webhooks/status'),
 

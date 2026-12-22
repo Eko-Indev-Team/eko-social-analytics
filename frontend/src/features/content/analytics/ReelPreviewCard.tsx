@@ -6,6 +6,7 @@ import { useT } from '@/i18n/I18nContext';
 import { formatDate } from '@/lib/format';
 import { formatDuration, isVideo } from '../contentMeta';
 import { rankOf, type AnalyticsPageData } from './model';
+import { isDemoMode } from '@/lib/config';
 
 /** Caption with hashtags highlighted. */
 function Caption({ text }: { text: string }) {
@@ -71,8 +72,11 @@ export function ReelPreviewCard({ data }: { data: AnalyticsPageData }) {
             <button
               type="button"
               aria-label={t('Play preview')}
+              disabled={!isDemoMode}
+              title={isDemoMode ? undefined : t('Sample posts have pictures only, no video.')}
+              data-testid="play-preview"
               onClick={() => toast({ tone: 'demo', title: t('Video not available'), description: t('Sample posts have pictures only, no video.') })}
-              className="w-12 h-12 rounded-full bg-surface-card/90 text-text-primary flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform"
+              className="disabled:opacity-50 disabled:cursor-not-allowed w-12 h-12 rounded-full bg-surface-card/90 text-text-primary flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform"
             >
               <Icon name="play_arrow" filled className="text-2xl ml-0.5 text-text-primary" />
             </button>

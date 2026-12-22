@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/app/AuthContext';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
@@ -76,7 +77,9 @@ export function PublishComposer({ status, accountId, onAccountChange }: { status
 
   const [kind, setKind] = useState<PublicationKind>('image');
   const [items, setItems] = useState<DraftItem[]>([]);
-  const [caption, setCaption] = useState('');
+  // P2-5: a campaign's "New content" opens this composer with ?caption= prefilled (the person still edits and publishes).
+  const [params] = useSearchParams();
+  const [caption, setCaption] = useState(() => (params.get('caption') ?? '').slice(0, 2200));
   const [shareToFeed, setShareToFeed] = useState(true);
   const [coverUrl, setCoverUrl] = useState('');
   const [altText, setAltText] = useState('');

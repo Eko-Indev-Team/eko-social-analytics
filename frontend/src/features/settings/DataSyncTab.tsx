@@ -6,7 +6,7 @@ import { cn } from '@/lib/format';
 import type { InstagramAccount } from '@/types/domain';
 import type { RetentionDays, SyncIntervalHours, SyncStream } from '@/types/settings';
 import type { SectionProps } from './GeneralTab';
-import { FieldError, inputCls, labelCls, SectionTitle, SettingsCard, Switch } from './settingsUi';
+import { FieldError, inputCls, labelCls, NOT_APPLIED_REASON, notApplied, SectionTitle, SettingsCard, Switch } from './settingsUi';
 
 const streams: Array<{ id: SyncStream; icon: string; label: string; detail: string }> = [
   { id: 'media', icon: 'movie', label: msg('Posts and reels'), detail: msg('Likes, views, shares and saves') },
@@ -79,7 +79,11 @@ export function DataSyncTab({ s, update, errors, primary }: SectionProps & { pri
                 <option value={12}>{t('Every {hours} hours', { hours: 12 })}</option>
                 <option value={24}>{t('Every {hours} hours', { hours: 24 })}</option>
               </select>
-              <span className="text-[0.6875rem] text-text-tertiary block mt-1">{scheduleTimes(sync.intervalHours, sync.offsetMinute).join(', ')} IST</span>
+              <span className="text-[0.6875rem] text-text-tertiary block mt-1" data-testid="sync-interval-note">
+                {notApplied
+                  ? t('Counted from the last sync, never more often than the server allows. Sync now always works.')
+                  : `${scheduleTimes(sync.intervalHours, sync.offsetMinute).join(', ')} IST`}
+              </span>
             </div>
             {tiles.map((tile) => (
               <div key={tile.label}>
@@ -103,7 +107,8 @@ export function DataSyncTab({ s, update, errors, primary }: SectionProps & { pri
                 </div>
                 <input
                   type="checkbox"
-                  disabled={!sync.enabled}
+                  disabled={!sync.enabled || notApplied}
+                  title={notApplied ? t(NOT_APPLIED_REASON) : undefined}
                   checked={sync.streams[st.id]}
                   onChange={(e) => update((d) => void (d.sync.streams[st.id] = e.target.checked))}
                   className="rounded text-primary focus:ring-primary-container h-4 w-4 cursor-pointer"
@@ -118,7 +123,7 @@ export function DataSyncTab({ s, update, errors, primary }: SectionProps & { pri
               <label htmlFor="sync-retention" className={labelCls}>
                 {t('Keep data for')}
               </label>
-              <select id="sync-retention" className={inputCls} value={sync.retentionDays} onChange={(e) => update((d) => void (d.sync.retentionDays = Number(e.target.value) as RetentionDays))}>
+              <select id="sync-retention" disabled={notApplied} title={notApplied ? t(NOT_APPLIED_REASON) : undefined} className={inputCls} value={sync.retentionDays} onChange={(e) => update((d) => void (d.sync.retentionDays = Number(e.target.value) as RetentionDays))}>
                 <option value={180}>{t('{days} days', { days: 180 })}</option>
                 <option value={365}>{t('{days} days', { days: 365 })}</option>
                 <option value={730}>{t('{days} days', { days: 730 })}</option>
@@ -131,7 +136,8 @@ export function DataSyncTab({ s, update, errors, primary }: SectionProps & { pri
               </div>
               <input
                 type="checkbox"
-                disabled={!sync.enabled}
+                disabled={!sync.enabled || notApplied}
+                title={notApplied ? t(NOT_APPLIED_REASON) : undefined}
                 checked={sync.autoRetry}
                 onChange={(e) => update((d) => void (d.sync.autoRetry = e.target.checked))}
                 className="rounded text-primary focus:ring-primary-container h-4 w-4 cursor-pointer"

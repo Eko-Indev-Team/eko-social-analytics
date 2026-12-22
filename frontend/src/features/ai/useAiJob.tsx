@@ -125,5 +125,18 @@ export function useAiJob(opts: { invalidate: string[] }) {
     }
   }, [active, starting, toast, t]);
 
-  return { job, active, start, starting };
+  // X-6: stop the active job on the server; the returned job is terminal ("cancelled"), so polling stops.
+  const cancel = useCallback(async () => {
+    if (!active) return;
+    try {
+      const next = await aiService.cancelJob(active.id);
+      setJob(next);
+      toast({ tone: 'info', title: t('AI job cancelled'), description: t('Nothing more will be generated for this request.') });
+      opts.invalidate.forEach(invalidateQueries);
+    } catch (err) {
+      toast({ tone: 'error', ...describeAiError(err, t) });
+    }
+  }, [active, opts.invalidate, toast, t]);
+
+  return { job, active, start, starting, cancel };
 }

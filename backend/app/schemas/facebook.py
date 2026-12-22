@@ -9,6 +9,7 @@ from pydantic import Field
 
 from .base import ApiModel
 from .credentials import RevocationOut, CredentialHealthOut, PageSyncOut
+from .dashboard import DashboardMetricOut, DashboardPeriodOut
 
 
 class FacebookPageOut(ApiModel):
@@ -147,21 +148,37 @@ class ConnectUrlOut(ApiModel):
 
 
 class DailyPointOut(ApiModel):
-    date: date
+    date: date  # the day the value covers, in the workspace timezone (M-13); one point per period day, null when not reported
     followers: int | None
-    reach: int | None
+    reach: int | None  # that day's unique reach: shown per day, never added up (M-2)
     engagements: int | None
+
+
+class FacebookSummaryMetricsOut(ApiModel):
+    """Each Page KPI over ``period`` with its status (docs/METRICS.md §3.1 rules, shared with the live dashboard)."""
+    followers: DashboardMetricOut
+    new_followers: DashboardMetricOut
+    unfollows: DashboardMetricOut
+    net_followers: DashboardMetricOut  # new − unfollows, only when every day of both is reported (M-5)
+    reach: DashboardMetricOut  # always unavailable/not_additive: daily unique counts are never summed (M-2)
+    views: DashboardMetricOut  # Page media views (page_media_view): views, not impressions (M-1)
+    engagements: DashboardMetricOut
+    engagement_rate: DashboardMetricOut  # unavailable/not_additive: needs a deduplicated period reach (M-3)
+    page_views: DashboardMetricOut
 
 
 class SummaryOut(ApiModel):
     page_id: str
     days: int
+    period: DashboardPeriodOut  # complete days ending yesterday, workspace timezone (M-9)
+    metrics: FacebookSummaryMetricsOut
+    # Flat values kept for older clients: the metric's value when reported or partial, else null.
     followers: int | None
-    followers_delta: int | None
-    reach: int | None
-    impressions: int | None
+    followers_delta: int | None  # = metrics.netFollowers
+    reach: int | None  # always null (M-2)
+    impressions: int | None  # always null: the stored daily value is media views (metrics.views, M-1)
     engagements: int | None
-    engagement_rate: float | None  # engagements / reach × 100
+    engagement_rate: float | None  # always null (M-3)
     page_views: int | None
     last_synced_at: datetime | None
     daily: list[DailyPointOut]

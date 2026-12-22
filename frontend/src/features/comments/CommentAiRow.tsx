@@ -22,7 +22,7 @@ export function CommentAiRow() {
       </Button>
       {job.active && (
         <div className="w-full max-w-md">
-          <AiJobProgress job={job.active} />
+          <AiJobProgress job={job.active} onCancel={() => void job.cancel()} />
         </div>
       )}
     </div>

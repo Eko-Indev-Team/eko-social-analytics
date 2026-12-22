@@ -5,7 +5,9 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { TextInput } from '@/components/ui/Controls';
 import { Icon } from '@/components/ui/Icon';
+import { useToast } from '@/components/ui/Toast';
 import { useT } from '@/i18n/I18nContext';
+import { agentsService } from '@/services/agents';
 import { cn } from '@/lib/format';
 import type { AgentAction } from '@/types/agents';
 import { ACTION_STATUS, formatDateTime, relativeTime, RISK, StatusBadge } from './agentMeta';
@@ -48,6 +50,20 @@ export function InboxCard({
   const open = action.status === 'proposed';
   const editable = open && canDecide && !action.suggestionOnly;
   const edited = action.editableFields.some((f) => draft[f] !== initial[f]);
+  const toast = useToast();
+  // X-6: "Copy text" copies the proposed text and tells the server (POST /agents/actions/{id}/copy), an implicit signal
+  // that a person used the suggestion. The signal is best-effort: a failure never blocks the copy.
+  const copyText = action.editableFields.map((f) => (editable ? draft[f] : text(shown[f]))).filter(Boolean).join('\n\n');
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(copyText);
+    } catch {
+      toast({ tone: 'error', title: t('Copy failed'), description: t('Select the text and copy it yourself.') });
+      return;
+    }
+    toast({ title: t('Copied') });
+    void agentsService.copySignal(action.id).catch(() => undefined);
+  };
   const changed = Object.fromEntries(action.editableFields.filter((f) => draft[f] !== initial[f]).map((f) => [f, draft[f]]));
   const href = typeof shown.href === 'string' ? shown.href : null;
   const fixLabel = typeof shown.fixLabel === 'string' ? shown.fixLabel : null;
@@ -122,6 +138,11 @@ export function InboxCard({
         )}
         {action.editableFields.length === 0 && !Summary && (
           <pre className="text-[0.75rem] bg-surface-card-subtle border border-border-strong rounded-lg p-2 overflow-x-auto">{JSON.stringify(shown, null, 2)}</pre>
+        )}
+        {copyText && (
+          <Button size="xs" variant="ghost" icon="content_copy" onClick={() => void copy()} data-testid="agent-action-copy">
+            {t('Copy text')}
+          </Button>
         )}
         {href && (
           <Link to={href} className="inline-flex items-center gap-1 text-label-md font-semibold text-sky-400 hover:underline">
