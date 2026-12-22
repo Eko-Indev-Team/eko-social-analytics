@@ -7,6 +7,10 @@ import { linkDemoCampaignDraft } from '@/services/campaigns';
 import { matchesPlatform, type PlatformFilter } from '@/types/platform';
 import type {
   AdCopy,
+  AdPreview,
+  AudienceEstimate,
+  DetailedTargeting,
+  InterestSearch,
   AdsOperation,
   CopyRequest,
   Draft,
@@ -15,6 +19,7 @@ import type {
   DraftSummary,
   Eligibility,
   ExternalControl,
+  LiveEdit,
   SpendingPolicy,
   StudioDestination,
   StudioOptions,
@@ -439,6 +444,44 @@ export const adStudioService = {
     if (config.dataSource !== 'api')
       return Promise.reject(new ApiError('Sample data: nothing is sent to Meta, so nothing was changed.', 409, 'demo_workspace'));
     return apiClient.patch<Draft>(`/ads/studio/drafts/${encodeURIComponent(id)}/business-campaign`, change,
+      idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : undefined);
+  },
+
+  /** P1-10: Meta's interest/behaviour search; sample data never searches Meta. */
+  interests: (q: string, kind: DetailedTargeting['kind']) =>
+    fromSource<InterestSearch>(
+      () => ({ q, kind, results: [], available: false, reason: 'demo', note: 'Sample data: detailed targeting search needs a connected Facebook business.' }),
+      `/ads/studio/interests?q=${encodeURIComponent(q)}&kind=${kind}`,
+    ),
+
+  /** P1-10: Meta's delivery estimate for a draft, or unavailable. */
+  estimate: (id: string) =>
+    fromSource<AudienceEstimate>(
+      () => ({ lower: null, upper: null, ready: null, available: false, reason: 'demo', note: 'Sample data: no estimate from Meta.' }),
+      `/ads/studio/drafts/${encodeURIComponent(id)}/estimate`,
+    ),
+
+  /** P1-12: Meta's preview of a published ad; a draft not on Meta (or sample data) gets the labelled mock-up. */
+  preview: (id: string, platform: AdPreview['platform'], format: AdPreview['format']) =>
+    fromSource<AdPreview>(
+      () => ({ platform, format, adFormat: '', source: 'mockup', label: 'Not a Meta preview', src: null, sandbox: '', origins: [],
+        reason: 'not_on_meta', note: 'Sample data: this is NADIA’s own mock-up.' }),
+      `/ads/studio/drafts/${encodeURIComponent(id)}/preview?platform=${platform}&format=${format}`,
+    ),
+
+  /** P1-13: one journalled edit of the published ad set or ad (only what `draft.editOptions` lists). */
+  editLive: (id: string, change: LiveEdit, idempotencyKey?: string) => {
+    if (config.dataSource !== 'api')
+      return Promise.reject(new ApiError('Sample data: nothing is sent to Meta, so nothing was changed.', 409, 'demo_workspace'));
+    return apiClient.post<Draft>(`/ads/studio/drafts/${encodeURIComponent(id)}/edits`, change,
+      idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : undefined);
+  },
+
+  /** P1-13: a deep copy on Meta, always PAUSED; resolves to the new draft (or the source when not confirmed). */
+  copyLive: (id: string, idempotencyKey?: string) => {
+    if (config.dataSource !== 'api')
+      return Promise.reject(new ApiError('Sample data: nothing is sent to Meta, so nothing was copied.', 409, 'demo_workspace'));
+    return apiClient.post<Draft>(`/ads/studio/drafts/${encodeURIComponent(id)}/copies`, undefined,
       idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : undefined);
   },
 

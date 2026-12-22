@@ -37,7 +37,7 @@ from app.services.facebook import business, connections as facebook
 from app.services.facebook.queries import connected_business_page
 from app.services.instagram.crypto import TokenCipher, TokenDecryptError
 
-from . import adcopy, images, leadform, optimizer, payload as payload_builder, publish as publish_mod, rules, targeting as tg
+from . import adcopy, audience, images, leadform, optimizer, payload as payload_builder, publish as publish_mod, rules, targeting as tg
 from .meta import MetaConfig, MetaPublishError, MetaStudioClient, parse_insights
 
 UNTESTED_LIVE_NOTE = ("Live publishing, activation and insights follow AdMarketer's Meta calls but have not been tested against real Meta "
@@ -259,7 +259,7 @@ def _rebuild_payload(draft: AdsStudioDraft, settings: Settings, db: Session | No
 
 
 DELIVERY_KEYS = ("facebook_positions", "instagram_positions", "start_time", "end_time", "budget_type", "lifetime_budget", "bid_strategy",
-                 "bid_amount")
+                 "bid_amount", "budget_level", "detailed_targeting")
 
 
 def delivery_settings(targeting_in: dict) -> dict:
@@ -272,6 +272,7 @@ def delivery_settings(targeting_in: dict) -> dict:
     out["end_time"] = end.isoformat() if end is not None else None
     out["budget_type"] = out["budget_type"] or "daily"
     out["bid_strategy"] = out["bid_strategy"] or "LOWEST_COST_WITHOUT_CAP"
+    out["budget_level"] = out["budget_level"] or "ad_set"
     out["daily_equivalent"] = None
     if out["budget_type"] == "lifetime":
         seconds = (end - (start or datetime.now(timezone.utc))).total_seconds()
@@ -324,6 +325,7 @@ def create_draft(db: Session, settings: Settings, *, member_id: str, brief: dict
         targeting_in["daily_budget"] = extras["daily_equivalent"]
     targeting = tg.resolve(load_datasets(db), **targeting_in)
     targeting.update({k: v for k, v in extras.items() if k != "daily_equivalent"})
+    audience.apply(targeting)
     draft = AdsStudioDraft(id=f"ads_{secrets.token_hex(8)}", brief=brief, copy=copy, targeting=targeting, mode="dry_run", status="built",
                            guardrails={"max_daily_spend": targeting["daily_budget"], "target_cpa": target_cpa}, platform=platform,
                            campaign_id=campaign.id if campaign is not None else None,

@@ -17,7 +17,7 @@ import { useT } from '@/i18n/I18nContext';
 import { formatDate } from '@/lib/format';
 import { adStudioService, newIdempotencyKey } from '@/services/adStudio';
 import type { Draft, StudioOptions } from '@/types/adStudio';
-import { CampaignChangeControls, ComplianceCard, DeliveryControls, ExternalControlCard, OperationPanel, SpendingLimitCard } from './MetaControls';
+import { CampaignChangeControls, CopyOnMetaControl, LiveEditControls, ComplianceCard, DeliveryControls, ExternalControlCard, OperationPanel, SpendingLimitCard } from './MetaControls';
 import { CopySourceBadge, DraftStatusBadges, inr } from './studioUi';
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
@@ -57,6 +57,11 @@ function PayloadSummary({ draft }: { draft: Draft }) {
         ) : (
           <Row label={t('Daily budget')}>{inr(draft.dailyBudget)}</Row>
         )}
+        <Row label={t('Budget set on')}>
+          <span data-testid="draft-budget-level">
+            {p.review.budget_level === 'campaign' ? t('Campaign (Advantage campaign budget)') : t('Ad set')}
+          </span>
+        </Row>
         <Row label={t('Schedule')}>
           <span data-testid="draft-schedule">
             {p.review.start_time || p.review.end_time
@@ -65,7 +70,7 @@ function PayloadSummary({ draft }: { draft: Draft }) {
           </span>
         </Row>
         <Row label={t('Bid strategy')}>
-          {String(adSet.bid_strategy ?? 'LOWEST_COST_WITHOUT_CAP')}
+          {String(p.review.bid_strategy ?? adSet.bid_strategy ?? 'LOWEST_COST_WITHOUT_CAP')}
           {adSet.bid_amount != null ? ` · ${inr(Number(adSet.bid_amount) / 100)}` : ''}
         </Row>
         <Row label={t('Placements')}>
@@ -267,6 +272,8 @@ function PublishCard({ draft, options }: { draft: Draft; options: StudioOptions 
       )}
       {draft.mode === 'live' && <DeliveryControls draft={draft} />}
       {draft.mode === 'live' && <CampaignChangeControls draft={draft} />}
+      {draft.mode === 'live' && <LiveEditControls draft={draft} />}
+      {draft.mode === 'live' && <CopyOnMetaControl draft={draft} />}
       {reason && draft.mode === 'dry_run' && <p className="text-body-sm text-text-secondary">{reason}</p>}
 
       <Modal
@@ -289,6 +296,104 @@ function PublishCard({ draft, options }: { draft: Draft; options: StudioOptions 
           <p>{t('Live publishing has only been tested against a simulated Meta. Check the result in Meta Ads Manager.')}</p>
         </div>
       </Modal>
+    </Card>
+  );
+}
+
+/** P1-10: Meta's delivery estimate for the draft's targeting, or "unavailable" (never a guessed number). */
+function EstimateCard({ draft }: { draft: Draft }) {
+  const t = useT();
+  const q = useQuery(`ads:studio:estimate:${draft.id}:${draft.mode}`, () => adStudioService.estimate(draft.id), { isEmpty: () => false });
+  const chosen = draft.targeting.detailedTargeting ?? [];
+  return (
+    <Card className="p-5 space-y-2" data-testid="estimate-card">
+      <CardHeader title={t('Audience estimate')} />
+      {chosen.length > 0 && <p className="text-body-sm text-text-secondary">{chosen.map((c) => c.name).join(', ')}</p>}
+      <QueryState query={q} loading={<Skeleton className="h-10" />} error={(err, retry) => <ErrorState error={err} onRetry={retry} />}>
+        {(e) => (
+          <div data-testid="estimate-value">
+            <p className="text-label-md text-text-primary">
+              {e.available && e.lower !== null && e.upper !== null
+                ? t('{lower} to {upper} people a month', { lower: e.lower.toLocaleString('en-IN'), upper: e.upper.toLocaleString('en-IN') })
+                : t('Estimate unavailable')}
+            </p>
+            <p className="text-[0.75rem] text-text-tertiary">{e.note}</p>
+          </div>
+        )}
+      </QueryState>
+    </Card>
+  );
+}
+
+/** The preview iframe URL only when it is https and on an origin the server allowed (defence in depth with the CSP). */
+function allowedSrc(src: string | null, origins: string[]): string | null {
+  if (!src) return null;
+  try {
+    const u = new URL(src);
+    return u.protocol === 'https:' && origins.includes(u.origin) ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** P1-12: Meta's preview in a sandboxed iframe, or NADIA's mock-up clearly labelled "Not a Meta preview". */
+function PreviewCard({ draft }: { draft: Draft }) {
+  const t = useT();
+  const [platform, setPlatform] = useState<'facebook' | 'instagram'>(draft.platform === 'instagram' ? 'instagram' : 'facebook');
+  const [format, setFormat] = useState<'feed' | 'story' | 'reels'>('feed');
+  const q = useQuery(`ads:studio:preview:${draft.id}:${draft.mode}:${platform}:${format}`, () => adStudioService.preview(draft.id, platform, format), { isEmpty: () => false });
+  const picture = draft.imageUrl ? (draft.imageUrl.startsWith('blob:') ? draft.imageUrl : apiAssetUrl(draft.imageUrl)) : null;
+  return (
+    <Card className="p-5 space-y-3" data-testid="preview-card">
+      <CardHeader title={t('Preview')} />
+      <div className="flex flex-wrap gap-2">
+        <Field label={t('Platform')} htmlFor={`preview-platform-${draft.id}`}>
+          <Select id={`preview-platform-${draft.id}`} value={platform} onChange={(e) => setPlatform(e.target.value as 'facebook' | 'instagram')}>
+            <option value="facebook">Facebook</option>
+            <option value="instagram">Instagram</option>
+          </Select>
+        </Field>
+        <Field label={t('Format')} htmlFor={`preview-format-${draft.id}`}>
+          <Select id={`preview-format-${draft.id}`} value={format} onChange={(e) => setFormat(e.target.value as 'feed' | 'story' | 'reels')}>
+            <option value="feed">{t('Feed')}</option>
+            <option value="story">{t('Story')}</option>
+            <option value="reels">{t('Reels')}</option>
+          </Select>
+        </Field>
+      </div>
+      <QueryState query={q} loading={<Skeleton className="h-40" />} error={(err, retry) => <ErrorState error={err} onRetry={retry} />}>
+        {(p) => {
+          const src = p.source === 'meta' ? allowedSrc(p.src, p.origins) : null;
+          if (src)
+            return (
+              <div className="space-y-1">
+                <Badge tone="active">{t('Meta preview')}</Badge>
+                <iframe
+                  title={t('Meta preview')}
+                  src={src}
+                  sandbox={p.sandbox}
+                  referrerPolicy="no-referrer"
+                  loading="lazy"
+                  className="w-full max-w-sm h-[32rem] border-0"
+                  data-testid="meta-preview-frame"
+                />
+                <p className="text-[0.75rem] text-text-tertiary">{p.note}</p>
+              </div>
+            );
+          return (
+            <div className="space-y-2" data-testid="preview-mockup">
+              <Badge tone="amber">{t('Not a Meta preview')}</Badge>
+              <div className="max-w-sm rounded-lg border border-border-subtle p-3 space-y-2">
+                <p className="text-label-md text-text-primary">{draft.copy.headlineLine1}</p>
+                {picture && <img src={picture} alt="" className="w-full rounded" />}
+                <p className="text-body-sm text-text-secondary whitespace-pre-line">{draft.copy.primaryText}</p>
+                <p className="text-label-sm text-text-primary">{draft.copy.ctaText}</p>
+              </div>
+              <p className="text-[0.75rem] text-text-tertiary">{p.note}</p>
+            </div>
+          );
+        }}
+      </QueryState>
     </Card>
   );
 }
@@ -424,6 +529,8 @@ export function DraftDetail({ draft, options, onDeleted }: { draft: Draft; optio
           <ComplianceCard draft={draft} options={options} />
           <SpendingLimitCard options={options} />
           <ExternalControlCard options={options} />
+          <EstimateCard draft={draft} />
+          <PreviewCard draft={draft} />
           <InsightsCard draft={draft} />
         </div>
       </div>

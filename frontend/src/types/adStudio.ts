@@ -101,6 +101,7 @@ export interface StudioTargeting {
   placements: StudioPlacements | string;
   metaTargeting: Record<string, unknown>;
   notes: string[];
+  detailedTargeting?: DetailedTargeting[];
 }
 
 export interface MetaIds {
@@ -166,6 +167,8 @@ export interface DraftPayload {
     daily_equivalent?: number | null;
     max_total_spend?: number | null;
     bid_strategy?: StudioBidStrategy;
+    /** Batch 17 (P1-8): where the budget is sent: the ad set, or the campaign (campaign budget optimisation). */
+    budget_level?: StudioBudgetLevel;
     /** Unit 5: the server's restriction check for the declared special ad category (authoritative). */
     special_ad_category_violations?: { rule: string; message: string }[];
   };
@@ -200,6 +203,11 @@ export interface Draft extends DraftSummary {
   canResolve?: boolean;
   /** The demonstration workspace: nothing is ever sent to Meta from it. */
   workspaceDemo?: boolean;
+  /** P1-13: the edits the server offers now (empty = none), why none, and what is never offered. */
+  editOptions?: EditOptions | null;
+  /** P1-13: a PAUSED deep copy on Meta may be requested now; `copyBlocked` says why not. */
+  canCopy?: boolean;
+  copyBlocked?: string | null;
   /** P1-24: the ad account this draft publishes to; null = the workspace default. */
   adAccountId?: string | null;
 }
@@ -434,6 +442,7 @@ export interface CopyRequest {
 }
 
 export type StudioBudgetType = 'daily' | 'lifetime';
+export type StudioBudgetLevel = 'ad_set' | 'campaign';
 export type StudioBidStrategy = 'LOWEST_COST_WITHOUT_CAP' | 'LOWEST_COST_WITH_BID_CAP' | 'COST_CAP';
 export const FACEBOOK_POSITIONS = ['feed', 'story', 'facebook_reels', 'marketplace', 'video_feeds', 'search', 'right_hand_column', 'instream_video'] as const;
 export const INSTAGRAM_POSITIONS = ['stream', 'story', 'reels', 'explore', 'explore_home', 'profile_feed'] as const;
@@ -446,8 +455,36 @@ export interface DeliveryInput {
   endTime?: string | null;
   budgetType?: StudioBudgetType;
   lifetimeBudget?: number | null;
+  budgetLevel?: StudioBudgetLevel;
   bidStrategy?: StudioBidStrategy;
   bidAmount?: number | null;
+  /** P1-10: interests/behaviours from Meta's search (flexible_spec ids). */
+  detailedTargeting?: DetailedTargeting[];
+}
+
+export interface DetailedTargeting {
+  kind: 'interests' | 'behaviors';
+  id: string;
+  name: string;
+}
+
+export interface InterestSearch {
+  q: string;
+  kind: DetailedTargeting['kind'];
+  results: (DetailedTargeting & { path: string[]; audienceLower: number | null; audienceUpper: number | null })[];
+  available: boolean;
+  reason: string | null;
+  note: string;
+}
+
+/** P1-10: Meta's delivery estimate, or unavailable (never a guessed number). */
+export interface AudienceEstimate {
+  lower: number | null;
+  upper: number | null;
+  ready: boolean | null;
+  available: boolean;
+  reason: string | null;
+  note: string;
 }
 
 export interface TargetingInput extends DeliveryInput {
@@ -487,4 +524,32 @@ export interface SpecialCategoryRules {
   minRadiusKm: number;
   docs: string;
   verifiedLive: boolean;
+}
+
+/** P1-13 (AC-P1-13c): server-computed; the client never offers an edit that is not listed here. */
+export interface EditOptions {
+  adSet: Array<'targeting' | 'bid_amount' | 'end_time'>;
+  ad: Array<'name'>;
+  reason: string | null;
+  notOffered: Record<string, string>;
+}
+
+export type LiveEdit =
+  | { object: 'ad_set'; field: 'targeting'; value: { ageMin: number; ageMax: number; gender: string } }
+  | { object: 'ad_set'; field: 'bid_amount'; value: number }
+  | { object: 'ad_set'; field: 'end_time'; value: string }
+  | { object: 'ad'; field: 'name'; value: string };
+
+/** P1-12: Meta's preview of a published ad (`src` = Meta's iframe URL), or NADIA's mock-up ("Not a Meta preview"). */
+export interface AdPreview {
+  platform: 'facebook' | 'instagram';
+  format: 'feed' | 'story' | 'reels';
+  adFormat: string;
+  source: 'meta' | 'mockup' | 'unavailable';
+  label: string;
+  src: string | null;
+  sandbox: string;
+  origins: string[];
+  reason: string | null;
+  note: string;
 }

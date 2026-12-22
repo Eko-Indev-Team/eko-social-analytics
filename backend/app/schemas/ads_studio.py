@@ -20,6 +20,8 @@ Placements = Literal["advantage", "manual"]
 FacebookPosition = Literal["feed", "story", "facebook_reels", "marketplace", "video_feeds", "search", "right_hand_column", "instream_video"]
 InstagramPosition = Literal["stream", "story", "reels", "explore", "explore_home", "profile_feed"]
 BudgetType = Literal["daily", "lifetime"]
+# P1-8: where the budget lives on Meta: the ad set, or the campaign (campaign budget optimisation, CBO).
+BudgetLevel = Literal["ad_set", "campaign"]
 # P1-8: LOWEST_COST_WITH_MIN_ROAS needs a value-optimised (purchase) goal, which Ad Studio does not offer yet.
 BidStrategy = Literal["LOWEST_COST_WITHOUT_CAP", "LOWEST_COST_WITH_BID_CAP", "COST_CAP"]
 CopySource = Literal["locked_caption", "ai", "locked_caption_fallback", "custom"]
@@ -61,6 +63,13 @@ class AdCopyIn(ApiModel):
     ai_model: str | None = Field(default=None, max_length=120)
 
 
+class DetailedTargetingIn(ApiModel):
+    """P1-10: an interest or behaviour picked from Meta's targeting search (sent as flexible_spec by id)."""
+    kind: Literal["interests", "behaviors"]
+    id: str = Field(pattern=r"^\d{1,20}$")
+    name: str = Field(default="", max_length=200)
+
+
 class TargetingIn(ApiModel):
     districts: list[str] = Field(default_factory=list, max_length=60)
     village_codes: list[str] = Field(default_factory=list, max_length=500)
@@ -79,8 +88,11 @@ class TargetingIn(ApiModel):
     # P1-8: a lifetime budget is spread over the run window; ``daily_budget`` then holds the daily-equivalent rate.
     budget_type: BudgetType = "daily"
     lifetime_budget: float | None = Field(default=None, gt=0, le=100_000_000, allow_inf_nan=False)
+    budget_level: BudgetLevel = "ad_set"
     bid_strategy: BidStrategy = "LOWEST_COST_WITHOUT_CAP"
     bid_amount: float | None = Field(default=None, gt=0, le=1_000_000, allow_inf_nan=False)
+    # P1-10: interests/behaviours from search; never exclusions (no documented format) and refused for special categories.
+    detailed_targeting: list[DetailedTargetingIn] = Field(default_factory=list, max_length=50)
 
     @model_validator(mode="after")
     def _check(self) -> TargetingIn:
@@ -151,6 +163,65 @@ class BusinessDraftUpdateIn(ApiModel):
     pause: bool = False
     # P1-6 (AC-P1-6b): a budget increase is sent only when this repeats the new daily budget.
     confirm_daily_budget: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+
+
+class InterestOut(ApiModel):
+    id: str
+    name: str
+    kind: Literal["interests", "behaviors"]
+    path: list[str]
+    audience_lower: int | None = None
+    audience_upper: int | None = None
+
+
+class InterestSearchOut(ApiModel):
+    """P1-10: Meta's targeting search relayed (ids and names only), or unavailable with a reason."""
+    q: str
+    kind: Literal["interests", "behaviors"]
+    results: list[InterestOut]
+    available: bool
+    reason: str | None = None
+    note: str
+
+
+class AudienceEstimateOut(ApiModel):
+    """P1-10: Meta's delivery estimate for the draft's targeting, or unavailable (never a guessed number)."""
+    lower: int | None = None
+    upper: int | None = None
+    ready: bool | None = None
+    available: bool
+    reason: str | None = None
+    note: str
+
+
+class PreviewOut(ApiModel):
+    """P1-12: ``source`` meta (``src`` is Meta's preview iframe URL, checked against ``origins``), mockup (NADIA's own,
+    labelled "Not a Meta preview") or unavailable. Never Meta's raw HTML."""
+    platform: str
+    format: str
+    ad_format: str
+    source: Literal["meta", "mockup", "unavailable"]
+    label: str
+    src: str | None = None
+    sandbox: str
+    origins: list[str]
+    reason: str | None = None
+    note: str
+
+
+class EditOptionsOut(ApiModel):
+    ad_set: list[str] = []
+    ad: list[str] = []
+    reason: str | None = None
+    not_offered: dict[str, str] = {}
+
+
+class EditIn(ApiModel):
+    """P1-13: one change to a published ad set or ad (only what ``editOptions`` offers). ``value``: targeting
+    ``{ageMin, ageMax, gender}``, bid amount in rupees, end time ISO-8601 with offset, or the ad name."""
+    object: Literal["ad_set", "ad"]
+    field: Literal["targeting", "bid_amount", "end_time", "name"]
+    value: Any
 
 
 class ActivateIn(ApiModel):
@@ -387,6 +458,7 @@ class TargetingOut(ApiModel):
     placements: str
     meta_targeting: dict[str, Any]
     notes: list[str]
+    detailed_targeting: list[DetailedTargetingIn] = Field(default_factory=list)
 
 
 class DestinationOut(ApiModel):
@@ -462,6 +534,12 @@ class DraftOut(DraftSummaryOut):
     can_declare_category: bool = False
     can_resolve: bool = False
     workspace_demo: bool = False
+    # P1-13 (AC-P1-13c): the edits offered now, per object (``adSet`` / ``ad`` field lists, empty = none), why none are
+    # offered (``reason``), and what is never offered with the reason (``notOffered``).
+    edit_options: EditOptionsOut | None = None
+    # P1-13: a PAUSED deep copy on Meta may be requested now (``copy_blocked``: why not, when not).
+    can_copy: bool = False
+    copy_blocked: str | None = None
 
 
 class AdviceOut(ApiModel):

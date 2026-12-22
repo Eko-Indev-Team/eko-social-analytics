@@ -194,6 +194,10 @@ def apply_field_change(draft: AdsStudioDraft, op: AdsOperation) -> None:
         draft.targeting = {**(draft.targeting or {}), "daily_budget": float(op.request["daily_budget"])}
     elif op.operation == "rename":
         draft.result = {**(draft.result or {}), "campaign_name": op.request["name"]}
+    elif op.operation == "edit":
+        from . import edits
+
+        edits.apply(draft, op)
 
 
 def apply_manual_resolution(db: Session, draft: AdsStudioDraft, op: AdsOperation, outcome: str) -> None:
@@ -668,8 +672,11 @@ def change_field(db: Session, settings: Settings, draft_id: str, *, name: str | 
             raise UnprocessableError("The campaign name cannot be empty.")
 
     if operation == "budget":
+        # P1-8: with campaign budget optimisation the daily budget lives on the campaign, not the ad set.
+        budget_object = "campaign_id" if (draft.targeting or {}).get("budget_level") == "campaign" else "ad_set_id"
         request = {"daily_budget": round(float(daily_budget), 2), "previous_daily_budget": current,  # type: ignore[arg-type]
-                   "object_id": str(draft.meta_ids.get("ad_set_id")), "previous_draft_status": draft.status}
+                   "object_id": str(draft.meta_ids.get(budget_object)), "budget_level": budget_object.removesuffix("_id"),
+                   "previous_draft_status": draft.status}
     else:
         request = {"name": name.strip()[:400], "previous_name": (draft.result or {}).get("campaign_name") or (draft.payload or {}).get("campaign", {}).get("name"),  # type: ignore[union-attr]
                    "object_id": str(draft.meta_ids.get("campaign_id")), "previous_draft_status": draft.status}

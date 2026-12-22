@@ -904,6 +904,7 @@ Route: `GET /api/v1/ads/data/{level}/{id}` (`days`, `hierarchy.daily_series`). O
 | `AdsStatusOut.signupsConfigured` | A configuration flag: signup admin credentials set and the workspace owns the Ads credentials (`app/services/ads/queries.py:43`). |
 | `AwardsOut.bestCtr` | A selected PerfRowOut record (highest Meta `ctr` among rows with ≥ 5,000 impressions, `app/services/ads/reports/performance.py:527`); its metrics are documented under PerfRowOut. |
 | `AwardsOut.mostResults` | A selected PerfRowOut record (most `results`, `app/services/ads/reports/performance.py:525`); its metrics are documented under PerfRowOut. |
+| `InterestSearchOut.results` | P1-10: interests/behaviours from Meta's targeting search (id, name, path; `audienceLower`/`audienceUpper` are Meta's size bounds for a behaviour, shown as-is and never summed or stored). Search rows, not measurements. |
 | `DraftGuardrailsOut.maxDailySpend` | A budget setting: the draft's `daily_budget` copied into `guardrails` (`app/services/ads/studio/service.py:260`, `app/api/routes/ads_studio.py:197`). |
 | `ExperimentsOut.signupsConfigured` | A configuration flag (`signups_configured(settings)`, `app/api/routes/ads_reports.py:30-33` `_flags`). |
 | `OverviewOut.signupsConfigured` | A configuration flag (`_flags`, `app/api/routes/ads_reports.py:30-33`). |

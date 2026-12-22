@@ -36,6 +36,21 @@ def minor_units(amount: float, currency: str = BUDGET_CURRENCY) -> int:
     return int(round(float(amount) * offset))
 
 
+BUDGET_KEYS = ("daily_budget", "lifetime_budget")
+
+
+def campaign_budget_fields(targeting: dict, ad_set: dict) -> dict:
+    """P1-8 campaign budget optimisation (CBO). Meta: "You can either set budget at the campaign level or at the adset
+    level, not both"; with a campaign budget the bid strategy is set on the campaign and "all ad sets share" it, while a
+    bid cap or cost cap stays on each ad set as ``bid_amount``. Moves the budget and bid strategy off ``ad_set`` (in place)
+    and returns the campaign fields; ``{}`` when the budget stays on the ad set."""
+    if (targeting.get("budget_level") or "ad_set") != "campaign":
+        return {}
+    fields = {key: ad_set.pop(key) for key in BUDGET_KEYS if key in ad_set}
+    fields["bid_strategy"] = ad_set.pop("bid_strategy")
+    return fields
+
+
 def delivery_fields(targeting: dict, platforms: list[str]) -> tuple[dict, dict]:
     """(ad set fields, targeting fields) for the P1-7/8/9 delivery settings stored on the draft's targeting."""
     ad_set: dict = {}
@@ -86,6 +101,7 @@ def build(*, brief: dict, copy: dict, targeting: dict, destination: dict, page_i
     objective = combo.meta_objective or rules.OBJECTIVE_MAP.get(brief.get("objective") or "leads", "OUTCOME_TRAFFIC")
     platforms = list(PUBLISHER_PLATFORMS.get(platform, PUBLISHER_PLATFORMS["both"]))
     budget_fields, positions = delivery_fields(targeting, platforms)
+    campaign_budget = campaign_budget_fields(targeting, budget_fields)
     meta_targeting = {**targeting["meta_targeting"], "publisher_platforms": platforms, **positions}
     ad_set: dict = {
         "name": f"{product} - AdSet 1",
@@ -118,8 +134,9 @@ def build(*, brief: dict, copy: dict, targeting: dict, destination: dict, page_i
             "objective": objective,
             "status": "PAUSED",
             **special_categories.campaign_fields(categories),
-            # Required by Meta when the budget lives on the ad set (no Campaign Budget Optimization).
-            "is_adset_budget_sharing_enabled": False,
+            # With the budget on the ad set Meta's examples send is_adset_budget_sharing_enabled=0; with a campaign
+            # budget (CBO) the budget and bid strategy go here instead (Meta: budget on one level, not both).
+            **(campaign_budget or {"is_adset_budget_sharing_enabled": False}),
         },
         "ad_set": ad_set,
         "ad_image": {"upload": "the draft's picture" if has_image else None},
@@ -162,7 +179,8 @@ def build(*, brief: dict, copy: dict, targeting: dict, destination: dict, page_i
             "daily_equivalent": targeting.get("daily_budget"),
             # AC-P1-8c: the most this ad set can spend; None = open-ended (daily budget with no end time).
             "max_total_spend": (targeting.get("lifetime_budget") if targeting.get("budget_type") == "lifetime" else None),
-            "bid_strategy": ad_set["bid_strategy"],
+            "bid_strategy": campaign_budget.get("bid_strategy") or ad_set.get("bid_strategy"),
+            "budget_level": "campaign" if campaign_budget else "ad_set",
             "call_whatsapp_number": destination.get("number"),
             "platform": platform,
             "destination": "lead_form" if is_lead_form else "website",

@@ -11,6 +11,7 @@ vi.mock('@/lib/config', () => ({
   modeText: (_demo: string, api: string) => api,
 }));
 
+import { AudiencePicker } from '@/features/ad-studio/AudiencePicker';
 import { act, configure, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { withProviders } from '@/App';
@@ -455,6 +456,43 @@ describe('Batch 6: schedule, lifetime budget, bids and placements (P1-7, P1-8, P
     });
   });
 
+  it('Batch 17 (P1-8): the wizard can put the budget on the campaign (CBO) and says what that means', async () => {
+    mockFetch(() => undefined);
+    let input: Record<string, unknown> = {};
+    renderAt('/', <Harness onInput={(v) => (input = v as Record<string, unknown>)} />);
+    expect(await screen.findByLabelText('Budget set on')).toHaveValue('ad_set');
+    expect(input).toMatchObject({ budgetLevel: 'ad_set' });
+    expect(screen.queryByTestId('budget-level-note')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Budget set on'), { target: { value: 'campaign' } });
+    expect(await screen.findByTestId('budget-level-note')).toHaveTextContent('a bid or cost cap stays on the ad set');
+    await waitFor(() => expect(input).toMatchObject({ budgetLevel: 'campaign' }));
+    const strategies = Array.from((screen.getByLabelText('Bid strategy') as HTMLSelectElement).options).map((o) => o.value);
+    expect(strategies).toEqual(['LOWEST_COST_WITHOUT_CAP', 'LOWEST_COST_WITH_BID_CAP', 'COST_CAP']); // MIN_ROAS deferred
+  });
+
+  it('Batch 17 (P1-10): interests picked from Meta’s search are sent as detailed targeting ids', async () => {
+    mockFetch((url) =>
+      url.includes('/ads/studio/interests?q=finance&kind=interests')
+        ? { body: { q: 'finance', kind: 'interests', available: true, reason: null, note: 'From Meta.',
+            results: [{ kind: 'interests', id: '6003000000001', name: 'Personal finance', path: ['Interests', 'Personal finance'], audienceLower: null, audienceUpper: null }] } }
+        : undefined,
+    );
+    let input: Record<string, unknown> = {};
+    renderAt('/', <Harness onInput={(v) => (input = v as Record<string, unknown>)} />);
+    fireEvent.change(await screen.findByLabelText('Interests and behaviours (optional)'), { target: { value: 'finance' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(input).toMatchObject({ detailedTargeting: [{ kind: 'interests', id: '6003000000001', name: 'Personal finance' }] }));
+    expect(screen.getByTestId('audience-chosen')).toHaveTextContent('Personal finance');
+  });
+
+  it('Batch 17 (P1-10): a special ad category ad offers no interests or behaviours (D-12 fails closed)', async () => {
+    mockFetch(() => undefined);
+    renderAt('/', <AudiencePicker value={[]} onChange={() => undefined} restricted />);
+    expect(await screen.findByTestId('audience-restricted')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Interests and behaviours (optional)')).toBeNull();
+  });
+
   it('the start confirmation states the most a lifetime budget can spend and when it ends', async () => {
     const lifetime = draft({
       status: 'built', canPause: false, canActivate: true, dailyBudget: 600,
@@ -654,5 +692,118 @@ describe('Batch 13: Meta controls on campaign detail and the Ads table (P1-6)', 
     const { container } = renderAt('/campaigns/cmp_2', <LiveAdControls campaignId="cmp_2" />);
     await waitFor(() => expect(container.querySelector('[role="status"], .animate-pulse')).toBeNull());
     expect(screen.queryByText('Change on Meta')).toBeNull();
+  });
+});
+
+describe('Batch 17: live ad set / ad edits (P1-13)', () => {
+  const editPosts = (calls: { url: string; init?: RequestInit }[]) =>
+    calls.filter((c) => c.init?.method === 'POST' && c.url.endsWith('/ads/studio/drafts/ads_abc/edits'));
+  const offered = (over: Partial<NonNullable<Draft['editOptions']>> = {}) =>
+    ({ adSet: ['targeting', 'end_time'], ad: ['name'], reason: null, notOffered: {}, ...over }) as NonNullable<Draft['editOptions']>;
+
+  it('offers only what the server lists and sends one edit with an idempotency key (AC-P1-13c)', async () => {
+    const state = { draft: draft({ editOptions: offered() }) };
+    const calls = mockFetch(studioApi(state, (url, init) => (url.endsWith('/edits') && init?.method === 'POST'
+      ? { body: draft({ editOptions: offered(), operation: op({ operation: 'edit' }) }) } : undefined)));
+    open();
+    expect(await screen.findByTestId('live-edit-controls')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Bid amount (₹)')).toBeNull(); // not listed → not offered
+    fireEvent.change(screen.getByLabelText('Minimum age'), { target: { value: '25' } });
+    fireEvent.change(screen.getByLabelText('Gender'), { target: { value: 'all' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Change audience on Meta' }));
+    await waitFor(() => expect(editPosts(calls)).toHaveLength(1));
+    const sent = editPosts(calls)[0];
+    expect(JSON.parse(String(sent.init?.body))).toEqual({ object: 'ad_set', field: 'targeting', value: { ageMin: 25, ageMax: draft().targeting.ageMax, gender: 'all' } });
+    expect(header(sent.init, 'Idempotency-Key')).toBeTruthy();
+    expect(await screen.findByText('Meta confirmed the change')).toBeInTheDocument();
+    expect(screen.getByTestId('live-edit-not-offered')).toHaveTextContent('replacing the creative');
+  });
+
+  it('nothing is offered when the server lists no edits, and a refusal is never shown as success (AC-P1-13b)', async () => {
+    const state = { draft: draft({ editOptions: offered({ adSet: [], ad: [], reason: 'operation_open' }) }) };
+    mockFetch(studioApi(state));
+    open();
+    expect(await screen.findByTestId('live-edit-none')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Minimum age')).toBeNull();
+    expect(screen.queryByLabelText('Ad name')).toBeNull();
+  });
+
+  it('a Meta refusal is reported as an error', async () => {
+    const state = { draft: draft({ editOptions: offered({ adSet: [] }) }) };
+    mockFetch(studioApi(state, (url, init) => (url.endsWith('/edits') && init?.method === 'POST'
+      ? { status: 502, body: { error: { code: 'meta_error', message: 'Meta refused the change.' } } } : undefined)));
+    open();
+    fireEvent.change(await screen.findByLabelText('Ad name'), { target: { value: 'New synthetic name' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Rename ad on Meta' }));
+    expect(await screen.findByText('Could not change the ad')).toBeInTheDocument();
+    expect(screen.queryByText('Meta confirmed the change')).not.toBeInTheDocument();
+  });
+});
+
+describe('Batch 17: copies on Meta (P1-13)', () => {
+  const copyPosts = (calls: { url: string; init?: RequestInit }[]) =>
+    calls.filter((c) => c.init?.method === 'POST' && c.url.endsWith('/ads/studio/drafts/ads_abc/copies'));
+
+  it('asks for confirmation, sends one copy request with an idempotency key, and reports the paused copy (AC-P1-13a)', async () => {
+    const state = { draft: draft({ canCopy: true }) };
+    const calls = mockFetch(studioApi(state, (url, init) => (url.endsWith('/copies') && init?.method === 'POST'
+      ? { body: draft({ id: 'ads_copy', status: 'built', canCopy: false }) } : undefined)));
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy on Meta (paused)' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('PAUSED');
+    expect(copyPosts(calls)).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create paused copy' }));
+    await waitFor(() => expect(copyPosts(calls)).toHaveLength(1));
+    expect(header(copyPosts(calls)[0].init, 'Idempotency-Key')).toBeTruthy();
+    expect(await screen.findByText('Meta created a paused copy')).toBeInTheDocument();
+  });
+
+  it('is not offered when the server says no', async () => {
+    mockFetch(studioApi({ draft: draft({ canCopy: false, copyBlocked: 'operation_open' }) }));
+    open();
+    expect(await screen.findByTestId('campaign-change-controls')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Copy on Meta (paused)' })).toBeNull();
+  });
+});
+
+describe('Batch 17: previews (P1-12)', () => {
+  const preview = (over: Record<string, unknown> = {}) => ({
+    platform: 'facebook', format: 'feed', adFormat: 'MOBILE_FEED_STANDARD', source: 'meta', label: 'Meta preview',
+    src: 'https://www.facebook.com/ads/api/preview_iframe.php?d=AQ&t=AQ', sandbox: 'allow-scripts allow-same-origin allow-popups',
+    origins: ['https://www.facebook.com'], reason: null, note: 'Rendered by Meta.', ...over,
+  });
+  const withPreview = (body: unknown) => (url: string) => (url.includes('/ads/studio/drafts/ads_abc/preview?') ? { body } : undefined);
+
+  it('frames Meta’s preview in a sandboxed iframe without a referrer (AC-P1-12b)', async () => {
+    mockFetch(studioApi({ draft: draft() }, withPreview(preview())));
+    open();
+    const frame = await screen.findByTestId('meta-preview-frame');
+    expect(frame).toHaveAttribute('sandbox', 'allow-scripts allow-same-origin allow-popups');
+    expect(frame).toHaveAttribute('referrerpolicy', 'no-referrer');
+    expect(frame.getAttribute('src')).toMatch(/^https:\/\/www\.facebook\.com\/ads\/api\/preview_iframe\.php/);
+  });
+
+  it('never frames a link outside the allowed origins, and labels the mock-up (AC-P1-12a)', async () => {
+    mockFetch(studioApi({ draft: draft() }, withPreview(preview({ src: 'https://evil.example/x' }))));
+    open();
+    expect(await screen.findByTestId('preview-mockup')).toHaveTextContent('Not a Meta preview');
+    expect(screen.queryByTestId('meta-preview-frame')).toBeNull();
+  });
+});
+
+describe('Batch 17: audience estimate (P1-10)', () => {
+  it('shows Meta’s estimate, or says it is unavailable (AC-P1-10b)', async () => {
+    mockFetch(studioApi({ draft: draft() }, (url) => (url.endsWith('/ads/studio/drafts/ads_abc/estimate')
+      ? { body: { lower: 12000, upper: 15000, ready: true, available: true, reason: null, note: 'Meta’s estimate.' } } : undefined)));
+    open();
+    expect(await screen.findByTestId('estimate-value')).toHaveTextContent('12,000 to 15,000 people a month');
+  });
+
+  it('an unreadable estimate is shown as unavailable', async () => {
+    mockFetch(studioApi({ draft: draft() }, (url) => (url.endsWith('/ads/studio/drafts/ads_abc/estimate')
+      ? { body: { lower: null, upper: null, ready: null, available: false, reason: 'unexpected_estimate', note: 'No estimate.' } } : undefined)));
+    open();
+    expect(await screen.findByTestId('estimate-value')).toHaveTextContent('Estimate unavailable');
   });
 });

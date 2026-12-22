@@ -216,6 +216,7 @@ before they are turned on; see the release-readiness document `docs/RELEASE_READ
 | `META_ADS_LEAD_FORM_PRIVACY_URL` | unset | Privacy-policy link shown on Ad Studio lead forms (Instant Forms) when the draft does not give one. Meta requires one. |
 | `META_ADS_SYNC_INTERVAL_MINUTES` | `60` |  |
 | `META_ADS_HTTP_TIMEOUT_SECONDS` | `20.0` |  |
+| `META_ADS_PREVIEW_ORIGINS` | `https://www.facebook.com` | Comma-separated https origins a Meta ad-preview iframe may come from (P1-12). Keep `frame-src` in `frontend/deploy/security-headers.conf` in step. |
 | `META_ADS_MAX_CONCURRENCY` | `6` |  |
 | `ADS_INVESTMENT_QUESTION_MARKER` | `invest minimum` | Lead-form screening questions are found by these (lower-case) substrings of the question label. |
 | `ADS_FRANCHISE_QUESTION_MARKER` | `franchise background` | display only (not part of qualification) |
