@@ -174,9 +174,9 @@ See `docs/META_LIVE_VERIFICATION_CHECKLIST.md`. **No item is live verified.**
 | 4. Business admin grants (Pages, ad accounts, Lead Access, Instagram actor) | **No** | External (Eko Business admin) |
 | 5. Legal approval: retention (D-1), privacy/terms, messaging, AI (D-2) | **No** | External (Eko legal). P2-15 legal retention text not started |
 | 6. Live verification on staging | **No** | §7 checklist. X-11 signed-callback identity not verified; Batch 19 did not access staging |
-| 7. Suites green; migration rehearsed on a production-like copy, with backup and tested restore | **Partly** | Batch 19 PR #49 CI run 50871249016 passed all 5 jobs; backend suite 1,899 passed / 2 skipped. Migration apply, model drift and downgrade/upgrade checks passed. No production-like rehearsal, backup or restore test was performed |
+| 7. Suites green; migration rehearsed on a production-like copy, with backup and tested restore | **Partly** | Batch 19 PR #49 CI run 50871249016 and release-closure PR #50 CI run 50975651705 passed all 5 jobs; latest backend suite 1,900 passed / 2 skipped. Migration apply, model drift and downgrade/upgrade checks passed. No production-like rehearsal, backup or restore test was performed |
 | 8. Monitoring reaches Admins | **Not verified** | Worker heartbeat, webhook backlog and sync-failure notifications exist in code. Delivery to Admins (SMTP) is not configured or verified |
-| 9. Security review of new routes | **Partly** | RBAC and isolation tests pass; PR dependency/secret scan passed. No independent review (evidence matrix: `docs/BATCH19_RELEASE_EVIDENCE.md`). NPM-1 tooling advisories were resolved on `feat/v1-release-closure`: Vite 6.4.6, Vitest 4.1.12; local `npm audit --audit-level=moderate` reported 0 vulnerabilities. Recheck final CI on the PR head. |
+| 9. Security review of new routes | **Partly** | RBAC and isolation tests pass; PR #50 CI dependency/secret scan passed. No independent review (evidence matrix: `docs/BATCH19_RELEASE_EVIDENCE.md`). NPM-1 tooling advisories were resolved on `feat/v1-release-closure`: Vite 6.4.6, Vitest 4.1.12; local `npm audit --audit-level=moderate` reported 0 vulnerabilities. |
 | 10. Written release approval | **No** | Eko release process |
 
 Other open items carried forward (not blockers by the plan's definition; recorded so they are not lost):
@@ -192,7 +192,7 @@ Other open items carried forward (not blockers by the plan's definition; recorde
   6. Check the provider's limits on attachment size against `REPORT_ATTACHMENT_MAX_BYTES` (default 5 MiB) and its spam handling of `.xlsx`.
 - P2-6, P2-12, P2-13, P2-15, P2-16; all P3 items.
 - T-1, LEADS-2, AGENTS-T-1.
-- NPM-1: resolved in development by upgrading Vite 5→6.4.6 and Vitest 2→4.1.12; full frontend suite, typecheck, build and local audit passed. Final branch CI remains the authoritative check.
+- NPM-1: resolved in development by upgrading Vite 5→6.4.6 and Vitest 2→4.1.12; PR #50 CI run 50975651705 passed frontend tests, typecheck/build and dependency/secret scanning; local audit reported zero vulnerabilities.
 - Tenant isolation: covered by the isolation tests and E2E. No separate review yet.
 
 ## 9. Recommended release sequence (each step needs its own approval)

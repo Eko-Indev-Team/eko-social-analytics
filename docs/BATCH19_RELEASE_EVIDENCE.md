@@ -2,8 +2,8 @@
 
 ## Follow-up on `feat/v1-release-closure`
 
-- NPM-1 tooling is updated to Vite 6.4.6 / Vitest 4.1.12. Earlier local verification passed the complete frontend suite (55 files / 508 tests), typecheck, frontend/API builds and localization extraction; the local audit reported zero vulnerabilities. Final PR CI is still required.
-- P1-2 review found that completeness could compare a currency slice against campaign IDs from other currencies. Initial CI exposed a compatibility case: a legacy single-account draft has no stored selected account ID. The fix now permits this unambiguous one-ID legacy mapping while keeping multi-ID unknown mappings partial; CI must reverify the correction.
+- NPM-1 tooling is updated to Vite 6.4.6 / Vitest 4.1.12. PR #50 CI run 50975651705 passed frontend, typecheck/build and dependency/secret scanning; local npm audit reported zero vulnerabilities.
+- P1-2 review found that completeness could compare a currency slice against campaign IDs from other currencies. Initial CI exposed a compatibility case: a legacy single-account draft has no stored selected account ID. The fix permits this unambiguous one-ID legacy mapping while keeping multi-ID unknown mappings partial. USD/EUR and legacy regressions passed in the full backend suite (1,900 passed, 2 skipped) on PR #50 CI run 50975651705.
 - Security self-review notes are in `docs/V1_SECURITY_REVIEW.md`. It is not an independent assessment and adds no live/staging evidence.
 
 This matrix records evidence still required for release. It is a preparation record only: no staging or production access, live Meta operation, callback test, independent review, backup or restore was performed for Batch 19.
@@ -37,3 +37,9 @@ Batch 19 code and tests use synthetic records and mocked providers. They do not 
 - Frontend full suite: 55 files, 508 passed; TypeScript and production build passed. The targeted AI analytics file passed 9 tests. Local backend pytest could not collect because the active Python environment lacks `celery`; the full backend suite passed in CI.
 - No schema change was needed. The campaign analytics rows were already persisted in `AdsInsightDaily`; this milestone adds frontend display and tests only. No production or staging environment was accessed, and all provider tests remain mocked.
 - CI first exposed a test-only cross-workspace fixture issue. The fixture now binds the workspace before selecting the campaign and commits both savepoints inside the test's outer transaction; the final full backend suite passed.
+
+## V1 release-closure follow-up
+
+- Draft PR #50 targets `feat/b19-release-analytics`, head `f6bcee98e8ddbddeb237d19902ce7d6d88df76f7`.
+- CI run 50975651705 passed all five jobs: backend, frontend, dependency/secret scanning, Docker/Compose and isolated E2E. Backend: 1,900 passed, 2 skipped. Migration clean-install, model drift and downgrade/upgrade round trip passed; no new migration was added.
+- These are mocked/synthetic code results only. No live Meta, staging or production verification was performed.
