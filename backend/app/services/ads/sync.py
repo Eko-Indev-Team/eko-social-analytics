@@ -262,6 +262,7 @@ def execute_run(session_factory, settings: Settings, run_id: str, *, client_fact
                 factory = client_factory or (lambda: MetaAdsClient(scoped, app_secret=app_secret))
                 with factory() as client:
                     counts = run_meta_sync(db, scoped, client)
+                    counts["hierarchy"] = _hierarchy(db, scoped, client, run.workspace_id)
                 if settings.ads_signups_configured and owns_ads(db, settings, run.workspace_id):
                     try:
                         counts["signups"] = run_signup_sync(db, settings, signup_fetcher=signup_fetcher)
@@ -305,6 +306,19 @@ def execute_run(session_factory, settings: Settings, run_id: str, *, client_fact
 
         after_ads_sync(session_factory, settings, workspace_id, run_id)
     return status
+
+
+def _hierarchy(db: Session, settings: Settings, client, workspace_id: str) -> dict[str, Any]:
+    """ADS-DATA-1: full hierarchy + daily insights, after (and independent of) the legacy pull. Inside a SAVEPOINT:
+    an unexpected error rolls back only this part, and the per-account state says what is missing."""
+    from . import hierarchy
+
+    try:
+        with db.begin_nested():
+            return hierarchy.run(db, settings, client, workspace_id)
+    except Exception as exc:  # noqa: BLE001 — the legacy sync already succeeded; log the class only (no payloads)
+        logger.error("ads hierarchy sync crashed workspace=%s error=%s", workspace_id, exc.__class__.__name__)
+        return {"error": "internal_error"}
 
 
 # ------------------------------------------------------------------------------ meta pull

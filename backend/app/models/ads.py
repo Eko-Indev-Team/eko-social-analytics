@@ -14,11 +14,11 @@ The report builders never read these models directly — they use the dict shape
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import (
-    BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, LargeBinary, Numeric, String, Text, UniqueConstraint,
+    BigInteger, Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, LargeBinary, Numeric, String, Text, UniqueConstraint,
     func, text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -410,3 +410,89 @@ class AdsSpendingPolicy(WorkspaceOwned, Base):
     note: Mapped[str | None] = mapped_column(String(300))
     updated_by_member_id: Mapped[str | None] = mapped_column(ForeignKey("team_members.id", ondelete="SET NULL"))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# ------------------------------------------------------------------------------------------- ADS-DATA-1
+AD_LEVELS = ("account", "campaign", "adset", "ad")
+LEVEL_CHECK = "level IN ('account', 'campaign', 'adset', 'ad')"
+
+
+class AdsEntity(WorkspaceOwned, TimestampMixin, Base):
+    """ADS-DATA-1: every campaign, ad set and ad of a synced ad account (all pages, not just the first ad). Rows are
+    upserted by a successful hierarchy read and never deleted; an object Meta stops listing keeps ``last_seen_at``."""
+
+    __tablename__ = "ads_entities"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "level", "meta_id"),
+        CheckConstraint("level IN ('campaign', 'adset', 'ad')", name="entity_level_values"),
+        Index("ix_ads_entities_parent", "workspace_id", "account_id", "level", "campaign_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    level: Mapped[str] = mapped_column(String(8))
+    meta_id: Mapped[str] = mapped_column(String(64))
+    account_id: Mapped[str] = mapped_column(String(64))
+    campaign_id: Mapped[str | None] = mapped_column(String(64))
+    adset_id: Mapped[str | None] = mapped_column(String(64))
+    name: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str | None] = mapped_column(String(32))
+    effective_status: Mapped[str | None] = mapped_column(String(48))
+    objective: Mapped[str | None] = mapped_column(String(64))
+    # Meta's own fields kept verbatim (budgets in the account's minor unit, optimisation goal, created/stop time).
+    details: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class AdsInsightDaily(WorkspaceOwned, Base):
+    """ADS-DATA-1: one day of Meta insights for one account, campaign, ad set or ad (``time_increment=1``). A re-read
+    of a day replaces it. Additive metrics sum over any range; ``reach`` and ``frequency`` are per day only (Meta
+    counts unique people per period, so daily reach must never be summed into a range)."""
+
+    __tablename__ = "ads_insights_daily"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "level", "meta_id", "day"),
+        CheckConstraint(LEVEL_CHECK, name="insight_level_values"),
+        Index("ix_ads_insights_daily_account_day", "workspace_id", "account_id", "level", "day"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    level: Mapped[str] = mapped_column(String(8))
+    meta_id: Mapped[str] = mapped_column(String(64))
+    account_id: Mapped[str] = mapped_column(String(64))
+    campaign_id: Mapped[str | None] = mapped_column(String(64))
+    adset_id: Mapped[str | None] = mapped_column(String(64))
+    day: Mapped[date] = mapped_column(Date)
+    impressions: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    clicks: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    link_clicks: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    leads: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    spend: Mapped[Any] = mapped_column(Numeric(14, 2), server_default="0")
+    reach: Mapped[int | None] = mapped_column(BigInteger)
+    actions: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class AdsDataSyncState(WorkspaceOwned, Base):
+    """ADS-DATA-1: progress and health of the hierarchy and daily-insights sync of one ad account. ``state`` is
+    ``complete``, ``partial`` (some page or level could not be read), ``failed`` or ``never``; readers derive ``stale``
+    from ``completed_at``. ``insights_through`` lets a long backfill resume across runs."""
+
+    __tablename__ = "ads_data_sync_states"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "account_id"),
+        CheckConstraint("state IN ('never', 'complete', 'partial', 'failed')", name="data_state_values"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    account_id: Mapped[str] = mapped_column(String(64))
+    currency: Mapped[str | None] = mapped_column(String(8))
+    state: Mapped[str] = mapped_column(String(16), server_default="never")
+    # Oldest day the backfill must reach, and the day through which every level has been read.
+    backfill_since: Mapped[date | None] = mapped_column(Date)
+    insights_from: Mapped[date | None] = mapped_column(Date)
+    insights_through: Mapped[date | None] = mapped_column(Date)
+    counts: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    # Problems of the last run: [{"level": ..., "stage": "entities"|"insights", "error": "<redacted class/code>"}].
+    problems: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    attempted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
