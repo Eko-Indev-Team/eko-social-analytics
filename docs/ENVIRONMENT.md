@@ -1,6 +1,6 @@
 # Environment variable reference
 
-Generated from `backend/app/core/config.py` (2026-10-11). Variables are case-insensitive. **Secret** = server-side only, never commit or log.
+Generated from `backend/app/core/config.py` (2026-10-11; completed 2026-12-19, ENV-DOC-1). `backend/tests/test_environment_docs.py` fails when a setting is missing here. Variables are case-insensitive. **Secret** = server-side only, never commit or log.
 Production startup refuses unsafe values (see docs/OPERATIONS.md). Compose-only variables: `POSTGRES_USER/PASSWORD/DB`, `REDIS_PASSWORD`, `WEB_PORT`, `WEB_BIND`, `BACKEND_IMAGE`, `WEB_IMAGE`, `WEB_CONCURRENCY`, `FORWARDED_ALLOW_IPS`, `TRUSTED_PROXY_CIDRS` (addresses of the outer reverse proxy whose `X-Forwarded-For` nginx trusts; empty = none, see docs/OPERATIONS.md "Client IP behind the outer proxy").
 
 Frontend build-time variables: `VITE_DATA_SOURCE` (`demo` | `api`) and `VITE_API_BASE_URL` (`/api/v1` in the Docker image). Neither is secret.
@@ -61,11 +61,11 @@ Frontend build-time variables: `VITE_DATA_SOURCE` (`demo` | `api`) and `VITE_API
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`, `FACEBOOK_REDIRECT_URI` | Unset | Facebook OAuth settings. The app secret also verifies Page event signatures. |
+| `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`, `FACEBOOK_REDIRECT_URI` | Unset | Facebook OAuth settings. `FACEBOOK_APP_SECRET`: Secret. The app secret also verifies Page event signatures. |
 | `FACEBOOK_AUTH_TOKEN_TYPE` | `user` | Set to `system_user` for Business Integration System User OAuth. |
 | `FACEBOOK_CONFIG_ID` | Unset | Facebook Login for Business configuration ID. If unset, OAuth uses `FACEBOOK_OAUTH_SCOPES`. |
-| `FACEBOOK_WEBHOOK_VERIFY_TOKEN`, `INSTAGRAM_WEBHOOK_VERIFY_TOKEN` | Unset | Use different random values, each at least 16 characters. Leave unset to disable that receiver. |
-| `INSTAGRAM_WEBHOOK_APP_SECRET` | Unset | Optional event webhook signing secret. Defaults to `INSTAGRAM_APP_SECRET`. |
+| `FACEBOOK_WEBHOOK_VERIFY_TOKEN`, `INSTAGRAM_WEBHOOK_VERIFY_TOKEN` | Unset | Secret. Use different random values, each at least 16 characters. Leave unset to disable that receiver. |
+| `INSTAGRAM_WEBHOOK_APP_SECRET` | Unset | Secret. Optional event webhook signing secret. Defaults to `INSTAGRAM_APP_SECRET`. |
 | `FACEBOOK_SYNC_MAX_POSTS` | `200` | Page posts stored per sync (1–2000). The sync follows Meta's paging cursor, 100 posts per request (P1-21a). |
 | `META_WEBHOOK_MAX_RETRIES` | `5` | Retries after the initial attempt. |
 | `META_WEBHOOK_RETRY_BASE_SECONDS`, `META_WEBHOOK_RETRY_MAX_SECONDS` | `30`, `3600` | Exponential retry delay and cap. |
@@ -155,3 +155,77 @@ No new environment variable. New beat entry `nadia.ads.operations.maintain` (eve
 | `AI_SCHEDULED_INSIGHTS_ENABLED` | `False` |  |
 | `AI_CUSTOMER_DATA_APPROVED` | `False` | Customer comments, messages and lead data reach an external AI provider only when Eko has approved it. Text is always PII-masked (`app/ai/privacy.py`). No provider is exempt, a localhost endpoint included. |
 
+## Further settings (ENV-DOC-1, 19 Dec 2026)
+
+These settings existed in `config.py` but were not listed above. Defaults and notes are taken from the code (its comments,
+shortened); **Secret** = server-side only. Settings marked off by default (`MESSAGING_ENABLED`, `META_GRANT_REVOCATION_ENABLED`,
+`PRIVACY_PURGE_ENABLED`, `PRIVACY_HOLD_RELEASE_ENABLED`, `MESSAGING_HUMAN_AGENT_APPROVED`) need an Eko decision or Meta approval
+before they are turned on; see the release-readiness document `docs/RELEASE_READINESS.md`.
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `APP_NAME` | `Eko NADIA API` |  |
+| `ALLOWED_EMAIL_DOMAINS` | `eko.co.in` | Only these email domains may sign up, sign in or be invited (comma-separated; empty = any domain). |
+| `SIGNUP_ENABLED` | `True` | Public self sign-up. New accounts wait as "pending" until a workspace Owner/Admin approves them, because there is no email verification: anyone could otherwise claim any address on an allowed domain. |
+| `SIGNUP_WORKSPACE_ID` | unset | Workspace that sign-ups request access to. Unset = the only workspace, if exactly one exists. |
+| `BOOTSTRAP_OWNER_EMAILS` | empty | First-run bootstrap without a server shell: while the database has NO workspace at all, a Google sign-in by one of these (verified, allowed-domain) emails creates the first workspace and makes that person its Owner.… |
+| `BOOTSTRAP_WORKSPACE_ID` | `ws-eko-india` |  |
+| `BOOTSTRAP_WORKSPACE_NAME` | `Eko India` |  |
+| `GOOGLE_CLIENT_ID` | unset | Enabled when the client ID and secret are set (Google Cloud Console > APIs & Services > Credentials > OAuth client ID, type "Web application"). GOOGLE_REDIRECT_URI is optional: unset =… |
+| `GOOGLE_CLIENT_SECRET` | unset | Secret.  |
+| `GOOGLE_REDIRECT_URI` | unset |  |
+| `API_PUBLIC_URL` | unset | Public origin of the API (for OAuth redirect URIs). Unset = http://localhost:8100 outside production and FRONTEND_URL in production (the API is served on the web app's origin under /api). |
+| `GOOGLE_HTTP_TIMEOUT_SECONDS` | `10.0` |  |
+| `PASSWORD_RESET_TTL_MINUTES` | `30` |  |
+| `PASSWORD_RESET_PER_EMAIL_PER_HOUR` | `3` |  |
+| `PASSWORD_RESET_PER_IP_PER_HOUR` | `20` |  |
+| `SMTP_PORT` | `587` | 587 = STARTTLS, 465 = implicit TLS |
+| `SMTP_USERNAME` | unset | Read from SMTP_USER (SMTP_USERNAME is accepted as an alias). |
+| `SMTP_PASSWORD` | unset | Secret.  |
+| `SMTP_STARTTLS` | unset | unset = STARTTLS on every port except 465 (implicit TLS) |
+| `SMTP_TIMEOUT_SECONDS` | `15.0` |  |
+| `GOOGLE_SHEETS_SERVICE_ACCOUNT_JSON` | unset | Path to a Google service-account key file (JSON) and the tracker sheet id. Both optional; without them the ``update_tracker_sheet`` tool is not_configured. The sheet id can also be set in the reporter agent settings. |
+| `GOOGLE_SHEETS_SPREADSHEET_ID` | unset |  |
+| `FACEBOOK_GRAPH_API_VERSION` | `v26.0` |  |
+| `FACEBOOK_HTTP_TIMEOUT_SECONDS` | `15.0` |  |
+| `FACEBOOK_HTTP_MAX_RETRIES` | `2` |  |
+| `FACEBOOK_RETRY_BACKOFF_SECONDS` | `0.5` |  |
+| `FACEBOOK_SYNC_INTERVAL_MINUTES` | `60` | posts + comments; insights once a day |
+| `FACEBOOK_SYNC_MAX_POST_INSIGHTS` | `25` |  |
+| `FACEBOOK_SYNC_COMMENT_POSTS` | `15` |  |
+| `META_GRANT_REVOCATION_ENABLED` | `False` | P1-19: on disconnect, remove NADIA's Facebook Login grant at Meta (DELETE /{app-scoped-user-id}/permissions with the app access token) when no other active connection uses it. Off by default: the contract is… |
+| `META_GRANT_REVOCATION_TIMEOUT_SECONDS` | `20.0` |  |
+| `FACEBOOK_INSIGHTS_DAYS` | `30` |  |
+| `MESSAGING_ENABLED` | `False` | Off by default. When off, messaging webhooks are only recorded (no text is fetched or stored) and nothing can be sent. When on, the worker fetches each new message by its id from Meta (the webhook log never holds… |
+| `MESSAGING_HUMAN_AGENT_APPROVED` | `False` | Messenger's HUMAN_AGENT tag (replies up to 7 days after the person's last message) needs Meta's Human Agent permission for the app. Off until Eko confirms that approval; when off the window is 24 hours. |
+| `PRIVACY_PURGE_ENABLED` | `False` | Global switch for destructive retention purges (time-based delete / anonymise). Off by default: with it off only previews (dry runs) work, by schedule or by API. Even when on, a purge also needs an Owner-approved… |
+| `PRIVACY_PURGE_MAX_ROWS` | `1000` | A planned purge larger than this (rows per workspace and class) is not executed; Owners are notified instead. |
+| `PRIVACY_HOLD_RELEASE_ENABLED` | `False` | Who may release a legal hold is an Eko decision (D-1). Until it is made, releasing is switched off: holds can be placed (protective) but not lifted from the application. |
+| `AI_CLI_PATH` | unset | Explicit path to the `claude` executable. Empty = discover it (desktop app's bundled CLI on Windows, PATH, ~/.local/bin). |
+| `AI_CLI_BRIDGE_URL` | unset | Bridge mode (server: NADIA in Docker, the CLI on the host): POST {url}/v1/structured with a Bearer token. |
+| `AI_CLI_BRIDGE_TOKEN` | unset | Secret.  |
+| `AI_CLI_TIMEOUT_SECONDS` | `120.0` |  |
+| `AI_CLI_MAX_CONCURRENCY` | `1` | One call at a time (Redis lock with REDIS_URL, else a process semaphore). |
+| `AI_DAILY_CALL_LIMIT` | `200` | Provider calls per workspace per IST day / per IST clock hour (cache hits are free). 0 = no limit. |
+| `AI_HOURLY_CALL_LIMIT` | `20` |  |
+| `META_ADS_API_VERSION` | `v26.0` |  |
+| `META_ADS_ACCOUNT_IDS` | empty | Limit the pull to these ad accounts (act_… ids, comma-separated). Empty = every account the token can read. |
+| `META_ADS_PUBLISH_ACCOUNT_ID` | unset | act_… used by Ad Studio for new ads |
+| `META_ADS_PAGE_ID` | unset | Page that publishes Ad Studio ads |
+| `META_ADS_LEAD_FORM_PRIVACY_URL` | unset | Privacy-policy link shown on Ad Studio lead forms (Instant Forms) when the draft does not give one. Meta requires one. |
+| `META_ADS_SYNC_INTERVAL_MINUTES` | `60` |  |
+| `META_ADS_HTTP_TIMEOUT_SECONDS` | `20.0` |  |
+| `META_ADS_MAX_CONCURRENCY` | `6` |  |
+| `ADS_INVESTMENT_QUESTION_MARKER` | `invest minimum` | Lead-form screening questions are found by these (lower-case) substrings of the question label. |
+| `ADS_FRANCHISE_QUESTION_MARKER` | `franchise background` | display only (not part of qualification) |
+| `ADS_EDUCATION_QUESTION_MARKER` | `education` | Qualification rules of 2026-11-18: highest-education question ("qualification" also matches) and ESAF question. |
+| `ADS_ESAF_QUESTION_MARKER` | `esaf` |  |
+| `EKO_SIGNUP_ADMIN_BASE_URL` | unset | Eko signup admin API (website signups). No default address on purpose. |
+| `EKO_SIGNUP_ADMIN_USER` | unset |  |
+| `EKO_SIGNUP_ADMIN_PASSWORD` | unset | Secret.  |
+| `KIOSK_KAI_URL` | `https://indev.eko.in/kiosk-kai/mcp` | Kiosk KAI (Eko's read-only MCP server over the Kiosk application form, TARA and AUTOGMAP), used by the funnel_roi agent. Without KIOSK_KAI_TOKEN that source is "not configured" (CSV upload still works). |
+| `KIOSK_KAI_TOKEN` | unset | Secret.  |
+| `KIOSK_KAI_TIMEOUT_SECONDS` | `20.0` |  |
+| `EKO_SIGNUP_ADMIN_VERIFY_TLS` | `True` |  |
+| `AD_STUDIO_IMAGE_PROVIDER` | `none` | Ad Studio background pictures: "none" (default) or "pollinations" (free third-party service; off unless enabled). |
+| `META_ADS_ACCESS_TOKEN` | unset | Secret. Legacy server ad credential (X-7), used only by its bound workspace (`META_ADS_WORKSPACE_ID`); prefer the per-workspace business connection. |
