@@ -28,13 +28,6 @@ const SOURCE_LABEL: Record<Source, string> = {
   facebookPage: msg('Facebook Page'),
 };
 
-/** Ad leads: the server's `adLeads` when sent, else spend ÷ cost per lead (which is exactly how the server computes CPL). */
-function adLeadsOf(set: DashboardKpiSet): number | null {
-  if (set.adLeads !== undefined) return set.adLeads;
-  if (set.adSpendInr !== null && set.costPerLeadInr) return Math.round(set.adSpendInr / set.costPerLeadInr);
-  return null;
-}
-
 /**
  * Dashboard headline numbers from GET /dashboard/summary for All / Facebook / Instagram.
  * A second row shows ad spend, ad leads and cost per lead for every choice (Meta ads run on both platforms); with All
@@ -47,7 +40,8 @@ export function PlatformKpis({ summary, platform }: { summary: DashboardSummary;
   const k = summary.kpis;
   // Ad cost always comes from the platform's own split (byPlatform), or the totals for All.
   const ad = platform === 'all' ? k : summary.byPlatform[platform];
-  const adLeads = adLeadsOf(ad);
+  // The server's own count of stored lead-form leads (X-3); null = not available. Never estimated from spend ÷ CPL.
+  const adLeads = ad.adLeads;
   // "Total spent" is always Facebook + Instagram combined; the selected platform's share is shown under it.
   const spent = totalSpent(summary.byPlatform.facebook.adSpendInr, summary.byPlatform.instagram.adSpendInr) ?? summary.kpis.adSpendInr ?? null;
   const missing = (Object.keys(summary.sources) as Source[]).filter(
@@ -176,12 +170,12 @@ export function PlatformKpis({ summary, platform }: { summary: DashboardSummary;
           split={{
             facebook: {
               spend: summary.byPlatform.facebook.adSpendInr,
-              leads: adLeadsOf(summary.byPlatform.facebook),
+              leads: summary.byPlatform.facebook.adLeads,
               cpl: summary.byPlatform.facebook.costPerLeadInr,
             },
             instagram: {
               spend: summary.byPlatform.instagram.adSpendInr,
-              leads: adLeadsOf(summary.byPlatform.instagram),
+              leads: summary.byPlatform.instagram.adLeads,
               cpl: summary.byPlatform.instagram.costPerLeadInr,
             },
           }}

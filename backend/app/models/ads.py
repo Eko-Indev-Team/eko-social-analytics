@@ -34,6 +34,9 @@ QUALIFICATION_STATUSES = ("sbi_strong", "esaf_strong", "esaf_pitch", "needs_info
 PLATFORMS = ("facebook", "instagram", "both")
 LEAD_PLATFORMS = ("facebook", "instagram")
 QUALIFICATION_CHECK = "qualification_status IN ('sbi_strong', 'esaf_strong', 'esaf_pitch', 'needs_info', 'not_qualified')"
+# Follow-up status of an ad lead: the same vocabulary as Instagram leads (``app.models.enums.LeadStatus``).
+LEAD_WORKFLOW_STATUSES = ("new", "contacted", "qualified", "converted", "lost")
+LEAD_STATUS_CHECK = "status IN ('new', 'contacted', 'qualified', 'converted', 'lost')"
 
 
 class AdsMetaAd(WorkspaceOwned, TimestampMixin, Base):
@@ -102,6 +105,11 @@ class AdsLead(WorkspaceOwned, TimestampMixin, Base):
         CheckConstraint("esaf_response_source IS NULL OR esaf_response_source IN ('form', 'staff')", name="esaf_source_values"),
         CheckConstraint(QUALIFICATION_CHECK, name="qualification_values"),
         CheckConstraint("platform IS NULL OR platform IN ('facebook', 'instagram')", name="platform_values"),
+        CheckConstraint(LEAD_STATUS_CHECK, name="status_values"),
+        CheckConstraint("campaign_attribution IS NULL OR campaign_attribution IN ('lead', 'ad')", name="campaign_attribution_values"),
+        CheckConstraint("(meta_campaign_id IS NULL) = (campaign_attribution IS NULL)", name="campaign_attribution_present"),
+        CheckConstraint("workflow_version >= 0", name="workflow_version_range"),
+        Index("ix_ads_leads_workspace_status", "workspace_id", "status"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
@@ -130,6 +138,23 @@ class AdsLead(WorkspaceOwned, TimestampMixin, Base):
     qualification_status: Mapped[str] = mapped_column(String(16), server_default="needs_info", index=True)
     # Where the lead form was filled in, from Meta's lead ``platform`` field (fb → facebook, ig → instagram); NULL = not said.
     platform: Mapped[str | None] = mapped_column(String(16))
+
+    # --- Follow-up workflow (P1-17). Set by staff only; Meta syncs and webhooks never write these columns.
+    # Same vocabulary as Instagram leads (``LeadStatus``).
+    status: Mapped[str] = mapped_column(String(16), server_default="new")
+    notes: Mapped[str | None] = mapped_column(Text)  # PII (free text about a person): anonymised to NULL
+    # The workspace member following the lead up (same workspace and active when assigned; checked in the service).
+    assignee_member_id: Mapped[str | None] = mapped_column(ForeignKey("team_members.id", ondelete="SET NULL"), index=True)
+    status_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Bumped by every staff change; a PATCH may send the version it read and gets 409 when someone changed it meanwhile.
+    workflow_version: Mapped[int] = mapped_column(Integer, server_default="0")
+
+    # --- Attribution (P1-17). Meta provider ids (never NADIA ids). NULL = unknown; a later read never blanks a value.
+    # ``campaign_attribution``: "lead" = Meta's lead object named the campaign; "ad" = taken from the stored ad the lead
+    # is assigned to (``ads_meta_ads.campaign_id``, same workspace). The ad set comes only from Meta's lead object.
+    meta_campaign_id: Mapped[str | None] = mapped_column(String(64))
+    meta_adset_id: Mapped[str | None] = mapped_column(String(64))
+    campaign_attribution: Mapped[str | None] = mapped_column(String(8))
 
 
 class AdsCreative(WorkspaceOwned, TimestampMixin, Base):

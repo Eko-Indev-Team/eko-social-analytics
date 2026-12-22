@@ -19,6 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.tenancy import bind_workspace
@@ -112,6 +113,39 @@ def seed(db: Session, password: str) -> dict:
     db.flush()
     _notifications(db)
     return {"workspaces": [ALPHA, BETA, DEMO], "people": len(PEOPLE)}
+
+
+# Unit 9 (P1-17 / P1-18 / X-3) journeys load this on demand (POST /__control/seed/unit9-leads), so the base seed and the
+# other journeys' counts stay as they are. All synthetic: invented names, reserved-looking numbers, no real person.
+UNIT9_AD_LEADS = 27  # + the 3 seeded Alpha ad leads = 30, i.e. two pages at 25 per page
+UNIT9_IG = (("comment", "Kiran Comment"), ("comment", "Lata Comment"), ("comment", "Mohan Comment"), ("dm", "Nisha Dm"),
+            ("bio_link", "Om Website"))
+
+
+def seed_unit9(db: Session) -> dict:
+    from app.models import Campaign, Lead
+    from app.services.ads import attribution
+
+    bind_workspace(db, ALPHA)
+    ad_id, _campaign_id, _name = ADS[ALPHA]
+    for n in range(UNIT9_AD_LEADS):
+        db.add(AdsLead(workspace_id=ALPHA, meta_lead_id=f"9100000000001{n:02d}", ad_id=ad_id, form_id="e2e-form-1",
+                       created_time=f"2026-11-{1 + n:02d}T09:00:00+0000", answers={}, name=f"Pager Synthetic {n:02d}",
+                       phone=f"+91 90000 10{n:03d}", qualification_status="needs_info", platform="instagram" if n % 3 == 0 else "facebook",
+                       education_ok=(None, True, False)[n % 3]))
+    db.add(Campaign(id="cmp-e2e-alpha-ig", workspace_id=ALPHA, code="E2E-IG", name="Alpha organic", objective="Lead Generation",
+                    focus="Synthetic", status="active", owner="Olivia Owner", target_regions=[], hashtags=[], is_demo=False))
+    db.flush()
+    for n, (source, name) in enumerate(UNIT9_IG):
+        db.add(Lead(id=f"lead-e2e-u9-{n}", workspace_id=ALPHA, campaign_id="cmp-e2e-alpha-ig", name=name, handle=f"e2e_u9_{n}",
+                    location="Testpur", score=50, status="new", source=source, last_contact_label="1d ago", first_message="Interested",
+                    is_demo=False))
+    db.flush()
+    backfilled = attribution.backfill(db)  # what the migration does: the stored ad's campaign, marked as ad-derived
+    lead = db.scalar(select(AdsLead).where(AdsLead.workspace_id == ALPHA, AdsLead.meta_lead_id == "910000000000001"))
+    attribution.apply(lead, lead_campaign_id="930000000000101", lead_adset_id="930000000000201")  # as if Meta's lead record said so
+    db.flush()
+    return {"adLeads": UNIT9_AD_LEADS + len(LEADS[ALPHA]), "instagramLeads": len(UNIT9_IG), "backfilled": backfilled}
 
 
 def _notifications(db: Session) -> None:

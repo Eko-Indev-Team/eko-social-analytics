@@ -39,6 +39,9 @@ WEBSITE_OBJECTIVES = ("LINK_CLICKS", "OUTCOME_TRAFFIC")
 _PINCODE_RE = re.compile(r"\b(\d{6})\b")
 # ``platform`` = where the form was filled in ("fb" / "ig"), mapped by ``lead_platform``.
 LEAD_FIELDS = "id,created_time,field_data,platform"
+# Attribution fields of Meta's Lead object, requested on the business credential path only (P1-17). Documented by Meta;
+# whether every form / token returns adset_id is not verified live (Kind M). The ad set is never derived otherwise.
+LEAD_ATTRIBUTION_FIELDS = "ad_id,campaign_id,adset_id"
 
 CATEGORY_LABELS = {
     "interests": "Interests",
@@ -511,7 +514,7 @@ class AdsFetcher:
     def leads(self, form_id: str, *, include_attribution: bool = False) -> list[dict]:
         """Every lead ever submitted to the form (all pages)."""
         leads: list[dict] = []
-        fields = f"{LEAD_FIELDS},ad_id,campaign_id" if include_attribution else LEAD_FIELDS
+        fields = f"{LEAD_FIELDS},{LEAD_ATTRIBUTION_FIELDS}" if include_attribution else LEAD_FIELDS
         params: dict[str, Any] = {"fields": fields, "limit": 100}
         while True:
             data = self.client.get(f"{form_id}/leads", params)
@@ -538,7 +541,8 @@ class AdsFetcher:
             out.append({"id": lead["id"], "created_time": lead.get("created_time"), "answers": answers_from_field_data(lead.get("field_data"), questions),
                         "_form_id": form_id, "platform": lead_platform(lead.get("platform"))})
             if include_attribution:
-                out[-1].update(meta_ad_id=str(lead.get("ad_id") or ""), meta_campaign_id=str(lead.get("campaign_id") or ""))
+                out[-1].update(meta_ad_id=str(lead.get("ad_id") or ""), meta_campaign_id=str(lead.get("campaign_id") or ""),
+                               meta_adset_id=str(lead.get("adset_id") or ""))
         out.sort(key=lambda lead: lead.get("created_time") or "", reverse=True)
         return out
 

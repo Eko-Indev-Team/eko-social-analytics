@@ -9,6 +9,7 @@ vi.mock('@/lib/config', () => ({
 }));
 
 import { ApiError } from '@/lib/api/client';
+import { adsService } from '@/services/ads';
 import { campaignService } from '@/services/campaigns';
 import { commentsService } from '@/services/comments';
 import { leadService } from '@/services/leads';
@@ -61,6 +62,24 @@ describe('services in api mode', () => {
     const url = new URL(fetchMock.mock.calls[0][0] as string);
     expect(url.pathname).toBe('/api/v1/leads/unified');
     expect(url.searchParams.get('qualification')).toBe('unchecked');
+  });
+
+  it('leaves the origin filter to the server: totals and items are used exactly as returned (Unit 9, P1-18)', async () => {
+    const item = (id: string, origin: string) => ({ id, kind: 'instagram', origin, sourceLabel: 'Instagram comment' });
+    const body = { items: [item('ig:1', 'comment'), item('ig:2', 'comment')], total: 31, page: 2, pageSize: 2, counts: { all: 31, facebook: 0, instagram: 31 } };
+    const fetchMock = mockFetch(200, body);
+    await expect(unifiedLeadsService.list({ origin: 'comment', page: 2, pageSize: 2 })).resolves.toEqual(body);
+    const url = new URL(fetchMock.mock.calls[0][0] as string);
+    expect([url.searchParams.get('origin'), url.searchParams.get('page'), url.searchParams.get('pageSize')]).toEqual(['comment', '2', '2']);
+  });
+
+  it('sends ad-lead follow-up changes as one PATCH with the expected version and surfaces a 409', async () => {
+    const fetchMock = mockFetch(409, { error: { code: 'conflict', message: 'This lead was changed by someone else.', details: { currentVersion: 5 } } });
+    await expect(adsService.updateLead('9101', { status: 'lost', notes: null, expectedVersion: 4 })).rejects.toMatchObject({ status: 409, code: 'conflict' });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('http://api.test/api/v1/ads/leads/9101');
+    expect(init).toMatchObject({ method: 'PATCH' });
+    expect(JSON.parse(init.body as string)).toEqual({ status: 'lost', notes: null, expectedVersion: 4 });
   });
 
   it('does not fall back to demo data when the API is down', async () => {
