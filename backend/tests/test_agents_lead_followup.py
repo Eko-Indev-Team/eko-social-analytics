@@ -275,7 +275,7 @@ def test_call_task_dry_run_run_undo(ws, settings):
     assert tool.dry_run(ctx, payload) == {"leadKey": "ig:lead_lf_1", "note": True, "inApp": True, "assignee": member.name}
     result = tool.run(ctx, payload)
     assert result["noted"] and "Call task: Ask for PIN" in ws.get(Lead, "lead_lf_1").notes
-    assert result["emailSkipped"] == "smtp_not_configured"
+    assert result["emailSkipped"] == "disabled"  # NOTIFICATIONS_EMAIL_ENABLED is off
     undone = tool.undo(ctx, payload, result["undo"])
     assert undone["notificationRemoved"] and undone["noteRemoved"] and not (ws.get(Lead, "lead_lf_1").notes or "")
     with pytest.raises(ToolError):

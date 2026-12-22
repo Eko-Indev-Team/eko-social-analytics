@@ -6,7 +6,7 @@ import secrets
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
-from sqlalchemy import delete, distinct, func, select, update
+from sqlalchemy import distinct, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -27,6 +27,7 @@ from app.models import (
     WorkspaceDocument,
     Lead,
     Notification,
+    NotificationPreference,
     RecommendedAction,
     Report,
     ReportCampaign,
@@ -41,6 +42,8 @@ from app.schemas.base import ev, num
 from app.schemas.core import TeamMemberOut
 from app.schemas.inputs import TeamAccessIn, TeamInviteIn, WorkspaceSettingsIn
 
+from . import notification_events
+from . import notifications as notifications_core
 from .common import IST, current_workspace, day_label, iso_ist, ist_wallclock, require_demo_view, session_member, utcnow, workspace_doc
 from .audit import record_activity, record_user_change
 from .auth import ForbiddenError
@@ -473,47 +476,88 @@ def set_report_archived(db: Session, report_id: str, archived: bool) -> s.Report
 # ================================================================================= notifications
 
 
-def notification_out(n: Notification) -> s.NotificationOut:
+def notification_out(n: Notification, now: datetime | None = None) -> s.NotificationOut:
+    time_label, timestamp_label, group = n.time_label, n.timestamp_label, ev(n.group)
+    real = not n.is_demo  # seed rows keep their designed labels; real rows get labels from their creation time
+    if real and n.created_at is not None:
+        time_label, timestamp_label, group = notifications_core.relative_labels(n.created_at, now)
     return s.NotificationOut(
         id=n.id, category=ev(n.category), priority=ev(n.priority), title=n.title, body=n.body, emphasis=n.emphasis, quote=n.quote,
-        time_label=n.time_label, timestamp_label=n.timestamp_label, group=ev(n.group), read=n.read, href=n.href, icon=n.icon,
+        time_label=time_label, timestamp_label=timestamp_label, group=group, read=n.read, href=n.href, icon=n.icon,
         tone=ev(n.tone), badge=n.badge, tags=n.tags, primary_action=n.primary_action, secondary_action=n.secondary_action,
         meta=n.meta, report_id=n.report_id,
+        created_at=iso_ist(n.created_at) if real and n.created_at is not None else None,
+        scope=("personal" if n.recipient_member_id else "workspace") if real else None,
+        event_type=n.event_type, entity_type=n.entity_type, entity_id=n.entity_id,
     )
 
 
-def list_notifications(db: Session, *, unread: bool | None = None, category: str | None = None) -> list[s.NotificationOut]:
-    query = select(Notification).order_by(Notification.position, Notification.id)
-    if unread is not None:
-        query = query.where(Notification.read.is_(not unread))
-    if category:
-        query = query.where(Notification.category == category)
-    return [notification_out(n) for n in db.scalars(query)]
+def list_notifications(db: Session, member_id: str, *, unread: bool | None = None, category: str | None = None, page: int = 1,
+                       page_size: int = 50) -> list[s.NotificationOut]:
+    """The member's own notifications plus the workspace's shared ones (never another member's), newest first."""
+    query = notifications_core.inbox_query(member_id, unread=unread, category=category).offset((page - 1) * page_size).limit(page_size)
+    now = utcnow()
+    return [notification_out(n, now) for n in db.scalars(query)]
 
 
-def unread_count(db: Session) -> int:
-    return db.scalar(select(func.count()).select_from(Notification).where(Notification.read.is_(False))) or 0
+def unread_count(db: Session, member_id: str) -> int:
+    return notifications_core.unread_count(db, member_id)
 
 
-def set_notification_read(db: Session, notification_id: str, read: bool) -> s.NotificationOut:
-    n = db.get(Notification, notification_id)
-    if n is None:
+def set_notification_read(db: Session, member_id: str, notification_id: str, read: bool) -> s.NotificationOut:
+    n = notifications_core.get_visible(db, member_id, notification_id)
+    if n is None:  # another member's notification does not exist for this member
         raise NotFoundError("Notification", notification_id)
     n.read = read
+    n.read_at = utcnow() if read else None
     db.flush()
     return notification_out(n)
 
 
-def mark_all_read(db: Session) -> int:
-    db.execute(update(Notification).values(read=True))
-    return db.scalar(select(func.count()).select_from(Notification)) or 0
+def mark_all_read(db: Session, member_id: str) -> int:
+    return notifications_core.mark_all_read(db, member_id)
 
 
-def dismiss_notification(db: Session, notification_id: str) -> dict[str, str]:
-    result = db.execute(delete(Notification).where(Notification.id == notification_id))
-    if not result.rowcount:
+def dismiss_notification(db: Session, member_id: str, notification_id: str, *, can_write: bool) -> dict[str, str]:
+    n = notifications_core.get_visible(db, member_id, notification_id)
+    if n is None:
         raise NotFoundError("Notification", notification_id)
+    if n.recipient_member_id is None and not can_write:  # a shared row disappears for everyone: editors and up only
+        raise ForbiddenError("Your role cannot dismiss a notification shared by the whole workspace.")
+    db.delete(n)
+    db.flush()
     return {"id": notification_id}
+
+
+def member_notification_preferences(db: Session, member_id: str, settings: Settings) -> s.MemberNotificationPreferencesOut:
+    pref = db.get(NotificationPreference, member_id)
+    ws = notifications_core.workspace_preferences(db)
+    available, reason = notifications_core.email_status(settings)
+    chosen = (pref.categories if pref else None) or {}
+    ws_categories = ws.get("categories") or {}
+    return s.MemberNotificationPreferencesOut(
+        categories={c: c in notifications_core.MANDATORY or chosen.get(c) is not False for c in notifications_core.CATEGORIES},
+        mandatory=sorted(notifications_core.MANDATORY),
+        workspace_off=[c for c in notifications_core.CATEGORIES if c not in notifications_core.MANDATORY
+                       and ((ws.get("channels") or {}).get("inApp") is False or ws_categories.get(c) is False)],
+        email=s.MemberEmailPreferenceOut(enabled=bool(pref and pref.email_enabled), available=available, unavailable_reason=reason),
+    )
+
+
+def save_member_notification_preferences(db: Session, member_id: str, body: s.MemberNotificationPreferencesIn,
+                                         settings: Settings) -> s.MemberNotificationPreferencesOut:
+    off = [c for c, on in body.categories.items() if on is False and c in notifications_core.MANDATORY]
+    if off:
+        raise UnprocessableError("Security notifications cannot be switched off.", details={"field": "categories", "categories": off})
+    pref = db.get(NotificationPreference, member_id)
+    if pref is None:
+        pref = NotificationPreference(member_id=member_id, categories={}, email_enabled=False)
+        db.add(pref)
+    pref.categories = {**(pref.categories or {}), **{c: bool(on) for c, on in body.categories.items()}}
+    if body.email_enabled is not None:
+        pref.email_enabled = body.email_enabled
+    db.flush()
+    return member_notification_preferences(db, member_id, settings)
 
 
 def _settings_row(db: Session) -> WorkspaceSettings:
@@ -824,6 +868,7 @@ def update_member_access(db: Session, member_id: str, body: TeamAccessIn) -> Tea
     db.flush()
     _team_event(db, "Member Access Changed", f"Changed {member.name}'s access from {before} to {body.access}.", member,
                 diff=[{"field": "Workspace access", "before": before, "after": body.access}])
+    notification_events.role_changed(db, member_id=member.id, before=before, after=body.access)
     return member_out(member)
 
 

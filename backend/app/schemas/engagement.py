@@ -239,11 +239,12 @@ class ReportReferenceOut(ApiModel):
 
 
 # --- notifications -------------------------------------------------------------------
-NotificationCategoryLiteral = Literal["campaigns", "leads", "content", "account", "ai", "reports"]
+NotificationCategoryLiteral = Literal["campaigns", "leads", "content", "account", "ai", "reports", "security", "system"]
 
 
 class NotificationOut(ApiModel):
-    __omit_if_none__ = optional("emphasis", "quote", "href", "secondary_action", "report_id")
+    __omit_if_none__ = optional("emphasis", "quote", "href", "secondary_action", "report_id", "created_at", "scope", "event_type",
+                                "entity_type", "entity_id")
     id: str
     category: NotificationCategoryLiteral
     priority: Literal["urgent", "high", "standard"]
@@ -264,6 +265,30 @@ class NotificationOut(ApiModel):
     secondary_action: JsonDoc | None = None
     meta: list[Any]
     report_id: str | None = None
+    # Real notifications only (absent on seed rows): creation time, whose it is, what produced it and what it is about.
+    created_at: str | None = None
+    scope: Literal["personal", "workspace"] | None = None
+    event_type: str | None = None
+    entity_type: str | None = None
+    entity_id: str | None = None
+
+
+class MemberEmailPreferenceOut(ApiModel):
+    enabled: bool  # the member's own choice
+    available: bool  # e-mail can actually be sent (NOTIFICATIONS_EMAIL_ENABLED and SMTP configured)
+    unavailable_reason: Literal["disabled", "smtp_not_configured"] | None = None
+
+
+class MemberNotificationPreferencesOut(ApiModel):
+    categories: dict[NotificationCategoryLiteral, bool]
+    mandatory: list[NotificationCategoryLiteral]
+    workspace_off: list[NotificationCategoryLiteral]  # switched off for everyone in Settings (settings:manage)
+    email: MemberEmailPreferenceOut
+
+
+class MemberNotificationPreferencesIn(ApiModel):
+    categories: dict[NotificationCategoryLiteral, bool] = Field(default_factory=dict, max_length=8)
+    email_enabled: bool | None = None
 
 
 class NotificationReadIn(ApiModel):
@@ -287,7 +312,7 @@ class NotificationPreferencesIn(ApiModel):
     @field_validator("categories")
     @classmethod
     def _all_categories(cls, value: dict[str, bool]) -> dict[str, bool]:
-        missing = {"campaigns", "leads", "content", "account", "ai", "reports"} - set(value)
+        missing = {"campaigns", "leads", "content", "account", "ai", "reports"} - set(value)  # security / system optional
         if missing:
             raise ValueError(f"categories is missing: {', '.join(sorted(missing))}")
         return value

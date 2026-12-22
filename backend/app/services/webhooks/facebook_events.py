@@ -36,6 +36,7 @@ from app.models import AdsLead, AdsMetaAd, AdsTargetingRecord, FacebookComment, 
 from app.services.ads import sync as ads_sync
 from app.services.ads.meta.all_ads import AdsFetcher, LEAD_FIELDS, answers_from_field_data, extract_contact, extract_pincode, lead_platform
 from app.services.ads.meta.client import MetaAdsClient, MetaApiError
+from app.services import notification_events
 from app.services.common import utcnow
 from app.models.facebook_business import FacebookBusinessConnection
 from app.services.facebook import business
@@ -214,6 +215,7 @@ def handle_leadgen(ctx: Context) -> Outcome:
     ctx.db.flush()
     if created:
         agent_events.emit("ads_lead.created", str(leadgen_id), workspace_id=workspace_id)
+        notification_events.lead_received(ctx.db, lead_id=str(row.id))
     return Outcome("processed", "lead_saved" if created else "lead_updated", workspace_id)
 
 

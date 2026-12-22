@@ -492,6 +492,13 @@ def recipients_for(db: Session, settings: Settings, cfg: dict[str, Any]) -> tupl
     return tools_reporting.allowed_recipients(settings, wanted)
 
 
+def opted_in_recipients(db: Session, settings: Settings, recipients: list[str]) -> tuple[list[str], list[str]]:
+    """(send to, left out): only members who switched e-mail on in their own notification settings get the report."""
+    from app.services.notifications import opted_in_addresses
+
+    return opted_in_addresses(db, settings, recipients, category="reports")
+
+
 def due_kinds(cfg: dict[str, Any], now: datetime, trigger: str | None, sent: set[str]) -> list[tuple[str, str]]:
     """[(kind, fingerprint)] whose slot has passed today and that were not raised yet. A manual run sends today's daily
     report now, under its own fingerprint, so the scheduled one still goes out."""
@@ -530,9 +537,11 @@ def preview(db: Session, settings: Settings, workspace_id: str, kind: str, now: 
     report = build_report(db, settings, kind, now, history, spend_observation(db, now))
     rendered = render(report, cfg)
     recipients, refused = recipients_for(db, settings, cfg)
+    recipients, not_opted_in = opted_in_recipients(db, settings, recipients)
     configured, why = tools_reporting.sheets_configured(settings, _sheet_id(settings, cfg))
     return {"kind": kind, "subject": rendered["subject"], "html": rendered["html"], "text": rendered["text"], "sections": rendered["sections"],
-            "recipients": recipients, "refusedRecipients": refused, "smtpConfigured": settings.smtp_configured,
+            "recipients": recipients, "refusedRecipients": refused, "notOptedIn": not_opted_in, "smtpConfigured": settings.smtp_configured,
+            "emailEnabled": settings.notification_email_available,
             "sheet": {"configured": configured, "detail": why}, "notes": report["notes"], "period": report["period"], "generatedAt": now.isoformat()}
 
 
@@ -575,8 +584,12 @@ class Reporter(Agent):
         recipients, refused = recipients_for(db, ctx.settings, cfg)
         if refused:
             notes.append(f"{len(refused)} recipient(s) are outside the allowed email domain and were left out.")
+        recipients, not_opted_in = opted_in_recipients(db, ctx.settings, recipients)
+        if not_opted_in:
+            notes.append(f"{len(not_opted_in)} recipient(s) have not switched on e-mail in their notification settings and were left out.")
         if not recipients:
-            notes.append("No recipients: add team emails in the reporter settings (default: active Owners and Admins).")
+            notes.append("No recipients: add team emails in the reporter settings (default: active Owners and Admins); each recipient must "
+                         "switch on e-mail in their own notification settings.")
         sheet_id = _sheet_id(ctx.settings, cfg)
         configured, why = tools_reporting.sheets_configured(ctx.settings, sheet_id)
         if not configured:

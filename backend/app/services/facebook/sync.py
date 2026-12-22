@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings
 from app.core.tenancy import bind_workspace
 from app.models import FacebookComment, FacebookPage, FacebookPageDaily, FacebookPost
+from app.services import notification_events
 from app.services.common import utcnow
 from app.services.instagram.crypto import TokenCipher, TokenDecryptError
 
@@ -385,6 +386,7 @@ def run_page_sync(session_factory, settings: Settings, *, client_factory: Callab
             token = conn.page_token(cipher_factory(), page)
         except TokenDecryptError:
             conn.mark_expired(page, "The stored Page token can no longer be decrypted (encryption key changed). Reconnect the Page.")
+            notification_events.reauth_required(db, platform="facebook", connection_id=page.id, name=page.name)
             db.commit()
             return "expired"
         client = client_factory()
@@ -398,6 +400,10 @@ def run_page_sync(session_factory, settings: Settings, *, client_factory: Callab
             if page.status not in conn.ACTIVE_STATUSES:
                 return "skipped"
             handle_failure(page, exc)
+            if exc.kind in ("token_invalid", "permission_denied"):
+                notification_events.reauth_required(db, platform="facebook", connection_id=page.id, name=page.name)
+            elif exc.kind not in ("rate_limited", "unavailable"):  # transient failures are retried, not announced
+                notification_events.sync_failed(db, platform="facebook", connection_id=page.id, name=page.name, reason=exc.kind)
             db.commit()
             if exc.kind in ("rate_limited", "unavailable"):
                 wait = exc.retry_after or min(3600, 60 * (2 ** attempt))

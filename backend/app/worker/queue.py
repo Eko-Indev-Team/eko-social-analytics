@@ -23,6 +23,7 @@ TASK_AGENTS_TICK = "nadia.agents.tick"
 TASK_AGENTS_RUN = "nadia.agents.run"
 TASK_AGENTS_EXECUTE = "nadia.agents.execute_action"
 TASK_WEBHOOK_EVENT = "nadia.meta.webhook_event"
+TASK_NOTIFY_EMAIL = "nadia.notifications.deliver_email"
 AGENTS_TICK_SECONDS = 300.0
 
 
@@ -73,6 +74,8 @@ def build_celery(redis_url: str | None, *, tick_seconds: int = 300, concurrency:
             "facebook-schedule-sync": {"task": TASK_FB_SCHEDULE, "schedule": float(facebook_interval_minutes * 60)},
             # Agents: queue every agent whose schedule is due, expire old proposals, reap stale runs.
             "agents-tick": {"task": TASK_AGENTS_TICK, "schedule": AGENTS_TICK_SECONDS},
+            # Notification e-mail: send due deliveries (closes them as failed with the reason while e-mail is off).
+            "notifications-deliver-email": {"task": TASK_NOTIFY_EMAIL, "schedule": 60.0},
         },
     )
     return app
