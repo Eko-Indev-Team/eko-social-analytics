@@ -3460,5 +3460,10 @@
   "Your team does these steps. NADIA does not post, change budgets or edit campaigns.": "Yeh steps aapki team karti hai. NADIA post nahi karta, budget nahi badalta aur campaigns edit nahi karta.",
   "Your whole account": "Aapka poora account",
   "Your workspace, team and account.": "Aapka workspace, team aur account.",
-  "Zero-investment ESAF": "Zero-investment ESAF"
+  "Zero-investment ESAF": "Zero-investment ESAF",
+  "Link this post to a campaign before adding leads from its comments.": "Is post ke comments se leads add karne se pehle ise kisi campaign se link karein.",
+  "No campaign linked": "Koi campaign linked nahi",
+  "Request": "Request",
+  "The compliance check could not run": "Compliance check nahi chal saka",
+  "This text has not been checked. Review it yourself or try again. ({reason})": "Yeh text check nahi hua hai. Khud review karein ya dobara try karein. ({reason})"
 }

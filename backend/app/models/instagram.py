@@ -31,6 +31,7 @@ class InstagramConnection(WorkspaceOwned, TimestampMixin, Base):
     __table_args__ = (
         UniqueConstraint("workspace_id", "ig_user_id"),
         CheckConstraint("source = 'instagram_api'", name="provider_source"),
+        CheckConstraint("auth_mode IS NULL OR auth_mode IN ('instagram_login', 'unified')", name="auth_mode_values"),
     )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -66,6 +67,19 @@ class InstagramConnection(WorkspaceOwned, TimestampMixin, Base):
     media_backfill_completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Account metrics Instagram rejected outright for this account (error #100) — not requested again.
     unsupported_account_metrics: Mapped[list[Any]] = mapped_column(server_default=text("'[]'::jsonb"))
+    # Provenance of the credential (2026-12-13). NULL on rows connected before this was recorded: those keep the
+    # server's configured flow until they are reconnected. ``provider_user_id`` is the token's user (debug_token
+    # ``user_id``); ``client_business_id`` is the client portfolio of a Unified-login grant.
+    auth_mode: Mapped[str | None] = mapped_column(String(24))
+    config_id: Mapped[str | None] = mapped_column(String(64))
+    client_business_id: Mapped[str | None] = mapped_column(String(64), index=True)
+    provider_user_id: Mapped[str | None] = mapped_column(String(64), index=True)
+    # Incremented whenever the stored grant is replaced or revoked; in-flight jobs compare it before acting on a result.
+    credential_generation: Mapped[int] = mapped_column(Integer, server_default="0")
+    # Webhook subscription lifecycle (subscribed / resubscribe_required / unsubscribed / failed).
+    webhook_status: Mapped[str | None] = mapped_column(String(24))
+    webhook_fields: Mapped[list[Any] | None] = mapped_column()
+    webhook_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class InstagramToken(WorkspaceOwned, Base):
@@ -215,12 +229,12 @@ class InstagramSyncRun(WorkspaceOwned, Base):
               postgresql_where=text("status IN ('queued', 'running', 'retrying')")),
         Index("ix_instagram_sync_runs_status_due", "status", "next_retry_at"),
         CheckConstraint("progress BETWEEN 0 AND 100", name="progress_range"),
-        CheckConstraint("trigger IN ('connect', 'manual', 'scheduled')", name="trigger_values"),
+        CheckConstraint("trigger IN ('connect', 'manual', 'scheduled', 'webhook')", name="trigger_values"),
     )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     connection_id: Mapped[str] = mapped_column(ForeignKey("instagram_connections.id", ondelete="CASCADE"))
-    trigger: Mapped[str] = mapped_column(String(16))  # connect | manual | scheduled
+    trigger: Mapped[str] = mapped_column(String(16))  # connect | manual | scheduled | webhook (an Instagram webhook asked for a refresh)
     triggered_by_member_id: Mapped[str | None] = mapped_column(ForeignKey("team_members.id", ondelete="SET NULL"))
     queued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     # Fixed observation timestamp for every snapshot this job writes (same value across retries).
@@ -269,3 +283,5 @@ class InstagramDataDeletionRequest(Base):
     requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     connections_affected: Mapped[int] = mapped_column(Integer, server_default="0")
+    # Which app's callback produced the receipt ("instagram" or "facebook"); each status route reads only its own.
+    provider: Mapped[str] = mapped_column(String(16), server_default="instagram")

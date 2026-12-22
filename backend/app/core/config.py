@@ -204,6 +204,7 @@ class Settings(BaseSettings):
     # Optional Facebook Login for Business configuration ID. When set, the dialog uses config_id (permissions come from the
     # configuration) instead of the scope list below.
     facebook_config_id: str | None = None
+    facebook_auth_token_type: Literal["user", "system_user"] = "user"
     facebook_oauth_scopes: Annotated[list[str], NoDecode] = Field(default_factory=lambda: list(FACEBOOK_DEFAULT_SCOPES))
     facebook_http_timeout_seconds: float = Field(default=15.0, gt=0, le=60)
     facebook_http_max_retries: int = Field(default=2, ge=0, le=5)
@@ -213,6 +214,23 @@ class Settings(BaseSettings):
     facebook_sync_max_post_insights: int = Field(default=25, ge=0, le=100)
     facebook_sync_comment_posts: int = Field(default=15, ge=0, le=100)
     facebook_insights_days: int = Field(default=30, ge=1, le=90)
+
+    # --- Meta webhooks (Facebook Page / Instagram event notifications) ------------------------
+    # Two Meta apps, two independent endpoints. Each endpoint is enabled only when its verify token AND its app secret are
+    # set; otherwise it answers 403 (GET) / 503 (POST) and nothing is accepted.
+    #   POST/GET <API>/webhooks/facebook   — signed with FACEBOOK_APP_SECRET (the Facebook app, e.g. Kiosk_ad_maker)
+    #   POST/GET <API>/webhooks/instagram  — signed with INSTAGRAM_WEBHOOK_APP_SECRET, else INSTAGRAM_APP_SECRET (the Instagram app)
+    # The verify tokens are random strings WE choose (not Meta secrets); use a different one per app.
+    facebook_webhook_verify_token: SecretStr | None = None
+    instagram_webhook_verify_token: SecretStr | None = None
+    # Only needed when Meta signs the Instagram webhooks with a different secret than INSTAGRAM_APP_SECRET (legacy
+    # "Instagram login" setup: INSTAGRAM_APP_SECRET is the Instagram app secret, webhooks may be signed with the Meta app secret).
+    instagram_webhook_app_secret: SecretStr | None = None
+    meta_webhook_max_retries: int = Field(default=5, ge=0, le=20)
+    meta_webhook_retry_base_seconds: int = Field(default=30, ge=1, le=3600)
+    meta_webhook_retry_max_seconds: int = Field(default=3600, ge=1, le=24 * 3600)
+    # Finished webhook events (processed / ignored / failed) are deleted after this many days (they may hold comment text).
+    meta_webhook_retention_days: int = Field(default=30, ge=1, le=365)
 
     # --- AI intelligence (Phase 7) ----------------------------------------------------------
     # Provider-independent: "none" (default — AI features off, deterministic analytics still work),
@@ -241,6 +259,10 @@ class Settings(BaseSettings):
     ai_analysis_max_days: int = Field(default=366, ge=7, le=3 * 366)
     # Daily scheduled insight generation per workspace (only when AI is enabled and the worker/beat run).
     ai_scheduled_insights_enabled: bool = False
+    # Customer data (comments, messages, lead data) is sent to an external AI provider only when Eko has explicitly
+    # approved the provider and the processing policy. Off by default. Even when approved, text is PII-masked first
+    # (app/ai/privacy.py). No provider is exempt: a localhost endpoint may forward to an external service.
+    ai_customer_data_approved: bool = False
     # --- claude_cli provider (one Claude subscription shared with other apps: NADIA must stay frugal) ---------
     # Explicit path to the `claude` executable. Empty = discover it (desktop app's bundled CLI on Windows, PATH, ~/.local/bin).
     ai_cli_path: str | None = None
@@ -491,7 +513,8 @@ class Settings(BaseSettings):
         }
         return [name for name in INSTAGRAM_REQUIRED_ENV if values[name] is None]
 
-    @field_validator("facebook_app_id", "facebook_app_secret", "facebook_redirect_uri", "facebook_config_id", mode="before")
+    @field_validator("facebook_app_id", "facebook_app_secret", "facebook_redirect_uri", "facebook_config_id", "facebook_webhook_verify_token",
+                     "instagram_webhook_verify_token", "instagram_webhook_app_secret", mode="before")
     @classmethod
     def _facebook_blank_is_unset(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():
@@ -529,6 +552,30 @@ class Settings(BaseSettings):
                 raise ValueError("FACEBOOK_REDIRECT_URI must point at <API>/integrations/facebook/callback")
         return self
 
+    @model_validator(mode="after")
+    def _webhook_tokens(self) -> Settings:
+        for name, token in (("FACEBOOK_WEBHOOK_VERIFY_TOKEN", self.facebook_webhook_verify_token),
+                            ("INSTAGRAM_WEBHOOK_VERIFY_TOKEN", self.instagram_webhook_verify_token)):
+            if token is not None and len(token.get_secret_value()) < 16:
+                raise ValueError(f"{name} must be at least 16 characters (generate one with secrets.token_urlsafe(48))")
+        fb, ig = self.facebook_webhook_verify_token, self.instagram_webhook_verify_token
+        if fb is not None and ig is not None and fb.get_secret_value() == ig.get_secret_value():
+            raise ValueError("FACEBOOK_WEBHOOK_VERIFY_TOKEN and INSTAGRAM_WEBHOOK_VERIFY_TOKEN must be different values")
+        return self
+
+    def webhook_credentials(self, source: str) -> tuple[str, str] | None:
+        """(verify token, app secret) for the ``facebook`` / ``instagram`` webhook endpoint; None = endpoint disabled.
+        Each endpoint uses only its own app's secret — never the other app's."""
+        if source == "facebook":
+            token, secret = self.facebook_webhook_verify_token, self.facebook_app_secret
+        elif source == "instagram":
+            token, secret = self.instagram_webhook_verify_token, self.instagram_webhook_app_secret or self.instagram_app_secret
+        else:
+            return None
+        if token is None or secret is None:
+            return None
+        return token.get_secret_value(), secret.get_secret_value()
+
     @property
     def facebook_missing_config(self) -> list[str]:
         """Names (never values) of settings the Facebook Page integration still needs."""
@@ -536,6 +583,7 @@ class Settings(BaseSettings):
             "FACEBOOK_APP_ID": self.facebook_app_id,
             "FACEBOOK_APP_SECRET": self.facebook_app_secret,
             "FACEBOOK_REDIRECT_URI": self.facebook_redirect_uri,
+            **({"FACEBOOK_CONFIG_ID": self.facebook_config_id} if self.facebook_auth_token_type == "system_user" else {}),
             "INSTAGRAM_TOKEN_ENCRYPTION_KEY": self.instagram_token_encryption_key,  # shared Fernet keyring
         }
         return [name for name, value in values.items() if value is None]

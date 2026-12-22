@@ -20,7 +20,8 @@ from sqlalchemy import and_, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.ai.errors import AIBudgetExceededError, AIDisabledError, AIError
+from app.ai.errors import AIBudgetExceededError, AIDisabledError, AIError, AIProcessingNotApprovedError
+from app.ai.privacy import customer_data_allowed
 from app.ai.service import AIGateway
 from app.core.config import Settings
 from app.core.errors import ApiError, ConflictError, NotFoundError
@@ -51,11 +52,22 @@ class AIBudgetApiError(ApiError):
     code = "ai_budget_exceeded"
 
 
+class AIProcessingNotApprovedApiError(ApiError):
+    status_code = 503
+    code = "ai_customer_data_not_approved"
+
+
+# Jobs whose input is customer data (comments, lead data): they need Eko's approval for external processing (D-2).
+CUSTOMER_DATA_KINDS = (AIJobKind.comment_classification, AIJobKind.lead_summary)
+
+
 def to_api_error(exc: AIError) -> ApiError:
     if isinstance(exc, AIDisabledError):
         return AIUnavailableApiError(exc.safe_message)
     if isinstance(exc, AIBudgetExceededError):
         return AIBudgetApiError(exc.safe_message)
+    if isinstance(exc, AIProcessingNotApprovedError):
+        return AIProcessingNotApprovedApiError(exc.safe_message)
     return ApiError(exc.safe_message)
 
 
@@ -63,6 +75,8 @@ def enqueue(db: Session, settings: Settings, *, workspace_id: str, kind: AIJobKi
             member_id: str | None, trigger: str = "manual") -> tuple[AIJob, bool]:
     if not settings.ai_enabled:
         raise AIUnavailableApiError(AIDisabledError.message)
+    if kind in CUSTOMER_DATA_KINDS and not customer_data_allowed(settings):
+        raise AIProcessingNotApprovedApiError(AIProcessingNotApprovedError.message)
     try:
         AIGateway(settings, db, workspace_id).check_budget()
     except AIBudgetExceededError as exc:

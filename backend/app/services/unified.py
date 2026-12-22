@@ -122,6 +122,8 @@ def unified_leads(db: Session, ctx: AuthContext, *, platform: str = "all", q: st
         rows = [r for r in rows if r[0]["status"] == status]
     if qualification == "qualified":
         rows = [r for r in rows if r[0]["qualification_status"] in QUALIFIED_STATUSES]
+    elif qualification == "unchecked":  # never assessed: no qualification status recorded yet
+        rows = [r for r in rows if not r[0]["qualification_status"]]
     elif qualification:
         rows = [r for r in rows if r[0]["qualification_status"] == qualification]
     items = [r[0] for r in rows]

@@ -6,7 +6,8 @@ call is frugal and fails soft:
 
 1. off → ``None`` when AI is not configured, the agent's ``ai`` toggle is off, the item is demo data, or an earlier
    call in this run already failed or hit a limit (no retry storms);
-2. the user payload is PII-masked (phones, e-mails, Aadhaar-like numbers) and sent as compact delimited JSON;
+2. the user payload passes the privacy gate (``app.ai.privacy``): PII-masked (phones, e-mails, Aadhaar-like numbers,
+   @handles) and refused unless Eko approved external processing of customer data; sent as compact delimited JSON;
 3. **cache**: sha256(system + user + schema + model) answered from ``ai_response_cache`` for 7 days — repeats are free;
 4. **limits**: workspace calls this IST hour / day and the agent's ``aiDailyLimit`` (``app.ai.limits``). Reached → the
    run notes say "AI limit reached, used template" and the agent keeps its template;
@@ -31,8 +32,9 @@ from sqlalchemy import select
 
 from app.models import AIResponseCache, AIUsageRecord
 
-from .errors import AIDisabledError, AIError
+from .errors import AIDisabledError, AIError, AIProcessingNotApprovedError
 from .limits import AGENT_TASK_PREFIX, CACHE_HIT, CallCounter
+from .privacy import prepare_user_text
 from .prompts import AGENT_PROMPT_VERSION, data_block
 from .providers import AIProvider, build_provider
 from .safety import mask_payload
@@ -139,7 +141,11 @@ class AgentAI:
             self._fallback()
             return None, None
 
-        user = data_block("INPUT", mask_payload(payload))
+        try:  # agents work on comments, messages and leads: always customer data
+            user = prepare_user_text(self.settings, data_block("INPUT", mask_payload(payload)), data_class="customer")
+        except AIProcessingNotApprovedError:
+            self._fallback("AI is not approved for customer data on this server, used template")
+            return None, None
         schema_json = json_schema(schema)
         key = cache_key(system, user, schema_json, self.model)
         now = datetime.now(timezone.utc)

@@ -117,6 +117,43 @@ link an owner with `docker compose exec api python -m scripts.create_owner --ema
 - Targets of RPO ≤ 24 h and RTO ≤ 2 h for a single-host deployment. Use managed PostgreSQL with point-in-time recovery for a tighter RPO.
 - The dump contains encrypted Instagram tokens. Keep `INSTAGRAM_TOKEN_ENCRYPTION_KEY` (and previous keys) backed up **separately**. Without them, restored connections must be reauthorized; nothing else is lost.
 
+## Client IP behind the outer proxy
+
+The audit trail (P0-7) and login rate limits record the client IP. The chain is: client → Eko's outer reverse proxy /
+load balancer (TLS) → `web` (nginx) → `api` (uvicorn). Each hop trusts forwarded headers only from the hop before it:
+
+1. **Outer proxy → `web`.** nginx trusts `X-Forwarded-For` only from the addresses in `TRUSTED_PROXY_CIDRS`
+   (`frontend/deploy/15-nadia-real-ip.sh` writes the `realip` directives at start-up). With `real_ip_recursive on`,
+   `$remote_addr` becomes the right-most address in the header that is not trusted: the address the outer proxy saw,
+   even if the client sent its own `X-Forwarded-For`. Empty = nothing trusted; an invalid entry or `0.0.0.0/0` stops
+   the container.
+2. **`web` → `api`.** nginx **overwrites** `X-Forwarded-For` with `$remote_addr`; the API (`FORWARDED_ALLOW_IPS="*"`,
+   reachable only from `web` on the private network) uses it.
+
+Requirements on the outer proxy: it must add the address it received the connection from to `X-Forwarded-For`
+(nginx: `$proxy_add_x_forwarded_for`; most load balancers do this by default). `web` must be reachable only through it:
+keep `WEB_BIND=127.0.0.1` when the proxy runs on the same host, or firewall `WEB_PORT` to the proxy's addresses.
+
+Which value to set:
+
+* Proxy on the same host, connecting to the published port: the Docker gateway of the compose network, e.g.
+  `docker network inspect eko-social-analytics_private -f '{{(index .IPAM.Config 0).Gateway}}'` (often `172.18.0.1`).
+  Only safe with `WEB_BIND=127.0.0.1`, because with Docker's userland proxy every published-port connection appears
+  to come from that gateway.
+* Separate load balancer: its private address range (e.g. the VPC subnet of the balancer), never a public range.
+
+**Deployment verification (staging, then production; record the result in the tracker).**
+
+1. `docker compose logs web | grep nadia-real-ip` shows the trusted list (or "empty").
+2. From a machine with a known public IP, sign in and change a setting. In *Activity → entry → Request* (Owner/Admin),
+   the IP is that machine's public IP — not the proxy's, not the Docker gateway.
+3. Repeat with a forged header: `curl -H 'X-Forwarded-For: 198.51.100.66' …` (a signed-in write). The recorded IP is
+   still the real public IP; `198.51.100.66` appears nowhere.
+4. `curl http://<server>:<WEB_PORT>/healthz` from outside the proxy fails (port not reachable directly).
+
+If step 2 shows the proxy or gateway address, `TRUSTED_PROXY_CIDRS` is missing that address. If step 3 records the
+forged value, the outer proxy forwards client headers without appending, or a catch-all range is trusted: fix before go-live.
+
 ## Health, logs and metrics
 
 | Check | Meaning |
@@ -158,6 +195,40 @@ link an owner with `docker compose exec api python -m scripts.create_owner --ema
 
 Keep `.env` out of git (it is ignored) and readable only by the deploy user. Prefer your platform's secret store if it has one.
 
+## Meta release and app setup
+
+Public base URL for Eko is `https://indev.eko.in/eko-social-analytics`. Append the paths below, including the API prefix where shown.
+
+| Dashboard setting | Kiosk_ad_maker (Facebook) | SocialBoard (Instagram) |
+| --- | --- | --- |
+| App domain | `indev.eko.in` | `indev.eko.in` |
+| Website URL | Public base URL with trailing slash | Public base URL with trailing slash |
+| OAuth redirect | `/api/v1/integrations/facebook/callback` | `/api/v1/integrations/instagram/callback` |
+| Event webhook | `/api/v1/webhooks/facebook` | `/api/v1/webhooks/instagram` |
+| Deauthorize | `/api/v1/integrations/facebook/deauthorize` (register only after the identity check below) | `/api/v1/integrations/instagram/deauthorize` |
+| Data deletion | `/api/v1/integrations/facebook/data-deletion` (same condition) | `/api/v1/integrations/instagram/data-deletion` |
+| Public legal URLs | `/privacy-policy`, `/terms-of-service`, `/data-deletion` | Same paths |
+
+1. Refresh the installed Rainbow wrapper with the reviewed version in `deploy/server`. The wrapper runs from the host, outside the unpacked source release. Its generated Nginx locations suppress access logging for Meta verification and OAuth callback requests. Confirm effective access and error logs at every edge before sending real verification credentials.
+2. Configure each app using [the environment reference](ENVIRONMENT.md). Run the migrations up to head `c4f8a2d6e0b3` with the release and confirm API readiness, Redis, worker and beat. Both receivers remain disabled until their verify token and signing secret are set.
+3. Verify anonymous direct loads and reloads of the three legal pages. Use the exact redirect paths and the configuration ID for the respective app when its login mode uses a Dashboard configuration.
+4. In Facebook Webhooks, configure the Page object. Start with `leadgen` and `feed`, verify Page app installation, and confirm Page and Lead Access with Meta. In Instagram Webhooks, start with `comments`, verify the account subscription and add other fields only when they apply to the selected Instagram use case.
+5. Use each Dashboard's test delivery to verify challenge, signature, worker processing and duplicate handling. Confirm API and proxy logs omit verification credentials and OAuth query values. Leave additional fields and external AI processing disabled until their data handling has been reviewed.
+
+Signed Facebook callbacks match only identities NADIA recorded from Meta: the legacy login's app-scoped user ID, or the `user_id` debug_token reports for a Business Integration credential. Before registering the Facebook deauthorize and data-deletion URLs, send one Dashboard test request per flow and confirm its `user_id` matches the stored value; an unmatched request gets a pending receipt, never a guessed deletion. A deletion removes credentials and the identifier linking them to the person; Page, Ads and lead records stay with the workspace until Eko legal confirms the retention policy.
+
+### Facebook Business Integration System User rollout
+
+Create **NADIA - Facebook Business Integration** in **Kiosk_ad_maker**, using **General**, **System-user access token**, **Products: None**, and required **Pages** and **Ad accounts**. Select **ADVERTISE**, **ANALYZE**, and **DRAFT** for the ad account. A Page-only configuration (no ad account, no `ads_read`) is also accepted: posts, comments, insights and Page webhooks work, and Ads stay unavailable until an ad account is authorized. Kiosk Instagram ads run as the Instagram account linked to the selected Page, chosen in Settings and re-checked when a draft is published. Select `ads_management`, `ads_read`, `business_management`, `leads_retrieval`, `pages_manage_ads`, `pages_manage_engagement`, `pages_manage_metadata`, `pages_manage_posts`, `pages_read_engagement`, `pages_read_user_content`, `pages_show_list`, and `read_insights`.
+
+Register `https://indev.eko.in/eko-social-analytics/api/v1/integrations/facebook/callback` and set the same value in `FACEBOOK_REDIRECT_URI`. Configure `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`, `FACEBOOK_CONFIG_ID`, and `FACEBOOK_AUTH_TOKEN_TYPE=system_user`. Preserve the current `INSTAGRAM_TOKEN_ENCRYPTION_KEY` on upgrades. Keep the separate SocialBoard Instagram configuration. With the default `user` strategy, existing Facebook User-token installations retain their current path.
+
+Apply Alembic revision `d9c2f4e7a1b6` after the webhook migration, then start the API, worker and beat on that schema. In Accounts, connect as a workspace admin and select an authorized Page and ad account. The business owner must grant the required Page tasks and Lead Access. Share assets via Meta partner access when supported, then explicitly delegate those assets through login. NADIA supports one active Business Portfolio and one selected Page/ad account pair per workspace. It neither claims nor transfers assets.
+
+On staging, compare discoveries against the actual authorized assets, test a cross-portfolio grant with test assets, and verify missing/revoked permissions fail closed. Use the explicit **Subscribe Page to webhooks** action only after the app callback is configured. Verify Page publishing and comments with test assets, then check paused ad creation, campaign controls, analytics, synchronization, and synthetic lead retrieval. Confirm credential/session details do not reach frontend responses or logs.
+
+NADIA records available token expiry and data-access expiry. Use **Check Facebook authorization** to revalidate or **Reauthorize Facebook business** to replace the encrypted credential through Meta and rediscover assets. A disconnected OAuth record blocks the legacy server-token fallback for its workspace. Meta may revoke an authorization before expiry. Removing the connected app in Meta revokes the external grant. Disconnecting within NADIA clears local tokens and stops future use. Test token rotation and revocation on staging before enabling scheduled operations.
+
 ## Meta (Instagram) operations
 
 - **Setup and redirect URI:** setup is in `backend/README.md → Instagram integration`. In production the redirect URI is `https://<your-domain>/api/v1/integrations/instagram/callback`. The deauthorize and data-deletion callbacks are under the same prefix.
@@ -178,7 +249,7 @@ Keep `.env` out of git (it is ignored) and readable only by the deploy user. Pre
 | API unhealthy, `/ready` 503 | Database down or credentials wrong. Check `db` logs and the `DATABASE_URL` composition. |
 | 403 `csrf_failed` after a deploy | `SECRET_KEY` changed. Reload the page. |
 | 403 "Request origin is not allowed" | `CORS_ORIGINS` doesn't contain the exact browser origin, including the scheme. |
-| Logins rate-limited for everyone | Behind another proxy, the client IP is the proxy's. Make sure only `web` reaches `api` (it sets `X-Forwarded-For`), and keep `FORWARDED_ALLOW_IPS` scoped. |
+| Logins rate-limited for everyone | Behind another proxy, the client IP is the proxy's. Make sure only `web` reaches `api` (it overwrites `X-Forwarded-For` with the address it sees), keep `FORWARDED_ALLOW_IPS` scoped, and behind an outer load balancer enable nginx `realip` trusting only that balancer (see `frontend/deploy/nginx.conf`). Audit-trail IPs follow the same rule. |
 | Jobs stay `queued` | The worker is down, or Redis is unreachable or has the wrong password. See `/ready` → `background.worker`. |
 | No scheduled syncs | `beat` isn't running, `SYNC_SCHEDULER_ENABLED=false`, the account *Needs reauthorization*, or a Meta app rate-limit pause is active (`/ops/status`). |
 | 413 `payload_too_large` | The request body is above `MAX_REQUEST_BYTES` (and nginx `client_max_body_size`). |

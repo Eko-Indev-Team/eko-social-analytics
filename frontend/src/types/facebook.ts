@@ -30,7 +30,31 @@ export interface FacebookPage {
 }
 
 /** GET /facebook/status */
+export interface FacebookBusiness {
+  businessId: string;
+  status: string;
+  tokenType: string;
+  expiresAt: string | null;
+  dataAccessExpiresAt: string | null;
+  scopes: string[];
+  missingScopes: string[];
+  pages: { id: string; name: string }[];
+  adAccounts: { id: string; name: string }[];
+  forms: { id: string; name: string }[];
+  pageId: string | null;
+  adAccountId: string | null;
+  /** A Page and an ad account are selected and ads_read is granted. False for a Page-only connection. */
+  adsAvailable?: boolean;
+  /** Instagram account(s) linked to the selected Page that Kiosk ads may run as. */
+  instagramIdentities?: { id: string; username: string | null }[];
+  instagramActorId?: string | null;
+  /** subscribed / resubscribe_required / unsubscribed / failed; null = never subscribed. */
+  pageWebhookStatus?: string | null;
+}
+
 export interface FacebookStatus {
+  business?: FacebookBusiness | null;
+  authTokenType?: 'user' | 'system_user';
   /** False when the server has no FACEBOOK_APP_ID / secret. */
   configured: boolean;
   pages: FacebookPage[];

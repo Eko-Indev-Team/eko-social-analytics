@@ -14,6 +14,8 @@ Authenticated (mounted with ``require_auth``; tenant-scoped):
     GET  /integrations/instagram/accounts/{id}/media/{media_id}/history
     POST /integrations/instagram/accounts/{id}/sync              accounts:manage, CSRF → 202 + queued job (deduplicated)
     POST /integrations/instagram/accounts/{id}/disconnect        accounts:manage, CSRF
+    POST /integrations/instagram/accounts/{id}/webhooks/subscribe    accounts:manage, CSRF (Unified-login connections)
+    POST /integrations/instagram/accounts/{id}/webhooks/unsubscribe  accounts:manage, CSRF
     GET  /sync-jobs/{job_id}                                     job status (own workspace only)
     POST /sync-jobs/{job_id}/cancel                              accounts:manage, CSRF
 
@@ -33,14 +35,15 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 
 from app.api.deps import DB, Ctx, commit, require
-from app.core.errors import NotFoundError
-from app.models import InstagramDataDeletionRequest
+from app.core.errors import ConflictError, NotFoundError
+from app.models import InstagramDataDeletionRequest, InstagramToken
 from app.schemas import instagram as s
 from app.services.auth import ensure_rate_limit_ok
 from app.services.instagram import connections as conn
 from app.services.instagram import queries as q
-from app.services.instagram.crypto import TokenCipher
-from app.services.instagram.provider import InstagramClient
+from app.services.common import utcnow
+from app.services.instagram.crypto import TokenCipher, TokenDecryptError
+from app.services.instagram.provider import InstagramClient, ProviderError
 from app.services.instagram import jobs
 
 router = APIRouter(prefix="/integrations/instagram", tags=["instagram integration"])
@@ -103,6 +106,62 @@ def list_accounts(db: DB):
 @router.get("/accounts/{account_id}", response_model=s.InstagramConnectionOut)
 def get_account(db: DB, account_id: str = AccountId()):
     return q.connection_detail(db, account_id)
+
+
+def _unified_token(request: Request, db, account) -> str:
+    """Decrypted credential of a connected Unified-login account (409 otherwise)."""
+    settings = request.app.state.settings
+    if account.status.value != "connected":
+        raise ConflictError("Reconnect Instagram before changing its webhook subscription.")
+    if (account.auth_mode or settings.instagram_login_flow) != "unified":
+        raise ConflictError("Webhook subscriptions here need an account connected with Instagram Unified Login.")
+    stored = db.get(InstagramToken, account.id)
+    if stored is None or (stored.expires_at is not None and stored.expires_at <= utcnow()):
+        raise ConflictError("Reconnect Instagram before changing its webhook subscription.")
+    try:
+        return make_cipher(request).decrypt(stored.ciphertext, stored.key_version)
+    except TokenDecryptError:
+        raise ConflictError("Reconnect Instagram before changing its webhook subscription.") from None
+
+
+@router.post("/accounts/{account_id}/webhooks/subscribe", summary="Subscribe a connected Unified Instagram account")
+def subscribe_webhooks(request: Request, db: DB, account_id: str = AccountId(), live_comments: bool = False,
+                       _perm=require("accounts:manage")):
+    conn.ensure_enabled(request.app.state.settings)
+    account = conn.get_connection(db, account_id, lock=True)
+    if not {"instagram_basic", "instagram_manage_comments"} <= set(account.granted_scopes):
+        raise ConflictError("Connect the Unified Instagram account with comment permissions first.")
+    token = _unified_token(request, db, account)
+    client = conn.client_for(make_client(request), account)
+    try:
+        fields = client.subscribe_webhooks(token, account.ig_user_id, live_comments=live_comments)
+    except ProviderError as exc:
+        account.webhook_status, account.webhook_checked_at = "failed", utcnow()
+        db.commit()
+        raise ConflictError(exc.safe_message) from None
+    finally:
+        client.close()
+    account.webhook_status, account.webhook_fields, account.webhook_checked_at = "subscribed", fields, utcnow()
+    return commit(db, {"subscribedFields": fields, "webhookStatus": "subscribed"})
+
+
+@router.post("/accounts/{account_id}/webhooks/unsubscribe", summary="Stop this app's webhook delivery for the account")
+def unsubscribe_webhooks(request: Request, db: DB, account_id: str = AccountId(), _perm=require("accounts:manage")):
+    conn.ensure_enabled(request.app.state.settings)
+    account = conn.get_connection(db, account_id, lock=True)
+    if conn.shared_with_another_workspace(db, account):
+        raise ConflictError("Another workspace also receives this Instagram account's webhooks, so NADIA leaves Meta's "
+                            "subscription in place.")
+    token = _unified_token(request, db, account)
+    client = conn.client_for(make_client(request), account)
+    try:
+        client.unsubscribe_webhooks(token, account.ig_user_id)
+    except ProviderError as exc:
+        raise ConflictError(exc.safe_message) from None
+    finally:
+        client.close()
+    account.webhook_status, account.webhook_fields, account.webhook_checked_at = "unsubscribed", [], utcnow()
+    return commit(db, {"subscribedFields": [], "webhookStatus": "unsubscribed"})
 
 
 @router.get("/accounts/{account_id}/media", response_model=list[s.InstagramMediaOut], summary="Synced media with the latest insight snapshot")
@@ -174,7 +233,20 @@ def cancel_sync_job(db: DB, job_id: str = Path(min_length=4, max_length=64, patt
 
 @router.post("/accounts/{account_id}/disconnect", response_model=s.InstagramConnectionOut,
              summary="Disconnect: deletes the token and the data fetched for this account")
-def disconnect(db: DB, ctx: Ctx, account_id: str = AccountId(), _perm=require("accounts:manage")):
+def disconnect(request: Request, db: DB, ctx: Ctx, account_id: str = AccountId(), _perm=require("accounts:manage")):
+    account = conn.get_connection(db, account_id, lock=True)
+    if (account.webhook_status in ("subscribed", "resubscribe_required") and request.app.state.settings.instagram_enabled
+            and not conn.shared_with_another_workspace(db, account)):
+        # Best effort: stop Meta's delivery while the credential still exists. Disconnecting never depends on Meta.
+        try:
+            token = _unified_token(request, db, account)
+            client = conn.client_for(make_client(request), account)
+            try:
+                client.unsubscribe_webhooks(token, account.ig_user_id)
+            finally:
+                client.close()
+        except (ConflictError, ProviderError):
+            pass
     connection = conn.disconnect(db, ctx, account_id)
     return commit(db, q.connection_out(connection))
 
@@ -224,9 +296,11 @@ def data_deletion(request: Request, db: DB, signed_request: str | None = SignedR
 
 @public.get("/data-deletion/{code}", summary="Status of a data-deletion request")
 def data_deletion_status(db: DB, code: str = Path(min_length=8, max_length=64, pattern=r"^[a-f0-9]+$")):
-    receipt = db.scalar(select(InstagramDataDeletionRequest).where(InstagramDataDeletionRequest.confirmation_code == code))
+    receipt = db.scalar(select(InstagramDataDeletionRequest).where(InstagramDataDeletionRequest.confirmation_code == code,
+                                                                   InstagramDataDeletionRequest.provider == "instagram"))
     if receipt is None:
         raise NotFoundError("Data deletion request", code)
     return {"confirmationCode": receipt.confirmation_code, "status": "completed" if receipt.completed_at else "pending",
             "completedAt": receipt.completed_at.isoformat() if receipt.completed_at else None,
-            "detail": "All Instagram data NADIA stored for this account (tokens, media, insights, comments) was deleted."}
+            "detail": ("Instagram integration data associated with this request was deleted." if receipt.completed_at
+                       else "NADIA could not match this request to an Instagram connection. See the data deletion instructions.")}

@@ -39,7 +39,7 @@ from app.models.enums import IgConnectionStatus
 from app.services.audit import record_activity
 from app.services.common import utcnow
 
-from .connections import mark_needs_reauth
+from .connections import client_for, mark_needs_reauth, still_current
 from .crypto import TokenCipher, TokenDecryptError
 from .provider import InstagramClient, ProviderError
 
@@ -399,8 +399,9 @@ def execute_publication(session_factory, settings: Settings, *, client_factory: 
         pub.status = "publishing"
         # Lease: until this step ends, other deliveries (and the overdue sweep) treat the post as not due.
         pub.next_check_at = now + timedelta(minutes=10)
+        generation = connection.credential_generation or 0
         db.commit()
-        client = client_factory()
+        client = client_for(client_factory(), connection)
         try:
             token = _token(db, cipher_factory(), connection)
             if not (pub.containers or {}).get("parent"):
@@ -414,7 +415,7 @@ def execute_publication(session_factory, settings: Settings, *, client_factory: 
             retry_in = None
         except ProviderError as exc:
             db.rollback()
-            retry_in = _provider_failure(db, pub, connection, exc)
+            retry_in = _provider_failure(db, pub, connection, exc, current=lambda: still_current(db, connection, generation))
         except Exception as exc:  # noqa: BLE001 — never leave a post stuck; log the class only
             db.rollback()
             logger.error("publish job crashed publication=%s error=%s", pub.id, exc.__class__.__name__)
@@ -476,9 +477,11 @@ def _transient(db: Session, pub: InstagramPublication, connection: InstagramConn
     return float(retry_after or min(60 * 2 ** pub.attempts, 1800))
 
 
-def _provider_failure(db: Session, pub: InstagramPublication, connection: InstagramConnection, exc: ProviderError) -> float | None:
+def _provider_failure(db: Session, pub: InstagramPublication, connection: InstagramConnection, exc: ProviderError, *,
+                      current=lambda: True) -> float | None:
     if exc.kind == "token_invalid":
-        mark_needs_reauth(connection, "token_invalid", exc.safe_message)
+        if current():  # only the grant that was rejected is invalidated, never a newer reconnect
+            mark_needs_reauth(connection, "token_invalid", exc.safe_message)
         _finish(db, pub, connection, "failed", code="token_invalid", message=exc.safe_message)
         return None
     if exc.kind in ("rate_limited", "unavailable", "bad_response"):

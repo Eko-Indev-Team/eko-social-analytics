@@ -72,7 +72,8 @@ def ws(db_session: Session):
 
 
 def ai_settings(db_url, cli, **overrides):
-    return make_settings(db_url, ai_provider="claude_cli", ai_cli_path=str(cli.path), **overrides)
+    # Synthetic test data only: external processing of customer text is approved for these tests.
+    return make_settings(db_url, ai_provider="claude_cli", ai_cli_path=str(cli.path), **{"ai_customer_data_approved": True, **overrides})
 
 
 def make_ai(ws, settings, key="engagement_responder", *, ai_on=True, limits_patch=None, run=None) -> AgentAI:
@@ -175,6 +176,19 @@ def test_pii_is_masked_before_sending(ws, db_url, cli, fake_ai):
     sent = fake_ai.calls[0]["user"]
     assert "9876543210" not in sent and "asha@example.com" not in sent and "2345 6789 0123" not in sent
     assert "[phone]" in sent and "[email]" in sent
+
+
+def test_customer_data_is_not_sent_without_approval_and_handles_are_masked(ws, db_url, cli, fake_ai):
+    """X-1 / D-2: agent AI works on customer text, so it needs AI_CUSTOMER_DATA_APPROVED; @handles never reach the model."""
+    fake_ai.responses["ReplyDraft"] = GOOD_REPLY
+    blocked = make_ai(ws, ai_settings(db_url, cli, ai_customer_data_approved=False))
+    assert ask_reply(blocked, "hello") == (None, None)
+    assert fake_ai.calls == [] and usage(ws) == 0
+    assert any("not approved for customer data" in note for note in blocked.notes)
+
+    ask_reply(make_ai(ws, ai_settings(db_url, cli)), "ping @asha.k_99 about the form")
+    sent = fake_ai.calls[0]["user"]
+    assert "asha.k_99" not in sent and "[handle]" in sent
 
 
 def test_run_usage_through_the_fake_cli(ws, db_url, cli):

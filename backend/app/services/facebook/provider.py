@@ -109,6 +109,56 @@ class FacebookClient:
                   "redirect_uri": self._settings.facebook_redirect_uri, "code": code}
         return self._token(self._request("GET", self._url("oauth/access_token"), params=params, retry=False))
 
+    def token_info(self, token: str) -> dict:
+        info = self._request("GET", self._url("debug_token"), params={
+            "input_token": token, "access_token": f"{self._settings.facebook_app_id}|{self._secret}",
+        }).get("data")
+        return info if isinstance(info, dict) else {}
+
+    def business_identity(self, token: str) -> dict:
+        return self._get("me", token, {"fields": "client_business_id"})
+
+    def business_ad_accounts(self, token: str) -> list[dict]:
+        return self._business_assets("me/adaccounts", token, "id,account_id,name,user_tasks")
+
+    def subscribe_page(self, page_token: str, page_id: str, *, include_leads: bool) -> None:
+        fields = "feed,leadgen" if include_leads else "feed"
+        self._ok(self._post(f"{page_id}/subscribed_apps", page_token, {"subscribed_fields": fields}))
+
+    def unsubscribe_page(self, page_token: str, page_id: str) -> None:
+        """Remove this app's webhook subscription for the Page (``DELETE /<PAGE_ID>/subscribed_apps``)."""
+        self._ok(self._request("DELETE", self._url(f"{page_id}/subscribed_apps"), params=self._auth(page_token), retry=False))
+
+    def user_id(self, user_token: str) -> str | None:
+        """App-scoped ID of the person who logged in (legacy User flow); matched by signed Meta callbacks."""
+        value = str(self._get("me", user_token, {"fields": "id"}).get("id") or "")
+        return value if value.isascii() and value.isdigit() and len(value) <= 32 else None
+
+    def page_instagram_account(self, page_token: str, page_id: str) -> dict | None:
+        """The Instagram professional account linked to the Page (``instagram_business_account``), or None."""
+        body = self._get(page_id, page_token, {"fields": "instagram_business_account{id,username}"})
+        account = body.get("instagram_business_account")
+        if not isinstance(account, dict):
+            return None
+        account_id = str(account.get("id") or "")
+        if not (account_id.isascii() and account_id.isdigit() and len(account_id) <= 32):
+            return None
+        return {"id": account_id, "username": str(account.get("username") or "")[:64] or None}
+
+    def lead_forms(self, token: str, page_id: str) -> list[dict]:
+        return self._business_assets(f"{page_id}/leadgen_forms", token, "id,name,status")
+
+    def _business_assets(self, path: str, token: str, fields: str) -> list[dict]:
+        rows: list[dict] = []
+        params = {"fields": fields, "limit": "50"}
+        for _ in range(20):
+            batch, after = self._page(self._get(path, token, params))
+            rows.extend(row for row in batch if isinstance(row, dict))
+            if not after:
+                return rows
+            params["after"] = after
+        return rows
+
     def exchange_long_lived(self, user_token: str) -> str:
         params = {"grant_type": "fb_exchange_token", "client_id": self._settings.facebook_app_id, "client_secret": self._secret,
                   "fb_exchange_token": user_token}

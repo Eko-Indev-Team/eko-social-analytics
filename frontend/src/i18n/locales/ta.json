@@ -3460,5 +3460,10 @@
   "Your team does these steps. NADIA does not post, change budgets or edit campaigns.": "இந்தப் படிகளை உங்கள் குழு செய்யும். NADIA போஸ்ட் செய்யாது, பட்ஜெட்டை மாற்றாது, Campaign-களைத் திருத்தாது.",
   "Your whole account": "உங்கள் முழு அக்கவுண்ட்",
   "Your workspace, team and account.": "உங்கள் வொர்க்ஸ்பேஸ், குழு, அக்கவுண்ட்.",
-  "Zero-investment ESAF": "முதலீடு இல்லாத ESAF"
+  "Zero-investment ESAF": "முதலீடு இல்லாத ESAF",
+  "Link this post to a campaign before adding leads from its comments.": "இந்தப் பதிவின் கருத்துகளிலிருந்து லீட்களைச் சேர்க்கும் முன் இதை ஒரு கேம்பெயினுடன் இணைக்கவும்.",
+  "No campaign linked": "கேம்பெயின் எதுவும் இணைக்கப்படவில்லை",
+  "Request": "கோரிக்கை",
+  "The compliance check could not run": "இணக்கச் சரிபார்ப்பை இயக்க முடியவில்லை",
+  "This text has not been checked. Review it yourself or try again. ({reason})": "இந்த உரை சரிபார்க்கப்படவில்லை. நீங்களே பாருங்கள் அல்லது மீண்டும் முயலவும். ({reason})"
 }

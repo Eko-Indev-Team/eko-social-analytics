@@ -133,6 +133,11 @@ function PageRow({
  * Accounts page → "Facebook Page" section, next to the Instagram connections. Admin+ connect, reconnect and
  * disconnect. States: not set up on the server, not connected, waiting for Meta permission, expired, connected.
  */
+const PAGE_ONLY = 'page-only';
+const WEBHOOK_LABELS: Record<string, string> = {
+  subscribed: 'Subscribed', resubscribe_required: 'Renew after reauthorization', unsubscribed: 'Not subscribed', failed: 'Subscription failed',
+};
+
 export function FacebookConnectSection() {
   const t = useT();
   const toast = useToast();
@@ -163,6 +168,41 @@ export function FacebookConnectSection() {
     },
   });
 
+  const business = status.data?.business;
+  const businessMode = status.data?.authTokenType === 'system_user';
+  const [pageChoice, setPageChoice] = useState('');
+  const [adChoice, setAdChoice] = useState('');
+  const [confirmBusinessDisconnect, setConfirmBusinessDisconnect] = useState(false);
+  const pageId = pageChoice || business?.pageId || '';
+  // PAGE_ONLY: organic features without an ad account (Page-only Meta configurations grant no ads permission).
+  const adAccountId = adChoice || business?.adAccountId || (business?.pageId ? PAGE_ONLY : '');
+  const [identityChoice, setIdentityChoice] = useState<string | null>(null);
+  const identityId = identityChoice ?? business?.instagramActorId ?? '';
+  const onBusinessError = (error: Error) => toast({ tone: 'error', title: t('Facebook business connection'), description: error.message });
+  const saveAssets = useMutation(
+    () => facebookService.selectBusinessAssets(pageId, adAccountId === PAGE_ONLY ? null : adAccountId), {
+      invalidate: [FACEBOOK_QUERY_PREFIX], onSuccess: () => { setPageChoice(''); setAdChoice(''); }, onError: onBusinessError,
+    });
+  const refreshIdentities = useMutation(() => facebookService.instagramIdentities(), {
+    invalidate: [FACEBOOK_QUERY_PREFIX], onError: onBusinessError,
+  });
+  const saveIdentity = useMutation(() => facebookService.selectInstagramIdentity(identityId || null), {
+    invalidate: [FACEBOOK_QUERY_PREFIX], onSuccess: () => setIdentityChoice(null), onError: onBusinessError,
+  });
+  const unsubscribe = useMutation(() => facebookService.unsubscribeBusinessPage(), {
+    invalidate: [FACEBOOK_QUERY_PREFIX],
+    onSuccess: () => toast({ tone: 'success', title: t('Facebook webhook subscription removed') }), onError: onBusinessError,
+  });
+  const disconnectBusiness = useMutation(() => facebookService.disconnectBusiness(), {
+    invalidate: [FACEBOOK_QUERY_PREFIX], onSuccess: () => setConfirmBusinessDisconnect(false), onError: onBusinessError,
+  });
+  const validateBusiness = useMutation(() => facebookService.validateBusiness(), {
+    invalidate: [FACEBOOK_QUERY_PREFIX], onError: onBusinessError,
+  });
+  const subscribe = useMutation(() => facebookService.subscribeBusinessPage(), {
+    invalidate: [FACEBOOK_QUERY_PREFIX],
+    onSuccess: () => toast({ tone: 'success', title: t('Facebook webhook subscription saved') }), onError: onBusinessError,
+  });
   const showConnect = status.data?.configured && !isDemoMode;
 
   return (
@@ -190,12 +230,96 @@ export function FacebookConnectSection() {
             disabled={!canManage}
             title={canManage ? undefined : t('Only owners and admins can connect a Facebook Page.')}
           >
-            {pages.length ? t('Connect another Page') : t('Connect Facebook Page')}
+            {businessMode ? t(business ? 'Reauthorize Facebook business' : 'Connect Facebook business')
+              : pages.length ? t('Connect another Page') : t('Connect Facebook Page')}
           </Button>
         )}
       </div>
 
       <div className="p-5 space-y-4">
+        {business && (
+          <section className="space-y-3 rounded-lg border border-border-strong bg-surface-card p-4" aria-label={t('Facebook business connection')}>
+            <h3 className="font-semibold">{t('Facebook business connection')}</h3>
+            <p className="text-body-sm text-text-secondary">{business.businessId} · {business.status}</p>
+            {business.missingScopes.length > 0 && business.status === 'connected' && (
+              <p className="text-body-sm text-text-secondary">{t('Missing permissions')}: {business.missingScopes.join(', ')}</p>
+            )}
+            {business.status === 'connected' && canManage && (
+              <>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="text-body-sm">{t('Facebook Page')}
+                    <select className="mt-1 w-full rounded-md border-border-strong bg-surface-canvas" value={pageId}
+                      onChange={(event) => setPageChoice(event.target.value)}>
+                      <option value="">{t('Select a Page')}</option>
+                      {business.pages.map((asset) => <option key={asset.id} value={asset.id}>{asset.name}</option>)}
+                    </select>
+                  </label>
+                  <label className="text-body-sm">{t('Ad account')}
+                    <select className="mt-1 w-full rounded-md border-border-strong bg-surface-canvas" value={adAccountId}
+                      onChange={(event) => setAdChoice(event.target.value)}>
+                      <option value="">{t('Select an ad account')}</option>
+                      <option value={PAGE_ONLY}>{t('No ad account (Page only)')}</option>
+                      {business.adAccounts.map((asset) => <option key={asset.id} value={asset.id}>{asset.name}</option>)}
+                    </select>
+                  </label>
+                </div>
+                {business.pageId && !business.adsAvailable && (
+                  <p className="text-body-sm text-text-secondary" data-testid="facebook-page-only">
+                    {t('Page only: posts, comments and insights work; Ads need an authorized ad account.')}
+                  </p>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="primary" disabled={!pageId || !adAccountId} loading={saveAssets.isPending}
+                    onClick={() => void saveAssets.mutate()}>{t('Save assets')}</Button>
+                  <Button variant="ghost" loading={validateBusiness.isPending}
+                    onClick={() => void validateBusiness.mutate()}>{t('Check Facebook authorization')}</Button>
+                  {business.pageId && business.scopes.includes('pages_manage_metadata') && (
+                    <Button variant="ghost" loading={subscribe.isPending}
+                      onClick={() => void subscribe.mutate()}>
+                      {t(business.pageWebhookStatus === 'resubscribe_required' ? 'Renew Page webhook subscription' : 'Subscribe Page to webhooks')}
+                    </Button>
+                  )}
+                  {business.pageWebhookStatus === 'subscribed' && (
+                    <Button variant="ghost" loading={unsubscribe.isPending}
+                      onClick={() => void unsubscribe.mutate()}>{t('Remove Page webhook subscription')}</Button>
+                  )}
+                </div>
+                {business.pageWebhookStatus && (
+                  <p className="text-body-sm text-text-secondary" data-testid="facebook-webhook-status">
+                    {t('Page webhooks')}: {t(WEBHOOK_LABELS[business.pageWebhookStatus] ?? business.pageWebhookStatus)}
+                  </p>
+                )}
+                {business.adsAvailable && business.scopes.includes('ads_management') && (
+                  <div className="flex flex-wrap items-end gap-2">
+                    <label className="text-body-sm">{t('Instagram account for ads')}
+                      <select className="mt-1 w-full rounded-md border-border-strong bg-surface-canvas" value={identityId}
+                        onChange={(event) => setIdentityChoice(event.target.value)}>
+                        <option value="">{t('None (ads name only the Page)')}</option>
+                        {(business.instagramIdentities ?? []).map((identity) => (
+                          <option key={identity.id} value={identity.id}>{identity.username ? `@${identity.username}` : identity.id}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <Button variant="ghost" loading={refreshIdentities.isPending}
+                      onClick={() => void refreshIdentities.mutate()}>{t('Find linked Instagram account')}</Button>
+                    <Button variant="primary" disabled={identityId === (business.instagramActorId ?? '')} loading={saveIdentity.isPending}
+                      onClick={() => void saveIdentity.mutate()}>{t('Save Instagram identity')}</Button>
+                  </div>
+                )}
+              </>
+            )}
+            {business.forms.length > 0 && <p className="text-body-sm text-text-secondary">{t('Instant Forms')}: {business.forms.map((form) => form.name).join(', ')}</p>}
+            {canManage && business.status !== 'disconnected' && (
+              confirmBusinessDisconnect ? (
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="ghost" onClick={() => setConfirmBusinessDisconnect(false)}>{t('Cancel')}</Button>
+                  <Button variant="danger" loading={disconnectBusiness.isPending}
+                    onClick={() => void disconnectBusiness.mutate()}>{t('Yes, disconnect')}</Button>
+                </div>
+              ) : <Button variant="ghost" onClick={() => setConfirmBusinessDisconnect(true)}>{t('Disconnect Facebook business')}</Button>
+            )}
+          </section>
+        )}
         {callback.error && (
           <div className="flex items-start justify-between gap-3 p-3 rounded-lg border border-error/30 bg-error-container/40" role="alert">
             <div>

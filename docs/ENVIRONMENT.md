@@ -1,7 +1,7 @@
 # Environment variable reference
 
 Generated from `backend/app/core/config.py` (2026-10-11). Variables are case-insensitive. **Secret** = server-side only, never commit or log.
-Production startup refuses unsafe values (see docs/OPERATIONS.md). Compose-only variables: `POSTGRES_USER/PASSWORD/DB`, `REDIS_PASSWORD`, `WEB_PORT`, `WEB_BIND`, `BACKEND_IMAGE`, `WEB_IMAGE`, `WEB_CONCURRENCY`, `FORWARDED_ALLOW_IPS`.
+Production startup refuses unsafe values (see docs/OPERATIONS.md). Compose-only variables: `POSTGRES_USER/PASSWORD/DB`, `REDIS_PASSWORD`, `WEB_PORT`, `WEB_BIND`, `BACKEND_IMAGE`, `WEB_IMAGE`, `WEB_CONCURRENCY`, `FORWARDED_ALLOW_IPS`, `TRUSTED_PROXY_CIDRS` (addresses of the outer reverse proxy whose `X-Forwarded-For` nginx trusts; empty = none, see docs/OPERATIONS.md "Client IP behind the outer proxy").
 
 Frontend build-time variables: `VITE_DATA_SOURCE` (`demo` | `api`) and `VITE_API_BASE_URL` (`/api/v1` in the Docker image). Neither is secret.
 
@@ -57,6 +57,19 @@ Frontend build-time variables: `VITE_DATA_SOURCE` (`demo` | `api`) and `VITE_API
 | `INSTAGRAM_RETRY_BACKOFF_SECONDS` | `0.5` |  |
 | `INSTAGRAM_OAUTH_STATE_TTL_SECONDS` | `600` |  |
 
+## Facebook and Meta webhooks
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`, `FACEBOOK_REDIRECT_URI` | Unset | Facebook OAuth settings. The app secret also verifies Page event signatures. |
+| `FACEBOOK_AUTH_TOKEN_TYPE` | `user` | Set to `system_user` for Business Integration System User OAuth. |
+| `FACEBOOK_CONFIG_ID` | Unset | Facebook Login for Business configuration ID. If unset, OAuth uses `FACEBOOK_OAUTH_SCOPES`. |
+| `FACEBOOK_WEBHOOK_VERIFY_TOKEN`, `INSTAGRAM_WEBHOOK_VERIFY_TOKEN` | Unset | Use different random values, each at least 16 characters. Leave unset to disable that receiver. |
+| `INSTAGRAM_WEBHOOK_APP_SECRET` | Unset | Optional event webhook signing secret. Defaults to `INSTAGRAM_APP_SECRET`. |
+| `META_WEBHOOK_MAX_RETRIES` | `5` | Retries after the initial attempt. |
+| `META_WEBHOOK_RETRY_BASE_SECONDS`, `META_WEBHOOK_RETRY_MAX_SECONDS` | `30`, `3600` | Exponential retry delay and cap. |
+| `META_WEBHOOK_RETENTION_DAYS` | `30` | Retention for finished events, measured from receipt. |
+
 ## Background sync
 
 | Variable | Default | Notes |
@@ -104,4 +117,5 @@ Frontend build-time variables: `VITE_DATA_SOURCE` (`demo` | `api`) and `VITE_API
 | `AI_MAX_INSIGHTS_PER_RUN` | `6` |  |
 | `AI_ANALYSIS_MAX_DAYS` | `366` |  |
 | `AI_SCHEDULED_INSIGHTS_ENABLED` | `False` |  |
+| `AI_CUSTOMER_DATA_APPROVED` | `False` | Customer comments, messages and lead data reach an external AI provider only when Eko has approved it. Text is always PII-masked (`app/ai/privacy.py`). No provider is exempt, a localhost endpoint included. |
 

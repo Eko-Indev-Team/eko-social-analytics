@@ -59,10 +59,14 @@ export interface ActivityEntry {
   outcome: ActivityOutcome;
   /** Optional outcome pill override, e.g. "Success (4.2s)". */
   outcomeLabel?: string;
-  /** e.g. "200 OK (0.34s)". */
+  /** e.g. "200 OK", "Pending response", or "Not applicable (background job)". */
   responseStatus: string;
-  /** Origin descriptor (demo values use the documentation IP range). */
+  /** Channel and environment, e.g. "NADIA API · production" (demo values use the documentation IP range). */
   origin: string;
+  /** Request provenance; absent for background work, demo rows and older entries. */
+  ipAddress?: string | null;
+  userAgent?: string | null;
+  requestId?: string | null;
   payload: Record<string, unknown>;
   diff?: ActivityDiff[];
 }

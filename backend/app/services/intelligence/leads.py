@@ -88,7 +88,7 @@ def summarize(db: Session, gateway: AIGateway, *, lead_id: str, job_id: str | No
                                                      LeadAISummary.version == version))
     if existing is not None:
         return {"leadId": lead_id, "summaryId": existing.id, "cached": True}
-    gen = gateway.generate(task="lead_summary", prompt_version=LEADS_PROMPT_VERSION, schema=LeadSummary, job_id=job_id, system=LEADS_SYSTEM,
+    gen = gateway.generate(task="lead_summary", prompt_version=LEADS_PROMPT_VERSION, schema=LeadSummary, job_id=job_id, data_class="customer", system=LEADS_SYSTEM,
                            user=data_block("LEAD_CONTEXT", context), max_output_tokens=600)
     out: LeadSummary = gen.output  # type: ignore[assignment]
     row = LeadAISummary(id=f"lsum_{secrets.token_hex(8)}", workspace_id=gateway.workspace_id, lead_id=lead_id, input_hash=input_hash, version=version,

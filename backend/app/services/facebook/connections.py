@@ -17,8 +17,8 @@ import secrets
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from sqlalchemy import delete, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.orm import Session, object_session
 
 from app.core.config import FACEBOOK_REQUIRED_SCOPES, Settings
 from app.core.errors import ApiError, ConflictError, NotFoundError
@@ -30,9 +30,11 @@ from app.services.common import utcnow
 from app.services.instagram.crypto import TokenCipher, TokenDecryptError
 from app.services.permissions import has_permission
 
+from . import business
 from .provider import FacebookClient, FacebookError
 
 STATE_PREFIX = "fbs_"
+SYSTEM_STATE_PREFIX = "fbs_sys_"
 STATE_TTL_SECONDS = 600
 ACTIVE_STATUSES = ("connected", "action_required")
 
@@ -80,8 +82,9 @@ def begin_connect(db: Session, settings: Settings, client: FacebookClient, ctx: 
         InstagramOAuthState.id.startswith(STATE_PREFIX, autoescape=True),
         (InstagramOAuthState.expires_at < now) | (InstagramOAuthState.consumed_at.is_not(None))))
     state = secrets.token_urlsafe(32)
+    prefix = SYSTEM_STATE_PREFIX if settings.facebook_auth_token_type == "system_user" else STATE_PREFIX
     db.add(InstagramOAuthState(
-        id=f"{STATE_PREFIX}{secrets.token_hex(8)}", state_hash=_digest(state), workspace_id=ctx.workspace_id, user_id=ctx.user_id,
+        id=f"{prefix}{secrets.token_hex(8)}", state_hash=_digest(state), workspace_id=ctx.workspace_id, user_id=ctx.user_id,
         member_id=ctx.member_id, session_id=ctx.session_id, created_at=now, expires_at=now + timedelta(seconds=STATE_TTL_SECONDS),
     ))
     return client.authorize_url(state)
@@ -100,12 +103,14 @@ def complete_callback(db: Session, settings: Settings, client_factory, cipher_fa
     if not state or len(state) > 200:
         return CallbackResult("invalid_state")
 
-    # 1. Consume the state atomically (a replayed callback finds nothing). Only Facebook states qualify.
+    # Bind the authentication strategy to the issued state, including across a configuration change.
+    system_state = InstagramOAuthState.id.startswith(SYSTEM_STATE_PREFIX, autoescape=True)
+    strategy_state = system_state if settings.facebook_auth_token_type == "system_user" else ~system_state
     now = utcnow()
     row = db.execute(
         update(InstagramOAuthState)
         .where(InstagramOAuthState.state_hash == _digest(state), InstagramOAuthState.consumed_at.is_(None),
-               InstagramOAuthState.id.startswith(STATE_PREFIX, autoescape=True))
+               InstagramOAuthState.id.startswith(STATE_PREFIX, autoescape=True), strategy_state)
         .values(consumed_at=now)
         .returning(InstagramOAuthState.workspace_id, InstagramOAuthState.user_id, InstagramOAuthState.member_id,
                    InstagramOAuthState.session_id, InstagramOAuthState.expires_at)
@@ -114,7 +119,8 @@ def complete_callback(db: Session, settings: Settings, client_factory, cipher_fa
     db.commit()
     if row is None:
         used = db.scalar(select(InstagramOAuthState.id).where(InstagramOAuthState.state_hash == _digest(state),
-                                                               InstagramOAuthState.id.startswith(STATE_PREFIX, autoescape=True)))
+                                                               InstagramOAuthState.id.startswith(STATE_PREFIX, autoescape=True),
+                                                               strategy_state))
         return CallbackResult("state_used" if used else "invalid_state")
     workspace_id, user_id, member_id, session_id, expires_at = row
     if expires_at <= now:
@@ -140,11 +146,26 @@ def complete_callback(db: Session, settings: Settings, client_factory, cipher_fa
     # 4. Server-side exchange. The user token never leaves this function.
     client: FacebookClient = client_factory()
     try:
-        user_token = client.exchange_long_lived(client.exchange_code(code))
+        token = client.exchange_code(code)
+        if settings.facebook_auth_token_type == "system_user":
+            if not settings.facebook_config_id:
+                return CallbackResult("integration_disabled")
+            bind_workspace(db, workspace_id)
+            business.onboard(db, settings, client, cipher_factory(), ctx, token)
+            db.commit()
+            return CallbackResult("connected")
+        user_token = client.exchange_long_lived(token)
         granted = client.granted_permissions(user_token)
         if any(scope not in granted for scope in FACEBOOK_REQUIRED_SCOPES):
             return CallbackResult("permission_missing")
         pages = client.pages(user_token)
+        try:
+            provider_user_id = client.user_id(user_token)
+        except FacebookError:
+            provider_user_id = None  # recorded only to honour signed deauthorization/deletion requests
+    except business.BusinessAccessError:
+        db.rollback()
+        return CallbackResult("permission_missing")
     except FacebookError as exc:
         return CallbackResult({"rate_limited": "rate_limited", "unavailable": "provider_unavailable"}.get(exc.kind, "exchange_failed"))
     finally:
@@ -158,8 +179,8 @@ def complete_callback(db: Session, settings: Settings, client_factory, cipher_fa
     # 5. Store in the state's workspace.
     bind_workspace(db, workspace_id)
     cipher = cipher_factory()
-    ids = [save_page(db, settings, cipher, workspace_id=workspace_id, member_id=member_id, now=now, data=p, scopes=granted).id
-           for p in usable]
+    ids = [save_page(db, settings, cipher, workspace_id=workspace_id, member_id=member_id, now=now, data=p, scopes=granted,
+                     provider_user_id=provider_user_id).id for p in usable]
     db.commit()
     return CallbackResult("connected", ids)
 
@@ -181,7 +202,7 @@ def apply_page_profile(page: FacebookPage, data: dict) -> None:
 
 
 def save_page(db: Session, settings: Settings, cipher: TokenCipher, *, workspace_id: str, member_id: str, now: datetime, data: dict,
-              scopes: list[str]) -> FacebookPage:
+              scopes: list[str], provider_user_id: str | None = None) -> FacebookPage:
     page_id = str(data["id"])
     page = db.scalar(select(FacebookPage).where(FacebookPage.page_id == page_id))
     reconnect = page is not None
@@ -200,6 +221,10 @@ def save_page(db: Session, settings: Settings, cipher: TokenCipher, *, workspace
         page.last_error_code = "permission_missing"
         page.last_error = "Some Page permissions were not granted: " + ", ".join(missing_scopes(settings, page.granted_scopes)) + "."
     page.token_ciphertext, page.token_key_version = cipher.encrypt(str(data["access_token"]))
+    # Business Integration connections keep their identity on facebook_business_connections instead.
+    page.provider_user_id = provider_user_id
+    if page.webhook_status == "subscribed":
+        page.webhook_status = "resubscribe_required"  # a new token/grant: confirm the subscription again
     db.flush()
     record_activity(
         db, workspace_id=workspace_id, category="data_sync", kind="Integration", kind_icon="link", kind_tone="neutral",
@@ -213,8 +238,8 @@ def save_page(db: Session, settings: Settings, cipher: TokenCipher, *, workspace
 
 
 # ------------------------------------------------------------------------------ page access
-def get_page(db: Session, page_id: str, *, include_disconnected: bool = False) -> FacebookPage:
-    page = db.get(FacebookPage, page_id)
+def get_page(db: Session, page_id: str, *, include_disconnected: bool = False, lock: bool = False) -> FacebookPage:
+    page = db.get(FacebookPage, page_id, with_for_update=lock, populate_existing=lock)
     if page is None or (page.status == "disconnected" and not include_disconnected):
         raise NotFoundError("Facebook Page", page_id)
     return page
@@ -229,9 +254,21 @@ def usable_page(db: Session, page_id: str) -> FacebookPage:
 
 
 def page_token(cipher: TokenCipher, page: FacebookPage) -> str:
+    db = object_session(page)
+    row = business.connection(db, page.workspace_id) if db is not None else None
+    if row is not None and row.page_id == page.page_id and business.status(row) != "connected":
+        raise TokenDecryptError("The Facebook business connection needs reauthorization.")
     if not page.token_ciphertext or page.token_key_version is None:
         raise TokenDecryptError("no token stored")
     return cipher.decrypt(page.token_ciphertext, page.token_key_version)
+
+
+def shared_with_another_workspace(db: Session, page: FacebookPage) -> bool:
+    """Whether another workspace still has this Page connected (Meta's Page webhook subscription is shared by all of them).
+    Reads the table directly (ids and status only) because the tenant filter hides other workspaces."""
+    table = FacebookPage.__table__
+    return bool(db.execute(select(func.count()).select_from(table).where(
+        table.c.page_id == page.page_id, table.c.workspace_id != page.workspace_id, table.c.status != "disconnected")).scalar())
 
 
 def mark_expired(page: FacebookPage, message: str | None = None) -> None:
@@ -249,7 +286,10 @@ def mark_action_required(page: FacebookPage, message: str | None = None) -> None
 # ------------------------------------------------------------------------------ disconnect
 def disconnect(db: Session, ctx: AuthContext, page_id: str) -> FacebookPage:
     """Deletes the encrypted token and every post, comment and daily row fetched for this Page (the row stays as a tombstone)."""
-    page = get_page(db, page_id)
+    row = business.connection(db, ctx.workspace_id, lock=True)
+    page = get_page(db, page_id, lock=True)
+    if row is not None and row.page_id == page.page_id:
+        business.disconnect_business(db, ctx.workspace_id)
     db.execute(delete(FacebookPageDaily).where(FacebookPageDaily.page_id == page.id))
     db.execute(delete(FacebookPost).where(FacebookPost.page_id == page.id))  # comments cascade
     page.token_ciphertext = None
@@ -257,6 +297,8 @@ def disconnect(db: Session, ctx: AuthContext, page_id: str) -> FacebookPage:
     page.status = "disconnected"
     page.disconnected_at = utcnow()
     page.followers_count = page.fan_count = None
+    if page.webhook_status in ("subscribed", "resubscribe_required"):
+        page.webhook_status = "unsubscribed"
     page.last_error_code = page.last_error = None
     member = db.get(TeamMember, ctx.member_id)
     record_activity(

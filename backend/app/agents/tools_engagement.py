@@ -28,6 +28,7 @@ from app.core.config import Settings
 from app.core.errors import ApiError
 from app.models import AgentAction, Comment, FacebookComment, FacebookPage, InstagramComment, InstagramConnection, InstagramToken, Notification
 from app.models.enums import IgConnectionStatus
+from app.services.instagram.connections import client_for
 from app.services.common import IST, utcnow
 from app.services.instagram.crypto import TokenCipher, TokenDecryptError
 from app.services.instagram.provider import ProviderError
@@ -159,7 +160,7 @@ def ig_reply_run(ctx: AgentContext, payload: dict[str, Any]) -> dict[str, Any]:
         raise ToolError("@" + connection.username + " already replied to this comment; NADIA never replies twice.")
     _check_cap(ctx)
     token = _ig_token(ctx, connection)
-    client = CLIENT_FACTORIES["instagram"](ctx.settings)
+    client = client_for(CLIENT_FACTORIES["instagram"](ctx.settings), connection)
     try:
         reply_id = client.reply_to_comment(token, comment.ig_comment_id, text)
     except ProviderError as exc:
@@ -272,7 +273,7 @@ def _hide(ctx: AgentContext, payload: dict[str, Any], hidden: bool, *, dry: bool
         if dry:
             return {"platform": "instagram", "account": f"@{connection.username}", "hide": hidden, "alreadyHidden": bool(comment.hidden)}
         token = _ig_token(ctx, connection)
-        client = CLIENT_FACTORIES["instagram"](ctx.settings)
+        client = client_for(CLIENT_FACTORIES["instagram"](ctx.settings), connection)
         try:
             client.set_comment_hidden(token, comment.ig_comment_id, hidden)
         except ProviderError as exc:

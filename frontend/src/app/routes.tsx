@@ -36,6 +36,7 @@ const AgentsPage = lazy(() => import('@/pages/agents/AgentsPage'));
 const AgentsInboxPage = lazy(() => import('@/pages/agents/AgentsInboxPage'));
 const AgentsRunsPage = lazy(() => import('@/pages/agents/AgentsRunsPage'));
 const AgentsMetricsPage = lazy(() => import('@/pages/agents/AgentsMetricsPage'));
+const LegalPage = lazy(() => import('@/pages/LegalPage'));
 const LoginPage = lazy(() => import('@/pages/auth/LoginPage'));
 const SignupPage = lazy(() => import('@/pages/auth/SignupPage'));
 const AcceptInvitePage = lazy(() => import('@/pages/auth/AcceptInvitePage'));
@@ -61,6 +62,9 @@ function AdLeadsRedirect() {
 /** Route table. Each path maps to a screen in design-reference/ (see README "Screen map"). */
 export const routes: RouteObject[] = [
   // Public screens. In demo mode sign-in / sign-up are shown read-only (there are no accounts without the API).
+  { path: '/privacy-policy', element: <Suspense fallback={null}><LegalPage page="privacy-policy" /></Suspense> },
+  { path: '/terms-of-service', element: <Suspense fallback={null}><LegalPage page="terms-of-service" /></Suspense> },
+  { path: '/data-deletion', element: <Suspense fallback={null}><LegalPage page="data-deletion" /></Suspense> },
   { path: '/login', element: <Suspense fallback={null}><LoginPage /></Suspense> },
   { path: '/signup', element: <Suspense fallback={null}><SignupPage /></Suspense> },
   { path: '/accept-invite', element: <Suspense fallback={null}><AcceptInvitePage /></Suspense> },

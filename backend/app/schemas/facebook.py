@@ -26,6 +26,47 @@ class FacebookPageOut(ApiModel):
     last_error: str | None
 
 
+class FacebookBusinessAssetOut(ApiModel):
+    id: str
+    name: str
+    tasks: list[str]
+
+
+class FacebookBusinessAssetsIn(ApiModel):
+    page_id: str = Field(pattern=r"^[0-9]{1,32}$")
+    # Omitted / null = Page only (organic features; Ads stay unavailable until an ad account is selected).
+    ad_account_id: str | None = Field(default=None, pattern=r"^[0-9]{1,32}$")
+
+
+class InstagramIdentityOut(ApiModel):
+    id: str
+    username: str | None = None
+
+
+class InstagramIdentityIn(ApiModel):
+    # null clears the identity (ads then name only the Page).
+    instagram_actor_id: str | None = Field(default=None, pattern=r"^[0-9]{1,32}$")
+
+
+class FacebookBusinessOut(ApiModel):
+    business_id: str
+    status: str
+    token_type: str
+    expires_at: datetime | None
+    data_access_expires_at: datetime | None
+    scopes: list[str]
+    missing_scopes: list[str]
+    pages: list[FacebookBusinessAssetOut]
+    ad_accounts: list[FacebookBusinessAssetOut]
+    forms: list[FacebookBusinessAssetOut]
+    page_id: str | None
+    ad_account_id: str | None
+    ads_available: bool = False  # a Page and an ad account are selected and ads_read is granted
+    instagram_identities: list[InstagramIdentityOut] = []
+    instagram_actor_id: str | None = None
+    page_webhook_status: str | None = None
+
+
 class FacebookStatusOut(ApiModel):
     configured: bool
     missing_config: list[str]  # setting names only (never values)
@@ -34,6 +75,8 @@ class FacebookStatusOut(ApiModel):
     can_manage: bool   # connect / disconnect (Admin+)
     can_publish: bool  # post / reply / hide / delete (facebook:publish, Editor+)
     pages: list[FacebookPageOut]
+    business: FacebookBusinessOut | None = None
+    auth_token_type: str = "user"
 
 
 class ConnectUrlOut(ApiModel):

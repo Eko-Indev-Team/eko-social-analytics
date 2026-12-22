@@ -1,8 +1,10 @@
-"""All ten agents of docs/AGENTS_PLAN.md section 2. Only ``ops_watchdog`` is built (Phase 0); the others are listed with
-their metadata so the Agents page, the sources check and the settings work, but their ``plan`` raises
-``NotImplementedYet`` (runs end ``skipped_not_configured`` / ``not_implemented_yet``) and they cannot be enabled.
+"""All ten agents of docs/AGENTS_PLAN.md section 2. Every agent listed here is implemented (``implemented = True``).
+Only ``ops_watchdog`` is enabled by default; the others are switched on per workspace from the Agents page.
 
-To add an agent: subclass ``Agent`` in its own module, set ``implemented = True``, and replace its entry below
+An agent whose class keeps ``implemented = False`` is listed but cannot be enabled; its ``plan`` raises
+``NotImplementedYet`` (runs end ``skipped_not_configured`` / ``not_implemented_yet``).
+
+To add an agent: subclass ``Agent`` in its own module, set ``implemented = True``, and add it below
 (see "How to add an agent" in docs/AGENTS_PLAN.md).
 """
 

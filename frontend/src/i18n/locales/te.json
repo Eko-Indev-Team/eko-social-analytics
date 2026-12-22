@@ -3460,5 +3460,10 @@
   "Your team does these steps. NADIA does not post, change budgets or edit campaigns.": "ఈ స్టెప్స్ మీ టీమ్ చేస్తుంది. NADIA పోస్ట్ చేయదు, బడ్జెట్లు మార్చదు, క్యాంపెయిన్లు ఎడిట్ చేయదు.",
   "Your whole account": "మీ మొత్తం అకౌంట్",
   "Your workspace, team and account.": "మీ వర్క్‌స్పేస్, టీమ్ మరియు అకౌంట్.",
-  "Zero-investment ESAF": "పెట్టుబడి లేని ESAF"
+  "Zero-investment ESAF": "పెట్టుబడి లేని ESAF",
+  "Link this post to a campaign before adding leads from its comments.": "ఈ పోస్ట్ కామెంట్ల నుంచి లీడ్‌లను జోడించే ముందు దీన్ని ఒక క్యాంపెయిన్‌కు లింక్ చేయండి.",
+  "No campaign linked": "ఏ క్యాంపెయిన్ లింక్ కాలేదు",
+  "Request": "అభ్యర్థన",
+  "The compliance check could not run": "కంప్లయన్స్ తనిఖీ నడవలేదు",
+  "This text has not been checked. Review it yourself or try again. ({reason})": "ఈ టెక్స్ట్ తనిఖీ కాలేదు. మీరే చూడండి లేదా మళ్లీ ప్రయత్నించండి. ({reason})"
 }

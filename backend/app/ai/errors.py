@@ -19,6 +19,12 @@ class AIDisabledError(AIError):
     message = "AI features are not configured on this server (AI_PROVIDER=none)."
 
 
+class AIProcessingNotApprovedError(AIError):
+    category = "processing_not_approved"
+    message = ("Sending customer comments, messages or lead data to the configured AI provider is not approved for this server "
+               "(AI_CUSTOMER_DATA_APPROVED=false). Deterministic analytics and templates remain available.")
+
+
 class AIBudgetExceededError(AIError):
     category = "budget_exceeded"
     message = "This workspace reached its AI usage limit for the period. Deterministic analytics remain available."

@@ -20,9 +20,10 @@ from app.core.logging import configure_logging, job_id_var
 from app.services import housekeeping
 from app.services.ads import sync as ads_sync
 from app.services.intelligence import jobs as ai_jobs
+from app.services.webhooks import processing as webhooks
 
 from .celery_app import TASK_MAINTENANCE, TASK_RUN_JOB, TASK_SCHEDULE, celery_app
-from .queue import TASK_AGENTS_EXECUTE, TASK_AGENTS_RUN, TASK_AGENTS_TICK, TASK_ADS_JOB, TASK_ADS_SCHEDULE, TASK_AI_JOB, TASK_AI_SCHEDULE, TASK_FB_SCHEDULE, TASK_FB_SYNC_PAGE, TASK_PUBLISH, task_for_job
+from .queue import TASK_AGENTS_EXECUTE, TASK_AGENTS_RUN, TASK_AGENTS_TICK, TASK_ADS_JOB, TASK_ADS_SCHEDULE, TASK_AI_JOB, TASK_AI_SCHEDULE, TASK_FB_SCHEDULE, TASK_FB_SYNC_PAGE, TASK_PUBLISH, TASK_WEBHOOK_EVENT, task_for_job
 
 logger = logging.getLogger("nadia.worker")
 
@@ -146,14 +147,24 @@ def schedule_syncs() -> int:
 @celery_app.task(name=TASK_MAINTENANCE, ignore_result=True)
 def maintenance() -> dict:
     with _session_factory()() as db:
-        reaped = jobs.reap_stale_jobs(db) + ai_jobs.reap_stale_ai_jobs(db) + ads_sync.reap_stale_runs(db)
+        reaped = jobs.reap_stale_jobs(db) + ai_jobs.reap_stale_ai_jobs(db) + ads_sync.reap_stale_runs(db) + webhooks.reap_stale(db)
         dispatched = (jobs.dispatch_due_jobs(db, celery_dispatcher) + ai_jobs.dispatch_due_ai_jobs(db, celery_dispatcher)
-                      + ads_sync.dispatch_due_runs(db, celery_dispatcher))
+                      + ads_sync.dispatch_due_runs(db, celery_dispatcher) + webhooks.dispatch_due(db, celery_dispatcher))
         if get_settings().instagram_enabled:
             dispatched += publishing.dispatch_due(db, celery_dispatcher)
-        cleaned = housekeeping.run(db)
+        cleaned = housekeeping.run(db, webhook_retention_days=get_settings().meta_webhook_retention_days)
         jobs.record_heartbeat(db, "worker", {"reaped": reaped, "dispatched": dispatched, "cleaned": cleaned, "host": socket.gethostname(), "pid": os.getpid()})
     return {"reaped": reaped, "dispatched": dispatched, "cleaned": cleaned}
+
+
+@celery_app.task(name=TASK_WEBHOOK_EVENT, ignore_result=True)
+def process_webhook_event(event_id: str) -> str:
+    """Process one accepted Meta webhook event (retries are scheduled by the service, not by Celery)."""
+    token = job_id_var.set(event_id)
+    try:
+        return webhooks.execute_event(_session_factory(), get_settings(), event_id, dispatcher=celery_dispatcher)
+    finally:
+        job_id_var.reset(token)
 
 
 @celery_app.task(name=TASK_AGENTS_TICK, ignore_result=True)

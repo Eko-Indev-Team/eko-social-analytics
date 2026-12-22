@@ -118,7 +118,7 @@ def generate_copy(brief: dict, gateway) -> dict:
     system = SYSTEM_PROMPT.format(ctas=json.dumps(rules.APPROVED_CTAS, ensure_ascii=False))
     try:
         generation = gateway.generate(task=TASK, prompt_version=PROMPT_VERSION, system=system, user=build_user_message(brief),
-                                      schema=StudioAdCopyDraft, max_output_tokens=1200)
+                                      schema=StudioAdCopyDraft, max_output_tokens=1200, data_class="business")
     except AIError as exc:
         logger.warning("ads studio copy generation failed category=%s", exc.category)
         return fallback_copy(angle, f"AI copy generation failed ({exc.safe_message})")
