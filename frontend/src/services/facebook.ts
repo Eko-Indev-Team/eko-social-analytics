@@ -108,7 +108,7 @@ export const facebookService = {
   /** `adAccountId` null = Page only (organic features; Ads stay unavailable). */
   selectBusinessAssets: (pageId: string, adAccountId: string | null) =>
     apiClient.put('/facebook/business/assets', adAccountId ? { pageId, adAccountId } : { pageId }),
-  disconnectBusiness: () => apiClient.delete('/facebook/business'),
+  disconnectBusiness: (suffix = '') => apiClient.delete('/facebook/business' + suffix),
   validateBusiness: () => apiClient.post('/facebook/business/validate'),
   subscribeBusinessPage: () => apiClient.post('/facebook/business/subscribe'),
   unsubscribeBusinessPage: () => apiClient.delete('/facebook/business/subscribe'),
@@ -124,13 +124,13 @@ export const facebookService = {
       throw new ApiError('Connecting a real Facebook Page needs API mode. This is sample data.', 409, 'demo_mode');
     }, '/facebook/connect-url'),
 
-  disconnect: (id: string) =>
+  disconnect: (id: string, suffix = '') =>
     mutateSource<void>(
       () => {
         demoPageOrThrow(id);
         demoPage = null;
       },
-      { method: 'delete', path: page(id) },
+      { method: 'delete', path: page(id) + suffix },
     ),
 
   summary: (id: string, days = 30) =>

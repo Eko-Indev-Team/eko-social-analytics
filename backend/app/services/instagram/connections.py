@@ -151,7 +151,7 @@ def complete_callback(db: Session, settings: Settings, client_factory, cipher_fa
     try:
         if client.unified:
             return _complete_unified(db, client, cipher_factory, workspace_id=workspace_id, member_id=member_id, now=now, code=code,
-                                     config_id=settings.instagram_config_id, attempt_at=attempt_at)
+                                     config_id=settings.instagram_config_id, attempt_at=attempt_at, facebook_app_id=settings.facebook_app_id)
         short = client.exchange_code(code)
         if "instagram_business_basic" not in short.permissions:
             return CallbackResult("permission_missing")
@@ -190,12 +190,19 @@ def _provider_failure(exc: ProviderError) -> CallbackResult:
 
 
 def _complete_unified(db: Session, client: InstagramClient, cipher_factory, *, workspace_id: str, member_id: str, now: datetime,
-                      code: str, config_id: str | None = None, attempt_at: datetime | None = None) -> CallbackResult:
+                      code: str, config_id: str | None = None, attempt_at: datetime | None = None, facebook_app_id: str | None = None) -> CallbackResult:
     """Unified login: one Business Integration System User token covers every Instagram account the client picked;
     each becomes (or updates) its own connection holding an encrypted copy of that token."""
     try:
         token = client.exchange_code_unified(code)
         info = client.inspect_token(token)
+        from app.services.credentials import revocation
+
+        grant = revocation.grant_hash(facebook_app_id, info.user_id)
+        revocation.lock_grant(db, grant)
+        if revocation.blocks_reconnect(db, grant, attempt_at):
+            db.rollback()
+            return CallbackResult("superseded")
         if not info.is_valid:
             return CallbackResult("exchange_failed")
         if "instagram_basic" not in info.scopes:
@@ -259,6 +266,8 @@ def _save_connection(db: Session, cipher: TokenCipher, *, workspace_id: str, mem
     connection = db.scalar(select(InstagramConnection).where(InstagramConnection.ig_user_id == ig_user_id).with_for_update())
     reconnect = connection is not None
     attempt_at = attempt_at or now
+    if connection is not None and connection.disconnected_at and connection.disconnected_at >= attempt_at:
+        return None
     if (connection is not None and connection.status != IgConnectionStatus.disconnected
             and connection.credential_attempt_at is not None and connection.credential_attempt_at > attempt_at):
         return None
@@ -468,8 +477,11 @@ def _connections_for_provider_user(db: Session, provider_user_id: str) -> list[I
 def handle_deauthorize(db: Session, settings: Settings, signed_request: str | None) -> int:
     """The user removed the app in Instagram: delete tokens; data is kept until they reconnect or disconnect."""
     data = parse_signed_request(signed_request, settings.instagram_app_secret.get_secret_value())  # type: ignore[union-attr]
+    from app.services.credentials import revocation
+
     affected = 0
     for connection in _connections_for_provider_user(db, str(data["user_id"])):
+        revocation.deauthorized(db, settings, str(data["user_id"]), "instagram", connection)
         cancel_active_jobs(db, connection)
         db.execute(delete(InstagramToken).where(InstagramToken.connection_id == connection.id))
         bump_generation(connection)

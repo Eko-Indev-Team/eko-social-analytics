@@ -225,6 +225,11 @@ class Settings(BaseSettings):
     credential_check_interval_hours: int = Field(default=24, ge=1, le=168)
     credential_check_tick_minutes: int = Field(default=15, ge=5, le=1440)
     credential_check_batch_size: int = Field(default=25, ge=1, le=200)
+    # P1-19: on disconnect, remove NADIA's Facebook Login grant at Meta (DELETE /{app-scoped-user-id}/permissions with the
+    # app access token) when no other active connection uses it. Off by default: the contract is documented by Meta but
+    # not yet verified live (ADS-L1). When off, disconnect is local and the person gets the manual removal steps.
+    meta_grant_revocation_enabled: bool = False
+    meta_grant_revocation_timeout_seconds: float = Field(default=20.0, gt=0, le=60)
     facebook_insights_days: int = Field(default=30, ge=1, le=90)
 
     # --- Meta webhooks (Facebook Page / Instagram event notifications) ------------------------

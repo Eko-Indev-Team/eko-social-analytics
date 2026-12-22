@@ -108,9 +108,15 @@ def onboard(db: Session, settings: Settings, client, cipher: TokenCipher, ctx, t
     if not pages:
         raise BusinessAccessError("Authorize at least one Page.")
     granular = _granular_scopes(info)
+    from app.services.credentials import revocation
+
+    grant = revocation.grant_hash(settings.facebook_app_id, _digits(info.get("user_id")))
+    revocation.lock_grant(db, grant)
+    if revocation.blocks_reconnect(db, grant, attempt_at):
+        return False
     row = connection(db, workspace_id, lock=True)
     attempt_at = attempt_at or utcnow()
-    if (row is not None and row.status != "disconnected" and row.credential_attempt_at is not None
+    if (row is not None and row.credential_attempt_at is not None
             and row.credential_attempt_at > attempt_at):
         return False
     previous_selection: tuple[str | None, str | None, str | None] = (None, None, None)
@@ -262,6 +268,7 @@ def disconnect_business(db: Session, workspace_id: str) -> None:
         drop_page_token(db, row)
         bump_generation(row)
         row.status = "disconnected"
+        row.credential_attempt_at = utcnow()
         row.instagram_actors, row.instagram_actor_id = [], None
         row.token_ciphertext = row.token_key_version = None
         row.pages, row.ad_accounts, row.forms, row.scopes, row.granular_scopes = [], [], [], [], {}

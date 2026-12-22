@@ -8,7 +8,7 @@ from typing import Literal
 from pydantic import Field
 
 from .base import ApiModel
-from .credentials import CredentialHealthOut
+from .credentials import RevocationOut, CredentialHealthOut
 
 
 class IntegrationStatusOut(ApiModel):
@@ -55,6 +55,7 @@ class InstagramConnectionOut(ApiModel):
     webhook_status: str | None = None
     webhook_fields: list[str] = []
     credential_health: CredentialHealthOut | None = None
+    revocation: RevocationOut | None = None  # P1-19: set on the disconnect response only
 
 
 class MetricValueOut(ApiModel):
