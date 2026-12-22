@@ -28,6 +28,17 @@ duplication, from a person, an agent, a worker, a retry or a webhook. Enforced t
   :func:`provider_writes` scope. A mutation reached by a path that never opened a scope is refused too (fail closed),
   so a forgotten check cannot fall through to Meta.
 
+Integration mode (Wave 0 B5)
+----------------------------
+``NADIA_INTEGRATION_MODE=read_only`` (the default) refuses every provider mutation for **every** workspace, live ones included,
+at both checks above: :func:`ensure_provider_writes_allowed` raises ``409 integration_read_only`` before any work starts, and
+:func:`assert_provider_write` refuses at the provider boundary even inside an open :func:`provider_writes` scope, so no
+caller (person, agent, worker, scheduled task, retry, webhook handler or direct client call) can reach Meta with a change.
+:func:`provider_writes_allowed` is False too, so best-effort steps (unsubscribing on disconnect) are skipped, not
+attempted. The mode is configured once per process (:func:`configure_integration_mode`, from the API app and the Celery
+worker); an unconfigured process reads the settings, and if that fails it stays read-only (fail closed). Only ``live``
+lifts it. OAuth token exchange and reads are unaffected.
+
 Reads (sync, insights, reconciliation lookups) and OAuth token exchange are not mutations of the customer's assets and
 are governed by the Unit 4 rules above. Nothing here touches stored credentials, connection rows or sample data, and a
 demo workspace never falls back to a server-level credential (the scope is decided by the workspace alone).
@@ -98,6 +109,40 @@ class ProviderWriteUnscoped(ConflictError):
                          details={"reason": "no_live_workspace_scope", "operation": operation})
 
 
+READ_ONLY_MESSAGE = ("NADIA is in read-only integration mode: it reads from Meta but does not change anything there "
+                     "(ads, posts, comments, messages or webhook subscriptions). An administrator can lift this on the server.")
+
+
+class IntegrationReadOnlyRefused(ConflictError):
+    code = "integration_read_only"
+
+    def __init__(self, operation: str) -> None:
+        super().__init__(READ_ONLY_MESSAGE, details={"reason": "integration_read_only", "operation": operation})
+
+
+_mode: str | None = None
+
+
+def configure_integration_mode(settings: object) -> None:
+    """Set this process's integration mode from its settings (API app and worker start-up)."""
+    global _mode
+    _mode = "live" if getattr(settings, "nadia_integration_mode", "read_only") == "live" else "read_only"
+
+
+def integration_read_only() -> bool:
+    """True unless this process is explicitly configured (or set) to ``live``. Fails closed."""
+    mode = _mode
+    if mode is None:
+        try:
+            from app.core.config import get_settings
+
+            mode = get_settings().nadia_integration_mode
+        except Exception:  # noqa: BLE001 — unreadable settings must never open the door
+            logger.warning("integration mode unreadable: staying read-only")
+            return True
+    return mode != "live"
+
+
 @dataclass(frozen=True)
 class ProviderWriteScope:
     workspace_id: str
@@ -108,13 +153,15 @@ _scope: contextvars.ContextVar[ProviderWriteScope | None] = contextvars.ContextV
 
 
 def ensure_provider_writes_allowed(db: Session, workspace_id: str | None, operation: str) -> None:
-    """Initiating-side check: refuse a provider mutation for a demo (or unknown) workspace."""
+    """Initiating-side check: refuse a provider mutation for a demo (or unknown) workspace, or in read-only mode."""
     if is_demo_workspace(db, workspace_id):
         raise DemoProviderWriteRefused(operation)
+    if integration_read_only():
+        raise IntegrationReadOnlyRefused(operation)
 
 
 def provider_writes_allowed(db: Session, workspace_id: str | None) -> bool:
-    return not is_demo_workspace(db, workspace_id)
+    return not is_demo_workspace(db, workspace_id) and not integration_read_only()
 
 
 @contextmanager
@@ -135,6 +182,9 @@ def current_provider_scope() -> ProviderWriteScope | None:
 
 def assert_provider_write(operation: str) -> None:
     """Provider-boundary check, called by every mutating Meta client method before the request is built."""
+    if integration_read_only():
+        logger.warning("provider mutation refused: read-only integration mode (operation=%s)", operation)
+        raise IntegrationReadOnlyRefused(operation)
     if _scope.get() is None:
         logger.error("provider mutation refused: no live workspace scope (operation=%s)", operation)
         raise ProviderWriteUnscoped(operation)

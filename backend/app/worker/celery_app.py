@@ -18,6 +18,9 @@ from app.core.config import get_settings
 from .queue import TASK_MAINTENANCE, TASK_RUN_JOB, TASK_SCHEDULE, build_celery  # noqa: F401 (re-exported)
 
 _settings = get_settings()
+from app.services.demo_policy import configure_integration_mode  # noqa: E402
+
+configure_integration_mode(_settings)  # Wave 0 B5: workers, beat and agents obey the same mode as the API
 celery_app = build_celery(_settings.redis_url, tick_seconds=_settings.instagram_scheduler_tick_seconds,
                           concurrency=_settings.instagram_worker_concurrency,
                           ads_interval_minutes=_settings.meta_ads_sync_interval_minutes,

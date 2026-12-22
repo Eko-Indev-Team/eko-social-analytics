@@ -56,6 +56,9 @@ def build_settings(cfg: isolation.RunConfig):
         meta_ads_access_token=mock_meta.ADS_TOKEN, meta_ads_publish_account_id="act_4242", meta_ads_page_id="1010",
         meta_ads_pixel_id="9090", meta_ads_workspace_id="ws-e2e-alpha", meta_ads_http_timeout_seconds=3,
         kiosk_kai_url="http://127.0.0.1:9/kiosk-kai-disabled-in-e2e",
+        # Wave 0 B5: the journeys exercise writes against the mock Meta, so the stack starts live; the read-only journey
+        # switches it with POST /__control/integration-mode (and back).
+        nadia_integration_mode="live",
     )
 
 
@@ -172,7 +175,10 @@ class Stack:
             return {"status": "ok", "runId": stack.cfg.run_id}
 
         def reset(_body):
+            from app.services import demo_policy
+
             stack.reset()
+            demo_policy._mode = "live"  # Wave 0 B5: a journey that switched to read_only never leaks into the next
             return {"reset": True}
 
         def requests_(_body):
@@ -228,6 +234,16 @@ class Stack:
 
             with Session(stack.app.state.engine) as db, db.begin():
                 return seed.seed_unit9(db)
+
+        def integration_mode(body):
+            """Wave 0 B5 journeys: switch this API process between read_only and live (reset restores live)."""
+            from app.services import demo_policy
+
+            mode = body.get("mode")
+            if mode not in ("read_only", "live"):
+                raise ValueError("mode must be read_only or live")
+            demo_policy._mode = mode
+            return {"mode": mode}
 
         def seed_unit11(_body):
             """Unit 11 journeys: synced dashboard rows for Alpha and one Beta ad (once per reset database)."""
@@ -332,6 +348,7 @@ class Stack:
             Route("/__control/seed/unit9-leads", guarded(seed_unit9), methods=["POST"]),
             Route("/__control/seed/unit10-synced", guarded(seed_unit10), methods=["POST"]),
             Route("/__control/seed/unit11-dashboard", guarded(seed_unit11), methods=["POST"]),
+            Route("/__control/integration-mode", guarded(integration_mode), methods=["POST"]),
             Route("/__control/shutdown", guarded(shutdown), methods=["POST"]),
         ])
 

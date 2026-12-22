@@ -476,6 +476,10 @@ class RevocationClient:
         return f"{self._settings.facebook_app_id}|{secret}"
 
     def revoke(self, subject: str) -> SendResult:
+        from app.services.demo_policy import READ_ONLY_MESSAGE, integration_read_only
+
+        if integration_read_only():  # Wave 0 B5: reported as not sent, so the local disconnect still completes
+            return SendResult(Outcome.NOT_SENT, "integration_read_only", READ_ONLY_MESSAGE)
         assert_provider_write("facebook.revoke_grant")  # DEMO-2 provider boundary
         if (not self._mock or not self._settings.meta_grant_revocation_enabled
                 or not self._settings.facebook_app_secret or not self._settings.facebook_app_id):

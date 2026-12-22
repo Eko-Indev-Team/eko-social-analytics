@@ -3867,5 +3867,11 @@
   "Spend of lead-form ads ÷ their leads. Spend of other ads is not included.": "Lead form ads ka kharch ÷ unki leads. Doosre ads ka kharch shaamil nahi.",
   "The total may count one person twice (Instagram and a lead form).": "Total mein ek vyakti do baar gina ja sakta hai (Instagram aur lead form).",
   "Unique people in this period for this account only. Never added to another account or platform.": "Is period mein sirf is account tak pahunche alag-alag log. Kisi doosre account ya platform mein kabhi nahi jode jaate.",
-  "Views / impressions per day": "Roz ke views / impressions"
+  "Views / impressions per day": "Roz ke views / impressions",
+  "NADIA reads your Meta accounts but does not change anything there: no ads, posts, comments, messages or webhook changes. Controls that would change Meta are disabled or refused by the server. An administrator can lift this on the server.": "NADIA aapke Meta accounts padhta hai, par wahan kuch nahi badalta: na ads, na posts, na comments, na messages, na webhook badlav. Meta mein badlav karne wale controls band hain ya server unhe mana kar deta hai. Koi administrator ise server par hata sakta hai.",
+  "Read-only integration mode": "Read-only integration mode",
+  "Not subscribed by NADIA": "NADIA ne subscribe nahi kiya",
+  "Read-only mode: NADIA does not subscribe or unsubscribe webhooks. A subscription already set up at Meta stays as it is.": "Read-only mode: NADIA webhooks subscribe ya unsubscribe nahi karta. Meta par pehle se bani subscription jaisi hai waisi rehti hai.",
+  "Blocked — Read-only mode": "Roka gaya — Read-only mode",
+  "Not sent to Instagram: NADIA was in read-only mode. The caption, media and schedule are kept. It will not be published automatically; schedule it again once NADIA is live.": "Instagram par nahi bheja gaya: NADIA read-only mode mein tha. Caption, media aur schedule surakshit hain. Yeh apne aap publish nahi hoga; NADIA live hone par ise dobara schedule karein."
 }

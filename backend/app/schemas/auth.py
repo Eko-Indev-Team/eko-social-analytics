@@ -76,6 +76,8 @@ class AuthMeOut(ApiModel):
     # Echo this in the X-CSRF-Token header on POST/PUT/PATCH/DELETE. Bound to the session.
     csrf_token: str
     session: SessionInfoOut
+    # Wave 0 B5: "read_only" means NADIA reads from Meta but refuses every change there (server-enforced).
+    integration_mode: Literal["read_only", "live"] = "read_only"
 
 
 class InvitationPreviewOut(ApiModel):

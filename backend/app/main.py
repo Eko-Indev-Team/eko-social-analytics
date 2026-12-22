@@ -70,6 +70,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url="/openapi.json" if settings.enable_docs else None,
     )
     app.state.settings = settings
+    from app.services.demo_policy import configure_integration_mode
+
+    configure_integration_mode(settings)  # Wave 0 B5: read-only unless NADIA_INTEGRATION_MODE=live
     app.state.engine = build_engine(settings)
     app.state.session_factory = build_session_factory(app.state.engine)
     # Shared across API processes/replicas through Redis when REDIS_URL is set (falls back per process if Redis is down).

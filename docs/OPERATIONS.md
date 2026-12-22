@@ -279,6 +279,66 @@ On staging, compare discoveries against the actual authorized assets, test a cro
 
 NADIA records available token expiry and data-access expiry. Use **Check Facebook authorization** to revalidate or **Reauthorize Facebook business** to replace the encrypted credential through Meta and rediscover assets. A disconnected OAuth record blocks the legacy server-token fallback for its workspace. Meta may revoke an authorization before expiry. Removing the connected app in Meta revokes the external grant. Disconnecting within NADIA clears local tokens and stops future use. Test token rotation and revocation on staging before enabling scheduled operations.
 
+## Read-only integration mode (Wave 0 B5)
+
+`NADIA_INTEGRATION_MODE` defaults to `read_only`, and an unset or unreadable value also means read-only. In this mode NADIA
+reads from Meta (syncs, insights, leads, webhooks received) and completes OAuth (the code-for-token exchange), but the server
+refuses every change at Meta, for every workspace and every caller (a person, an agent, a worker, a scheduled task or a
+direct client call), with `409 integration_read_only`:
+
+- ads: create, activate, pause, resume, budgets and edits, on any Meta ID, including one typed in by hand;
+- organic posts, comment replies, hiding and deleting comments, and Instagram messages;
+- webhook subscription and unsubscription (connecting never subscribes; disconnecting leaves an existing subscription at Meta as it is);
+- provider-side grant revocation (reported as `not_sent`, reason `integration_read_only`).
+
+Local work (drafts, plans, disconnecting inside NADIA) is unaffected; approving or editing an agent action that would change
+Meta is refused (it stays proposed). The API and the worker read the value once, at start-up. Signed-in people see a notice
+on every page of a live workspace, and `/auth/me` reports `integrationMode`. Switch to `live` only after an explicit release
+decision. The mode cannot be changed by any API request; the switch used by the browser tests lives in `backend/e2e`, which
+the production image does not contain.
+
+What happens to work that was waiting when the mode changes:
+
+| Item | In read-only mode | After a switch to live |
+| --- | --- | --- |
+| Instagram post that becomes due | marked `failed`, code `integration_read_only`, shown as "Blocked — Read-only mode"; caption, media and schedule kept | never published by itself; a person with `instagram:publish` schedules it again |
+| Instagram post scheduled (while live) for a later time | stays `scheduled` | published at its time, as scheduled; review the list before the switch (query below) |
+| New Instagram post | refused (409) | allowed |
+| Agent proposal that would change Meta | waits in the inbox even at L2/L3; approving or editing it is refused and nothing is stored | still `proposed`; runs only after a person approves it again |
+| Approved agent action executed by the worker | `failed`, reason `integration_read_only` | never retried |
+| Ads change | refused (409); nothing is sent, and an operation already journalled ends `rejected` (`not_sent`); open operations keep reconciling with read-only lookups | a refused change is never resent; a person asks again |
+| Provider-side grant revocation | `not_sent`, reason `integration_read_only`; the local disconnect completes | never sent by itself; an Owner/Admin can retry it |
+| Facebook post scheduled at Meta earlier | Meta publishes it (it is held by Meta, not by NADIA) | — |
+
+### Switching modes (procedure)
+
+The whole stack must run one mode. `api`, `worker` and `beat` share one `env_file` (`x-backend` in `docker-compose.yml`);
+`beat` only enqueues tasks, and the API and worker enforce the mode. `docker compose restart` keeps the old environment:
+**recreate** the containers.
+
+Read-only → live (only with the release decision recorded):
+
+1. Note who approved the switch and when (change log of the deployment).
+2. Lower agent autonomy first, for every agent with a Meta-changing tool: `PATCH /api/v1/agents/{key}` with
+   `{"autonomyLevel": 1}` (approval required) or `{"enabled": false}`; raise it again one agent at a time after the switch.
+3. Review what could run after the switch (read-only queries; `docker compose exec db psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"`):
+
+   ```sql
+   SELECT id, workspace_id, status, scheduled_at FROM instagram_publications WHERE status IN ('scheduled','queued','publishing') ORDER BY scheduled_at;
+   SELECT id, workspace_id, agent_key, kind, status FROM agent_actions WHERE status IN ('proposed','approved','modified','executing');
+   SELECT workspace_id, key, enabled, autonomy_level FROM agents WHERE enabled AND autonomy_level >= 2;
+   SELECT id, workspace_id, operation, state FROM ads_operations WHERE state IN ('pending','in_progress','unknown','reconciliation_required');
+   ```
+
+   Cancel any scheduled post nobody wants published (Publishing page, or `POST /api/v1/integrations/instagram/publications/{id}/cancel`).
+4. Set `NADIA_INTEGRATION_MODE=live` in the server `.env`, then `docker compose up -d --force-recreate api worker beat`.
+5. Check that every process runs the new mode:
+   `for s in api worker beat; do docker compose exec -T $s printenv NADIA_INTEGRATION_MODE; done` (all `live`), and
+   `/auth/me` returns `"integrationMode": "live"` (the banner disappears).
+
+Live → read-only: set `NADIA_INTEGRATION_MODE=read_only` (or remove the line), recreate the same three containers, and check
+as in step 5. Anything that becomes due meanwhile is blocked as described in the table, and nothing blocked runs later by itself.
+
 ## Meta (Instagram) operations
 
 - **Setup and redirect URI:** setup is in `backend/README.md → Instagram integration`. In production the redirect URI is `https://<your-domain>/api/v1/integrations/instagram/callback`. The deauthorize and data-deletion callbacks are under the same prefix.

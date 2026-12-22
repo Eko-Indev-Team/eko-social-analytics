@@ -338,8 +338,9 @@ def queue_first_syncs(db: Session, settings: Settings, dispatcher: Dispatcher | 
 # --------------------------------------------------------------------------------- schedule
 def schedule_due(db: Session, settings: Settings, dispatcher: Dispatcher | None, *, limit: int = 200) -> int:
     """Create scheduled jobs for live Pages whose interval elapsed (oldest first, bounded). Unbound: binds each Page's
-    workspace before enqueueing. Pages with an active job and Pages of demonstration workspaces are skipped."""
-    if not settings.facebook_configured:
+    workspace before enqueueing. Pages with an active job and Pages of demonstration workspaces are skipped.
+    Like the Instagram and ads schedulers, it does nothing while ``SYNC_SCHEDULER_ENABLED`` is false (Wave 0 B5)."""
+    if not settings.sync_scheduler_enabled or not settings.facebook_configured:
         return 0
     if not db.execute(text("SELECT pg_try_advisory_xact_lock(:k)"), {"k": SCHEDULER_LOCK}).scalar():
         return 0

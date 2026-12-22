@@ -2,6 +2,7 @@ import { Suspense, useEffect, useRef } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { PageSkeleton } from '@/components/ui/States';
 import { useT } from '@/i18n/I18nContext';
+import { IntegrationModeBanner } from './IntegrationModeBanner';
 import { PreviewStateBar } from './PreviewStateBar';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
@@ -27,6 +28,7 @@ export function AppShell() {
       <main ref={mainRef} id="main" className="lg:ml-60 pt-14 min-h-screen">
         <div className="p-4 md:p-6 max-w-[1600px] mx-auto">
           <PreviewStateBar />
+          <IntegrationModeBanner />
           <Suspense fallback={<PageSkeleton />}>
             <Outlet />
           </Suspense>

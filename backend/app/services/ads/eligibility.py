@@ -290,6 +290,11 @@ def evaluate(db: Session, settings: Settings, draft: AdsStudioDraft | None, *, w
     if is_demo_workspace(db, workspace_id):
         add(Check("workspace_mode", BLOCKED, "This is the demonstration workspace: NADIA never changes Meta from it."))
         return result
+    from app.services.demo_policy import READ_ONLY_MESSAGE, integration_read_only
+
+    if integration_read_only():  # Wave 0 B5: the UI disables the action and shows why; the server refuses it anyway
+        add(Check("integration_mode", BLOCKED, READ_ONLY_MESSAGE))
+        return result
     add(Check("workspace_mode", OK, "Live workspace."))
 
     # credential
