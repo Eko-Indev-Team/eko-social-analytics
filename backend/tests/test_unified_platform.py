@@ -352,7 +352,7 @@ def test_unified_leads_counts_masking_and_filters(client, viewer_client, ad_lead
     assert item["name"] == "Test Person 9004" and item["phoneMasked"].endswith("9004") and "+91" not in item["phoneMasked"]
     assert item["pincode"] == "400001" and item["status"] is None and item["createdAt"].startswith("2026-09-04")
     assert set(item) == {"id", "kind", "platform", "name", "phoneMasked", "location", "pincode", "sourceLabel", "campaignId", "campaignName",
-                         "adName", "createdAt", "status", "qualificationStatus"}
+                         "adName", "createdAt", "status", "qualificationStatus", "esafResponse"}
     ig = client.get(api("/leads/unified?platform=instagram")).json()
     assert ig["total"] == 11 and {i["sourceLabel"] for i in ig["items"]} >= {"Instagram comment", "Instagram lead form"}
     unknown = next(i for i in body["items"] if i["id"] == "ad:9001")
@@ -375,6 +375,15 @@ def test_unified_leads_counts_masking_and_filters(client, viewer_client, ad_lead
     assert order == sorted(order, reverse=True)
     assert client.get(api("/leads/unified?platform=both")).status_code == 422
     assert client.get(api("/leads/unified?pageSize=500")).status_code == 422
+
+
+def test_unified_leads_show_the_recorded_esaf_answer(client, ad_leads):
+    """Found by the E2E suite (Unit 7): an answer saved from the Leads table must still be shown there after a reload."""
+    before = next(i for i in client.get(api("/leads/unified?platform=facebook")).json()["items"] if i["id"] == "ad:9004")
+    assert before["esafResponse"] is None
+    assert client.patch(api("/ads/leads/9004"), json={"esafResponse": "yes"}).status_code == 200
+    after = next(i for i in client.get(api("/leads/unified?platform=facebook")).json()["items"] if i["id"] == "ad:9004")
+    assert after["esafResponse"] == "yes"
 
 
 def test_unified_leads_unchecked_filter_returns_only_unassessed_leads(client, ad_leads):

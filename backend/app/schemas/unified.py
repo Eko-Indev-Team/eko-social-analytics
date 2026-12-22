@@ -49,6 +49,8 @@ class UnifiedLeadOut(ApiModel):
     # NADIA pipeline status (Instagram leads); null for ad leads (they have no pipeline status).
     status: Literal["new", "contacted", "qualified", "converted", "lost"] | None
     qualification_status: QualificationStatus | None
+    # The lead's answer to the ESAF pitch (from the form or recorded by staff); null = not answered yet.
+    esaf_response: Literal["yes", "no"] | None = None
 
 
 class UnifiedLeadCountsOut(ApiModel):
