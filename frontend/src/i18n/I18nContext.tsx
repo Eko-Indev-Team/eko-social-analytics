@@ -42,6 +42,13 @@ export function readLanguage(): LanguageCode {
   }
 }
 
+/**
+ * I18N-SRV-1: the translator of the mounted provider, for code outside React (the API client translates the server's
+ * fixed refusal messages, listed in serverMessages.ts, so every screen that shows `error.message` shows it translated).
+ */
+let activeTranslate: Translate = (text, vars) => interpolate(text, vars);
+export const translateOutsideReact: Translate = (text, vars) => activeTranslate(text, vars);
+
 export function I18nProvider({ children, initial }: { children: ReactNode; initial?: LanguageCode }) {
   const [lang, setLangState] = useState<LanguageCode>(() => initial ?? readLanguage());
   const [dict, setDict] = useState<Dictionary | null>(null);
@@ -73,6 +80,7 @@ export function I18nProvider({ children, initial }: { children: ReactNode; initi
   }, []);
 
   const t = useCallback<Translate>((text, vars) => interpolate((dict && dict[text]) || text, vars), [dict]);
+  activeTranslate = t;
   const value = useMemo(() => ({ lang, setLang, t }), [lang, setLang, t]);
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }

@@ -109,7 +109,8 @@ def run(session_factory, settings: Settings, *, include_completed: bool = False,
     with session_factory() as db:
         codes = list(db.scalars(select(InstagramDataDeletionRequest.confirmation_code).where(
             (InstagramDataDeletionRequest.state.in_(states)) | (InstagramDataDeletionRequest.state.is_(None)))
-            .order_by(InstagramDataDeletionRequest.requested_at).limit(limit)))
+            .order_by(InstagramDataDeletionRequest.last_checked_at.asc().nulls_first(),  # PRIV-1: rotate the backlog
+                      InstagramDataDeletionRequest.requested_at).limit(limit)))
     summary = {"checked": 0, "applied": 0, "failed": 0}
     for code in codes:
         with session_factory() as db:
@@ -118,6 +119,7 @@ def run(session_factory, settings: Settings, *, include_completed: bool = False,
                 continue
             summary["checked"] += 1
             try:
+                receipt.last_checked_at = utcnow()
                 if apply_one(db, settings, receipt):
                     summary["applied"] += 1
                 db.commit()
@@ -125,8 +127,10 @@ def run(session_factory, settings: Settings, *, include_completed: bool = False,
                 db.rollback()
                 logger.warning("deletion receipt re-application failed: %s", exc.__class__.__name__)
                 failed = db.get(InstagramDataDeletionRequest, code)
-                if failed is not None and deletion.state_of(failed) == "pending":
-                    failed.state, failed.updated_at = "failed", utcnow()
+                if failed is not None:
+                    failed.last_checked_at = utcnow()
+                    if deletion.state_of(failed) == "pending":
+                        failed.state, failed.updated_at = "failed", utcnow()
                     db.commit()
                 summary["failed"] += 1
     return summary

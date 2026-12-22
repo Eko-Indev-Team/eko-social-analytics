@@ -109,7 +109,7 @@ describe('Instagram publishing page (api mode)', () => {
     expect(option.disabled).toBe(true);
     expect(await screen.findByRole('link', { name: /View on Instagram/ })).toHaveAttribute('href', 'https://www.instagram.com/p/abc/');
     expect(screen.getByText('The picture link could not be downloaded.')).toBeInTheDocument();
-    expect(screen.getByText('Failed')).toBeInTheDocument();
+    expect(screen.getAllByText('Failed').filter((el) => el.tagName !== 'OPTION')).toHaveLength(1); // the badge, not the status filter's option
   });
 
   it('refuses a carousel with too few items without calling the API', async () => {

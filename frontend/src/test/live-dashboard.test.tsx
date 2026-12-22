@@ -18,8 +18,10 @@ import { routes } from '@/app/routes';
 import { clearQueryCache } from '@/hooks/useQuery';
 import { setCsrfToken } from '@/lib/api/client';
 import type { AdsCurrencyKpis, DashMetric, DashboardMetrics, OrganicSourceKpis } from '@/types/dashboard';
+import { preloadPages } from './preloadPages';
 
 configure({ asyncUtilTimeout: 8000 });
+preloadPages(() => import('@/pages/DashboardPage'));
 
 const me = (isDemo: boolean) => ({
   user: { id: 'usr_1', name: 'Test User', email: 'user@example.test', isPlatformAdmin: false },

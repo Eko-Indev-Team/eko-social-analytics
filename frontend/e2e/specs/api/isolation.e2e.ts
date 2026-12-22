@@ -81,7 +81,7 @@ test('provider requests reach only the simulated Meta, and its log holds no toke
   await signIn(page, PEOPLE.alphaOwner);
   await page.goto('/accounts');
   await page.getByRole('button', { name: 'Connect Facebook Page' }).click();
-  await expect(page).toHaveURL(/facebook=connected/);
+  await expect(page.getByText('Facebook Page connected', { exact: true }).first()).toBeVisible(); // E2E-1: not the URL, which the page clears
 
   const { requests } = await control.mockRequests();
   expect(requests.length).toBeGreaterThan(0);

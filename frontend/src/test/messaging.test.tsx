@@ -8,8 +8,10 @@ import { withProviders } from '@/App';
 import { routes } from '@/app/routes';
 import { clearQueryCache } from '@/hooks/useQuery';
 import type { Permission } from '@/types/auth';
+import { preloadPages } from './preloadPages';
 
 configure({ asyncUtilTimeout: 10000 });
+preloadPages(() => import('@/pages/SettingsPage'));
 
 const denied = new Set<Permission>();
 vi.mock('@/app/AuthContext', async (importOriginal) => {

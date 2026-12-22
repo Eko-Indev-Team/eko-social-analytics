@@ -1,5 +1,6 @@
 import { config } from '@/lib/config';
 import { ApiNotFoundError } from './errors';
+import { translateOutsideReact } from '@/i18n/I18nContext';
 
 /**
  * HTTP client for the NADIA FastAPI backend (used when VITE_DATA_SOURCE=api).
@@ -69,7 +70,8 @@ async function request<T>(method: Method, path: string, body?: unknown, init?: R
 
   if (!res.ok) {
     const envelope = (data as ApiErrorBody | undefined)?.error;
-    const message = envelope?.message ?? `Request failed: ${method} ${path} (${res.status})`;
+    // I18N-SRV-1: a fixed server refusal (exact English text, listed in i18n/serverMessages.ts) is shown translated.
+    const message = envelope?.message ? translateOutsideReact(envelope.message) : `Request failed: ${method} ${path} (${res.status})`;
     if (res.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/auth/invitations')) {
       window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT, { detail: { code: envelope?.code, message } }));
     }
