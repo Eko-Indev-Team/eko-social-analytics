@@ -158,6 +158,8 @@ link an owner with `docker compose exec api python -m scripts.create_owner --ema
 
 **Not verified:** restores against your real production data, and off-host copies.
 
+**Additional isolated synthetic rehearsal (2026-12-22):** A disposable PostgreSQL 17 container with no published host port was upgraded from an empty database to Alembic head `b8d2f4a6c0e1`. `scripts.seed_demo_data` created 573 synthetic demo rows (1 workspace, 7 campaigns, 10 content items; no Meta connections). A custom-format compressed `pg_dump` archive (SHA-256 `9364dcab8f933c1bb36cf233816c38794b0d7588d2a794fa6a8b8c0bb4e70057`) was restored with `pg_restore --no-owner --no-privileges --exit-on-error` into a separate disposable database. Restore verification found the same migration head and counts (1 workspace, 7 campaigns, 10 content items; 1 demo workspace). On the source database, downgrade one revision from `b8d2f4a6c0e1` to `a6c1e9f3b2d4` and upgrade back to head both completed; campaign/content counts stayed 7/10. The synthetic seed had no mention rows, so downgrade preservation for populated mention records was not exercised. API `/health` and `/ready` passed after startup; isolated worker and beat reached readiness, a due synthetic scheduler task was consumed successfully, and worker/scheduler heartbeat checks reported `ok`. No external providers were configured or called. This used equivalent explicit `pg_dump`/`pg_restore` commands, not the repo shell wrappers (which default to the project Compose database). It is local disposable evidence only, not staging, production-like, off-host or independent recovery evidence.
+
 **Recommendations (not guarantees):**
 
 - Daily logical backups kept 14–30 days, plus a pre-deploy backup.

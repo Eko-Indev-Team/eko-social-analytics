@@ -4,7 +4,7 @@ Sources: `NADIA_IMPLEMENTATION_TRACKER.md` (status column), `NADIA_COMPLETE_IMPL
 `docs/RELEASE_READINESS.md` §8 (gates), `docs/METRICS.md` §5.1 (metric register) and the code on `feat/release-readiness` (`a1e176e`).
 Nothing here is marked complete that the tracker does not record as complete, and no deferred item is removed.
 Changes from Batch 12 onwards are recorded in the right-hand column; everything else is as found. P2-3 (Batches 15–16) is in §4.
-Batch 18 implemented multi-Page ownership, stored campaign-linked ad metrics, and mocked Instagram mentions/tag sync. Batch 19 completed the remaining stored paid-metric presentation and documented release evidence; CI run 50871249016 passed 5/5. Live Meta verification remains open. P1-3 and P1-21b were not implemented; P1-11 was deferred because the pinned v26 read contract was not established. MIN_ROAS bidding remains deferred until Meta compatibility is verified; D-3, D-6 stand; D-12 stays pending (existing restrictions enforced, fail closed).
+Batch 18 implemented multi-Page ownership, stored campaign-linked ad metrics, and mocked Instagram mentions/tag sync. Batch 19 completed paid-metric presentation and documented release evidence; CI run 50871249016 passed 5/5. V1 release-closure PR #50 CI run 50975651705 passed 5/5 (backend 1,900 passed / 2 skipped); NPM-1 tooling advisories were addressed and campaign currency completeness now handles mixed-currency accounts plus legacy single-account drafts. Live Meta verification remains open. P1-3 and P1-21b were not implemented; P1-11 was deferred because the pinned v26 read contract was not established. MIN_ROAS bidding remains deferred until Meta compatibility is verified; D-3, D-6 stand; D-12 stays pending (existing restrictions enforced, fail closed).
 
 **Kind:** **Code** = functionality missing in this repository; **Live** = the code exists (or is not expected to change) and the
 acceptance criterion needs live Meta, a Meta approval or Business admin action; **Decision** = waits for an owner or legal decision.
@@ -60,3 +60,7 @@ Medium and Low items (M-6, 7, 11, 12, 15, 20–22, 24–26, 28, 29) stay open as
 | Meta App Review, Business Verification, admin grants, Lead Access | Live / external | — |
 | D-1 retention, D-2 external AI, privacy/terms/messaging texts | Decision | — |
 | Release gates 1–10 (`RELEASE_READINESS.md` §8) | Mixed | Status unchanged by Batch 12 except where noted above |
+
+## Final readiness execution — 2026-12-22
+
+See `FINAL_RELEASE_READINESS_EXECUTION.md` for the current checkpoint, requirement reconciliation, synthetic database/worker evidence, staging procedure, integration order, and no-go decision. PR #51 run `51026732163` passed 5/5 on head `b78dfd9` (backend 1,900 passed / 2 skipped). `jsdom` 29.1.1 locks patched parse5 8.1.1; frontend tests passed 508/508 and npm audit reports zero vulnerabilities. A documentation-only follow-up records these results.
