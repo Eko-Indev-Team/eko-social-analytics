@@ -15,6 +15,7 @@ import { isDemoMode } from '@/lib/config';
 import { cn } from '@/lib/format';
 import { Icon } from '@/components/ui/Icon';
 import { useAuth } from '@/app/AuthContext';
+import { invalidateQueries } from '@/hooks/useQuery';
 import { chatService, type ChatAction, type ChatReply, type ChatSummary } from '@/services/chat';
 import { ChatCards, type CardHandlers } from './ChatCards';
 import { useVoice } from './useVoice';
@@ -42,6 +43,19 @@ function loadSummary(force = false): Promise<ChatSummary> {
   summaryPromise = chatService.summary().then((s) => (summaryCache = s));
   summaryPromise.catch(() => (summaryPromise = null));
   return summaryPromise;
+}
+
+/**
+ * Query-key prefixes of every view that shows agent state: the Agents page, inbox, runs and metrics, the agent settings
+ * drawers (all `agents:…`) and the activity log (the change is logged as an activity event).
+ */
+export const AGENT_STATE_QUERY_PREFIXES = ['agents:', 'activity'] as const;
+
+/** Applies a confirmed chat action (agents ON/OFF), then refreshes every open view of agent state so none shows the old one. */
+export async function confirmChatAction(action: ChatAction): Promise<ChatReply> {
+  const reply = await chatService.confirm({ ...action, lang: action.lang ?? 'en' });
+  for (const prefix of AGENT_STATE_QUERY_PREFIXES) invalidateQueries(prefix);
+  return reply;
 }
 
 const inr = (v: number | null | undefined) =>
@@ -192,7 +206,7 @@ export function NadiaChat() {
         },
       ]),
     confirm: async (action: ChatAction) => {
-      const r = await chatService.confirm({ ...action, lang: action.lang ?? 'en' });
+      const r = await confirmChatAction(action);
       setMsgs((m) => [...m, { id: uid(), role: 'bot', text: r.text, reply: r }]);
       loadSummary(true).then(setSummary).catch(() => undefined);
     },

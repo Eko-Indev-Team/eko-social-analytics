@@ -8,7 +8,7 @@ and says what to connect, instead of showing zeros as if they were results.
 Card shapes (the frontend renders each ``type``):
   stats    {title, tiles:[{label, value, hint?, tone?}]}
   ranking  {title, metric, items:[{name, value, display, sub?, share}]}
-  compare  {title, left, right, rows:[{label, left, right, better}], winner?, note?}
+  compare  {title, left, right, rows:[{label, left, right, better, hint?}], winner?, note?}
   lead     {id, source, platform, campaign, ad, created_at, qualification, name?}
   agents   {items:[{key, title, description, state, implemented}]}
   tables   {items:[{table, holds, rows}]}
@@ -84,15 +84,22 @@ def _attr(i: Any) -> Any | None:
 
 
 def lead_tab(i: Any) -> str | None:
-    """The platform a lead is counted under (Facebook / Instagram), or None."""
+    """The Leads page tab a lead is counted under (Facebook / Instagram), or None. A Meta-ad lead whose platform was not
+    recorded counts under Facebook, as on the Leads page (services/lead_attribution.py)."""
     a = _attr(i)
-    return a.counted_under if a is not None else i.platform
+    if a is not None:
+        return a.counted_under
+    if i.kind == "ad":
+        from app.services import lead_attribution as la
+
+        return la.for_lead_form(i.platform).tab
+    return i.platform
 
 
 def lead_unrecorded(i: Any) -> bool:
-    """A Meta-ad lead whose Facebook/Instagram placement was not recorded."""
+    """A Meta-ad lead whose Facebook/Instagram placement was not recorded (still counted under Facebook)."""
     a = _attr(i)
-    return a.certainty == "unrecorded" if a is not None else (i.kind == "ad" and not i.platform)
+    return a.certainty == "unrecorded" if a is not None else (i.kind == "ad" and i.platform not in ("facebook", "instagram"))
 
 
 def lead_campaign(i: Any) -> str | None:
@@ -100,10 +107,31 @@ def lead_campaign(i: Any) -> str | None:
     return (a.campaign if a is not None and a.campaign else None) or i.campaign_name
 
 
-def _all_leads(db: Session, ctx: AuthContext) -> list[Any]:
+def _leads_out(db: Session, ctx: AuthContext) -> Any:
+    """The Leads page's own read (``unified_leads``), unfiltered: its items, tab ``counts`` and ``attribution_counts``."""
     from app.services.unified import unified_leads
 
-    return list(unified_leads(db, ctx, page=1, page_size=100_000).items)
+    return unified_leads(db, ctx, page=1, page_size=100_000)
+
+
+def _all_leads(db: Session, ctx: AuthContext) -> list[Any]:
+    return list(_leads_out(db, ctx).items)
+
+
+def platform_counts(out: Any) -> dict[str, int]:
+    """Lead counts per platform exactly as the Leads page tabs show them: taken from the same ``counts`` and
+    ``attribution_counts`` the page reads, so the chat and the page cannot drift. Facebook includes the Meta-ad leads whose
+    platform Meta did not record (owner's decision, 2026-12-24); ``facebook_unrecorded`` says how many."""
+    c, a = out.counts, out.attribution_counts
+    return {"all": c.all, "facebook": c.facebook, "instagram": c.instagram, "kiosk": c.kiosk,
+            "facebook_confirmed": a.facebook_exact + a.facebook_tagged, "facebook_unrecorded": a.facebook_unrecorded}
+
+
+def facebook_split_text(lang: str, counts: dict[str, int]) -> str:
+    """"199 = 49 confirmed + 150 platform not recorded"."""
+    return L(lang, f"{counts['facebook']:,} = {counts['facebook_confirmed']:,} confirmed + {counts['facebook_unrecorded']:,} platform not recorded",
+             f"{counts['facebook']:,} = {counts['facebook_confirmed']:,} confirmed + {counts['facebook_unrecorded']:,} platform record nahi",
+             f"{counts['facebook']:,} = {counts['facebook_confirmed']:,} पक्के + {counts['facebook_unrecorded']:,} प्लेटफ़ॉर्म दर्ज नहीं")
 
 
 def _ads(db: Session) -> list[Any]:
@@ -139,7 +167,9 @@ def _no_delivery_notice(lang: str, count: int) -> Card:
 
 # ------------------------------------------------------------------------------------------------ leads
 def leads_by_campaign(db: Session, ctx: AuthContext, lang: str, limit: int = 8) -> Answer:
-    items = _all_leads(db, ctx)
+    out = _leads_out(db, ctx)
+    items = list(out.items)
+    counts = platform_counts(out)
     if not items:
         return (L(lang, "There are no leads in NADIA yet.", "NADIA mein abhi koi lead nahi hai."),
                 [{"type": "notice", "tone": "info", "path": "/leads", "title": L(lang, "No leads yet", "Abhi koi lead nahi"),
@@ -164,8 +194,9 @@ def leads_by_campaign(db: Session, ctx: AuthContext, lang: str, limit: int = 8) 
     unlinked = by_campaign.get(NO_CAMPAIGN, 0)
     cards.append({"type": "stats", "title": L(lang, "All leads", "Saari leads"), "tiles": [
         {"label": L(lang, "Total"), "value": f"{total:,}", "tone": "gold"},
-        {"label": "Facebook", "value": f"{sum(1 for i in items if lead_tab(i) == 'facebook'):,}", "tone": "blue"},
-        {"label": "Instagram", "value": f"{sum(1 for i in items if lead_tab(i) == 'instagram'):,}", "tone": "pink"},
+        {"label": "Facebook", "value": f"{counts['facebook']:,}", "tone": "blue",
+         **({"hint": facebook_split_text(lang, counts)} if counts["facebook_unrecorded"] else {})},
+        {"label": "Instagram", "value": f"{counts['instagram']:,}", "tone": "pink"},
         {"label": L(lang, "No campaign", "Bina campaign"), "value": f"{unlinked:,}", "tone": "muted",
          "hint": L(lang, "Kiosk form rows without a campaign tag, or Instagram leads", "Kiosk form ya Instagram leads jinka campaign tag nahi")},
     ]})
@@ -196,8 +227,10 @@ def lead_source(db: Session, ctx: AuthContext, lang: str, lead_id: str) -> Answe
         card["evidence"] = attr.evidence
     if lead_unrecorded(match):
         cards.append({"type": "notice", "tone": "info", "title": L(lang, "Platform not recorded", "Platform record nahi hua"),
-                      "text": L(lang, "Meta did not say whether this lead came from Facebook or Instagram.",
-                                "Meta ne nahi bataya ki yeh lead Facebook se aayi ya Instagram se.")})
+                      "text": L(lang, "Meta did not say whether this lead came from Facebook or Instagram. It is counted under "
+                                      "Facebook, as on the Leads page.",
+                                "Meta ne nahi bataya ki yeh lead Facebook se aayi ya Instagram se. Leads page ki tarah yeh Facebook "
+                                "mein gini gayi hai.")})
     return text, cards
 
 
@@ -290,10 +323,8 @@ def platform_compare(db: Session, ctx: AuthContext, lang: str, focus: str = "all
     from app.services.ads import platform_split
 
     ads = _ads(db)
-    leads = _all_leads(db, ctx)
-    lead_fb = sum(1 for i in leads if lead_tab(i) == "facebook" and not lead_unrecorded(i))
-    lead_ig = sum(1 for i in leads if lead_tab(i) == "instagram")
-    unknown_ad_leads = sum(1 for i in leads if lead_unrecorded(i))
+    counts = platform_counts(_leads_out(db, ctx))  # = the Leads page's Facebook / Instagram tab counts
+    lead_fb, lead_ig, unknown_ad_leads = counts["facebook"], counts["instagram"], counts["facebook_unrecorded"]
     cards: list[Card] = []
     split = platform_split.split([(a.ad_id, a.breakdowns) for a in ads], platform_split.lead_counts(db, [a.ad_id for a in ads])) if ads else None
     has_split = bool(split and (split["facebook"]["impressions"] or split["instagram"]["impressions"] or split["facebook"]["spend"] or split["instagram"]["spend"]))
@@ -312,7 +343,7 @@ def platform_compare(db: Session, ctx: AuthContext, lang: str, focus: str = "all
              "better": _better(f["cpl"], i["cpl"], lower_is_better=True), "lv": f["cpl"] or 0, "rv": i["cpl"] or 0},
         ]
     rows.append({"label": L(lang, "All leads", "Saari leads"), "left": f"{lead_fb:,}", "right": f"{lead_ig:,}", "better": _better(lead_fb, lead_ig),
-                 "lv": lead_fb, "rv": lead_ig})
+                 "lv": lead_fb, "rv": lead_ig, **({"hint": "Facebook " + facebook_split_text(lang, counts)} if unknown_ad_leads else {})})
     organic = _organic(db)
     if organic["facebook"]["posts"] or organic["instagram"]["posts"]:
         fo, io = organic["facebook"], organic["instagram"]
@@ -353,9 +384,14 @@ def platform_compare(db: Session, ctx: AuthContext, lang: str, focus: str = "all
                                       "before breakdowns). Run an ads sync after the ads deliver.",
                                 "Synced ads mein Facebook/Instagram placement data nahi hai. Ads deliver hone ke baad sync chalao.")})
     if unknown_ad_leads:
-        cards.append({"type": "notice", "tone": "info", "title": L(lang, f"{unknown_ad_leads} ad leads have no platform", f"{unknown_ad_leads} ad leads ka platform nahi"),
-                      "text": L(lang, "Meta did not record Facebook or Instagram for them; they are left out of the split.",
-                                "Meta ne inka platform record nahi kiya, isliye split mein nahi gine.")})
+        cards.append({"type": "notice", "tone": "info", "path": "/leads",
+                      "title": L(lang, f"Facebook {facebook_split_text(lang, counts)}", f"Facebook {facebook_split_text(lang, counts)}"),
+                      "text": L(lang, f"Meta did not record Facebook or Instagram for {unknown_ad_leads:,} Meta-ad leads. They are counted "
+                                      "under Facebook, as on the Leads page (the ads run from the Bank Sakhi Facebook Page), so the "
+                                      "per-platform cost per lead is approximate.",
+                                f"{unknown_ad_leads:,} Meta-ad leads ka platform Meta ne record nahi kiya. Leads page ki tarah yeh "
+                                "Facebook mein gine gaye hain (ads Bank Sakhi Facebook Page se chalte hain), isliye har platform ka "
+                                "per lead kharcha andaaza hai.")})
     return text, cards
 
 
@@ -436,7 +472,9 @@ def creative_templates(lang: str, angle: str | None = None, language: str | None
 # ------------------------------------------------------------------------------------------------ overview / snapshot
 def snapshot(db: Session, ctx: AuthContext) -> dict[str, Any]:
     """Small numbers block: welcome screen tiles and the Claude prompt's live summary."""
-    leads = _all_leads(db, ctx)
+    out = _leads_out(db, ctx)
+    leads = list(out.items)
+    counts = platform_counts(out)
     rows = _ad_rows(db)
     agents = agent_states(db, ctx.workspace_id)
     by_campaign = Counter(c for c in (lead_campaign(i) for i in leads) if c)
@@ -444,8 +482,8 @@ def snapshot(db: Session, ctx: AuthContext) -> dict[str, Any]:
     ad_leads = sum(r["leads"] for r in rows)
     best_ad = max(rows, key=lambda r: r["leads"], default=None)
     return {
-        "leads": len(leads), "leads_facebook": sum(1 for i in leads if lead_tab(i) == "facebook"),
-        "leads_instagram": sum(1 for i in leads if lead_tab(i) == "instagram"), "leads_kiosk": sum(1 for i in leads if i.kind == "kiosk"),
+        "leads": counts["all"], "leads_facebook": counts["facebook"], "leads_facebook_unrecorded": counts["facebook_unrecorded"],
+        "leads_instagram": counts["instagram"], "leads_kiosk": counts["kiosk"],
         "qualified": sum(1 for i in leads if i.qualification_status in ("sbi_strong", "esaf_strong")),
         "top_campaigns": by_campaign.most_common(3), "ads": len(rows), "ads_delivered": sum(1 for r in rows if r["impressions"] > 0),
         "spend": round(spend, 2), "ad_leads": ad_leads, "cpl": round(spend / ad_leads, 2) if ad_leads else None,

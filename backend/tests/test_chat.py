@@ -12,7 +12,8 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.chat import bridge, lang, service
-from app.models import ActivityEvent, Agent, AdsLead, AdsMetaAd, ChatQuestion
+from app.core.tenancy import bind_workspace
+from app.models import ActivityEvent, Agent, AdsLead, AdsMetaAd, AdsWebsiteSignup, ChatQuestion
 from app.services.common import utcnow
 
 from .conftest import DEV_WORKSPACE, api
@@ -297,8 +298,63 @@ def test_lead_attribution_is_read_when_present_and_falls_back_otherwise():
     plain = NS(platform="instagram", kind="ad", campaign_name="Own name")
     assert live.lead_tab(plain) == "instagram" and live.lead_campaign(plain) == "Own name" and not live.lead_unrecorded(plain)
     bare_ad = NS(platform=None, kind="ad", campaign_name=None)
-    assert live.lead_unrecorded(bare_ad)
+    # Platform not recorded: still a Meta ad, counted under Facebook as on the Leads page.
+    assert live.lead_unrecorded(bare_ad) and live.lead_tab(bare_ad) == "facebook"
     attributed = NS(platform=None, kind="kiosk", campaign_name=None,
                     attribution=NS(counted_under="facebook", certainty="unrecorded", campaign="Bank Sakhi Gujarat", chip="Meta ad", ad=None, evidence=""))
     assert live.lead_tab(attributed) == "facebook" and live.lead_unrecorded(attributed)
     assert live.lead_campaign(attributed) == "Bank Sakhi Gujarat"
+
+
+# ===================================================================================== platform counts = Leads page
+def _seed_unrecorded(connection) -> None:
+    """On top of _seed_ads: 3 lead-form leads Meta gave no platform for, and Kiosk applicants from a Bank Sakhi lead import
+    and an fbclid-only link (both platform not recorded), one tagged ig, one Google Ads."""
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        bind_workspace(s, DEV_WORKSPACE)
+        for n in range(3):
+            s.add(AdsLead(workspace_id=DEV_WORKSPACE, meta_lead_id=f"ad_best_x{n}", ad_id="ad_best", created_time="2026-12-21T10:00:00+0530",
+                          platform=None, name=f"Unrecorded {n}", phone=PHONE))
+        for sid, src, med, tier in (("701", "Bank Sakhi", "lead_import", "none"), ("702", "", "", "fbclid_only"),
+                                    ("703", "ig", "paid_social", "campaign_matched"), ("704", "googleads", "cpc", "none")):
+            s.add(AdsWebsiteSignup(workspace_id=DEV_WORKSPACE, signup_id=sid, submitted_at="2026-12-22T10:00:00+05:30",
+                                   utm_source=src, utm_medium=med, utm_campaign="", attribution_tier=tier, extra={}))
+        s.commit()
+
+
+@pytest.mark.parametrize("question", ["Facebook vs Instagram, which is better?", "Facebook ya Instagram, kaun behtar hai?"])
+def test_chat_platform_counts_equal_the_leads_page(client, connection, question):
+    _seed_ads(connection)
+    _seed_unrecorded(connection)
+    page = client.get(api("/leads/unified?pageSize=200")).json()
+    fb, ig, unrecorded = page["counts"]["facebook"], page["counts"]["instagram"], page["attributionCounts"]["facebookUnrecorded"]
+    confirmed = page["attributionCounts"]["facebookExact"] + page["attributionCounts"]["facebookTagged"]
+    # Facebook: 4 lead-form leads + 3 unrecorded lead-form + Bank Sakhi + fbclid. Instagram: 5 lead-form + the ig applicant
+    # (exact), plus the workspace's own organic Instagram leads.
+    assert (fb, unrecorded, confirmed, page["attributionCounts"]["instagramExact"]) == (9, 5, 4, 6) and ig >= 6
+
+    reply = _ask(client, question)
+    assert reply["intent"] == "platform"
+    compare = next(c for c in reply["cards"] if c["type"] == "compare")
+    leads_row = next(r for r in compare["rows"] if r["label"] in ("All leads", "Saari leads"))
+    assert (leads_row["left"], leads_row["right"]) == (f"{fb:,}", f"{ig:,}")
+    assert "9 = 4 confirmed + 5 platform" in leads_row["hint"]
+    notice = next(c for c in reply["cards"] if c["type"] == "notice" and "confirmed" in c["title"])
+    assert notice["title"].startswith("Facebook 9 = 4 confirmed + 5 platform")
+    if reply["lang"] == "en":
+        assert "counted under Facebook, as on the Leads page" in notice["text"] and "approximate" in notice["text"]
+    # Spend stays from Meta's placement breakdown (ads_meta_ads via platform_split).
+    labels = {r["label"]: r for r in compare["rows"]}
+    spend = labels.get("Ad spend") or labels["Ad kharcha"]
+    assert (spend["left"], spend["right"]) == ("₹800", "₹700")
+
+    # Every other answer that counts leads by platform follows the same rule.
+    snap = client.get(api("/chat/summary")).json()["snapshot"]
+    assert (snap["leads_facebook"], snap["leads_instagram"], snap["leads_facebook_unrecorded"]) == (fb, ig, unrecorded)
+    assert snap["leads"] == page["counts"]["all"] and snap["leads_kiosk"] == page["counts"]["kiosk"]
+    tiles = {t["label"]: t for t in next(c for c in _ask(client, "Which campaign brought the most leads?")["cards"]
+                                         if c["type"] == "stats")["tiles"]}
+    assert (tiles["Facebook"]["value"], tiles["Instagram"]["value"]) == (f"{fb:,}", f"{ig:,}")
+    assert tiles["Facebook"]["hint"].startswith("9 = 4 confirmed")
+    lead = _ask(client, "which campaign did lead ad:ad_best_x0 come from?")
+    assert any(c["type"] == "notice" and "counted under Facebook" in c["text"] for c in lead["cards"])

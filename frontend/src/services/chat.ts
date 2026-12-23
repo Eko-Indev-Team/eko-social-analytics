@@ -27,6 +27,8 @@ export interface ChatSummary {
   snapshot: {
     leads: number;
     leads_facebook: number;
+    /** Meta-ad leads whose platform was not recorded, included in leads_facebook (as on the Leads page). */
+    leads_facebook_unrecorded?: number;
     leads_instagram: number;
     leads_kiosk: number;
     qualified: number;

@@ -312,6 +312,9 @@ def _facts(db: Session, ctx: AuthContext) -> str:
     s = live.snapshot(db, ctx)
     parts = [f"Leads in NADIA: {s['leads']} (Facebook {s['leads_facebook']}, Instagram {s['leads_instagram']}, Kiosk form {s['leads_kiosk']}; "
              f"strongly qualified {s['qualified']})."]
+    if s["leads_facebook_unrecorded"]:
+        parts.append(f"Facebook includes {s['leads_facebook_unrecorded']} Meta-ad leads whose platform Meta did not record (counted under "
+                     "Facebook, as on the Leads page), so per-platform cost per lead is approximate.")
     if s["top_campaigns"]:
         parts.append("Top campaigns by leads: " + "; ".join(f"{name} {count}" for name, count in s["top_campaigns"]) + ".")
     parts.append(f"Meta ads synced: {s['ads']} ({s['ads_delivered']} delivered); spend ₹{s['spend']:,.0f}; ad leads {s['ad_leads']}; "

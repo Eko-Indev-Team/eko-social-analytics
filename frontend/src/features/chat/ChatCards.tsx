@@ -102,6 +102,7 @@ function Compare({ card }: { card: Any }) {
                 <span className="nc-split-fb" style={{ width: `${(Math.abs(r.lv) / total) * 100}%` }} />
                 <span className="nc-split-ig" style={{ width: `${(Math.abs(r.rv) / total) * 100}%` }} />
               </div>
+              {r.hint && <span className="nc-vs-hint">{r.hint}</span>}
             </div>
           );
         })}
