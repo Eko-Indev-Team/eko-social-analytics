@@ -5,6 +5,7 @@ import { useT } from '@/i18n/I18nContext';
 import { PreviewStateBar } from './PreviewStateBar';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
+import { NadiaChat } from '@/features/chat/NadiaChat';
 
 /** Fixed sidebar + fixed header + scrollable canvas (matches the sidebar's 19rem + pt-14 layout). */
 export function AppShell() {
@@ -24,6 +25,7 @@ export function AppShell() {
       </a>
       <Sidebar />
       <TopBar />
+      <NadiaChat />
       <main ref={mainRef} id="main" className="lg:ml-[19rem] pt-14 min-h-screen">
         <div className="p-4 md:p-6 max-w-[1600px] mx-auto">
           <PreviewStateBar />

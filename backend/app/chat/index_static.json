@@ -1,0 +1,271 @@
+{
+ "version": 1,
+ "pages": [
+  {
+   "path": "/dashboard",
+   "title": "Dashboard",
+   "purpose": "One view of Facebook + Instagram: reach, impressions, engagement, leads, qualified leads, ad spend, cost per lead and followers, with a platform switch (All / Facebook / Instagram).",
+   "keywords": "dashboard home overview kpi",
+   "header": null,
+   "buttons": [
+    "New campaign"
+   ]
+  },
+  {
+   "path": "/campaigns",
+   "title": "Campaigns",
+   "purpose": "Every campaign (organic plans and Meta ads in one flow): status, budget, lead goal, leads and spend. Create a campaign or an ad from here.",
+   "keywords": "campaign campaigns budget goal",
+   "header": "Campaigns — All your Facebook and Instagram campaigns and their ad drafts in one place.",
+   "buttons": [
+    "New campaign",
+    "Clear filters",
+    "Pause",
+    "Resume",
+    "Download CSV",
+    "Clear",
+    "Cancel",
+    "Save"
+   ]
+  },
+  {
+   "path": "/campaigns/new",
+   "title": "New campaign",
+   "purpose": "Step-by-step wizard to plan a new campaign: platform, goal, budget, content and ads.",
+   "keywords": "new campaign create wizard",
+   "header": null,
+   "buttons": [
+    "Back",
+    "Next"
+   ]
+  },
+  {
+   "path": "/leads",
+   "title": "Leads",
+   "purpose": "All leads in one list: Instagram leads (comments, DMs, bio link), Meta lead-form leads (Facebook / Instagram) and Kiosk Application Form applicants, with source, campaign, ad and qualification. Names only for roles allowed to see them; phones always masked.",
+   "keywords": "lead leads applicants kiosk qualification",
+   "header": "Leads",
+   "buttons": [
+    "Export",
+    "Clear filters"
+   ]
+  },
+  {
+   "path": "/comments",
+   "title": "Comments",
+   "purpose": "Comments from Instagram and Facebook with sentiment and intent; reply drafts go through the approval flow.",
+   "keywords": "comment comments reply sentiment",
+   "header": "Comments",
+   "buttons": [
+    "More",
+    "Try again",
+    "Delete",
+    "Refresh"
+   ]
+  },
+  {
+   "path": "/facebook",
+   "title": "Facebook Page",
+   "purpose": "The connected Facebook Page: followers, reach, engagement by day.",
+   "keywords": "facebook page fb",
+   "header": "Facebook Page",
+   "buttons": []
+  },
+  {
+   "path": "/facebook/posts",
+   "title": "Facebook posts",
+   "purpose": "Every Facebook Page post with likes, comments, shares, reach.",
+   "keywords": "facebook posts fb post",
+   "header": "Facebook posts",
+   "buttons": []
+  },
+  {
+   "path": "/content",
+   "title": "Content",
+   "purpose": "Instagram reels and posts with views, likes, comments, saves and shares.",
+   "keywords": "content reels instagram posts",
+   "header": "Content — See how each post and Reel is doing.",
+   "buttons": []
+  },
+  {
+   "path": "/instagram/publish",
+   "title": "Publish",
+   "purpose": "Schedule or publish Instagram posts and reels (needs the publish permission).",
+   "keywords": "publish schedule post instagram",
+   "header": "Publish — Post or schedule photos, carousels, reels and stories on your Instagram accounts.",
+   "buttons": []
+  },
+  {
+   "path": "/audience",
+   "title": "Audience",
+   "purpose": "Who follows: age, gender, cities, countries, active hours.",
+   "keywords": "audience followers demographics city",
+   "header": "Audience",
+   "buttons": [
+    "More",
+    "Reset filters",
+    "Try again"
+   ]
+  },
+  {
+   "path": "/ads",
+   "title": "Ads",
+   "purpose": "Meta ads reports: spend, leads, cost per lead, CTR per campaign and ad, Facebook vs Instagram split, download leads.",
+   "keywords": "ads meta spend cpl ctr",
+   "header": "Ads — Facebook and Instagram ads: money spent, leads and how good they are.",
+   "buttons": [
+    "Clear filters",
+    "Save label"
+   ]
+  },
+  {
+   "path": "/ads/performance",
+   "title": "Ads performance",
+   "purpose": "Ad-by-ad performance table with breakdowns by platform, age, region and hour.",
+   "keywords": "ad performance breakdown",
+   "header": "Which ads actually worked",
+   "buttons": []
+  },
+  {
+   "path": "/ads/experiments",
+   "title": "Ad experiments",
+   "purpose": "A/B tests between ad versions and which one won.",
+   "keywords": "experiment ab test",
+   "header": null,
+   "buttons": []
+  },
+  {
+   "path": "/ads/signups",
+   "title": "Website sign-ups",
+   "purpose": "Kiosk Application Form applicants matched to campaigns.",
+   "keywords": "signups kiosk form website",
+   "header": "Who signed up on the website",
+   "buttons": []
+  },
+  {
+   "path": "/ads/overview",
+   "title": "Ads overview",
+   "purpose": "Account-level summary of the Meta ad accounts.",
+   "keywords": "ads overview account",
+   "header": "Both channels, one page",
+   "buttons": []
+  },
+  {
+   "path": "/ai-insights",
+   "title": "AI insights",
+   "purpose": "AI-written insights and recommended actions from your data.",
+   "keywords": "ai insights recommendation",
+   "header": "AI Insights — Tips from AI to improve your campaigns.",
+   "buttons": [
+    "Generate insights",
+    "Try again",
+    "Cancel",
+    "Dismiss"
+   ]
+  },
+  {
+   "path": "/agents",
+   "title": "Agents",
+   "purpose": "NADIA's agents: turn each on or off, set limits and autonomy, see status.",
+   "keywords": "agents agent automation",
+   "header": "Agents",
+   "buttons": [
+    "Run now",
+    "Kill",
+    "Settings",
+    "Cancel",
+    "Save"
+   ]
+  },
+  {
+   "path": "/agents/inbox",
+   "title": "Agents inbox",
+   "purpose": "Approval inbox: everything an agent proposes (replies, posts, budget changes) waits here for a person to approve, edit or reject.",
+   "keywords": "inbox approval approve proposals",
+   "header": "Agents inbox",
+   "buttons": [
+    "Approve",
+    "Undo"
+   ]
+  },
+  {
+   "path": "/agents/runs",
+   "title": "Agent activity",
+   "purpose": "Every agent run with what it looked at and proposed.",
+   "keywords": "runs activity history agent",
+   "header": "Agents activity",
+   "buttons": []
+  },
+  {
+   "path": "/agents/metrics",
+   "title": "Agent metrics",
+   "purpose": "Acceptance rate, edits, time saved and AI usage per agent.",
+   "keywords": "metrics agent quality",
+   "header": "Agents metrics",
+   "buttons": []
+  },
+  {
+   "path": "/reports",
+   "title": "Reports",
+   "purpose": "Weekly and monthly reports to read, download or share.",
+   "keywords": "report reports weekly monthly",
+   "header": "Reports — Create, view and download your reports.",
+   "buttons": [
+    "Create report",
+    "More",
+    "Cancel",
+    "Draft AI summary",
+    "Filters"
+   ]
+  },
+  {
+   "path": "/activity",
+   "title": "Activity log",
+   "purpose": "Audit log: who changed what and when, including agent and chat actions.",
+   "keywords": "activity log audit",
+   "header": "Activity",
+   "buttons": [
+    "Export CSV",
+    "Close",
+    "Open"
+   ]
+  },
+  {
+   "path": "/notifications",
+   "title": "Notifications",
+   "purpose": "Alerts about syncs, agents and accounts.",
+   "keywords": "notifications alerts",
+   "header": "Notifications",
+   "buttons": [
+    "Clear filters",
+    "Alert settings",
+    "Close",
+    "Cancel"
+   ]
+  },
+  {
+   "path": "/settings",
+   "title": "Settings",
+   "purpose": "Workspace, team and roles, integrations (Meta, Instagram, AI), brand rules.",
+   "keywords": "settings team roles integrations",
+   "header": "Settings — Your workspace, team and account.",
+   "buttons": [
+    "Discard",
+    "Save changes",
+    "Show",
+    "Make new"
+   ]
+  },
+  {
+   "path": "/accounts",
+   "title": "Accounts",
+   "purpose": "Connected Instagram and Facebook accounts and their sync state.",
+   "keywords": "accounts connect instagram facebook",
+   "header": "Accounts — Instagram and Facebook accounts connected to NADIA. Every number in the app comes from these.",
+   "buttons": [
+    "Reconnect",
+    "Disconnect"
+   ]
+  }
+ ]
+}
