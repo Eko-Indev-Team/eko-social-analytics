@@ -48,15 +48,21 @@ def _num(value: Any, field: str) -> float:
 
 
 def _missing_meta(ctx: AgentContext) -> str | None:
-    return None if ctx.settings.meta_ads_access_token is not None else "META_ADS_ACCESS_TOKEN is not set"
+    from .sources import meta_ads_settings
+
+    scoped, detail = meta_ads_settings(ctx.db, ctx.settings, ctx.workspace_id, publish=True)
+    return None if scoped is not None and scoped.meta_ads_access_token is not None else detail
 
 
 def _client(ctx: AgentContext) -> MetaStudioClient:
-    if (missing := _missing_meta(ctx)) is not None:
-        raise ToolError(f"not_configured: {missing}. Add a Meta token with the ads_management permission to backend/.env.")
-    cfg = MetaConfig(token=ctx.settings.meta_ads_access_token.get_secret_value(), api_version=ctx.settings.meta_ads_api_version,  # type: ignore[union-attr]
-                     account_id=ctx.settings.meta_ads_publish_account_id or "0", page_id=ctx.settings.meta_ads_page_id or "",
-                     timeout=ctx.settings.meta_ads_http_timeout_seconds)
+    from .sources import meta_ads_settings
+
+    scoped, detail = meta_ads_settings(ctx.db, ctx.settings, ctx.workspace_id, publish=True)
+    if scoped is None or scoped.meta_ads_access_token is None:
+        raise ToolError(f"not_configured: {detail}. Connect an ad account with the ads_management permission.")
+    cfg = MetaConfig(token=scoped.meta_ads_access_token.get_secret_value(), api_version=scoped.meta_ads_api_version,
+                     account_id=scoped.meta_ads_publish_account_id or "0", page_id=scoped.meta_ads_page_id or "",
+                     timeout=scoped.meta_ads_http_timeout_seconds)
     return MetaStudioClient(cfg, transport=META_TRANSPORT)
 
 

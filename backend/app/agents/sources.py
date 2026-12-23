@@ -36,11 +36,43 @@ def _ai(db: Session, settings: Settings) -> dict[str, Any]:
     return {"ok": ok, "detail": f"AI provider: {settings.ai_provider}" if ok else "AI_PROVIDER is none", "freshAt": None}
 
 
+def meta_ads_settings(db: Session, settings: Settings, workspace_id: str | None = None, *,
+                      publish: bool = False) -> tuple[Settings | None, str]:
+    """The Meta ads credentials the agents use, and a short reason when there are none.
+
+    The ad account connected with Facebook login (Settings → Facebook, ``facebook_business_connections``) comes first —
+    it is what the ads sync itself uses — then ``META_ADS_ACCESS_TOKEN`` from the environment. Before this, agents only
+    looked at the environment, so a workspace whose ads sync through the Facebook login saw "Meta ads not configured"
+    and ads_watchdog never ran. No token is returned to callers outside the tools.
+    """
+    from app.core.tenancy import active_workspace
+    from app.services.facebook import business
+
+    workspace_id = workspace_id or active_workspace(db)
+    if workspace_id:
+        try:
+            scoped = business.ads_settings(db, settings, workspace_id, publish=publish)
+        except business.BusinessAccessError as exc:
+            if settings.meta_ads_configured:
+                return settings, "Meta ads token configured"
+            return None, str(exc)[:200]
+        except Exception:  # noqa: BLE001 — a broken connection row must not break the Agents page
+            if settings.meta_ads_configured:
+                return settings, "Meta ads token configured"
+            return None, "The Facebook ad account connection could not be read; reconnect it under Settings."
+        if scoped is not None:
+            return scoped, "Ad account connected with Facebook login"
+    if settings.meta_ads_configured:
+        return settings, "Meta ads token configured"
+    return None, "META_ADS_ACCESS_TOKEN is not set and no ad account is connected with Facebook login (Settings → Facebook)"
+
+
 def _meta_ads(db: Session, settings: Settings) -> dict[str, Any]:
-    if not settings.meta_ads_configured:
-        return {"ok": False, "detail": "META_ADS_ACCESS_TOKEN is not set", "freshAt": None}
+    scoped, detail = meta_ads_settings(db, settings)
+    if scoped is None:
+        return {"ok": False, "detail": detail, "freshAt": None}
     last = db.scalar(select(func.max(AdsSyncRun.finished_at)).where(AdsSyncRun.kind == "meta", AdsSyncRun.status == "succeeded"))
-    return {"ok": True, "detail": "Meta ads token configured" if last else "Configured; no successful sync yet", "freshAt": _iso(last)}
+    return {"ok": True, "detail": detail if last else f"{detail}; no successful sync yet", "freshAt": _iso(last)}
 
 
 def _facebook_page(db: Session, settings: Settings) -> dict[str, Any]:

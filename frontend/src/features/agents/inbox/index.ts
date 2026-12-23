@@ -2,6 +2,7 @@ import type { ComponentType } from 'react';
 import { ADS_FIELD_LABELS, CampaignDraftSummary, ChangeBudgetSummary, DraftVariantSummary, PauseAdSummary, type ActionSummaryProps } from './AdsActionSummary';
 import { CONTENT_FIELD_LABELS, ReportSummary, ScheduledPostSummary } from './ContentActionSummary';
 import { CommentSummary, ComplianceSummary, ENGAGEMENT_FIELD_LABELS } from './EngagementActionSummary';
+import { AlertMetaSummary, ContentPlanSummary, PrivateReplySummary } from './GrowthActionSummary';
 
 export type { ActionSummaryProps } from './AdsActionSummary';
 
@@ -23,6 +24,9 @@ export const ACTION_SUMMARIES: Record<string, ComponentType<ActionSummaryProps>>
   create_task: CommentSummary,
   flag_content: ComplianceSummary,
   block_action: ComplianceSummary,
+  send_private_reply: PrivateReplySummary,
+  share_content_plan: ContentPlanSummary,
+  notify: AlertMetaSummary,
 };
 
 /** Labels of editable payload fields, by field name. */
@@ -30,4 +34,5 @@ export const ACTION_FIELD_LABELS: Record<string, string> = {
   ...ADS_FIELD_LABELS,
   ...CONTENT_FIELD_LABELS,
   ...ENGAGEMENT_FIELD_LABELS,
+  summary: 'Summary',
 };

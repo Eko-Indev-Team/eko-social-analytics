@@ -85,7 +85,7 @@ def handle_comment(ctx: Context) -> Outcome:
             ig_comment_id=str(comment_id), first_seen_at=now, **values,
         ).on_conflict_do_update(index_elements=["connection_id", "ig_comment_id"], set_=values))
         if exists is None and not author.get("is_self"):
-            agent_events.emit("instagram_comment.created", str(comment_id), workspace_id=connection.workspace_id)
+            agent_events.emit("instagram_comment.created", str(comment_id), workspace_id=connection.workspace_id, db=ctx.db)
         codes.append("comment_saved")
     status = "ignored" if all(c == "connection_needs_reauth" for c in codes) else "processed"
     return Outcome(status, codes[0], connections[0].workspace_id)
