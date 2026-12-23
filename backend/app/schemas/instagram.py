@@ -290,3 +290,66 @@ class PublishingLimitOut(ApiModel):
     quota_usage: int | None
     quota_total: int | None
     quota_duration: int | None
+
+
+# --------------------------------------------------------------------------------- live comments (GET /comments/live)
+class LiveCommentAiOut(ApiModel):
+    """Newest AI label for the comment (``comment_classifications``, source ``instagram``); reviewed values win."""
+
+    classification_id: str
+    sentiment: str
+    intent: str
+    lead_signal: bool
+    priority: str
+    review_status: str
+
+
+class LiveCommentOut(ApiModel):
+    id: str
+    ig_comment_id: str
+    account_id: str
+    account_username: str
+    media_id: str
+    media_caption: str | None
+    media_permalink: str | None
+    media_type: str | None
+    media_thumbnail_url: str | None
+    parent_ig_comment_id: str | None
+    text: str | None
+    username: str | None
+    like_count: int | None
+    hidden: bool | None
+    commented_at: datetime | None
+    ai: LiveCommentAiOut | None
+
+
+class LiveCommentStatsOut(ApiModel):
+    """Counts over every stored comment of the workspace (not just the returned page)."""
+
+    total: int
+    last_7_days: int
+    replies: int
+    hidden: int
+    ai_labelled: int
+    positive: int
+    neutral: int
+    negative: int
+    lead_signals: int
+    posts: int
+
+
+class LiveCommentPostOut(ApiModel):
+    media_id: str
+    caption: str | None
+    comments: int
+
+
+class LiveCommentsOut(ApiModel):
+    items: list[LiveCommentOut]
+    total: int  # rows matching the filters
+    stats: LiveCommentStatsOut
+    posts: list[LiveCommentPostOut]  # posts that have comments, most commented first (for the post filter)
+    connected_accounts: int
+    # True when at least one connected account granted the comments permission (without it nothing is fetched).
+    comments_permission: bool
+    last_synced_at: datetime | None

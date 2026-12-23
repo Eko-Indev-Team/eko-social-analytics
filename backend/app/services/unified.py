@@ -1,6 +1,7 @@
 """Unified Facebook + Instagram reads (docs/UNIFIED_PLATFORM_PLAN.md, Part A).
 
-* ``unified_leads``     — NADIA's own (Instagram) leads and Meta lead-form leads in one list, with per-platform counts.
+* ``unified_leads``     — NADIA's own (Instagram) leads, Meta lead-form leads and Kiosk Application Form applicants
+                          (``ads_website_signups``) in one list, with per-platform counts.
                           Masking follows ``/ads/leads``: ad-lead names need ``ads:leads``; phones are always masked here
                           (the existing lead drawers show the full record to roles allowed to see it).
 * ``dashboard_summary`` — KPIs per platform from stored data only: Instagram (connected accounts' synced insights +
@@ -20,7 +21,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import AdsLead, AdsMetaAd, AdsStudioDraft, Campaign, InstagramAccountInsight, InstagramConnection, Lead
+from app.models import AdsLead, AdsMetaAd, AdsStudioDraft, AdsWebsiteSignup, Campaign, InstagramAccountInsight, InstagramConnection, Lead
 from app.models.enums import IgConnectionStatus
 from app.schemas import unified as s
 from app.schemas.base import ev
@@ -32,6 +33,7 @@ logger = logging.getLogger("nadia.unified")
 
 IG_SOURCE_LABELS = {"comment": "Instagram comment", "dm": "Instagram DM", "bio_link": "Instagram bio link",
                     "profile_visit": "Instagram profile visit"}
+KIOSK_SOURCE_LABEL = "Kiosk form"
 AD_SOURCE_LABELS = {"facebook": "Facebook lead form", "instagram": "Instagram lead form", None: "Meta lead form"}
 
 
@@ -112,9 +114,34 @@ def _ad_items(db: Session, reveal: bool) -> list[tuple[dict[str, Any], list[str]
     return out
 
 
+def _kiosk_items(db: Session, reveal: bool) -> list[tuple[dict[str, Any], list[str]]]:
+    """Kiosk Application Form applicants (``ads_website_signups``, synced from the form's admin API).
+
+    Same PII rule as ``/ads/signups`` and the ad leads above: the name only with ``ads:leads``, the phone always masked,
+    and the shop address is never listed here."""
+    from app.services.ads.queries import mask_phone
+
+    out = []
+    for row in db.scalars(select(AdsWebsiteSignup)):
+        created = _parse_meta_time(row.submitted_at)
+        item = {
+            "id": f"kiosk:{row.signup_id}", "kind": "kiosk", "platform": None, "name": row.name if reveal else None,
+            "phone_masked": mask_phone(row.mobile), "location": None, "pincode": None, "source_label": KIOSK_SOURCE_LABEL,
+            "campaign_id": None, "campaign_name": row.matched_campaign_name or None, "ad_name": None,
+            "created_at": _iso(created) or row.submitted_at, "status": None, "qualification_status": None, "_sort": created,
+        }
+        search = [row.matched_campaign_name, row.signup_id, KIOSK_SOURCE_LABEL]
+        if reveal:
+            search += [row.name, row.mobile]
+        out.append((item, search))
+    return out
+
+
 def unified_leads(db: Session, ctx: AuthContext, *, platform: str = "all", q: str | None = None, status: str | None = None,
-                  qualification: str | None = None, page: int = 1, page_size: int = 50) -> s.UnifiedLeadsOut:
-    rows = _instagram_items(db) + _ad_items(db, ctx.can("ads:leads"))
+                  qualification: str | None = None, page: int = 1, page_size: int = 50,
+                  kiosk_configured: bool = False) -> s.UnifiedLeadsOut:
+    reveal = ctx.can("ads:leads")
+    rows = _instagram_items(db) + _ad_items(db, reveal) + _kiosk_items(db, reveal)
     if q:
         needle = q.strip().lower()
         rows = [r for r in rows if any(needle in str(f or "").lower() for f in r[1])]
@@ -128,14 +155,18 @@ def unified_leads(db: Session, ctx: AuthContext, *, platform: str = "all", q: st
         rows = [r for r in rows if r[0]["qualification_status"] == qualification]
     items = [r[0] for r in rows]
     counts = s.UnifiedLeadCountsOut(all=len(items), facebook=sum(1 for i in items if i["platform"] == "facebook"),
-                                    instagram=sum(1 for i in items if i["platform"] == "instagram"))
+                                    instagram=sum(1 for i in items if i["platform"] == "instagram"),
+                                    kiosk=sum(1 for i in items if i["kind"] == "kiosk"))
     if platform in ("facebook", "instagram"):
         items = [i for i in items if i["platform"] == platform]
+    elif platform == "kiosk":
+        items = [i for i in items if i["kind"] == "kiosk"]
     epoch = datetime.min.replace(tzinfo=timezone.utc)
     items.sort(key=lambda i: (i["_sort"] or epoch, i["id"]), reverse=True)
     start = (page - 1) * page_size
     window = [s.UnifiedLeadOut(**{k: v for k, v in i.items() if k != "_sort"}) for i in items[start:start + page_size]]
-    return s.UnifiedLeadsOut(items=window, total=len(items), counts=counts, page=page, page_size=page_size)
+    return s.UnifiedLeadsOut(items=window, total=len(items), counts=counts, page=page, page_size=page_size,
+                             kiosk_configured=kiosk_configured)
 
 
 # ============================================================================= dashboard summary

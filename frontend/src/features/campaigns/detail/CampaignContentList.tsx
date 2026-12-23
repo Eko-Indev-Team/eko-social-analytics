@@ -4,6 +4,7 @@ import { ImageWithFallback } from '@/components/ui/Misc';
 import { Skeleton } from '@/components/ui/States';
 import type { QueryResult } from '@/hooks/useQuery';
 import { msg, useT } from '@/i18n/I18nContext';
+import { modeText } from '@/lib/config';
 import { formatCompact, formatDate, formatNumber } from '@/lib/format';
 import type { Campaign, ContentItem } from '@/types/domain';
 import { SectionCard, UnavailableNote } from './SectionCard';
@@ -55,7 +56,7 @@ export function CampaignContentList({ campaign, query }: { campaign: Campaign; q
       ) : items.length === 0 ? (
         <UnavailableNote icon="movie">
           {campaign.metrics
-            ? t('No single posts for this campaign in the sample data.')
+            ? t(modeText(msg('No single posts for this campaign in the sample data.'), msg('No single posts linked to this campaign yet.')))
             : campaign.hashtags.length
               ? t('No posts yet. Posts with {tags} show up here once it is live.', { tags: campaign.hashtags.join(' ') })
               : t('No posts yet. Posts with its hashtags show up here once it is live.')}

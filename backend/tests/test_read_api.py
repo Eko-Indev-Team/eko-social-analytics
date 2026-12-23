@@ -101,10 +101,15 @@ def test_empty_workspace_returns_empty_lists(empty_client, path):
 
 
 def test_empty_workspace_singletons_return_404(empty_client):
-    for path in ["/settings", "/leads/summary", "/comments/summary", "/audience/summary", "/insights/overview", "/dashboard/executive-brief"]:
+    for path in ["/settings", "/leads/summary", "/audience/summary", "/insights/overview", "/dashboard/executive-brief"]:
         response = empty_client.get(api(path))
         assert response.status_code == 404, path
         assert response.json()["error"]["code"] == "not_found"
+    # The comment summary never errors: a workspace with no sample comment snapshot gets null (the live Comments page
+    # reads /comments/live instead).
+    response = empty_client.get(api("/comments/summary"))
+    assert response.status_code == 200
+    assert response.json() is None
 
 
 def test_empty_workspace_still_knows_who_you_are(empty_client):

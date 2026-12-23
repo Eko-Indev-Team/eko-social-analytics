@@ -38,10 +38,7 @@ function RowSync({ id }: { id: string }) {
   return <SyncSummary sync={sync} />;
 }
 
-/**
- * Dashboard (api mode): live connected accounts, shown separately from — and never added to — the sample
- * numbers on the rest of the dashboard.
- */
+/** Dashboard (api mode): the live connected Instagram accounts with their 28-day totals and sync state. */
 export function LiveInstagramCard() {
   const t = useT();
   const status = useQuery('instagram:status', instagramService.status);
@@ -60,7 +57,7 @@ export function LiveInstagramCard() {
           {t('Manage')}
         </Link>
       </div>
-      <p className="text-body-sm text-text-secondary mb-3">{t('Live numbers from Instagram. The rest of this page uses sample data.')}</p>
+      <p className="text-body-sm text-text-secondary mb-3">{t('Live numbers from Instagram, updated at each sync.')}</p>
       {!status.data.enabled ? (
         <p className="text-body-sm text-text-tertiary">{t('Live connection is not set up on this server.')}</p>
       ) : accounts.error ? (

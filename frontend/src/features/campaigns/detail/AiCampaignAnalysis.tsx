@@ -3,6 +3,7 @@ import { AiBadge } from '@/components/ui/Badge';
 import { Icon } from '@/components/ui/Icon';
 import { InfoTip } from '@/components/ui/InfoTip';
 import { msg, useT } from '@/i18n/I18nContext';
+import { modeText } from '@/lib/config';
 import { cn } from '@/lib/format';
 import type { AiAnalysisItem, AiAnalysisKind } from '@/types/campaigns';
 import { UnavailableNote } from './SectionCard';
@@ -28,7 +29,7 @@ export function AiCampaignAnalysis({ analysis, hasMetrics }: { analysis: AiAnaly
         </div>
         <div className="flex items-center gap-2">
           <AiBadge />
-          <InfoTip text={t('Written by AI from sample data. Check before you act on it.')} />
+          <InfoTip text={t(modeText(msg('Written by AI from sample data. Check before you act on it.'), msg('Written by AI from your data. Check before you act on it.')))} />
         </div>
       </div>
       {analysis && analysis.length > 0 ? (

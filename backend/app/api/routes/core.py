@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter, Path, Query, Response, status
+from fastapi import APIRouter, Path, Query, Request, Response, status
 
 from app.api.deps import DB, Ctx, commit, require
 from app.schemas import core as s
@@ -13,6 +13,7 @@ from app.schemas.inputs import CampaignCreateIn, CampaignPatchIn, LeadCreateIn, 
 from app.services import core as svc
 from app.services import engagement as eng
 from app.services import unified as uni
+from app.services.ads.signups import signups_configured
 from app.schemas import unified as us
 
 def IdPath():  # noqa: N802 - a fresh Path() per parameter (FastAPI binds a FieldInfo to one parameter)
@@ -195,11 +196,12 @@ def create_lead(db: DB, body: LeadCreateIn, response: Response, _perm=require("w
 
 @leads.get("/unified", response_model=us.UnifiedLeadsOut,
            summary="Instagram and Meta lead-form leads in one list, with per-platform counts (ad-lead names need ads:leads)")
-def unified_leads(db: DB, ctx: Ctx, platform: Literal["all", "facebook", "instagram"] = "all", q: str | None = Search(),
+def unified_leads(request: Request, db: DB, ctx: Ctx, platform: Literal["all", "facebook", "instagram", "kiosk"] = "all", q: str | None = Search(),
                   status_: LeadStatus | None = Query(default=None, alias="status"),
                   qualification: Literal["qualified", "sbi_strong", "esaf_strong", "esaf_pitch", "needs_info", "not_qualified", "unchecked"] | None = None,
                   page: int = Query(default=1, ge=1, le=10_000), page_size: int = Query(default=50, alias="pageSize", ge=1, le=200)):
-    return uni.unified_leads(db, ctx, platform=platform, q=q, status=status_, qualification=qualification, page=page, page_size=page_size)
+    return uni.unified_leads(db, ctx, platform=platform, q=q, status=status_, qualification=qualification, page=page, page_size=page_size,
+                             kiosk_configured=signups_configured(request.app.state.settings))
 
 
 @leads.get("/summary", response_model=s.LeadPipelineSummaryOut)

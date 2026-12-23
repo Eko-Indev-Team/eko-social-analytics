@@ -8,6 +8,8 @@ import { useQuery } from '@/hooks/useQuery';
 import { useT } from '@/i18n/I18nContext';
 import { formatCompact } from '@/lib/format';
 import { accountService } from '@/services/accounts';
+import { isDemoMode } from '@/lib/config';
+import { useLiveConnections } from '@/features/live/LiveCommon';
 
 /**
  * Welcome card: the Instagram account's picture in a story ring, a greeting and the two main actions,
@@ -17,8 +19,21 @@ export function DashboardHeader({ activeCount, healthScore }: { activeCount?: nu
   const t = useT();
   const { displayName, workspaceName } = useAuth();
   const { openCreateCampaign } = useAppUi();
-  const accounts = useQuery('accounts:list', accountService.list);
-  const primary = accounts.data?.find((a) => a.isPrimary);
+  // Demo build: the sample account. Live build: the connected Instagram account (never the sample one).
+  const accounts = useQuery('accounts:list', accountService.list, { enabled: isDemoMode });
+  const live = useLiveConnections();
+  const demoPrimary = isDemoMode ? accounts.data?.find((a) => a.isPrimary) : undefined;
+  const livePrimary = isDemoMode ? undefined : live.primary;
+  const primary = demoPrimary
+    ? { displayName: demoPrimary.displayName, avatarUrl: demoPrimary.avatarUrl, handle: demoPrimary.handle, followers: demoPrimary.followers as number | undefined }
+    : livePrimary
+      ? {
+          displayName: livePrimary.name ?? `@${livePrimary.username}`,
+          avatarUrl: livePrimary.profilePictureUrl ?? undefined,
+          handle: livePrimary.username,
+          followers: livePrimary.followersCount ?? undefined,
+        }
+      : undefined;
   const firstName = displayName.split(' ')[0];
   const accountName = primary?.displayName ?? workspaceName;
 
@@ -65,9 +80,11 @@ export function DashboardHeader({ activeCount, healthScore }: { activeCount?: nu
               : t('Here is how your Facebook and Instagram are doing. {count} campaigns are running.', { count: activeCount })}
           </p>
           <div className="mt-3 flex items-center gap-2 flex-wrap text-label-md">
-            <span className="inline-flex items-center gap-1.5 rounded-[9999px] bg-white/15 border border-white/25 backdrop-blur-sm px-3 py-1 font-semibold">
-              <Icon name="photo_camera" className="text-[0.95rem]" />@{primary?.handle ?? 'ekoindia'}
-            </span>
+            {(primary?.handle || isDemoMode) && (
+              <span className="inline-flex items-center gap-1.5 rounded-[9999px] bg-white/15 border border-white/25 backdrop-blur-sm px-3 py-1 font-semibold">
+                <Icon name="photo_camera" className="text-[0.95rem]" />@{primary?.handle ?? 'ekoindia'}
+              </span>
+            )}
             {primary?.followers !== undefined && (
               <span className="inline-flex items-center gap-1.5 rounded-[9999px] bg-white/15 border border-white/25 backdrop-blur-sm px-3 py-1 tnum">
                 <Icon name="group" className="text-[0.95rem]" />
@@ -83,7 +100,13 @@ export function DashboardHeader({ activeCount, healthScore }: { activeCount?: nu
             className="px-3.5 py-2 rounded-xl bg-white/15 border border-white/30 backdrop-blur-sm text-white text-label-md font-semibold flex items-center gap-1.5 hover:bg-white/25 transition-colors"
           >
             <Icon name="auto_awesome" className="text-[1rem]" />
-            {t('AI score')}: <span className="tnum">{healthScore ?? '—'}/100</span>
+            {isDemoMode ? (
+              <>
+                {t('AI score')}: <span className="tnum">{healthScore ?? '—'}/100</span>
+              </>
+            ) : (
+              t('AI insights')
+            )}
           </Link>
           <button
             type="button"

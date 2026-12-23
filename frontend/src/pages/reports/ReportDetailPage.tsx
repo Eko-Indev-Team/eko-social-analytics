@@ -1,6 +1,6 @@
-import { modeText } from '@/lib/config';
+import { isDemoMode, modeText } from '@/lib/config';
 import { useEffect, useRef, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { Navigate, useParams } from 'react-router-dom';
 import { useAppUi } from '@/app/AppUiContext';
 import { LinkButton } from '@/components/ui/Button';
 import { Notice } from '@/components/ui/Misc';
@@ -164,6 +164,10 @@ function ReportBody({ detail }: { detail: ReportDetail }) {
 }
 
 export default function ReportDetailPage() {
+  return isDemoMode ? <SampleReportDetailPage /> : <Navigate to="/reports" replace />;
+}
+
+function SampleReportDetailPage() {
   const t = useT();
   const { reportId = '' } = useParams();
   const query = useQuery(`reports:detail:${reportId}`, () => reportService.get(reportId));
