@@ -32,8 +32,12 @@ PAGE_GUIDE: dict[str, tuple[str, str, str]] = {
     "/campaigns/new": ("New campaign", "Step-by-step wizard to plan a new campaign: platform, goal, budget, content and ads.",
                        "new campaign create wizard"),
     "/leads": ("Leads", "All leads in one list: Instagram leads (comments, DMs, bio link), Meta lead-form leads (Facebook / "
-               "Instagram) and Kiosk Application Form applicants, with source, campaign, ad and qualification. Names only "
-               "for roles allowed to see them; phones always masked.", "lead leads applicants kiosk qualification"),
+               "Instagram) and Kiosk Application Form applicants, with source, campaign, ad and qualification. Tabs All / "
+               "Facebook / Instagram / Kiosk form; every lead has an attribution chip (e.g. \"Meta ad · Instagram\", \"Meta ad · "
+               "Facebook or Instagram (not recorded)\", organic) with its evidence as the tooltip, and the Facebook / Instagram / Kiosk form cards "
+               "show how many leads each tab counts and how many have no recorded platform. \"Tag your Meta ads\" gives the "
+               "URL parameters for Ads Manager so future leads say their platform. Names only for roles allowed to see "
+               "them; phones always masked.", "lead leads applicants kiosk qualification attribution source chip facebook instagram"),
     "/comments": ("Comments", "Comments from Instagram and Facebook with sentiment and intent; reply drafts go through the "
                   "approval flow.", "comment comments reply sentiment"),
     "/facebook": ("Facebook Page", "The connected Facebook Page: followers, reach, engagement by day.", "facebook page fb"),
@@ -50,9 +54,13 @@ PAGE_GUIDE: dict[str, tuple[str, str, str]] = {
     "/ads/signups": ("Website sign-ups", "Kiosk Application Form applicants matched to campaigns.", "signups kiosk form website"),
     "/ads/overview": ("Ads overview", "Account-level summary of the Meta ad accounts.", "ads overview account"),
     "/ai-insights": ("AI insights", "AI-written insights and recommended actions from your data.", "ai insights recommendation"),
-    "/agents": ("Agents", "NADIA's agents: turn each on or off, set limits and autonomy, see status.", "agents agent automation"),
-    "/agents/inbox": ("Agents inbox", "Approval inbox: everything an agent proposes (replies, posts, budget changes) waits here "
-                      "for a person to approve, edit or reject.", "inbox approval approve proposals"),
+    "/agents": ("Agents", "NADIA's 13 agents: turn each on or off, set limits and autonomy, see status. Includes the growth "
+                "agents Comment lead catcher, Weekly content calendar and Follow-through watchdog.", "agents agent automation"),
+    "/agents/inbox": ("Agents inbox", "Approval inbox: everything an agent proposes (replies, posts, budget changes, captured "
+                      "leads, content plans) waits here for a person to approve, edit or reject. \"Look at these first\" "
+                      "lists medium/high-risk items and those expiring within 24 h; filter by status, agent, type and risk, "
+                      "search, select several to approve or reject together, keyboard shortcuts.",
+                      "inbox approval approve reject proposals risk expire bulk"),
     "/agents/runs": ("Agent activity", "Every agent run with what it looked at and proposed.", "runs activity history agent"),
     "/agents/metrics": ("Agent metrics", "Acceptance rate, edits, time saved and AI usage per agent.", "metrics agent quality"),
     "/reports": ("Reports", "Weekly and monthly reports to read, download or share.", "report reports weekly monthly"),

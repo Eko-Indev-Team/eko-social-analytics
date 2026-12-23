@@ -42,8 +42,8 @@
   {
    "path": "/leads",
    "title": "Leads",
-   "purpose": "All leads in one list: Instagram leads (comments, DMs, bio link), Meta lead-form leads (Facebook / Instagram) and Kiosk Application Form applicants, with source, campaign, ad and qualification. Names only for roles allowed to see them; phones always masked.",
-   "keywords": "lead leads applicants kiosk qualification",
+   "purpose": "All leads in one list: Instagram leads (comments, DMs, bio link), Meta lead-form leads (Facebook / Instagram) and Kiosk Application Form applicants, with source, campaign, ad and qualification. Tabs All / Facebook / Instagram / Kiosk form; every lead has an attribution chip (e.g. \"Meta ad · Instagram\", \"Meta ad · Facebook or Instagram (not recorded)\", organic) with its evidence as the tooltip, and the Facebook / Instagram / Kiosk form cards show how many leads each tab counts and how many have no recorded platform. \"Tag your Meta ads\" gives the URL parameters for Ads Manager so future leads say their platform. Names only for roles allowed to see them; phones always masked.",
+   "keywords": "lead leads applicants kiosk qualification attribution source chip facebook instagram",
    "header": "Leads",
    "buttons": [
     "Export",
@@ -166,7 +166,7 @@
   {
    "path": "/agents",
    "title": "Agents",
-   "purpose": "NADIA's agents: turn each on or off, set limits and autonomy, see status.",
+   "purpose": "NADIA's 13 agents: turn each on or off, set limits and autonomy, see status. Includes the growth agents Comment lead catcher, Weekly content calendar and Follow-through watchdog.",
    "keywords": "agents agent automation",
    "header": "Agents",
    "buttons": [
@@ -180,10 +180,11 @@
   {
    "path": "/agents/inbox",
    "title": "Agents inbox",
-   "purpose": "Approval inbox: everything an agent proposes (replies, posts, budget changes) waits here for a person to approve, edit or reject.",
-   "keywords": "inbox approval approve proposals",
+   "purpose": "Approval inbox: everything an agent proposes (replies, posts, budget changes, captured leads, content plans) waits here for a person to approve, edit or reject. \"Look at these first\" lists medium/high-risk items and those expiring within 24 h; filter by status, agent, type and risk, search, select several to approve or reject together, keyboard shortcuts.",
+   "keywords": "inbox approval approve reject proposals risk expire bulk",
    "header": "Agents inbox",
    "buttons": [
+    "Clear filters",
     "Approve",
     "Undo"
    ]

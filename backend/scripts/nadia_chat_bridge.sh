@@ -9,9 +9,10 @@
 #   docker exec eko-social-analytics-api-1 cat /app/scripts/nadia_chat_bridge.sh > ~/nadia_chat_bridge.sh
 #   chmod 700 ~/nadia_chat_bridge.sh
 #   crontab -e   and add:
-#     @reboot   flock -n /tmp/nadia_chat_bridge.lock ~/nadia_chat_bridge.sh >> ~/nadia_chat_bridge.log 2>&1
-#     * * * * * flock -n /tmp/nadia_chat_bridge.lock ~/nadia_chat_bridge.sh >> ~/nadia_chat_bridge.log 2>&1
-# (the every-minute line restarts the loop if it ever stops; flock keeps it to one copy).
+#     @reboot   flock -n $HOME/.nadia_chat_bridge.lock ~/nadia_chat_bridge.sh >> ~/nadia_chat_bridge.log 2>&1
+#     * * * * * flock -n $HOME/.nadia_chat_bridge.lock ~/nadia_chat_bridge.sh >> ~/nadia_chat_bridge.log 2>&1
+# (the every-minute line restarts the loop if it ever stops; flock keeps it to one copy; the lock lives in $HOME, not
+# /tmp, so other users cannot hold or pre-create it).
 #
 # Settings (environment, all optional):
 #   NADIA_CHAT_CONTAINER   API container name       (default eko-social-analytics-api-1)
