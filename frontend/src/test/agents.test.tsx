@@ -30,10 +30,10 @@ describe('editDistance', () => {
 });
 
 describe('Agents page', () => {
-  it('shows all ten agents, marks sample data, and only ops_watchdog is live', async () => {
+  it('shows all thirteen agents, marks sample data, and only ops_watchdog is live', async () => {
     renderAt('/agents', <AgentsPage />);
     const ops = await screen.findByTestId('agent-card-ops_watchdog');
-    expect(screen.getAllByTestId(/^agent-card-/)).toHaveLength(10);
+    expect(screen.getAllByTestId(/^agent-card-/)).toHaveLength(13);
     expect(screen.getAllByText('Sample data').length).toBeGreaterThan(0);
     expect(within(ops).getByText('Active')).toBeInTheDocument();
     // Any agent that is still a stub (Phase 1 teams build the others) is "Coming soon" and cannot run.

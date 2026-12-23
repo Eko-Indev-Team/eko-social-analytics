@@ -1,3 +1,4 @@
+import { growthDemoActions, growthDemoAgents } from './agentsGrowth';
 import type { AgentAction, AgentInfo, AgentRunDetail, AgentSource } from '@/types/agents';
 import { ADS_DEMO_AGENTS, adsDemoActions } from './agentsAds'; // Team C
 import { CONTENT_DEMO_AGENTS, contentDemoActions } from './agentsContent'; // Team D
@@ -485,3 +486,7 @@ demoAgents.forEach((a, i) => {
   if (ENGAGEMENT_DEMO_AGENTS[a.key]) demoAgents[i] = { ...a, ...ENGAGEMENT_DEMO_AGENTS[a.key] };
 });
 demoAgentActions.push(...engagementDemoActions, ...complianceDemoActions);
+
+// Added 2026-12-24: lead_catcher, content_calendar, follow_through (sample agents + inbox items in ./agentsGrowth).
+demoAgents.push(...growthDemoAgents);
+demoAgentActions.push(...growthDemoActions);

@@ -159,7 +159,7 @@ class CreativeStudio(Agent):
                    "Learns from past results which angle wins and proposes A/B variants for live and planned campaigns.")
     required_sources = ()
     optional_sources = ("meta_ads",)
-    tools = ("add_draft_variant",)
+    tools = ("add_draft_variant", "create_task")  # create_task: a team task when no draft can take a variant
     default_schedule = "weekly thu 10:00"
     default_limits = {"max_actions_per_run": 20, "dedupe_hours": 24 * 7}
     default_settings = {**DEFAULT_SETTINGS, "templates": [dict(t) for t in DEFAULT_TEMPLATES], "ai": True}

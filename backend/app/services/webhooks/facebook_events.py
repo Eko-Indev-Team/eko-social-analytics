@@ -213,7 +213,7 @@ def handle_leadgen(ctx: Context) -> Outcome:
     ads_sync.requalify(row, _targeted_pincodes(ctx, row.ad_id), ads_sync.markers_for(ctx.settings), labels)
     ctx.db.flush()
     if created:
-        agent_events.emit("ads_lead.created", str(leadgen_id), workspace_id=workspace_id)
+        agent_events.emit("ads_lead.created", str(leadgen_id), workspace_id=workspace_id, db=ctx.db)
     return Outcome("processed", "lead_saved" if created else "lead_updated", workspace_id)
 
 
@@ -283,7 +283,7 @@ def handle_feed(ctx: Context) -> Outcome:
                     codes.append(_request_page_sync(ctx, page))
                     continue
                 if _upsert_comment(ctx, page, post, value):
-                    agent_events.emit("facebook_comment.created", str(cid), workspace_id=page.workspace_id)
+                    agent_events.emit("facebook_comment.created", str(cid), workspace_id=page.workspace_id, db=ctx.db)
                 codes.append("comment_saved")
             else:
                 codes.append("unsupported_verb")
