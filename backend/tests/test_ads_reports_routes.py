@@ -182,3 +182,39 @@ def test_mask_phone():
     assert mask_phone("+91 90000 01234") == "•••••• 1234"
     assert mask_phone("12") == "••••••"
     assert mask_phone("") is None and mask_phone(None) is None
+
+
+# ---------------------------------------------------------------------------- connected through NADIA
+@pytest.mark.parametrize("ad_account_id, expected", [("42", True), (None, False)])
+def test_reports_count_a_facebook_business_connection_as_configured(connection, db_url, ad_account_id, expected):
+    """No META_ADS_ACCESS_TOKEN on the server, but the workspace connected Facebook in NADIA with an ad account:
+    the reports must say "configured" (as /ads/status and the sync do). A Page-only connection cannot sync ads."""
+    from cryptography.fernet import Fernet
+    from fastapi.testclient import TestClient
+    from sqlalchemy.orm import sessionmaker
+
+    from app.main import create_app
+    from app.models.facebook_business import FacebookBusinessConnection
+    from app.services.instagram.crypto import TokenCipher
+
+    from .conftest import make_settings, sign_in
+
+    key = Fernet.generate_key().decode()
+    encrypted, version = TokenCipher(key, 1).encrypt("MOCK-BUSINESS-ADS-TOKEN")
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        s.add(FacebookBusinessConnection(
+            workspace_id=DEV_WORKSPACE, business_id="80012", token_ciphertext=encrypted, token_key_version=version,
+            token_type="system_user", status="connected", scopes=["ads_read", "pages_show_list"], granular_scopes={},
+            pages=[], ad_accounts=[], forms=[], page_id="1010", ad_account_id=ad_account_id,
+        ))
+        s.commit()
+    app = create_app(make_settings(
+        db_url, instagram_token_encryption_key=key, instagram_app_id="1234567890", instagram_app_secret="synthetic-instagram-app-secret",
+        instagram_graph_api_version="v26.0", instagram_redirect_uri="http://localhost:8100/api/v1/integrations/instagram/callback"))
+    app.state.session_factory = sessionmaker(bind=connection, join_transaction_mode="create_savepoint", expire_on_commit=False)
+    with TestClient(app) as raw:
+        c = sign_in(app, raw, connection, user_id="usr_test_usr-mansi")
+        assert app.state.settings.meta_ads_access_token is None
+        for path in ("/ads/performance", "/ads/experiments", "/ads/signups", "/ads/overview"):
+            assert c.get(api(path)).json()["configured"] is expected, path
+        assert c.get(api("/ads/status")).json()["configured"] is expected

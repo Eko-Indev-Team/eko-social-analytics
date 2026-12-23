@@ -18,7 +18,7 @@ from fastapi import APIRouter, Query, Request
 
 from app.api.deps import DB, Ctx
 from app.schemas import ads_reports as s
-from app.services.ads import records
+from app.services.ads import records, sync
 from app.services.ads.reports import experiments, overview, performance
 from app.services.ads.signups import signups_configured
 
@@ -27,10 +27,15 @@ router = APIRouter(prefix="/ads", tags=["ads reports"])
 PII_PERMISSION = "ads:leads"
 
 
-def _flags(request: Request) -> tuple[bool, bool]:
+def _flags(request: Request, db: DB, ctx: Ctx) -> tuple[bool, bool]:
+    """Meta is "configured" when the workspace can sync: a Facebook business connection with an ad account (made in
+    NADIA) or the server's META_ADS_ACCESS_TOKEN — the same lookup ``/ads/status`` and the sync itself use."""
     st = request.app.state.settings
-    configured = bool(getattr(st, "meta_ads_access_token", None))
-    return configured, signups_configured(st)
+    try:
+        ads = sync.credentials(db, st, ctx.workspace_id)
+    except sync.business.BusinessAccessError:
+        ads = None
+    return bool(ads and ads.meta_ads_configured), signups_configured(st)
 
 
 def mask_phone(phone: str | None) -> str | None:
@@ -64,7 +69,7 @@ def _performance_out(report: dict, *, configured: bool, signups_ok: bool, has_da
 
 @router.get("/performance", response_model=s.PerformanceOut, summary="Ad Performance report (port of AdMarketer /performance)")
 def ads_performance(request: Request, db: DB, ctx: Ctx):
-    configured, signups_ok = _flags(request)
+    configured, signups_ok = _flags(request, db, ctx)
     ads = records.load_ad_records(db)
     report = performance.build(ads, records.load_signups(db))
     return s.PerformanceOut.model_validate(_performance_out(report, configured=configured, signups_ok=signups_ok, has_data=bool(ads)))
@@ -72,7 +77,7 @@ def ads_performance(request: Request, db: DB, ctx: Ctx):
 
 @router.get("/experiments", response_model=s.ExperimentsOut, summary="Experiments report (port of AdMarketer /experiments)")
 def ads_experiments(request: Request, db: DB, ctx: Ctx):
-    configured, signups_ok = _flags(request)
+    configured, signups_ok = _flags(request, db, ctx)
     ads = records.load_ad_records(db)
     if ads:
         report = performance.build(ads, records.load_signups(db))
@@ -108,7 +113,7 @@ def _signup_out(row: dict, known: dict[str, str], pii: bool) -> dict:
 def ads_signups(request: Request, db: DB, ctx: Ctx,
                 tier: Literal["campaign_matched", "fbclid_only", "none"] | None = Query(default=None),
                 verdict: str | None = Query(default=None, max_length=64, pattern=r"^[A-Za-z_ ]*$")):
-    configured, signups_ok = _flags(request)
+    configured, signups_ok = _flags(request, db, ctx)
     pii = ctx.can(PII_PERMISSION)
     ads = records.load_ad_records(db)
     signups = records.load_signups(db)
@@ -130,6 +135,6 @@ def ads_signups(request: Request, db: DB, ctx: Ctx,
 
 @router.get("/overview", response_model=s.OverviewOut, summary="Lead-form leads and website signups side by side (port of AdMarketer /overview)")
 def ads_overview(request: Request, db: DB, ctx: Ctx):
-    configured, signups_ok = _flags(request)
+    configured, signups_ok = _flags(request, db, ctx)
     data = overview.build(records.load_ad_records(db), records.load_signups(db))
     return s.OverviewOut.model_validate({**data, "configured": configured, "signups_configured": signups_ok})
