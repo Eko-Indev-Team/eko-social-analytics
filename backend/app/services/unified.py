@@ -25,6 +25,7 @@ from app.models import AdsLead, AdsMetaAd, AdsStudioDraft, AdsWebsiteSignup, Cam
 from app.models.enums import IgConnectionStatus
 from app.schemas import unified as s
 from app.schemas.base import ev
+from app.services import lead_attribution as la
 from app.services.ads import platform_split
 from app.services.auth import AuthContext
 from app.services.qualification import QUALIFIED_STATUSES
@@ -82,6 +83,7 @@ def _instagram_items(db: Session) -> list[tuple[dict[str, Any], list[str]]]:
             "created_at": _iso(lead.created_at), "status": ev(lead.status), "qualification_status": lead.qualification_status,
             "_sort": lead.created_at,
         }
+        item["_attr"] = la.for_instagram_lead(item["source_label"])
         search = [lead.name, lead.handle, lead.location, lead.pincode, campaigns.get(lead.campaign_id)]
         out.append((item, search))
     return out
@@ -107,6 +109,8 @@ def _ad_items(db: Session, reveal: bool) -> list[tuple[dict[str, Any], list[str]
             "ad_name": ad.ad_name or ad.campaign_name, "created_at": _iso(created) or lead.created_time, "status": None,
             "qualification_status": lead.qualification_status, "_sort": created,
         }
+        attr = la.for_lead_form(lead.platform)
+        item["_attr"] = la.Attribution(**{**attr.__dict__, "campaign": item["campaign_name"], "ad": item["ad_name"]})
         search = [lead.submitted_pincode, ad.ad_name, ad.campaign_name, campaign.name if campaign else None, lead.meta_lead_id]
         if reveal:  # searching PII would otherwise let a masked role probe names / phones
             search += [lead.name, lead.phone]
@@ -130,7 +134,13 @@ def _kiosk_items(db: Session, reveal: bool) -> list[tuple[dict[str, Any], list[s
             "campaign_id": None, "campaign_name": row.matched_campaign_name or None, "ad_name": None,
             "created_at": _iso(created) or row.submitted_at, "status": None, "qualification_status": None, "_sort": created,
         }
-        search = [row.matched_campaign_name, row.signup_id, KIOSK_SOURCE_LABEL]
+        attr = la.for_signup(utm_source=row.utm_source, utm_medium=row.utm_medium, utm_campaign=row.utm_campaign,
+                             attribution_tier=row.attribution_tier, matched_campaign_name=row.matched_campaign_name, extra=row.extra)
+        item["_attr"] = attr
+        item["platform"] = attr.platform  # the platform actually recorded (fb / ig), else null
+        item["campaign_name"] = attr.campaign
+        item["ad_name"] = attr.ad
+        search = [attr.campaign, attr.ad, attr.chip, attr.channel, row.signup_id, KIOSK_SOURCE_LABEL]
         if reveal:
             search += [row.name, row.mobile]
         out.append((item, search))
@@ -154,19 +164,28 @@ def unified_leads(db: Session, ctx: AuthContext, *, platform: str = "all", q: st
     elif qualification:
         rows = [r for r in rows if r[0]["qualification_status"] == qualification]
     items = [r[0] for r in rows]
-    counts = s.UnifiedLeadCountsOut(all=len(items), facebook=sum(1 for i in items if i["platform"] == "facebook"),
-                                    instagram=sum(1 for i in items if i["platform"] == "instagram"),
+    # Facebook / Instagram = the ad platform (or Instagram organic); Kiosk form = where they applied. A Kiosk applicant
+    # who came from a Meta ad is in both (services/lead_attribution.py).
+    counts = s.UnifiedLeadCountsOut(all=len(items), facebook=sum(1 for i in items if i["_attr"].tab == "facebook"),
+                                    instagram=sum(1 for i in items if i["_attr"].tab == "instagram"),
                                     kiosk=sum(1 for i in items if i["kind"] == "kiosk"))
+    breakdown = s.LeadAttributionCountsOut(**la.breakdown([(i["kind"], i["_attr"]) for i in items]))
     if platform in ("facebook", "instagram"):
-        items = [i for i in items if i["platform"] == platform]
+        items = [i for i in items if i["_attr"].tab == platform]
     elif platform == "kiosk":
         items = [i for i in items if i["kind"] == "kiosk"]
     epoch = datetime.min.replace(tzinfo=timezone.utc)
     items.sort(key=lambda i: (i["_sort"] or epoch, i["id"]), reverse=True)
     start = (page - 1) * page_size
-    window = [s.UnifiedLeadOut(**{k: v for k, v in i.items() if k != "_sort"}) for i in items[start:start + page_size]]
-    return s.UnifiedLeadsOut(items=window, total=len(items), counts=counts, page=page, page_size=page_size,
-                             kiosk_configured=kiosk_configured)
+    window = [s.UnifiedLeadOut(**{k: v for k, v in i.items() if not k.startswith("_")}, attribution=_attribution_out(i["_attr"]))
+              for i in items[start:start + page_size]]
+    return s.UnifiedLeadsOut(items=window, total=len(items), counts=counts, attribution_counts=breakdown, page=page,
+                             page_size=page_size, kiosk_configured=kiosk_configured)
+
+
+def _attribution_out(a: la.Attribution) -> s.LeadAttributionOut:
+    return s.LeadAttributionOut(meta_ad=a.meta_ad, counted_under=a.tab, placement=a.placement, certainty=a.certainty, chip=a.chip,
+                                evidence=a.evidence, channel=a.channel, campaign=a.campaign, ad=a.ad)
 
 
 # ============================================================================= dashboard summary

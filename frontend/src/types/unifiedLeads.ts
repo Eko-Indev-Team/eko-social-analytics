@@ -13,6 +13,37 @@ export type UnifiedLeadKind = 'instagram' | 'ad' | 'kiosk';
 export type LeadsTab = PlatformFilter | 'kiosk';
 export const isLeadsTab = (v: unknown): v is LeadsTab => v === 'kiosk' || v === 'all' || v === 'facebook' || v === 'instagram';
 
+/**
+ * Which ad platform brought the lead (backend services/lead_attribution.py). Facebook / Instagram tabs = the ad platform;
+ * Kiosk form tab = where they applied, so a Kiosk applicant from a Meta ad is in both.
+ * certainty: exact = Meta said it ({{site_source_name}} or the lead form's platform); tagged = typed into the ad link;
+ * unrecorded = a Meta ad, platform not recorded (counted under Facebook: the ads run from the Bank Sakhi Facebook Page);
+ * organic = NADIA's own Instagram lead; none = not a Meta ad.
+ */
+export interface LeadAttribution {
+  metaAd: boolean;
+  countedUnder: LeadPlatform | null;
+  placement: 'facebook' | 'instagram' | 'messenger' | 'audience_network' | 'threads' | null;
+  certainty: 'exact' | 'tagged' | 'unrecorded' | 'organic' | 'none';
+  chip: string;
+  evidence: string;
+  channel?: string | null;
+  campaign?: string | null;
+  ad?: string | null;
+}
+
+/** Reconciles the tabs: facebook = facebook*, instagram = instagram*, kiosk = kioskMeta + kioskOther. */
+export interface LeadAttributionCounts {
+  facebookExact: number;
+  facebookTagged: number;
+  facebookUnrecorded: number;
+  instagramExact: number;
+  instagramTagged: number;
+  instagramOrganic: number;
+  kioskMeta: number;
+  kioskOther: number;
+}
+
 export interface UnifiedLead {
   id: string;
   kind: UnifiedLeadKind;
@@ -30,6 +61,8 @@ export interface UnifiedLead {
   /** Pipeline status (Instagram leads); ad leads may not have one. */
   status: LeadStatus | string | null;
   qualificationStatus: QualificationStatus | null;
+  /** Optional so older payloads still render. */
+  attribution?: LeadAttribution;
   /** Not in the contract yet; used for the inline ESAF pitch when the server sends it. */
   esafResponse?: 'yes' | 'no' | null;
   educationOk?: boolean | null;
@@ -68,6 +101,7 @@ export interface UnifiedLeadsPage {
   items: UnifiedLead[];
   total: number;
   counts: { all: number; facebook: number; instagram: number; kiosk?: number };
+  attributionCounts?: LeadAttributionCounts;
   /** The server can read the Kiosk Application Form (its sign-in is set); without it no kiosk applicants arrive. */
   kioskConfigured?: boolean;
 }

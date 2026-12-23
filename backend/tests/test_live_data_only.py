@@ -140,6 +140,9 @@ def test_kiosk_applicants_are_listed_masked_like_ad_leads(client, viewer_client,
     first, second = kiosk["items"]
     assert first["id"] == "kiosk:502" and second["id"] == "kiosk:501"  # newest first
     assert second["kind"] == "kiosk" and second["platform"] is None and second["sourceLabel"] == "Kiosk form"
+    # 501 came from a Meta ad (campaign matched via fbclid) without its platform: also counted under Facebook.
+    assert second["attribution"]["metaAd"] is True and second["attribution"]["countedUnder"] == "facebook"
+    assert first["attribution"]["metaAd"] is False and first["attribution"]["countedUnder"] is None
     assert second["name"] == "Kiosk Applicant One" and second["phoneMasked"] == "•••••• 1501" and second["campaignName"] == "Kiosk December"
     assert second["location"] is None and second["pincode"] is None  # the shop address is never listed here
     assert "12 Market Road" not in str(kiosk) and "+919800001501" not in str(kiosk)

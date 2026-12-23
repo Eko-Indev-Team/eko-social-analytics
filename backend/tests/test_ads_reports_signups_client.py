@@ -71,7 +71,9 @@ def test_fetch_classifies_and_sorts_newest_first():
     assert by_id["12"]["submitted_at"] == "2026-09-03T10:00:00" and by_id["12"]["utm_campaign"] == ""
     assert by_id["13"]["attribution_tier"] == "none"  # utm_campaign without a Facebook signal is not matched
     assert set(by_id["11"]) == {"id", "mobile", "name", "submitted_at", "qualification_verdict", "shop_address", "attribution_tier",
-                                "matched_campaign_id", "matched_campaign_name", "utm_source", "utm_medium", "utm_campaign"}
+                                "matched_campaign_id", "matched_campaign_name", "utm_source", "utm_medium", "utm_campaign",
+                                "has_fbclid"}  # only that there was a click id, never the id itself
+    assert "x" not in by_id["11"].values()
 
 
 @pytest.mark.parametrize("app,expected", [
