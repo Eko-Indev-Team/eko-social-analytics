@@ -201,7 +201,7 @@ export function NadiaChat() {
   const s = summary?.snapshot;
   const claude = summary?.claude;
   const lang = voice.lang === 'hi-IN' ? 'hinglish' : 'en';
-  const chips = summary?.suggestions[lang] ?? [];
+  const chips = summary?.suggestions?.[lang] ?? [];
 
   return (
     <>
