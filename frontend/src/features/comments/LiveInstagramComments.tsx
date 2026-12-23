@@ -71,57 +71,61 @@ function SentimentBar({ stats }: { stats: LiveCommentStats }) {
 function CommentRow({ c }: { c: LiveComment }) {
   const t = useT();
   const sentiment = c.ai ? sentimentMeta[c.ai.sentiment] : undefined;
+  const isReply = !!c.parentIgCommentId;
   return (
-    <li className={cn('p-4 flex gap-3', c.parentIgCommentId && 'pl-10 bg-surface-card-subtle/40')}>
-      <Avatar name={c.username ?? '?'} size="md" />
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="font-semibold text-text-primary">@{c.username ?? t('unknown')}</span>
-          {c.parentIgCommentId && (
-            <Badge tone="scheduled" icon="reply">
-              {t('Reply')}
-            </Badge>
-          )}
-          {c.hidden && (
-            <Badge tone="paused" icon="visibility_off">
-              {t('Hidden on Instagram')}
-            </Badge>
-          )}
-          <span className="text-[0.75rem] text-text-tertiary">{c.commentedAt ? formatDateTime(c.commentedAt) : ''}</span>
-        </div>
-        <p className="mt-1 text-body-md text-text-primary whitespace-pre-wrap break-words">{c.text || <span className="text-text-tertiary italic">{t('No text')}</span>}</p>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          {sentiment && (
-            <Badge tone={sentiment.tone} icon={sentiment.icon}>
-              {t(sentiment.label)}
-            </Badge>
-          )}
-          {c.ai?.leadSignal && (
-            <Badge tone="amber" icon="local_fire_department">
-              {t('Possible lead')}
-            </Badge>
-          )}
-          {c.ai && c.ai.intent && <Badge tone="ai">{c.ai.intent.replace(/_/g, ' ')}</Badge>}
-          {!c.ai && (
-            <span className="text-[0.75rem] text-text-tertiary inline-flex items-center gap-1">
-              <Icon name="auto_awesome" className="text-[0.85rem]" />
-              {t('Not labelled yet')}
-            </span>
-          )}
-          {c.likeCount ? (
-            <span className="text-[0.75rem] text-text-secondary inline-flex items-center gap-0.5">
-              <Icon name="favorite" className="text-[0.85rem] text-rose-400" />
-              {formatNumber(c.likeCount)}
-            </span>
-          ) : null}
+    <li className="group px-4 py-3.5 grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_17rem] gap-x-6 gap-y-2 hover:bg-surface-card-subtle/50 transition-colors">
+      <div className={cn('flex gap-3 min-w-0', isReply && 'pl-4 md:pl-8')}>
+        {isReply && <Icon name="subdirectory_arrow_right" className="mt-1.5 -mr-1 text-[1.1rem] text-text-tertiary shrink-0" />}
+        <Avatar name={c.username ?? '?'} size="sm" />
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <span className="font-semibold text-body-md text-text-primary">@{c.username ?? t('unknown')}</span>
+            {isReply && (
+              <span className="text-[0.6875rem] font-medium uppercase tracking-wide text-text-tertiary bg-surface-canvas rounded px-1.5 py-0.5">{t('Reply')}</span>
+            )}
+            {c.hidden && (
+              <Badge tone="paused" icon="visibility_off">
+                {t('Hidden on Instagram')}
+              </Badge>
+            )}
+            <span className="text-[0.75rem] text-text-tertiary">{c.commentedAt ? formatDateTime(c.commentedAt) : ''}</span>
+          </div>
+          <p className="mt-0.5 text-body-md text-text-primary whitespace-pre-wrap break-words">{c.text || <span className="text-text-tertiary italic">{t('No text')}</span>}</p>
+          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+            {sentiment && (
+              <Badge tone={sentiment.tone} icon={sentiment.icon}>
+                {t(sentiment.label)}
+              </Badge>
+            )}
+            {c.ai?.leadSignal && (
+              <Badge tone="amber" icon="local_fire_department">
+                {t('Possible lead')}
+              </Badge>
+            )}
+            {c.ai && c.ai.intent && <Badge tone="ai">{c.ai.intent.replace(/_/g, ' ')}</Badge>}
+            {!c.ai && (
+              <span className="text-[0.75rem] text-text-tertiary inline-flex items-center gap-1">
+                <Icon name="auto_awesome" className="text-[0.85rem]" />
+                {t('Not labelled yet')}
+              </span>
+            )}
+            {c.likeCount ? (
+              <span className="text-[0.75rem] text-text-secondary inline-flex items-center gap-0.5">
+                <Icon name="favorite" className="text-[0.85rem] text-rose-400" />
+                {formatNumber(c.likeCount)}
+              </span>
+            ) : null}
+          </div>
         </div>
       </div>
-      <div className="hidden md:flex w-56 shrink-0 items-start gap-2">
-        <span className="w-12 h-12 rounded-lg overflow-hidden bg-surface-canvas shrink-0">
+      <div className="hidden md:flex items-center gap-2.5 self-start rounded-lg border border-border-subtle bg-surface-canvas/60 p-2">
+        <span className="w-10 h-10 rounded-md overflow-hidden bg-surface-canvas shrink-0">
           <ImageWithFallback src={c.mediaThumbnailUrl ?? undefined} alt={c.mediaCaption ?? t('Instagram post')} className="w-full h-full object-cover" fallbackIcon="image" />
         </span>
-        <span className="min-w-0 text-[0.75rem]">
-          <span className="block text-text-secondary line-clamp-2">{c.mediaCaption || t('No caption')}</span>
+        <span className="min-w-0 flex-1 text-[0.75rem] leading-snug">
+          <span className="text-text-secondary line-clamp-2 break-words" title={c.mediaCaption ?? undefined}>
+            {c.mediaCaption || t('No caption')}
+          </span>
           {c.mediaPermalink && (
             <a href={c.mediaPermalink} target="_blank" rel="noreferrer" className="mt-0.5 inline-flex items-center gap-0.5 text-primary font-semibold hover:underline">
               {t('Open on Instagram')}

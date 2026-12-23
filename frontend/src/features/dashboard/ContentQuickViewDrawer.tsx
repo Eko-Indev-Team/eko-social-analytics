@@ -138,7 +138,7 @@ function QuickViewBody({ item }: { item: ContentItem }) {
                     <span className="font-bold text-text-primary">@{l.handle}</span>
                     <LeadStatusBadge status={l.status} />
                   </span>
-                  <span className="block text-text-secondary mt-0.5 line-clamp-2">“{l.firstMessage}”</span>
+                  <span className="text-text-secondary mt-0.5 line-clamp-2">“{l.firstMessage}”</span>
                   <span className="block mt-1 text-[0.625rem] text-primary font-bold tnum">{t('AI score {score}/100', { score: l.score })}</span>
                 </Link>
               </li>
