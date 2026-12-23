@@ -12,17 +12,20 @@ import { useToast } from '@/components/ui/Toast';
 import { QUALIFICATION_ORDER, qualificationLabel } from '@/features/ads/QualificationBadge';
 import { LeadPrioritiesPanel } from '@/features/ai/LeadAiPanels';
 import { AdLeadDrawer } from '@/features/leads/AdLeadDrawer';
+import { AttributionOverview, TagMetaAdsCard } from '@/features/leads/LeadAttribution';
 import { LeadDrawer } from '@/features/leads/LeadDrawer';
 import { LeadKpis, LeadKpisSkeleton } from '@/features/leads/LeadKpis';
 import { contentSourceLabel, downloadTextFile, leadStatuses, type LeadRow } from '@/features/leads/leadUtils';
 import { LEAD_ORIGIN_LABEL, UnifiedLeadsTable } from '@/features/leads/UnifiedLeadsTable';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useQuery } from '@/hooks/useQuery';
+import { ApiNotFoundError } from '@/lib/api/errors';
 import { useT } from '@/i18n/I18nContext';
 import { isDemoMode } from '@/lib/config';
 import { QUALIFICATION_STATUSES, type QualificationStatus } from '@/lib/qualification';
 import { campaignService } from '@/services/campaigns';
 import { contentService } from '@/services/content';
+import { instagramService } from '@/services/instagram';
 import { leadService } from '@/services/leads';
 import { unifiedLeadsService } from '@/services/unifiedLeads';
 import { Icon } from '@/components/ui/Icon';
@@ -123,9 +126,9 @@ export default function LeadsPage() {
 
   const exportCsv = () => {
     const rows = data?.items ?? [];
-    const header = ['Platform', 'Source', 'Name', 'Phone', 'Location', 'PIN', 'Campaign', 'Ad', 'Date', 'Status', 'Fit'];
+    const header = ['Platform', 'Counted under', 'Attribution', 'Source', 'Name', 'Phone', 'Location', 'PIN', 'Campaign', 'Ad', 'Date', 'Status', 'Fit'];
     const lines = rows.map((l) =>
-      [l.platform ?? '', l.sourceLabel, l.name, l.phoneMasked, l.location, l.pincode, l.campaignName, l.adName, l.createdAt, l.status ?? '', l.qualificationStatus ?? '']
+      [l.platform ?? '', l.attribution?.countedUnder ?? '', l.attribution?.chip ?? '', l.sourceLabel, l.name, l.phoneMasked, l.location, l.pincode, l.campaignName, l.adName, l.createdAt, l.status ?? '', l.qualificationStatus ?? '']
         .map(csvCell)
         .join(','),
     );
@@ -180,8 +183,19 @@ export default function LeadsPage() {
 
       {platform === 'kiosk' && data && <KioskBanner configured={data.kioskConfigured === true} count={counts?.kiosk ?? 0} />}
 
+      {data?.attributionCounts && counts && (
+        <AttributionOverview counts={counts} breakdown={data.attributionCounts} showKiosk={!isDemoMode} active={platform} onSelect={setPlatform} />
+      )}
+      {!isDemoMode && <TagMetaAdsCard />}
+
       {platform === 'instagram' && (
-        <QueryState query={summary} loading={<LeadKpisSkeleton />} error={(err, retry) => <ErrorState title={t('Could not load lead numbers')} error={err} onRetry={retry} />}>
+        <QueryState
+          query={summary}
+          loading={<LeadKpisSkeleton />}
+          error={(err, retry) =>
+            isNoInstagramAccount(err) ? <InstagramNotConnected /> : <ErrorState title={t('Could not load lead numbers')} error={err} onRetry={retry} />
+          }
+        >
           {(s) => <LeadKpis summary={s} />}
         </QueryState>
       )}
@@ -292,6 +306,37 @@ export default function LeadsPage() {
       <LeadDrawer open={igOpen} leadId={selectedRef?.rawId ?? null} lead={igRow} loading={igLeads.status === 'loading'} onClose={closeLead} />
       <AdLeadDrawer open={selectedRef?.kind === 'ad'} leadId={selectedRef?.kind === 'ad' ? selectedRef.rawId : null} onClose={closeLead} />
     </div>
+  );
+}
+
+/** The Instagram pipeline numbers need an Instagram account; without one the API answers 404 "Instagram account". */
+const isNoInstagramAccount = (err: unknown) => err instanceof ApiNotFoundError && /instagram account/i.test(err.message);
+
+/** Friendly state instead of a red "Instagram account 'primary' was not found" error (real errors still show). */
+function InstagramNotConnected() {
+  const t = useT();
+  const status = useQuery('instagram:status', instagramService.status, { isEmpty: () => false });
+  const connected = (status.data?.connectedAccounts ?? 0) > 0;
+  return (
+    <section className="relative overflow-hidden bg-surface-card border border-border-strong rounded-xl shadow-card p-5 pt-6 flex flex-col md:flex-row md:items-center gap-4" data-testid="instagram-not-connected">
+      <span aria-hidden className="ig-gradient pointer-events-none absolute inset-x-0 top-0 h-[3px]" />
+      <span className="w-11 h-11 rounded-xl border border-border-strong bg-surface-card flex items-center justify-center shrink-0">
+        <InstagramIcon className="h-6 w-6" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="font-heading text-[1.0625rem] font-semibold text-text-primary">
+          {connected ? t('Instagram pipeline numbers are not set up yet') : t('Instagram not connected')}
+        </p>
+        <p className="text-body-sm text-text-secondary">
+          {connected
+            ? t('Your Instagram account is connected; comment and DM pipeline numbers appear here once they are set up. The leads below are not affected.')
+            : t('Connect it in Settings to see comment and DM pipeline numbers here. The leads below are not affected.')}
+        </p>
+      </div>
+      <LinkButton to="/settings?tab=instagram" icon="settings">
+        {connected ? t('Instagram settings') : t('Connect in Settings')}
+      </LinkButton>
+    </section>
   );
 }
 

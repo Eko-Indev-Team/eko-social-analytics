@@ -98,7 +98,20 @@ def to_signup(app: dict, known_campaigns: dict[str, str] | None = None) -> dict:
         "utm_source": app.get("utm_source") or "",
         "utm_medium": app.get("utm_medium") or "",
         "utm_campaign": app.get("utm_campaign") or "",
+        **_evidence(app),
     }
+
+
+# Further attribution evidence the form may send (services/lead_attribution.py). Kept only when present, in the row's
+# ``extra``; the click id itself is never stored, only that there was one.
+EVIDENCE_KEYS = ("utm_content", "utm_term", "utm_id", "ad_id", "placement", "referrer", "landing_path", "partner_bank")
+
+
+def _evidence(app: dict) -> dict:
+    out = {k: str(app[k]).strip()[:300] for k in EVIDENCE_KEYS if app.get(k) not in (None, "")}
+    if app.get("fbclid"):
+        out["has_fbclid"] = True
+    return out
 
 
 def _check(resp: httpx.Response, step: str) -> None:
