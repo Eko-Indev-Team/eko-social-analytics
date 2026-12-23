@@ -6,6 +6,7 @@ import { Icon } from '@/components/ui/Icon';
 import { Notice } from '@/components/ui/Misc';
 import { Modal } from '@/components/ui/Overlay';
 import { msg, useT } from '@/i18n/I18nContext';
+import { isDemoMode } from '@/lib/config';
 
 const guideItems: Array<{ icon: string; term: string; body: string }> = [
   { icon: 'visibility', term: msg('Views'), body: msg('How many times your post was shown. One person can view it more than once.') },
@@ -62,10 +63,12 @@ export function LibraryHeader() {
             </div>
           ))}
         </dl>
-        <p className="mt-4 text-body-sm text-text-tertiary flex items-center gap-1.5">
-          <Icon name="science" className="text-[1rem]" />
-          {t('Sample data for October 2024.')}
-        </p>
+        {isDemoMode && (
+          <p className="mt-4 text-body-sm text-text-tertiary flex items-center gap-1.5">
+            <Icon name="science" className="text-[1rem]" />
+            {t('Sample data for October 2024.')}
+          </p>
+        )}
       </Modal>
 
       <Modal

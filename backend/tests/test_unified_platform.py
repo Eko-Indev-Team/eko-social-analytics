@@ -340,7 +340,7 @@ def test_unified_leads_counts_masking_and_filters(client, viewer_client, ad_lead
     body = client.get(api("/leads/unified")).json()
     ig_count = sum(1 for i in body["items"] if i["kind"] == "instagram")
     assert ig_count == 10 and body["total"] == 13
-    assert body["counts"] == {"all": 13, "facebook": 1, "instagram": 11}  # 10 Instagram leads + 1 Instagram lead-form lead
+    assert body["counts"] == {"all": 13, "facebook": 1, "instagram": 11, "kiosk": 0}  # 10 Instagram leads + 1 Instagram lead-form lead
     fb = client.get(api("/leads/unified?platform=facebook")).json()
     assert fb["total"] == 1 and fb["counts"]["all"] == 13
     item = fb["items"][0]
@@ -402,7 +402,7 @@ def test_unified_leads_are_workspace_scoped(client, client_as, other_workspace, 
     assert "ig:lead-other" not in ids
     bob = client_as("mem-bob", workspace_id=other_workspace, user_id="usr_bob")
     other = bob.get(api("/leads/unified")).json()
-    assert [i["id"] for i in other["items"]] == ["ig:lead-other"] and other["counts"] == {"all": 1, "facebook": 0, "instagram": 1}
+    assert [i["id"] for i in other["items"]] == ["ig:lead-other"] and other["counts"] == {"all": 1, "facebook": 0, "instagram": 1, "kiosk": 0}
 
 
 def test_unified_leads_and_summary_need_a_session(anon_client):

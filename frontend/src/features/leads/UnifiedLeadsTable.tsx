@@ -151,13 +151,20 @@ export function UnifiedLeadsTable({ table, onOpen, selectedId }: { table: Unifie
         </thead>
         <tbody>
           {table.rows.map((l) => {
-            const platformName = l.platform === 'facebook' ? t('Facebook') : l.platform === 'instagram' ? t('Instagram') : t('Platform not known');
+            const kiosk = l.kind === 'kiosk';
+            const platformName = kiosk ? t('Kiosk Application Form') : l.platform === 'facebook' ? t('Facebook') : l.platform === 'instagram' ? t('Instagram') : t('Platform not known');
             return (
               <Tr key={l.id} onClick={() => onOpen(l)} selected={selectedId === l.id} className="group" label={t('Open lead {name}', { name: l.name ?? t('Hidden') })}>
                 <Td>
                   <div className="flex items-center gap-2.5 min-w-[11rem]">
                     <span title={platformName} className="shrink-0 flex">
-                      {l.platform ? <PlatformIcons platform={l.platform} className="h-5 w-5" /> : <Icon name="help" className="text-[1.25rem] text-text-tertiary" />}
+                      {kiosk ? (
+                        <Icon name="storefront" className="text-[1.25rem] text-gold" />
+                      ) : l.platform ? (
+                        <PlatformIcons platform={l.platform} className="h-5 w-5" />
+                      ) : (
+                        <Icon name="help" className="text-[1.25rem] text-text-tertiary" />
+                      )}
                       <span className="sr-only">{platformName}</span>
                     </span>
                     <span className="min-w-0">
@@ -168,7 +175,7 @@ export function UnifiedLeadsTable({ table, onOpen, selectedId }: { table: Unifie
                 </Td>
                 <Td>
                   <span className="flex flex-wrap items-center gap-1 mb-1">
-                    <LeadPlatformChip platform={l.platform} />
+                    {!kiosk && <LeadPlatformChip platform={l.platform} />}
                     <LeadOriginChip origin={leadOrigin(l)} />
                   </span>
                   <span className="block text-body-sm text-text-primary whitespace-nowrap">{l.sourceLabel}</span>
@@ -179,7 +186,7 @@ export function UnifiedLeadsTable({ table, onOpen, selectedId }: { table: Unifie
                   {l.pincode && <span className="block text-[0.75rem] text-text-tertiary tnum">{t('PIN {code}', { code: l.pincode })}</span>}
                 </Td>
                 <Td className="whitespace-nowrap text-text-secondary">{l.createdAt ? formatDateTime(l.createdAt) : '—'}</Td>
-                <Td>{isLeadStatus(l.status) ? <LeadStatusBadge status={l.status} /> : <span className="text-[0.75rem] text-text-tertiary">{t('Form lead')}</span>}</Td>
+                <Td>{isLeadStatus(l.status) ? <LeadStatusBadge status={l.status} /> : <span className="text-[0.75rem] text-text-tertiary">{kiosk ? t('Applied') : t('Form lead')}</span>}</Td>
                 <Td>
                   <QualificationBadge status={l.qualificationStatus} />
                 </Td>

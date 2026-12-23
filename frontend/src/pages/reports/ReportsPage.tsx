@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { PageHeader } from '@/components/layout/PageHeader';
+import { LiveReports } from '@/features/live/LiveAudience';
 import { Button } from '@/components/ui/Button';
 import { Dropdown, MenuItem } from '@/components/ui/Controls';
 import { EmptyState, QueryState, Skeleton } from '@/components/ui/States';
@@ -9,7 +10,7 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useMutation } from '@/hooks/useMutation';
 import { useQuery } from '@/hooks/useQuery';
 import { msg, useT } from '@/i18n/I18nContext';
-import { modeText } from '@/lib/config';
+import { modeText, isDemoMode } from '@/lib/config';
 import { accountService } from '@/services/accounts';
 import { reportService } from '@/services/reports';
 import { ReportConfigDrawer } from '@/features/reports/ReportConfigDrawer';
@@ -60,6 +61,10 @@ function matches(r: ReportListItem, f: ReportFilters) {
 
 /** Reports: four numbers, a simple filter bar, the report list and the create / schedule / export actions. */
 export default function ReportsPage() {
+  return isDemoMode ? <SampleReportsPage /> : <LiveReports />;
+}
+
+function SampleReportsPage() {
   const t = useT();
   useDocumentTitle(t('Reports'));
   const navigate = useNavigate();

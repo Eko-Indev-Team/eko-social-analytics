@@ -14,9 +14,16 @@ import { LocationSection } from '@/features/audience/LocationSection';
 import { initialAudienceFilters, loadAudiencePage, type AudienceFilters } from '@/features/audience/model';
 import { CampaignComparisonSection, ContentPreferencesSection, DataLimitsNotice } from '@/features/audience/PreferencesAndComparison';
 import { SegmentTable } from '@/features/audience/SegmentTable';
+import { LiveAudience } from '@/features/live/LiveAudience';
 import { useT } from '@/i18n/I18nContext';
+import { isDemoMode } from '@/lib/config';
 
+/** The live build has no sample audience: it shows the connected account's real numbers (LiveAudience). */
 export default function AudiencePage() {
+  return isDemoMode ? <SampleAudiencePage /> : <LiveAudience />;
+}
+
+function SampleAudiencePage() {
   const t = useT();
   useDocumentTitle(t('Audience'));
   const query = useQuery('audience:page', loadAudiencePage);

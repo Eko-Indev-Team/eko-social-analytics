@@ -1,5 +1,5 @@
 import { AiInsightBody } from '@/features/ai/AiInsightBody';
-import { modeText } from '@/lib/config';
+import { modeText, isDemoMode } from '@/lib/config';
 import { useMemo } from 'react';
 import { useParams } from 'react-router-dom';
 import { LinkButton } from '@/components/ui/Button';
@@ -48,7 +48,7 @@ export default function AiInsightDetailPage() {
   const toast = useToast();
 
   const insightQ = useQuery(`insights:detail:${insightId}`, () => insightsService.get(insightId));
-  const overviewQ = useQuery('insights:overview', insightsService.overview);
+  const overviewQ = useQuery('insights:overview', insightsService.overview, { enabled: isDemoMode });
   const contentQ = useQuery('content:list', contentService.list);
   const campaignsQ = useQuery('campaigns:list', campaignService.list);
   const commentsQ = useQuery('comments:list', commentsService.list);

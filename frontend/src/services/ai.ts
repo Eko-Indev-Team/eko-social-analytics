@@ -12,7 +12,9 @@ export const aiService = {
   generateInsights: (period?: { start: string; end: string }) => apiClient.post<EnqueuedAIJob>('/insights/regenerate', period),
   campaignAnalytics: (period?: { start: string; end: string }) =>
     apiClient.get<CampaignAnalytics>(`/analytics/campaigns${period ? `?start=${period.start}&end=${period.end}` : ''}`),
-  classifyComments: (commentIds?: string[]) => apiClient.post<EnqueuedAIJob>('/ai/comments/classify', { source: 'workspace', ...(commentIds ? { commentIds } : {}) }),
+  /** `source` "instagram" labels the live comments synced from Instagram; "workspace" the demo-module comments. */
+  classifyComments: (commentIds?: string[], source: 'workspace' | 'instagram' = 'workspace') =>
+    apiClient.post<EnqueuedAIJob>('/ai/comments/classify', { source, ...(commentIds ? { commentIds } : {}) }),
   classifications: (commentIds?: string[]) =>
     apiClient.get<CommentClassification[]>(`/ai/comments/classifications?source=workspace${commentIds?.length ? `&commentIds=${commentIds.map(encodeURIComponent).join(',')}` : ''}`),
   reviewClassification: (id: string, body: { reviewStatus: 'confirmed' | 'corrected' } & Partial<Pick<CommentLabels, 'sentiment' | 'intent' | 'leadSignal'>>) =>

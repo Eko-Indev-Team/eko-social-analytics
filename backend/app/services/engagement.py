@@ -67,8 +67,13 @@ def _comment_summary_row(db: Session) -> CommentPeriodSummary:
     return row
 
 
-def comment_summary(db: Session) -> s.CommentSummaryOut:
-    row = _comment_summary_row(db)
+def comment_summary(db: Session) -> s.CommentSummaryOut | None:
+    """Summary of the sampled comments for the reporting period; None when none is stored (a real workspace: its
+    comments are the live Instagram ones, see ``GET /comments/live``)."""
+    try:
+        row = _comment_summary_row(db)
+    except NotFoundError:
+        return None
     awaiting_now = db.scalar(
         select(func.count()).select_from(Comment).where(Comment.account_id == row.account_id, Comment.status == CommentStatus.needs_response)
     ) or 0

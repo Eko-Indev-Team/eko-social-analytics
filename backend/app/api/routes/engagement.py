@@ -9,10 +9,12 @@ from fastapi import APIRouter, Path, Query, Request, Response, status
 from app.api.deps import DB, commit, require, Ctx
 from app.schemas import core as cs
 from app.schemas import engagement as s
+from app.schemas import instagram as igs
 from app.schemas.ai import InsightsRequestIn
 from app.schemas.base import JsonDoc
 from app.schemas.inputs import TeamAccessIn, TeamInviteIn, WorkspaceSettingsIn
 from app.services import engagement as svc
+from app.services.instagram import queries as ig_queries
 
 def IdPath():  # noqa: N802 - a fresh Path() per parameter (FastAPI binds a FieldInfo to one parameter)
     return Path(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_.\-]+$")
@@ -39,9 +41,23 @@ def list_comments(
     return svc.list_comments(db, status=status_, sentiment=sentiment, intent=intent, content_id=content_id, campaign_id=campaign_id)
 
 
-@comments.get("/summary", response_model=s.CommentSummaryOut)
+@comments.get("/summary", response_model=s.CommentSummaryOut | None,
+              summary="Stored period summary of the sampled comments, or null when none is stored (never a 404)")
 def comment_summary(db: DB):
     return svc.comment_summary(db)
+
+
+@comments.get("/live", response_model=igs.LiveCommentsOut,
+              summary="Real Instagram comments of the connected accounts (newest first) with their post and AI label; read-only")
+def live_comments(
+    db: DB,
+    q: str | None = Query(default=None, max_length=200),
+    media_id: str | None = Query(default=None, alias="mediaId", max_length=80),
+    sentiment: Literal["positive", "neutral", "negative"] | None = None,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+):
+    return ig_queries.live_comments(db, limit=limit, offset=offset, q=q, media_id=media_id, sentiment=sentiment)
 
 
 @comments.get("/sentiment-trend", response_model=list[s.SentimentTrendPointOut])

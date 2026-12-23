@@ -130,14 +130,15 @@ describe('live Instagram integration (api mode)', () => {
     expect(screen.queryByRole('button', { name: /connect with instagram/i })).not.toBeInTheDocument();
   });
 
-  it('lists live accounts apart from the demo sample accounts, with unavailable counts not shown as 0', async () => {
+  it('lists only the live accounts (no sample accounts in the live build), with unavailable counts not shown as 0', async () => {
     stubApi();
     renderAt('/accounts');
     const section = (await screen.findByRole('heading', { name: /live instagram connections/i })).closest('section')!;
     expect(await within(section).findByText('@eko_live_test')).toBeInTheDocument();
     expect(within(section).getByText(/followers: not returned/i)).toBeInTheDocument();
     expect(within(section).getByText('Connected')).toBeInTheDocument();
-    expect(screen.getByText(/sample accounts below are demo data/i)).toBeInTheDocument();
+    expect(screen.queryByText(/sample accounts/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('@ekoindia')).not.toBeInTheDocument();
   });
 
   it('shows a known message for a callback error and ignores unknown reasons', async () => {

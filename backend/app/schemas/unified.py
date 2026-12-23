@@ -30,10 +30,11 @@ class PlatformSplitOut(ApiModel):
 
 
 class UnifiedLeadOut(ApiModel):
-    # "ig:<lead id>" (NADIA / Instagram lead) or "ad:<Meta lead id>" (Meta lead-form lead).
+    # "ig:<lead id>" (NADIA / Instagram lead), "ad:<Meta lead id>" (Meta lead-form lead) or "kiosk:<signup id>"
+    # (Kiosk Application Form applicant, synced from the form's admin API into ads_website_signups).
     id: str
-    kind: Literal["instagram", "ad"]
-    # null = an ad lead Meta did not say the platform of (only listed under "all").
+    kind: Literal["instagram", "ad", "kiosk"]
+    # null = an ad lead Meta did not say the platform of, or a Kiosk form applicant (only listed under "all" / "kiosk").
     platform: LeadPlatform | None
     # null for an ad lead when the caller lacks ads:leads (masked, as on /ads/leads).
     name: str | None
@@ -55,6 +56,7 @@ class UnifiedLeadCountsOut(ApiModel):
     all: int
     facebook: int
     instagram: int
+    kiosk: int = 0
 
 
 class UnifiedLeadsOut(ApiModel):
@@ -63,6 +65,9 @@ class UnifiedLeadsOut(ApiModel):
     counts: UnifiedLeadCountsOut
     page: int
     page_size: int
+    # False when the Kiosk Application Form admin API is not configured on the server (EKO_SIGNUP_ADMIN_*), so no
+    # applicants can be synced; the Leads page says so instead of showing an empty list as if nobody applied.
+    kiosk_configured: bool = False
 
 
 class DashboardKpisOut(ApiModel):

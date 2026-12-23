@@ -55,10 +55,30 @@ function CardsSkeleton() {
 }
 
 /**
- * Full Accounts Overview body. Also rendered blurred & inert underneath the connect flow
- * (`background`), in which case overlays are not mounted.
+ * Accounts page body. The live build shows only the real connections (Instagram and Facebook); the sample
+ * accounts below exist only in the demo build.
  */
 export function AccountsOverview({ background = false }: { background?: boolean }) {
+  return isDemoMode ? <SampleAccountsOverview background={background} /> : <LiveAccountsOverview />;
+}
+
+/** Live build: the Instagram and Facebook accounts actually connected, nothing else. */
+function LiveAccountsOverview() {
+  const t = useT();
+  return (
+    <div className="space-y-6">
+      <PageHeader title={t('Accounts')} description={t('Instagram and Facebook accounts connected to NADIA. Every number in the app comes from these.')} />
+      <LiveConnectionsSection />
+      <FacebookConnectSection />
+    </div>
+  );
+}
+
+/**
+ * Demo build: full Accounts Overview over the sample accounts. Also rendered blurred & inert underneath the connect
+ * flow (`background`), in which case overlays are not mounted.
+ */
+function SampleAccountsOverview({ background = false }: { background?: boolean }) {
   const t = useT();
   const accounts = useQuery('accounts:list', accountService.list);
   const summary = useQuery('accounts:summary', accountDetailService.summary);
@@ -71,27 +91,22 @@ export function AccountsOverview({ background = false }: { background?: boolean 
 
   return (
     <div className="space-y-6">
-      {!isDemoMode && !background && <LiveConnectionsSection />}
-      {!isDemoMode && !background && <FacebookConnectSection />}
-
       <PageHeader
-        title={isDemoMode ? t('Instagram accounts') : t('Sample accounts')}
+        title={t('Instagram accounts')}
         description={<MetaIntegrationBanner version={summary.data?.meta.graphApiVersion} />}
         actions={
           <>
             <Button size="md" icon="history" onClick={() => setLogsOpen(true)}>
               {t('Sync history')}
             </Button>
-            {isDemoMode && (
-              <LinkButton to="/accounts/connect" variant="primary" size="md" icon="add">
-                {t('Connect account')}
-              </LinkButton>
-            )}
+            <LinkButton to="/accounts/connect" variant="primary" size="md" icon="add">
+              {t('Connect account')}
+            </LinkButton>
           </>
         }
       />
 
-      {isDemoMode && !background && <FacebookConnectSection />}
+      {!background && <FacebookConnectSection />}
 
       <QueryState
         query={accounts}

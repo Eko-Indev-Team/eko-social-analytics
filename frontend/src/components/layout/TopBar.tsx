@@ -6,6 +6,10 @@ import { useMutation } from '@/hooks/useMutation';
 import { useQuery } from '@/hooks/useQuery';
 import { cn } from '@/lib/format';
 import { accountService } from '@/services/accounts';
+import { instagramService } from '@/services/instagram';
+import { isDemoMode } from '@/lib/config';
+import { formatDateTime } from '@/features/instagram/liveMeta';
+import { useLiveConnections } from '@/features/live/LiveCommon';
 import { notificationService } from '@/services/notifications';
 import { useAuth } from '@/app/AuthContext';
 import { usePreviewState } from '@/app/PreviewStateContext';
@@ -48,18 +52,49 @@ export function TopBar() {
   const { setMobileNavOpen, lastSyncedLabel, setLastSyncedLabel } = useAppUi();
   const { theme, toggle: toggleTheme } = useTheme();
   const preview = usePreviewState();
-  const accounts = useQuery('accounts:list', accountService.list);
+  // Demo build: the sample accounts. Live build: only the Instagram accounts actually connected.
+  const accounts = useQuery('accounts:list', accountService.list, { enabled: isDemoMode });
+  const live = useLiveConnections();
   const unread = useQuery('notifications:unread', notificationService.unreadCount);
   const [preset, setPreset] = useState<(typeof DATE_PRESETS)[number]['id']>('last30');
-  const primary = accounts.data?.find((a) => a.isPrimary);
+  const demoPrimary = isDemoMode ? accounts.data?.find((a) => a.isPrimary) : undefined;
+  const chip = isDemoMode
+    ? { name: demoPrimary?.displayName ?? sessionWorkspace.name, avatar: demoPrimary?.avatarUrl, handle: demoPrimary?.handle ?? 'ekoindia' }
+    : live.primary
+      ? { name: live.primary.name ?? live.primary.username, avatar: live.primary.profilePictureUrl ?? undefined, handle: live.primary.username }
+      : { name: auth.workspaceName || sessionWorkspace.name, avatar: undefined, handle: null };
+  const liveSyncedLabel = live.primary?.lastSyncedAt
+    ? t('Last synced {time}', { time: formatDateTime(live.primary.lastSyncedAt) })
+    : t('Not synced yet');
 
-  const sync = useMutation(() => accountService.requestSync(accountService.primaryId), {
+  const demoSync = useMutation(() => accountService.requestSync(accountService.primaryId), {
     invalidate: ['accounts'],
     onSuccess: () => {
       setLastSyncedLabel('Synced just now');
       toast({ tone: 'demo', title: t('Sample data refreshed'), description: t('No Instagram account is connected yet, so the sample data was reloaded.') });
     },
   });
+  // Live build: queue a real background sync for every connected account (the server dedupes one already running).
+  const liveSync = useMutation(() => Promise.all(live.connections.map((c) => instagramService.sync(c.id))), {
+    invalidate: ['instagram'],
+    onSuccess: (jobs) =>
+      toast({
+        tone: 'info',
+        title: jobs.some((j) => j.deduplicated) ? t('A sync is already running') : t('Sync queued'),
+        description: t('It runs in the background. Pages update when it is done.'),
+      }),
+    onError: (e) => toast({ tone: 'error', title: t('Could not start the sync'), description: e.message }),
+  });
+  const sync = isDemoMode ? demoSync : liveSync;
+  const startSync = () => {
+    if (!isDemoMode && live.connections.length === 0) {
+      toast({ tone: 'info', title: t('No Instagram account connected'), description: t('Connect one in Accounts to sync live data.') });
+      navigate('/accounts');
+      return;
+    }
+    sync.mutate();
+  };
+  const syncLabel = isDemoMode ? t(lastSyncedLabel) : liveSyncedLabel;
 
   const currentPreset = DATE_PRESETS.find((p) => p.id === preset)!;
 
@@ -84,11 +119,15 @@ export function TopBar() {
               className="hidden md:flex items-center gap-2 px-2.5 py-1 rounded-lg bg-surface-canvas border border-border-strong text-text-primary text-label-md hover:bg-surface-card-subtle transition-colors"
             >
               <InstagramRing>
-                <Avatar name={primary?.displayName ?? sessionWorkspace.name} src={primary?.avatarUrl} size="xs" />
+                <Avatar name={chip.name} src={chip.avatar} size="xs" />
               </InstagramRing>
-              <span className="font-semibold text-text-primary font-headline-sm text-xs whitespace-nowrap">{primary?.displayName ?? sessionWorkspace.name}</span>
-              <span className="text-text-tertiary font-normal hidden 2xl:inline">@{primary?.handle ?? 'ekoindia'}</span>
-              <Icon name="verified" filled className="text-status-completed text-[1rem]" />
+              <span className="font-semibold text-text-primary font-headline-sm text-xs whitespace-nowrap">{chip.name}</span>
+              {chip.handle && <span className="text-text-tertiary font-normal hidden 2xl:inline">@{chip.handle}</span>}
+              {chip.handle ? (
+                <Icon name="verified" filled className="text-status-completed text-[1rem]" />
+              ) : (
+                <span className="text-[0.6875rem] text-text-tertiary whitespace-nowrap">{t('Not connected')}</span>
+              )}
               <Icon name="arrow_drop_down" className="text-[1rem] text-text-secondary" />
             </button>
           )}
@@ -96,7 +135,26 @@ export function TopBar() {
           {(close) => (
             <>
               <div className="px-3 pt-1.5 pb-2 text-[0.625rem] font-bold uppercase tracking-wider text-text-tertiary">{t('Instagram accounts')}</div>
-              {(accounts.data ?? []).map((a) => (
+              {!isDemoMode &&
+                live.connections.map((c) => (
+                  <MenuItem
+                    key={c.id}
+                    active={c.id === live.primary?.id}
+                    onClick={() => {
+                      close();
+                      navigate(`/accounts/live/${c.id}`);
+                    }}
+                  >
+                    <span className="block font-semibold">{c.name ?? c.username}</span>
+                    <span className={cn('block text-[0.6875rem]', c.status === 'connected' ? 'text-status-active' : 'text-status-paused')}>
+                      @{c.username} · {c.status === 'connected' ? t('Connected') : t('Needs action')}
+                    </span>
+                  </MenuItem>
+                ))}
+              {!isDemoMode && !live.loading && live.connections.length === 0 && (
+                <p className="px-3 py-2 text-body-sm text-text-tertiary">{t('No Instagram account connected yet.')}</p>
+              )}
+              {(isDemoMode ? accounts.data ?? [] : []).map((a) => (
                 <MenuItem
                   key={a.id}
                   active={a.isPrimary}
@@ -118,7 +176,7 @@ export function TopBar() {
                   icon="add"
                   onClick={() => {
                     close();
-                    navigate('/accounts/connect');
+                    navigate(isDemoMode ? '/accounts/connect' : '/accounts');
                   }}
                 >
                   {t('Connect Instagram account')}
@@ -137,8 +195,8 @@ export function TopBar() {
           <button
             type="button"
             className="relative p-1 text-text-secondary hover:text-text-primary"
-            onClick={() => sync.mutate()}
-            aria-label={`${t(lastSyncedLabel)}. ${t('Sync now')}`}
+            onClick={startSync}
+            aria-label={`${syncLabel}. ${t('Sync now')}`}
           >
             <Icon name="sync" className={cn('text-[1.375rem]', sync.isPending && 'animate-spin')} />
             <span className="absolute top-0.5 right-0.5 w-2 h-2 rounded-[9999px] bg-status-active ring-2 ring-slate-900" />
@@ -147,11 +205,13 @@ export function TopBar() {
             role="tooltip"
             className="pointer-events-none absolute right-0 top-full mt-2 z-40 whitespace-nowrap rounded-lg border border-border-strong bg-surface-card px-3 py-2 shadow-flyout opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 group-focus-within:opacity-100 group-focus-within:translate-y-0 transition-all"
           >
-            <p className="text-label-md font-semibold text-text-primary">{t(lastSyncedLabel)}</p>
+            <p className="text-label-md font-semibold text-text-primary">{syncLabel}</p>
             <p className="text-[0.6875rem] text-text-tertiary">{t('Sync now')}</p>
           </div>
         </div>
 
+        {/* The date range belongs to the sample data (October 2024); the live pages pick their own period. */}
+        {isDemoMode && (
         <Dropdown
           label={t('Date range')}
           className="w-80"
@@ -192,6 +252,7 @@ export function TopBar() {
             </>
           )}
         </Dropdown>
+        )}
 
         <div className="h-5 w-px bg-border-strong mx-1 hidden sm:block" />
         <LanguageMenu />
