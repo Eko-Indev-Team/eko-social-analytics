@@ -31,7 +31,7 @@ function DraftCard({ draft, campaignName }: { draft: DraftSummary; campaignName?
         <ImageWithFallback src={draft.hasImage && src ? src : undefined} alt="" className="w-16 h-16 rounded-lg shrink-0" />
         <span className="min-w-0 flex-1 space-y-1">
           <span className="flex items-start justify-between gap-2">
-            <span className="block text-label-md font-semibold text-text-primary line-clamp-2">{draft.headline || t('Untitled ad')}</span>
+            <span className="text-label-md font-semibold text-text-primary line-clamp-2">{draft.headline || t('Untitled ad')}</span>
             <PlatformBadge platform={draft.platform} />
           </span>
           <span className="block text-[0.6875rem] text-text-tertiary truncate">
