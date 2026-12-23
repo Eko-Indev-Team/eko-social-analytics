@@ -52,7 +52,7 @@ function SideLink({ item, counts, onNavigate }: { item: NavItem; counts: NavCoun
   );
 }
 
-/** Fixed 272px control column (desktop) / slide-in drawer (mobile). */
+/** Fixed 304px control column (desktop) / slide-in drawer (mobile). */
 export function Sidebar() {
   const t = useT();
   const { openCreateCampaign, mobileNavOpen, setMobileNavOpen } = useAppUi();
@@ -88,7 +88,7 @@ export function Sidebar() {
           <Icon name="add_circle" className="text-[1.125rem]" />
           <span>{t('New campaign')}</span>
         </button>
-        <nav className="flex flex-col gap-2 mt-1 overflow-y-auto custom-scrollbar min-h-0" aria-label={t('Main menu')}>
+        <nav className="flex flex-col gap-2 mt-1 overflow-y-auto no-scrollbar min-h-0" aria-label={t('Main menu')}>
           {mainNav.flatMap((section) => section.items).map((item) => (
             <SideLink key={item.to} item={item} counts={counts} onNavigate={close} />
           ))}
@@ -104,7 +104,7 @@ export function Sidebar() {
 
   return (
     <>
-      <aside className="hidden lg:flex fixed top-0 left-0 h-screen w-[17rem] z-30 bg-slate-950 border-r border-slate-800 flex-col justify-between gap-4 p-4 select-none">{content}</aside>
+      <aside className="hidden lg:flex fixed top-0 left-0 h-screen w-[19rem] z-30 bg-slate-950 border-r border-slate-800 flex-col justify-between gap-4 p-4 select-none">{content}</aside>
       {mobileNavOpen && (
         <div className="lg:hidden fixed inset-0 z-50 bg-navy/40 animate-fade-in" onMouseDown={(e) => e.target === e.currentTarget && close()}>
           <aside className="h-full w-72 max-w-[85vw] bg-slate-950 border-r border-slate-800 flex flex-col justify-between gap-4 p-4 animate-slide-in-left" aria-label={t('Menu')}>
