@@ -6,7 +6,7 @@ import { PreviewStateBar } from './PreviewStateBar';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 
-/** Fixed sidebar + fixed header + scrollable canvas (matches the sidebar's 17rem + pt-14 layout). */
+/** Fixed sidebar + fixed header + scrollable canvas (matches the sidebar's 19rem + pt-14 layout). */
 export function AppShell() {
   const t = useT();
   const { pathname } = useLocation();
@@ -24,7 +24,7 @@ export function AppShell() {
       </a>
       <Sidebar />
       <TopBar />
-      <main ref={mainRef} id="main" className="lg:ml-[17rem] pt-14 min-h-screen">
+      <main ref={mainRef} id="main" className="lg:ml-[19rem] pt-14 min-h-screen">
         <div className="p-4 md:p-6 max-w-[1600px] mx-auto">
           <PreviewStateBar />
           <Suspense fallback={<PageSkeleton />}>
