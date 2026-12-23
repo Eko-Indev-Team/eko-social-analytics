@@ -276,6 +276,19 @@ class Settings(BaseSettings):
     ai_daily_call_limit: int = Field(default=200, ge=0)
     ai_hourly_call_limit: int = Field(default=20, ge=0)
 
+    # --- Chat with NADIA (floating chat; Claude tier via the host bridge backend/scripts/nadia_chat_bridge.sh) ----------
+    # Questions the instant tier cannot answer wait in chat_questions for the bridge, which runs the owner's Claude CLI
+    # once per question. The same Claude login serves other apps on that server, so the caps are deliberately small and
+    # count every question sent to Claude (all workspaces together). 0 = no Claude calls at all.
+    chat_claude_enabled: bool = True
+    chat_claude_model: str = "claude-haiku-5-5"
+    chat_claude_daily_calls: int = Field(default=20, ge=0, le=1000)
+    chat_claude_5h_calls: int = Field(default=8, ge=0, le=1000)
+    chat_claude_daily_tokens: int = Field(default=60_000, ge=0)
+    chat_claude_5h_tokens: int = Field(default=25_000, ge=0)
+    # A question still waiting after this long is answered "Claude is not reachable" (bridge not running).
+    chat_claude_wait_seconds: int = Field(default=150, ge=30, le=900)
+
     # --- Ads module (Meta Marketing API; port of AdMarketer) ---------------------------------
     # Without META_ADS_ACCESS_TOKEN the module is cleanly "not configured": empty lists, configured:false, sync refused.
     # System User token recommended: ads_read + leads_retrieval (ads_management only for Ad Studio live publishing).

@@ -23,6 +23,7 @@ import { msg, useT } from '@/i18n/I18nContext';
 import { InstagramRing } from '@/components/ui/InstagramRing';
 import { GlobalSearch } from './GlobalSearch';
 import { LanguageMenu } from './LanguageMenu';
+import { NadiaChatPill } from '@/features/chat/NadiaChat';
 
 const DATE_PRESETS = [
   { id: 'last30', label: sessionWorkspace.reportingPeriod.label, covered: true },
@@ -190,6 +191,7 @@ export function TopBar() {
       </div>
 
       <div className="flex items-center gap-2 lg:gap-3 shrink-0">
+        <NadiaChatPill />
         {/* Sync: just an icon; hovering shows when the data was last synced. */}
         <div className="relative group">
           <button
