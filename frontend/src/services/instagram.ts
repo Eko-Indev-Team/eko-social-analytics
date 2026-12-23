@@ -1,6 +1,6 @@
 import { apiClient } from '@/lib/api/client';
 import type {
-  AccountHistory, AccountInsights, EnqueuedJob, InstagramComment, InstagramConnection, InstagramMedia, IntegrationStatus, MediaHistory, SyncJob, SyncStatus,
+  AccountHistory, AccountInsights, EnqueuedJob, InstagramComment, InstagramConnection, InstagramMedia, IntegrationStatus, LiveComments, MediaHistory, SyncJob, SyncStatus,
 } from '@/types/instagram';
 
 const base = '/integrations/instagram';
@@ -28,4 +28,14 @@ export const instagramService = {
   job: (jobId: string) => apiClient.get<SyncJob>(`/sync-jobs/${encodeURIComponent(jobId)}`),
   cancelJob: (jobId: string) => apiClient.post<SyncJob>(`/sync-jobs/${encodeURIComponent(jobId)}/cancel`),
   disconnect: (id: string) => apiClient.post<InstagramConnection>(`${acc(id)}/disconnect`),
+  /** Real comments of every connected account, newest first, with their post and AI label (GET /comments/live). */
+  liveComments: (params: { q?: string; mediaId?: string; sentiment?: string; limit?: number; offset?: number } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set('q', params.q);
+    if (params.mediaId) qs.set('mediaId', params.mediaId);
+    if (params.sentiment) qs.set('sentiment', params.sentiment);
+    qs.set('limit', String(params.limit ?? 50));
+    if (params.offset) qs.set('offset', String(params.offset));
+    return apiClient.get<LiveComments>(`/comments/live?${qs.toString()}`);
+  },
 };

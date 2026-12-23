@@ -137,6 +137,12 @@ describe('Leads page: All / Facebook / Instagram', () => {
 });
 
 describe('Dashboard platform switch', () => {
+  // Transform the lazily-loaded Dashboard once first: its cold load (it now also carries the live Instagram sections)
+  // could outlast the find timeout when this file runs after the others.
+  beforeAll(async () => {
+    await import('@/pages/DashboardPage');
+  }, 60000);
+
   it('shows combined Total spent with the split, both lead counts and the cost comparison for All', async () => {
     const s = demoDashboardSummary('all');
     const fb = s.byPlatform.facebook.adSpendInr!;

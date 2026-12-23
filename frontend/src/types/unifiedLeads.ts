@@ -7,7 +7,11 @@ import type { LeadPlatform, PlatformFilter } from './platform';
  * lead-form leads from the ads, in one list. `id` is `ig:<lead id>` or `ad:<ad lead id>`; `kind` says which store
  * the lead lives in, so the right detail view opens. PII is masked without `ads:leads`, as on the old pages.
  */
-export type UnifiedLeadKind = 'instagram' | 'ad';
+export type UnifiedLeadKind = 'instagram' | 'ad' | 'kiosk';
+
+/** Leads page tabs: the platforms plus the Kiosk Application Form applicants (`kiosk:<signup id>`, no platform). */
+export type LeadsTab = PlatformFilter | 'kiosk';
+export const isLeadsTab = (v: unknown): v is LeadsTab => v === 'kiosk' || v === 'all' || v === 'facebook' || v === 'instagram';
 
 export interface UnifiedLead {
   id: string;
@@ -40,6 +44,7 @@ export const LEAD_ORIGINS: Exclude<LeadOrigin, 'other'>[] = ['ad_form', 'website
 
 export function leadOrigin(lead: Pick<UnifiedLead, 'kind' | 'sourceLabel'>): LeadOrigin {
   if (lead.kind === 'ad') return 'ad_form';
+  if (lead.kind === 'kiosk') return 'website';
   const s = lead.sourceLabel.toLowerCase();
   if (s.includes('comment')) return 'comment';
   if (/\bdm\b|direct message|\bmessages?\b/.test(s)) return 'dm';
@@ -49,7 +54,7 @@ export function leadOrigin(lead: Pick<UnifiedLead, 'kind' | 'sourceLabel'>): Lea
 }
 
 export interface UnifiedLeadsQuery {
-  platform?: PlatformFilter;
+  platform?: LeadsTab;
   q?: string;
   status?: string;
   qualification?: QualificationStatus | 'unchecked';
@@ -62,7 +67,9 @@ export interface UnifiedLeadsQuery {
 export interface UnifiedLeadsPage {
   items: UnifiedLead[];
   total: number;
-  counts: { all: number; facebook: number; instagram: number };
+  counts: { all: number; facebook: number; instagram: number; kiosk?: number };
+  /** The server can read the Kiosk Application Form (its sign-in is set); without it no kiosk applicants arrive. */
+  kioskConfigured?: boolean;
 }
 
 /** `ig:lead-1` → { kind: 'instagram', rawId: 'lead-1' }. Ids without a prefix are Instagram leads (old `?lead=` links). */
@@ -71,6 +78,7 @@ export function splitUnifiedId(id: string): {
   rawId: string;
 } {
   if (id.startsWith('ad:')) return { kind: 'ad', rawId: id.slice(3) };
+  if (id.startsWith('kiosk:')) return { kind: 'kiosk', rawId: id.slice(6) };
   if (id.startsWith('ig:')) return { kind: 'instagram', rawId: id.slice(3) };
   return { kind: 'instagram', rawId: id };
 }

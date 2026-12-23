@@ -1,6 +1,7 @@
 import { useSearchParams } from 'react-router-dom';
 import { useAppUi } from '@/app/AppUiContext';
 import { Button, LinkButton } from '@/components/ui/Button';
+import { Icon } from '@/components/ui/Icon';
 import { Notice } from '@/components/ui/Misc';
 import { PLATFORM_FILTER_LABEL, PlatformFilterChips } from '@/components/ui/Platform';
 import { EmptyState, ErrorState, QueryState, Skeleton } from '@/components/ui/States';
@@ -14,6 +15,8 @@ import { activeCampaigns } from '@/features/dashboard/selectors';
 import { TopContent } from '@/features/dashboard/TopContent';
 import { FacebookPageCard } from '@/features/facebook/FacebookPageCard';
 import { LiveInstagramCard } from '@/features/instagram/LiveInstagramCard';
+import { LiveConnectEmpty, useLiveConnections } from '@/features/live/LiveCommon';
+import { LiveGrowthCard, LiveTopPosts } from '@/features/live/LiveInstagramOverview';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useT } from '@/i18n/I18nContext';
 import { isDemoMode } from '@/lib/config';
@@ -37,7 +40,8 @@ export default function DashboardPage() {
   const platform: PlatformFilter = isPlatformFilter(fromUrl) ? fromUrl : 'all';
   const showInstagram = platform !== 'facebook';
 
-  const overview = useQuery('accounts:overview', accountService.overview, { enabled: showInstagram });
+  // The sample account overview exists only in the demo build; the live build reads synced Instagram data instead.
+  const overview = useQuery('accounts:overview', accountService.overview, { enabled: showInstagram && isDemoMode });
   const summary = useQuery(`dashboard:summary:${platform}`, () => dashboardService.summary(platform), { isEmpty: () => false });
   const campaigns = useQuery(platform === 'all' ? 'campaigns:list' : `campaigns:list:${platform}`, () => campaignService.list(platform));
 
@@ -74,7 +78,9 @@ export default function DashboardPage() {
         {(s) => <PlatformKpis summary={s} platform={platform} />}
       </QueryState>
 
-      {showInstagram && (
+      {showInstagram && !isDemoMode && <LiveInstagramSections />}
+
+      {showInstagram && isDemoMode && (
         <QueryState
           query={overview}
           loading={<Skeleton className="h-80" />}
@@ -108,14 +114,16 @@ export default function DashboardPage() {
         >
           {(list) => <CampaignPerformanceTable campaigns={list} seeAllTo={platform === 'all' ? '/campaigns' : `/campaigns?platform=${platform}`} />}
         </QueryState>
-        {showInstagram ? (
+        {!isDemoMode ? (
+          <LiveAiSummaryNote />
+        ) : showInstagram ? (
           <ExecutiveBrief />
         ) : (
           <InstagramOnlyNote className="h-full" text={t('The AI summary reads Instagram posts and comments, so it is not shown for Facebook yet.')} />
         )}
       </div>
 
-      {showInstagram ? (
+      {!isDemoMode ? null : showInstagram ? (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <TopContent />
           <AudienceSnapshot />
@@ -124,6 +132,44 @@ export default function DashboardPage() {
         <InstagramOnlyNote text={t('Best posts and the audience breakdown come from Instagram only. Facebook Page posts are on the Facebook Page screens.')} />
       )}
     </div>
+  );
+}
+
+/**
+ * Live build: growth and best posts of the connected Instagram account, from what NADIA synced. The audience breakdown
+ * is not shown: Instagram's demographics are not synced yet, and the sample one is never used here.
+ */
+function LiveInstagramSections() {
+  const live = useLiveConnections();
+  if (live.loading) return <Skeleton className="h-80" />;
+  if (!live.primary) return <LiveConnectEmpty enabled={live.enabled} what="your growth and best posts" />;
+  return (
+    <>
+      <LiveGrowthCard connection={live.primary} />
+      <LiveTopPosts connection={live.primary} />
+    </>
+  );
+}
+
+/** Live build: the AI summary lives on AI insights (it is generated from live data there, never a sample brief). */
+function LiveAiSummaryNote() {
+  const t = useT();
+  return (
+    <section className="relative overflow-hidden bg-surface-card border border-ai-border rounded-xl shadow-card p-5 flex flex-col gap-3">
+      <div aria-hidden className="pointer-events-none absolute -top-16 -right-10 h-40 w-40 rounded-[9999px] bg-ai-subtle blur-2xl" />
+      <h2 className="relative font-heading text-[1.0625rem] font-semibold text-text-primary flex items-center gap-2">
+        <Icon name="auto_awesome" className="text-ai-accent text-[1.2rem]" />
+        {t('AI summary')}
+      </h2>
+      <p className="relative text-body-sm text-text-secondary">
+        {t('Ask AI to read your live posts, comments and campaigns and write a short summary with next steps.')}
+      </p>
+      <div className="relative mt-auto">
+        <LinkButton to="/ai-insights" variant="secondary" icon="auto_awesome">
+          {t('Open AI insights')}
+        </LinkButton>
+      </div>
+    </section>
   );
 }
 

@@ -9,6 +9,7 @@ import { Drawer } from '@/components/ui/Overlay';
 import { Skeleton } from '@/components/ui/States';
 import { useQuery } from '@/hooks/useQuery';
 import { msg, useT } from '@/i18n/I18nContext';
+import { modeText } from '@/lib/config';
 import { cn, formatCompact, formatDate, formatDelta, formatNumber, formatPercent } from '@/lib/format';
 import { campaignService } from '@/services/campaigns';
 import { contentService } from '@/services/content';
@@ -111,7 +112,7 @@ function QuickViewBody({ campaign }: { campaign: Campaign }) {
             <div className="flex items-center gap-1.5 text-ai-accent font-semibold text-label-md">
               <Icon name="auto_awesome" className="text-[1rem]" />
               <span>{t('AI tip')}</span>
-              <InfoTip text={t('Written by AI from sample data. Check before you act on it.')} className="ml-auto" />
+              <InfoTip text={t(modeText(msg('Written by AI from sample data. Check before you act on it.'), msg('Written by AI from your data. Check before you act on it.')))} className="ml-auto" />
             </div>
             <p className="text-body-sm text-text-secondary">{recommendation}</p>
           </div>

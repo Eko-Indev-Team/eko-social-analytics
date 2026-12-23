@@ -26,6 +26,7 @@ import { SentimentPanel } from '@/features/comments/SentimentPanel';
 import { defaultFilters, filterComments, sortComments, type CommentFilters, type CommentSort } from '@/features/comments/commentMeta';
 import { useCommentActions } from '@/features/comments/useCommentActions';
 import { FacebookCommentsTab } from '@/features/facebook/FacebookCommentsTab';
+import { LiveInstagramComments } from '@/features/comments/LiveInstagramComments';
 import { FacebookMark } from '@/features/facebook/facebookMeta';
 import { Tabs } from '@/components/ui/Controls';
 
@@ -65,7 +66,7 @@ function downloadCsv(rows: InstagramComment[], contentTitle: (id: string) => str
   URL.revokeObjectURL(url);
 }
 
-/** Instagram tab: the existing comment triage screen, unchanged. */
+/** Instagram tab, demo build: the comment triage screen over the sample comments (the live build uses LiveInstagramComments). */
 function InstagramComments() {
   const t = useT();
   useDocumentTitle(t('Comments'));
@@ -321,7 +322,7 @@ export default function CommentsPage() {
           { value: 'facebook', label: <span className="inline-flex items-center gap-1.5"><FacebookMark size={14} />{t('Facebook')}</span> },
         ]}
       />
-      {platform === 'facebook' ? <FacebookCommentsTab /> : <InstagramComments />}
+      {platform === 'facebook' ? <FacebookCommentsTab /> : isDemoMode ? <InstagramComments /> : <LiveInstagramComments />}
     </div>
   );
 }

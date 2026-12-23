@@ -1,4 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
+import { isDemoMode } from '@/lib/config';
+import { LiveContentLibrary } from '@/features/live/LiveContentLibrary';
 import { QueryState } from '@/components/ui/States';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useQuery } from '@/hooks/useQuery';
@@ -16,7 +18,12 @@ import { LibraryKpiSkeleton, LibraryKpiStrip } from '@/features/content/library/
 import { PerformanceTrendsCard } from '@/features/content/library/PerformanceTrendsCard';
 import { TopCreativesCard, type RankMetric } from '@/features/content/library/TopCreativesCard';
 
+/** Content page: the live build reads synced Instagram posts; the demo build keeps the sample library. */
 export default function ContentLibraryPage() {
+  return isDemoMode ? <SampleContentLibrary /> : <LiveContentLibrary />;
+}
+
+function SampleContentLibrary() {
   const t = useT();
   useDocumentTitle(t('Content'));
   const contentQ = useQuery('content:list', contentService.list);

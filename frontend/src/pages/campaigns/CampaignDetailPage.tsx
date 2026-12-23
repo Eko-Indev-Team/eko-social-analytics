@@ -10,6 +10,8 @@ import { useQuery } from '@/hooks/useQuery';
 import { useT } from '@/i18n/I18nContext';
 import { NotFoundError } from '@/lib/api/source';
 import { accountService } from '@/services/accounts';
+import { isDemoMode } from '@/lib/config';
+import { LiveEmpty } from '@/features/live/LiveCommon';
 import { audienceService } from '@/services/audience';
 import { campaignService } from '@/services/campaigns';
 import { contentService } from '@/services/content';
@@ -89,8 +91,9 @@ function CampaignDetail({ campaign }: { campaign: Campaign }) {
   const contentQ = useQuery(`content:campaign:${id}`, () => contentService.listByCampaign(id));
   const leadsQ = useQuery(`leads:campaign:${id}`, () => leadService.listByCampaign(id));
   const funnelQ = useQuery(`leads:funnel:${id}`, () => leadService.campaignFunnel(id));
-  const audienceQ = useQuery('audience:summary', audienceService.summary);
-  const accountsQ = useQuery('accounts:list', accountService.list);
+  // Audience shares are sample-only (Instagram gives no per-campaign audience); the live build says so instead.
+  const audienceQ = useQuery('audience:summary', audienceService.summary, { enabled: isDemoMode });
+  const accountsQ = useQuery('accounts:list', accountService.list, { enabled: isDemoMode });
 
   const schedule = useMutation(() => campaignService.setStatus(id, 'scheduled'), { invalidate: ['campaigns'] });
 
@@ -144,7 +147,20 @@ function CampaignDetail({ campaign }: { campaign: Campaign }) {
   const contentList = <CampaignContentList campaign={campaign} query={contentQ} />;
   const comments = <CommentsSnapshot campaign={campaign} snapshot={extras?.comments} />;
   const analysis = <AiCampaignAnalysis analysis={extras?.analysis} hasMetrics={hasMetrics} />;
-  const audience = <AudienceSnapshot query={audienceQ} hasMetrics={hasMetrics} accountLevelNote={accountLevelNote} />;
+  const audience = isDemoMode ? (
+    <AudienceSnapshot query={audienceQ} hasMetrics={hasMetrics} accountLevelNote={accountLevelNote} />
+  ) : (
+    <LiveEmpty
+      icon="groups"
+      title={t('No audience details for campaigns')}
+      description={t('Instagram does not share age, gender or city per campaign. Follower numbers for the whole account are on the Audience page.')}
+      action={
+        <LinkButton to="/audience" size="sm" iconRight="arrow_forward">
+          {t('Open Audience')}
+        </LinkButton>
+      }
+    />
+  );
   const leadsSnapshot = <LeadsSnapshot campaign={campaign} query={funnelQ} />;
 
   return (

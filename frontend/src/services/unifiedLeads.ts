@@ -84,13 +84,15 @@ export function demoUnifiedLeads(query: UnifiedLeadsQuery = {}): UnifiedLeadsPag
     all: rows.length,
     facebook: rows.filter((l) => l.platform === 'facebook').length,
     instagram: rows.filter((l) => l.platform === 'instagram').length,
+    kiosk: 0, // the demo has no Kiosk Application Form applicants
   };
-  const onPlatform = platform === 'all' ? rows : rows.filter((l) => l.platform === platform);
+  const onPlatform = platform === 'all' ? rows : platform === 'kiosk' ? [] : rows.filter((l) => l.platform === platform);
   const start = (Math.max(1, page) - 1) * pageSize;
   return {
     items: onPlatform.slice(start, start + pageSize),
     total: onPlatform.length,
     counts,
+    kioskConfigured: false,
   };
 }
 

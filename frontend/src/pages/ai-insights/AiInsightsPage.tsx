@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
-import { InfoTip } from '@/components/ui/InfoTip';
 import { EmptyState } from '@/components/ui/States';
 import { useToast } from '@/components/ui/Toast';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
@@ -25,7 +24,8 @@ export default function AiInsightsPage() {
   const t = useT();
   useDocumentTitle(t('AI Insights'));
   const toast = useToast();
-  const overviewQ = useQuery('insights:overview', insightsService.overview);
+  // The overview (KPIs and written summary) is sample content; the live build shows only AI-made insights.
+  const overviewQ = useQuery('insights:overview', insightsService.overview, { enabled: isDemoMode });
   const listQ = useQuery('insights:list', insightsService.list);
   const actionsQ = useQuery('insights:actions', insightsService.actions);
   const [filters, setFilters] = useState<InsightFilterState>(defaultInsightFilters);
@@ -95,6 +95,7 @@ export default function AiInsightsPage() {
 
   const body = () => {
     if (processing) return <ProcessingAnalysis onComplete={() => regenerate.mutate()} onCancel={() => setProcessing(false)} />;
+    if (!isDemoMode) return liveBody();
     if (overviewQ.status === 'loading' || listQ.status === 'loading') return <InsightsSkeleton />;
     if (overviewQ.status === 'error' || listQ.status === 'error') return <InsightsError error={overviewQ.error ?? listQ.error} onRetry={() => (overviewQ.refetch(), listQ.refetch(), actionsQ.refetch())} />;
     if (!overviewQ.data || !listQ.data) return <InsightsEmpty onRun={startGeneration} />;
@@ -104,15 +105,6 @@ export default function AiInsightsPage() {
     const top = listQ.data.find((i) => i.priority === 'high' && i.status !== 'dismissed') ?? listQ.data[0];
     return (
       <>
-        {!isDemoMode && (
-          <p className="flex items-center gap-1.5 text-body-sm text-text-secondary">
-            <Icon name="science" className="text-[1rem] text-text-tertiary" />
-            {t('Insights without an “AI-generated” label are sample content, not live AI.')}
-            <InfoTip
-              text={t('The numbers, the AI summary and unlabelled insights below are sample content stored in the database. No AI made them. Insights made from your data show an “AI-generated” label and list their evidence.')}
-            />
-          </p>
-        )}
         <InsightKpiTiles overview={overview} actions={actions} />
         <ExecutiveSynthesis overview={overview} onRegenerate={startGeneration} topInsightId={top.id} />
         <InsightFilterBar insights={listQ.data} filters={filters} onChange={setFilters} />
@@ -135,6 +127,39 @@ export default function AiInsightsPage() {
           </section>
         )}
         <RecommendedActionsTable actions={actions} />
+      </>
+    );
+  };
+
+  /** Live build: only insights the AI made from this workspace's data (each lists its evidence); no sample summary. */
+  const liveBody = () => {
+    if (listQ.status === 'loading') return <InsightsSkeleton />;
+    if (listQ.status === 'error') return <InsightsError error={listQ.error} onRetry={() => (listQ.refetch(), actionsQ.refetch())} />;
+    const made = (listQ.data ?? []).filter((i) => !!i.ai);
+    if (made.length === 0) return <InsightsEmpty onRun={startGeneration} />;
+    const shown = filterInsights(made, filters);
+    return (
+      <>
+        <InsightFilterBar insights={made} filters={filters} onChange={setFilters} />
+        {shown.length === 0 ? (
+          <EmptyState
+            icon="search_off"
+            title={t('No insights match')}
+            description={t('Try a different topic, priority or word.')}
+            action={
+              <Button size="sm" onClick={() => setFilters(defaultInsightFilters)}>
+                {t('Clear filters')}
+              </Button>
+            }
+          />
+        ) : (
+          <section className="grid grid-cols-1 lg:grid-cols-2 gap-4" aria-label={t('Insights')}>
+            {shown.map((i) => (
+              <InsightCard key={i.id} insight={i} />
+            ))}
+          </section>
+        )}
+        {(actionsQ.data ?? []).length > 0 && <RecommendedActionsTable actions={actionsQ.data ?? []} />}
       </>
     );
   };

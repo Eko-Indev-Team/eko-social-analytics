@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.models import InstagramAccountInsight, InstagramComment, InstagramConnection, InstagramMedia, InstagramMediaInsight, InstagramSyncRun
+from app.models import CommentClassification, InstagramAccountInsight, InstagramComment, InstagramConnection, InstagramMedia, InstagramMediaInsight, InstagramSyncRun
 from app.models.enums import TERMINAL_JOB_STATES, IgConnectionStatus
 from app.schemas import instagram as s
 from app.services.auth import AuthContext
@@ -202,3 +202,87 @@ def media_history(db: Session, connection_id: str, media_id: str) -> s.MediaHist
         entry.points.append(s.MediaHistoryPointOut(observed_at=r.captured_at, value=r.value))
     return s.MediaHistoryOut(media_id=media.id, ig_media_id=media.ig_media_id, unsupported_metrics=list(media.unsupported_metrics or []),
                              series=list(series.values()))
+
+
+# ================================================================================ live comments (GET /comments/live)
+LIVE_COMMENTS_CAP = 5000  # newest rows considered for one response (filters + stats); far above today's volume
+
+
+def _latest_labels(db: Session, comment_ids: list[str]) -> dict[str, s.LiveCommentAiOut]:
+    """Newest AI classification per Instagram comment; a human review overrides the AI values."""
+    out: dict[str, s.LiveCommentAiOut] = {}
+    if not comment_ids:
+        return out
+    rows = db.scalars(select(CommentClassification).where(
+        CommentClassification.source == "instagram", CommentClassification.comment_id.in_(comment_ids))
+        .order_by(CommentClassification.created_at.desc(), CommentClassification.id))
+    for r in rows:
+        if r.comment_id in out:
+            continue
+        out[r.comment_id] = s.LiveCommentAiOut(
+            classification_id=r.id, sentiment=r.reviewed_sentiment or r.sentiment, intent=r.reviewed_intent or r.intent,
+            lead_signal=r.reviewed_lead_signal if r.reviewed_lead_signal is not None else r.lead_signal,
+            priority=r.priority, review_status=r.review_status,
+        )
+    return out
+
+
+def live_comments(db: Session, *, limit: int, offset: int, q: str | None = None, media_id: str | None = None,
+                  sentiment: str | None = None) -> s.LiveCommentsOut:
+    """Real Instagram comments of every connected account of the workspace, newest first, with their post and AI label.
+
+    Read-only: nothing is posted to Instagram. Disconnected accounts' stored comments are left out (as on the account page)."""
+    live = list(db.scalars(select(InstagramConnection).where(InstagramConnection.status != IgConnectionStatus.disconnected)))
+    by_id = {c.id: c for c in live}
+    last_synced = max((c.last_synced_at for c in live if c.last_synced_at), default=None)
+    permission = any(has_comments_scope(list(c.granted_scopes or [])) for c in live)
+    empty_stats = s.LiveCommentStatsOut(total=0, last_7_days=0, replies=0, hidden=0, ai_labelled=0, positive=0, neutral=0, negative=0,
+                                        lead_signals=0, posts=0)
+    if not live:
+        return s.LiveCommentsOut(items=[], total=0, stats=empty_stats, posts=[], connected_accounts=0, comments_permission=False,
+                                 last_synced_at=None)
+
+    rows = list(db.execute(
+        select(InstagramComment, InstagramMedia).join(InstagramMedia, InstagramMedia.id == InstagramComment.media_id)
+        .where(InstagramComment.connection_id.in_(list(by_id)))
+        .order_by(InstagramComment.commented_at.desc().nulls_last(), InstagramComment.id).limit(LIVE_COMMENTS_CAP)))
+    labels = _latest_labels(db, [c.id for c, _ in rows])
+
+    week_ago = utcnow() - timedelta(days=7)
+    stats = empty_stats.model_copy()
+    per_post: dict[str, list] = {}
+    for c, m in rows:
+        stats.total += 1
+        if c.commented_at and c.commented_at >= week_ago:
+            stats.last_7_days += 1
+        if c.parent_ig_comment_id:
+            stats.replies += 1
+        if c.hidden:
+            stats.hidden += 1
+        label = labels.get(c.id)
+        if label:
+            stats.ai_labelled += 1
+            if label.sentiment in ("positive", "neutral", "negative"):
+                setattr(stats, label.sentiment, getattr(stats, label.sentiment) + 1)
+            if label.lead_signal:
+                stats.lead_signals += 1
+        entry = per_post.setdefault(m.id, [m.caption, 0])
+        entry[1] += 1
+    stats.posts = len(per_post)
+
+    needle = (q or "").strip().lower()
+    matched = [(c, m) for c, m in rows
+               if (not media_id or m.id == media_id)
+               and (not needle or needle in (c.text or "").lower() or needle in (c.username or "").lower() or needle in (m.caption or "").lower())
+               and (not sentiment or (labels.get(c.id) is not None and labels[c.id].sentiment == sentiment))]
+    window = matched[offset:offset + limit]
+    items = [s.LiveCommentOut(
+        id=c.id, ig_comment_id=c.ig_comment_id, account_id=c.connection_id, account_username=by_id[c.connection_id].username,
+        media_id=m.id, media_caption=m.caption, media_permalink=m.permalink, media_type=m.media_type, media_thumbnail_url=m.thumbnail_url,
+        parent_ig_comment_id=c.parent_ig_comment_id, text=c.text, username=c.username, like_count=c.like_count, hidden=c.hidden,
+        commented_at=c.commented_at, ai=labels.get(c.id),
+    ) for c, m in window]
+    posts = [s.LiveCommentPostOut(media_id=k, caption=v[0], comments=v[1])
+             for k, v in sorted(per_post.items(), key=lambda kv: (-kv[1][1], kv[0]))]
+    return s.LiveCommentsOut(items=items, total=len(matched), stats=stats, posts=posts, connected_accounts=len(live),
+                             comments_permission=permission, last_synced_at=last_synced)

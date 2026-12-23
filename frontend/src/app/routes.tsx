@@ -1,8 +1,9 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, type ReactNode } from 'react';
 import { Navigate, useLocation, type RouteObject } from 'react-router-dom';
 import { AppShell } from '@/components/layout/AppShell';
 import { RequireAuth } from '@/components/layout/RequireAuth';
 import NotFoundPage from '@/pages/NotFoundPage';
+import { isDemoMode } from '@/lib/config';
 
 import { facebookRoutes } from '@/features/facebook/routes';
 
@@ -59,6 +60,11 @@ function AdLeadsRedirect() {
   return <Navigate to={`/leads?${params.toString()}`} replace />;
 }
 
+/** Sample account pages exist only in the demo build; the live build sends their links back to /accounts. */
+function DemoOnlyAccountRoute({ children }: { children: ReactNode }) {
+  return isDemoMode ? children : <Navigate to="/accounts" replace />;
+}
+
 /** Route table. Each path maps to a screen in design-reference/ (see README "Screen map"). */
 export const routes: RouteObject[] = [
   // Public screens. In demo mode sign-in / sign-up are shown read-only (there are no accounts without the API).
@@ -101,9 +107,10 @@ export const routes: RouteObject[] = [
       { path: 'reports', element: <ReportsPage /> },
       { path: 'reports/:reportId', element: <ReportDetailPage /> },
       { path: 'accounts', element: <AccountsPage /> },
-      { path: 'accounts/connect', element: <ConnectAccountPage /> },
+      { path: 'accounts/connect', element: <DemoOnlyAccountRoute><ConnectAccountPage /></DemoOnlyAccountRoute> },
       { path: 'accounts/live/:connectionId', element: <LiveAccountDetailPage /> },
-      { path: 'accounts/:accountId', element: <AccountDetailPage /> },
+      // Sample account pages exist only in the demo build; the live build has /accounts/live/:connectionId instead.
+      { path: 'accounts/:accountId', element: <DemoOnlyAccountRoute><AccountDetailPage /></DemoOnlyAccountRoute> },
       { path: 'instagram/publish', element: <PublishPage /> },
       { path: 'agents', element: <AgentsPage /> },
       { path: 'agents/inbox', element: <AgentsInboxPage /> },

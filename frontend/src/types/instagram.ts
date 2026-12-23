@@ -162,3 +162,61 @@ export interface MediaHistory {
   unsupportedMetrics: string[];
   series: Array<{ metric: string; unit: string; points: Array<{ observedAt: string; value: number | null }> }>;
 }
+
+/** GET /comments/live: real Instagram comments synced from the connected accounts. */
+export interface LiveCommentAi {
+  classificationId: string;
+  sentiment: 'positive' | 'neutral' | 'negative' | string;
+  intent: string;
+  leadSignal: boolean;
+  priority: string;
+  reviewStatus: string;
+}
+
+export interface LiveComment {
+  id: string;
+  igCommentId: string;
+  accountId: string;
+  accountUsername: string;
+  mediaId: string;
+  mediaCaption: string | null;
+  mediaPermalink: string | null;
+  mediaType: string | null;
+  mediaThumbnailUrl: string | null;
+  parentIgCommentId: string | null;
+  text: string | null;
+  username: string | null;
+  likeCount: number | null;
+  hidden: boolean | null;
+  commentedAt: string | null;
+  ai: LiveCommentAi | null;
+}
+
+export interface LiveCommentStats {
+  total: number;
+  last7Days: number;
+  replies: number;
+  hidden: number;
+  aiLabelled: number;
+  positive: number;
+  neutral: number;
+  negative: number;
+  leadSignals: number;
+  posts: number;
+}
+
+export interface LiveCommentPost {
+  mediaId: string;
+  caption: string | null;
+  comments: number;
+}
+
+export interface LiveComments {
+  items: LiveComment[];
+  total: number;
+  stats: LiveCommentStats;
+  posts: LiveCommentPost[];
+  connectedAccounts: number;
+  commentsPermission: boolean;
+  lastSyncedAt: string | null;
+}

@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/app/AuthContext';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { DemoBadge, leadStatusLabel } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
+import { Badge, DemoBadge, leadStatusLabel } from '@/components/ui/Badge';
+import { Button, LinkButton } from '@/components/ui/Button';
 import { SearchInput, Select, Tabs } from '@/components/ui/Controls';
 import { Notice } from '@/components/ui/Misc';
 import { FacebookIcon, InstagramIcon } from '@/components/ui/Platform';
@@ -25,8 +25,8 @@ import { campaignService } from '@/services/campaigns';
 import { contentService } from '@/services/content';
 import { leadService } from '@/services/leads';
 import { unifiedLeadsService } from '@/services/unifiedLeads';
-import { isPlatformFilter, type PlatformFilter } from '@/types/platform';
-import { LEAD_ORIGINS, splitUnifiedId, type LeadOrigin, type UnifiedLead, type UnifiedLeadsQuery } from '@/types/unifiedLeads';
+import { Icon } from '@/components/ui/Icon';
+import { LEAD_ORIGINS, isLeadsTab, splitUnifiedId, type LeadOrigin, type LeadsTab, type UnifiedLead, type UnifiedLeadsQuery } from '@/types/unifiedLeads';
 
 type Fit = QualificationStatus | 'unchecked' | 'all';
 type Origin = Exclude<LeadOrigin, 'other'> | 'all';
@@ -50,7 +50,9 @@ export default function LeadsPage() {
   const { can } = useAuth();
   const [params, setParams] = useSearchParams();
   const platformParam = params.get('platform');
-  const platform: PlatformFilter = isPlatformFilter(platformParam) ? platformParam : 'all';
+  // The Kiosk form tab exists only in the live build (the demo has no Kiosk Application Form applicants).
+  const platform: LeadsTab = isLeadsTab(platformParam) && (platformParam !== 'kiosk' || !isDemoMode) ? platformParam : 'all';
+  const navigate = useNavigate();
   const fitParam = params.get('qualification');
   const fit: Fit = isFit(fitParam) ? fitParam : 'all';
   const originParam = params.get('origin');
@@ -101,10 +103,11 @@ export default function LeadsPage() {
       },
       { replace: true },
     );
-  const setPlatform = (p: PlatformFilter) => updateParams((n) => (p === 'all' ? n.delete('platform') : n.set('platform', p)));
+  const setPlatform = (p: LeadsTab) => updateParams((n) => (p === 'all' ? n.delete('platform') : n.set('platform', p)));
   const setFit = (f: Fit) => updateParams((n) => (f === 'all' ? n.delete('qualification') : n.set('qualification', f)));
   const setOrigin = (o: Origin) => updateParams((n) => (o === 'all' ? n.delete('origin') : n.set('origin', o)));
-  const openLead = (l: UnifiedLead) => updateParams((n) => n.set('lead', l.id));
+  // Kiosk applicants have no lead drawer: their full record (with the attribution) is on Ads › Website signups.
+  const openLead = (l: UnifiedLead) => (l.kind === 'kiosk' ? navigate('/ads/signups') : updateParams((n) => n.set('lead', l.id)));
   const closeLead = () => updateParams((n) => n.delete('lead'));
   const resetFilters = () => {
     setSearch('');
@@ -134,8 +137,13 @@ export default function LeadsPage() {
     });
   };
 
-  const tabLabel = (p: PlatformFilter) =>
-    p === 'facebook' ? (
+  const tabLabel = (p: LeadsTab) =>
+    p === 'kiosk' ? (
+      <span className="inline-flex items-center gap-1.5">
+        <Icon name="storefront" className="text-[1rem] text-gold" />
+        {t('Kiosk form')}
+      </span>
+    ) : p === 'facebook' ? (
       <span className="inline-flex items-center gap-1.5">
         <FacebookIcon className="h-4 w-4" />
         {t('Facebook leads')}
@@ -154,7 +162,7 @@ export default function LeadsPage() {
       <PageHeader
         title={t('Leads')}
         titleAddon={isDemoMode ? <DemoBadge /> : undefined}
-        description={t('People who want to become agents, from Facebook and Instagram.')}
+        description={isDemoMode ? t('People who want to become agents, from Facebook and Instagram.') : t('People who want to become agents, from Facebook, Instagram and the Kiosk Application Form.')}
         className="md:items-center"
         actions={
           <Button icon="download" onClick={exportCsv} disabled={!data || data.items.length === 0}>
@@ -163,12 +171,14 @@ export default function LeadsPage() {
         }
       />
 
-      <Tabs<PlatformFilter>
+      <Tabs<LeadsTab>
         ariaLabel={t('Leads by platform')}
         value={platform}
         onChange={setPlatform}
-        tabs={(['all', 'facebook', 'instagram'] as const).map((p) => ({ value: p, label: tabLabel(p), count: counts?.[p] }))}
+        tabs={(isDemoMode ? (['all', 'facebook', 'instagram'] as const) : (['all', 'facebook', 'instagram', 'kiosk'] as const)).map((p) => ({ value: p, label: tabLabel(p), count: counts?.[p] }))}
       />
+
+      {platform === 'kiosk' && data && <KioskBanner configured={data.kioskConfigured === true} count={counts?.kiosk ?? 0} />}
 
       {platform === 'instagram' && (
         <QueryState query={summary} loading={<LeadKpisSkeleton />} error={(err, retry) => <ErrorState title={t('Could not load lead numbers')} error={err} onRetry={retry} />}>
@@ -249,6 +259,17 @@ export default function LeadsPage() {
                     </Button>
                   }
                 />
+              ) : platform === 'kiosk' ? (
+                <EmptyState
+                  className="m-4"
+                  icon="storefront"
+                  title={result.kioskConfigured ? t('No Kiosk form applicants yet') : t('Kiosk form is not connected yet')}
+                  description={
+                    result.kioskConfigured
+                      ? t('People who apply on the Kiosk Application Form show up here after the next ads sync.')
+                      : t('An admin needs to add the Kiosk Application Form sign-in on the server. Applicants then show up here after each ads sync.')
+                  }
+                />
               ) : (
                 <EmptyState
                   className="m-4"
@@ -271,5 +292,36 @@ export default function LeadsPage() {
       <LeadDrawer open={igOpen} leadId={selectedRef?.rawId ?? null} lead={igRow} loading={igLeads.status === 'loading'} onClose={closeLead} />
       <AdLeadDrawer open={selectedRef?.kind === 'ad'} leadId={selectedRef?.kind === 'ad' ? selectedRef.rawId : null} onClose={closeLead} />
     </div>
+  );
+}
+
+/** Kiosk form tab: what these rows are, and whether the server can read the form at all. */
+function KioskBanner({ configured, count }: { configured: boolean; count: number }) {
+  const t = useT();
+  return (
+    <section
+      className="relative overflow-hidden rounded-xl border border-border-strong shadow-card p-4 flex flex-col md:flex-row md:items-center gap-3"
+      style={{ background: 'radial-gradient(120% 120% at 100% 0%, color-mix(in srgb, var(--eko-gold) 16%, transparent) 0%, var(--app-surface) 60%)' }}
+    >
+      <span className="w-11 h-11 rounded-xl bg-gold/15 border border-gold/30 flex items-center justify-center shrink-0">
+        <Icon name="storefront" className="text-[1.4rem] text-gold" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold text-text-primary flex items-center gap-2 flex-wrap">
+          {t('Kiosk Application Form')}
+          <Badge tone={configured ? 'active' : 'paused'} dot>
+            {configured ? t('Connected') : t('Not connected')}
+          </Badge>
+        </p>
+        <p className="text-body-sm text-text-secondary">
+          {configured
+            ? t('{count} people applied on the form. Open a row to see the matched campaign on Website signups.', { count })
+            : t('NADIA cannot read the form yet, so no applicants are listed.')}
+        </p>
+      </div>
+      <LinkButton to="/ads/signups" icon="open_in_new">
+        {t('Website signups')}
+      </LinkButton>
+    </section>
   );
 }

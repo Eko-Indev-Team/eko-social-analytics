@@ -5,6 +5,7 @@ import { Skeleton } from '@/components/ui/States';
 import { TableShell, Td, Th, Tr } from '@/components/tables/DataTable';
 import type { QueryResult } from '@/hooks/useQuery';
 import { msg, useT } from '@/i18n/I18nContext';
+import { modeText } from '@/lib/config';
 import { cn } from '@/lib/format';
 import type { Campaign, Lead, LeadSource } from '@/types/domain';
 import { SectionCard, UnavailableNote } from './SectionCard';
@@ -22,7 +23,7 @@ export function CampaignLeadsList({ campaign, query }: { campaign: Campaign; que
       icon="person_search"
       iconClassName="bg-amber-400/15 text-amber-400"
       title={t('Leads')}
-      subtitle={query.status === 'success' && total !== undefined ? t('Showing {shown} of {total} (sample data)', { shown: leads.length, total }) : undefined}
+      subtitle={query.status === 'success' && total !== undefined ? t(modeText(msg('Showing {shown} of {total} (sample data)'), msg('Showing {shown} of {total}')), { shown: leads.length, total }) : undefined}
       link={{ to: '/leads', label: t('All leads') }}
     >
       {query.status === 'loading' ? (
