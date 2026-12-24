@@ -9,6 +9,7 @@ from .ai import AIAnalysisCache, AIJob, AIResponseCache, AIUsageRecord, CommentC
 from .auth import AuthSession, Invitation, PasswordResetToken, User
 from .account import AccountDailyMetric, AccountKpi, AccountReportingPeriod, AccountTelemetry, AudienceBreakdown, AudienceSnapshot, InstagramAccount, SyncLog
 from .base import Base
+from .chat import ChatQuestion
 from .campaign import Campaign, CampaignDetailExtras, CampaignLeadChannel, CampaignLeadFunnelStage, CampaignMetrics
 from .content import ContentAnalytics, ContentItem
 from .engagement import Comment, CommentPeriodSummary, CommentSentimentDaily, Lead
@@ -38,5 +39,5 @@ __all__ = [
     "CampaignLeadFunnelStage", "CampaignMetrics", "Comment", "CommentPeriodSummary", "CommentSentimentDaily",
     "ContentAnalytics", "ContentItem", "Insight", "InstagramAccount", "Lead", "Notification", "RecommendedAction",
     "ReferenceDocument", "Report", "ReportCampaign", "ReportContentItem", "SyncLog", "TeamMember", "Workspace",
-    "WorkspaceSettings",
+    "WorkspaceSettings", "ChatQuestion",
 ]

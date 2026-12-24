@@ -5,7 +5,7 @@
 * ``runner``    — runs, autonomy decisions, limits, dedupe, idempotent execution, audit, tick;
 * ``registry``  — the ten agents (only ``ops_watchdog`` is implemented);
 * ``service``   — what the ``/agents`` API reads and writes;
-* ``events``    — ``emit(event, ref)`` hook for later phases (log-only now).
+* ``events``    — ``emit(event, ref)`` hook: new comments and leads queue runs of the agents that listen (see LISTENERS).
 """
 
 from .events import emit

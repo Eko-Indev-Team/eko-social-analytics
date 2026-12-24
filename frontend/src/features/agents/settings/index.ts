@@ -6,6 +6,7 @@ import { ContentSchedulerSettings } from './ContentSchedulerSettings';
 import { CreativeStudioSettings } from './CreativeStudioSettings';
 import { EngagementResponderSettings } from './EngagementResponderSettings';
 import { FunnelRoiSettings } from './FunnelRoiSettings';
+import { ContentCalendarSettings, FollowThroughSettings, LeadCatcherSettings } from './GrowthAgentsSettings';
 import { LeadFollowupSettings } from './LeadFollowupSettings';
 import { ReporterSettings } from './ReporterSettings';
 import type { AgentSettingsPanelProps } from './types';
@@ -23,4 +24,7 @@ export const AGENT_SETTINGS_PANELS: Record<string, ComponentType<AgentSettingsPa
   reporter: ReporterSettings,
   engagement_responder: EngagementResponderSettings,
   compliance_guard: ComplianceGuardSettings,
+  lead_catcher: LeadCatcherSettings,
+  content_calendar: ContentCalendarSettings,
+  follow_through: FollowThroughSettings,
 };

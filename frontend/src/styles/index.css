@@ -1,6 +1,7 @@
 /* Brand theme: colours, fonts, icon class, scrollbars, both themes. Copied unchanged from brand-kit/theme.css;
    fonts are loaded by the <link> tags in index.html. */
 @import './theme.css';
+@import './chat.css';
 
 @tailwind base;
 @tailwind components;

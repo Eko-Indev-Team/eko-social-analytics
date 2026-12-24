@@ -29,12 +29,45 @@ class PlatformSplitOut(ApiModel):
     instagram: PlatformAdMetricsOut
 
 
+class LeadAttributionOut(ApiModel):
+    """Which ad platform brought the lead, and how sure that is (services/lead_attribution.py)."""
+
+    meta_ad: bool
+    # The Leads tab this lead is counted under; null = only All (and Kiosk form). A Meta ad whose platform was not
+    # recorded is counted under facebook (the ads run from the Bank Sakhi Facebook Page).
+    counted_under: LeadPlatform | None
+    placement: Literal["facebook", "instagram", "messenger", "audience_network", "threads"] | None
+    # exact = Meta said it ({{site_source_name}} / lead-form platform); tagged = typed into the ad link; unrecorded = a
+    # Meta ad, platform not recorded; organic = NADIA's own Instagram lead; none = not a Meta ad.
+    certainty: Literal["exact", "tagged", "unrecorded", "organic", "none"]
+    chip: str
+    evidence: str
+    channel: str | None = None
+    campaign: str | None = None
+    ad: str | None = None
+
+
+class LeadAttributionCountsOut(ApiModel):
+    """Reconciles the tabs: facebook = facebook_*, instagram = instagram_*, kiosk = kiosk_meta + kiosk_other,
+    all = facebook + instagram + kiosk_other."""
+
+    facebook_exact: int
+    facebook_tagged: int
+    facebook_unrecorded: int
+    instagram_exact: int
+    instagram_tagged: int
+    instagram_organic: int
+    kiosk_meta: int
+    kiosk_other: int
+
+
 class UnifiedLeadOut(ApiModel):
     # "ig:<lead id>" (NADIA / Instagram lead), "ad:<Meta lead id>" (Meta lead-form lead) or "kiosk:<signup id>"
     # (Kiosk Application Form applicant, synced from the form's admin API into ads_website_signups).
     id: str
     kind: Literal["instagram", "ad", "kiosk"]
-    # null = an ad lead Meta did not say the platform of, or a Kiosk form applicant (only listed under "all" / "kiosk").
+    # The platform actually recorded (Meta lead-form platform, or utm_source fb/ig/facebook/instagram on a Kiosk form
+    # applicant); null when it was not recorded. The tab a lead is counted under is attribution.counted_under.
     platform: LeadPlatform | None
     # null for an ad lead when the caller lacks ads:leads (masked, as on /ads/leads).
     name: str | None
@@ -50,6 +83,7 @@ class UnifiedLeadOut(ApiModel):
     # NADIA pipeline status (Instagram leads); null for ad leads (they have no pipeline status).
     status: Literal["new", "contacted", "qualified", "converted", "lost"] | None
     qualification_status: QualificationStatus | None
+    attribution: LeadAttributionOut
 
 
 class UnifiedLeadCountsOut(ApiModel):
@@ -63,6 +97,7 @@ class UnifiedLeadsOut(ApiModel):
     items: list[UnifiedLeadOut]
     total: int
     counts: UnifiedLeadCountsOut
+    attribution_counts: LeadAttributionCountsOut
     page: int
     page_size: int
     # False when the Kiosk Application Form admin API is not configured on the server (EKO_SIGNUP_ADMIN_*), so no

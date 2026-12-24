@@ -424,13 +424,16 @@ def tick(session_factory, settings: Settings, dispatcher=None, *, now: datetime 
         pruned = prune_runs(db, now)
         runs = due_runs(db, now)
         run_ids = [r.id for r in runs]
+        # Event runs queued by ``events.emit`` (a webhook's new comment or lead) wait here for the next tick.
+        run_ids += [rid for rid in db.scalars(select(AgentRun.id).where(AgentRun.status == "queued", AgentRun.trigger == "event"))
+                    if rid not in run_ids]
         db.commit()
     for run_id in run_ids:
         if dispatcher is not None:
             dispatcher(run_id, 0.0)
         else:
             run_job(session_factory, settings, run_id)
-    return {"reaped": reaped, "expired": expired, "pruned": pruned, "queued": len(run_ids)}
+    return {"reaped": reaped, "expired": expired, "pruned": pruned, "queued": len(runs), "events": len(run_ids) - len(runs)}
 
 
 def run_job(session_factory, settings: Settings, run_id: str) -> str:

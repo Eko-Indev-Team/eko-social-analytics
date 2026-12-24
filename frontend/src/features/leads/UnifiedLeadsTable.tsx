@@ -6,6 +6,7 @@ import { useToast } from '@/components/ui/Toast';
 import { Pagination, TableShell, Td, Th, Tr } from '@/components/tables/DataTable';
 import { QualificationBadge, qualificationLabel } from '@/features/ads/QualificationBadge';
 import { formatDateTime } from '@/features/ads/adsFormat';
+import { AttributionChip } from '@/features/leads/LeadAttribution';
 import { useMutation } from '@/hooks/useMutation';
 import { msg, useT } from '@/i18n/I18nContext';
 import { isDemoMode } from '@/lib/config';
@@ -175,7 +176,7 @@ export function UnifiedLeadsTable({ table, onOpen, selectedId }: { table: Unifie
                 </Td>
                 <Td>
                   <span className="flex flex-wrap items-center gap-1 mb-1">
-                    {!kiosk && <LeadPlatformChip platform={l.platform} />}
+                    {l.attribution ? <AttributionChip attribution={l.attribution} /> : !kiosk && <LeadPlatformChip platform={l.platform} />}
                     <LeadOriginChip origin={leadOrigin(l)} />
                   </span>
                   <span className="block text-body-sm text-text-primary whitespace-nowrap">{l.sourceLabel}</span>

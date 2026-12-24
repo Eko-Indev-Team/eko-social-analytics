@@ -17,7 +17,8 @@ from sqlalchemy.orm import Session
 
 from app.models import AdsLead
 
-PLATFORM_OF_PLACEMENT = {"facebook": "facebook", "messenger": "facebook", "audience_network": "facebook", "instagram": "instagram"}
+PLATFORM_OF_PLACEMENT = {"facebook": "facebook", "messenger": "facebook", "audience_network": "facebook", "instagram": "instagram",
+                         "threads": "instagram"}  # Threads ads are bought through Instagram accounts
 SPLIT_PLATFORMS = ("facebook", "instagram")
 
 

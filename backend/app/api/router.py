@@ -35,3 +35,8 @@ api_router.include_router(ads_studio.router, dependencies=[Depends(require_auth)
 from app.api.routes import ads  # noqa: E402
 
 api_router.include_router(ads.router, dependencies=[Depends(require_auth)])
+
+# Chat with NADIA (/chat/...): the floating chat in the top bar.
+from app.api.routes import chat  # noqa: E402
+
+api_router.include_router(chat.router, dependencies=[Depends(require_auth)])

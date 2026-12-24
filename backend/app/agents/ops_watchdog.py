@@ -150,7 +150,9 @@ class OpsWatchdog(Agent):
                                   .order_by(AdsSyncRun.finished_at.desc()).limit(1)).first()
 
         ads = list(db.scalars(select(AdsMetaAd)))
-        meta: dict[str, Any] = {"configured": settings.meta_ads_configured, "lastSuccessAt": _iso(last_meta_ok), "adCount": len(ads),
+        from .sources import meta_ads_settings
+
+        meta: dict[str, Any] = {"configured": meta_ads_settings(db, settings, ctx.workspace_id)[0] is not None, "lastSuccessAt": _iso(last_meta_ok), "adCount": len(ads),
                                 "totalSpend": None, "liveLeadAds": []}
         if ads:
             meta["totalSpend"] = round(sum(float((a.metrics or {}).get("spend") or 0) for a in ads), 2)

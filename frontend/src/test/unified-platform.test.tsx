@@ -91,9 +91,11 @@ describe('Leads page: All / Facebook / Instagram', () => {
     fireEvent.click(fbTab);
     await waitFor(() => expect(router.state.location.search).toContain('platform=facebook'));
     await waitFor(() => {
-      const chips = screen.getAllByTestId('lead-platform-chip').map((c) => c.textContent);
+      // Every row on the Facebook tab is counted under Facebook, and its chip says why (lead form, tag or Meta's own value).
+      const chips = screen.getAllByTestId('lead-attribution-chip');
       expect(chips.length).toBeGreaterThan(0);
-      expect(chips.every((c) => c === 'Facebook lead')).toBe(true);
+      expect(chips.every((c) => c.getAttribute('data-counted-under') === 'facebook')).toBe(true);
+      expect(chips.every((c) => c.textContent?.startsWith('Meta ad · Facebook'))).toBe(true);
     });
     expect(screen.getAllByText('Facebook lead form').length).toBeGreaterThan(0);
   }, 30000);
@@ -125,7 +127,7 @@ describe('Leads page: All / Facebook / Instagram', () => {
       expect(chips.every((c) => c?.endsWith('Comment'))).toBe(true);
     });
     // Comment leads are Instagram leads.
-    expect(screen.getAllByTestId('lead-platform-chip').every((c) => c.textContent === 'Instagram lead')).toBe(true);
+    expect(screen.getAllByTestId('lead-attribution-chip').every((c) => c.getAttribute('data-counted-under') === 'instagram')).toBe(true);
   }, 30000);
 
   it('keeps old ?lead=<id> links working (Instagram lead drawer)', async () => {

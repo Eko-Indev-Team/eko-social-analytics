@@ -42,6 +42,7 @@ function fromInstagram(l: Lead): UnifiedLead {
     qualificationStatus: l.qualificationStatus ?? null,
     esafResponse: l.esafResponse ?? null,
     educationOk: l.educationOk ?? null,
+    attribution: { metaAd: false, countedUnder: 'instagram', placement: 'instagram', certainty: 'organic', chip: 'Instagram · organic', evidence: `${IG_SOURCE[l.source] ?? 'Instagram'} on the connected Instagram account (not an ad).` },
   };
 }
 
@@ -64,8 +65,13 @@ function fromAd(l: AdLead): UnifiedLead {
     qualificationStatus: l.qualificationStatus,
     esafResponse: l.esafResponse,
     educationOk: l.educationOk,
+    attribution: platform
+      ? { metaAd: true, countedUnder: platform, placement: platform, certainty: 'exact', chip: `Meta ad · ${platform === 'facebook' ? 'Facebook' : 'Instagram'}`, evidence: `Meta reported the form was filled in on ${platform === 'facebook' ? 'Facebook' : 'Instagram'}.`, campaign: l.campaignName, ad: l.adName }
+      : { metaAd: true, countedUnder: 'facebook', placement: null, certainty: 'unrecorded', chip: 'Meta ad · Facebook or Instagram (not recorded)', evidence: 'A Meta lead-form lead; Meta did not report whether it was filled in on Facebook or Instagram.', campaign: l.campaignName, ad: l.adName },
   };
 }
+
+const tabOf = (l: UnifiedLead) => l.attribution?.countedUnder ?? l.platform;
 
 /** Same filters, counts and paging as GET /leads/unified, over the demo stores. */
 export function demoUnifiedLeads(query: UnifiedLeadsQuery = {}): UnifiedLeadsPage {
@@ -74,7 +80,7 @@ export function demoUnifiedLeads(query: UnifiedLeadsQuery = {}): UnifiedLeadsPag
   const rows = [...demoInstagramLeadStore().map(fromInstagram), ...demoAdLeadStore().map(fromAd)]
     .filter(
       (l) =>
-        (!needle || [l.name, l.phoneMasked, l.location, l.pincode, l.campaignName, l.adName, l.sourceLabel].some((v) => v?.toLowerCase().includes(needle))) &&
+        (!needle || [l.name, l.phoneMasked, l.location, l.pincode, l.campaignName, l.adName, l.sourceLabel, l.attribution?.chip].some((v) => v?.toLowerCase().includes(needle))) &&
         (!status || l.status === status) &&
         (!origin || leadOrigin(l) === origin) &&
         (!qualification || (qualification === 'unchecked' ? !l.qualificationStatus : l.qualificationStatus === qualification)),
@@ -82,16 +88,27 @@ export function demoUnifiedLeads(query: UnifiedLeadsQuery = {}): UnifiedLeadsPag
     .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
   const counts = {
     all: rows.length,
-    facebook: rows.filter((l) => l.platform === 'facebook').length,
-    instagram: rows.filter((l) => l.platform === 'instagram').length,
+    facebook: rows.filter((l) => tabOf(l) === 'facebook').length,
+    instagram: rows.filter((l) => tabOf(l) === 'instagram').length,
     kiosk: 0, // the demo has no Kiosk Application Form applicants
   };
-  const onPlatform = platform === 'all' ? rows : platform === 'kiosk' ? [] : rows.filter((l) => l.platform === platform);
+  const onPlatform = platform === 'all' ? rows : platform === 'kiosk' ? [] : rows.filter((l) => tabOf(l) === platform);
+  const n = (tab: string, certainty: string) => rows.filter((l) => tabOf(l) === tab && l.attribution?.certainty === certainty).length;
   const start = (Math.max(1, page) - 1) * pageSize;
   return {
     items: onPlatform.slice(start, start + pageSize),
     total: onPlatform.length,
     counts,
+    attributionCounts: {
+      facebookExact: n('facebook', 'exact'),
+      facebookTagged: n('facebook', 'tagged'),
+      facebookUnrecorded: n('facebook', 'unrecorded'),
+      instagramExact: n('instagram', 'exact'),
+      instagramTagged: n('instagram', 'tagged'),
+      instagramOrganic: n('instagram', 'organic'),
+      kioskMeta: 0,
+      kioskOther: 0,
+    },
     kioskConfigured: false,
   };
 }

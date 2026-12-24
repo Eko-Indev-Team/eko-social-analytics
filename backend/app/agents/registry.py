@@ -1,4 +1,4 @@
-"""All ten agents of docs/AGENTS_PLAN.md section 2. Every agent listed here is implemented (``implemented = True``).
+"""The ten agents of docs/AGENTS_PLAN.md section 2, plus three added on 2026-12-24 (lead catcher, content calendar, follow-through). Every agent listed here is implemented (``implemented = True``).
 Only ``ops_watchdog`` is enabled by default; the others are switched on per workspace from the Agents page.
 
 An agent whose class keeps ``implemented = False`` is listed but cannot be enabled; its ``plan`` raises
@@ -21,12 +21,15 @@ from .reporter import Reporter  # Team D
 from .ops_watchdog import OpsWatchdog
 from .engagement_responder import EngagementResponder  # Team B
 from .compliance_guard import ComplianceGuard  # Team B
+from .lead_catcher import LeadCatcher  # added 2026-12-24
+from .content_calendar import ContentCalendar  # added 2026-12-24
+from .follow_through import FollowThrough  # added 2026-12-24
 
 
 # Order = the plan's table order.
 AGENTS: dict[str, Agent] = {a.key: a for a in (
     LeadFollowup(), EngagementResponder(), AdsWatchdog(), CampaignPlanner(), CreativeStudio(), ComplianceGuard(), ContentScheduler(),
-    Reporter(), FunnelRoi(), OpsWatchdog(),
+    Reporter(), FunnelRoi(), OpsWatchdog(), LeadCatcher(), ContentCalendar(), FollowThrough(),
 )}
 
 

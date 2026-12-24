@@ -340,22 +340,29 @@ def test_unified_leads_counts_masking_and_filters(client, viewer_client, ad_lead
     body = client.get(api("/leads/unified")).json()
     ig_count = sum(1 for i in body["items"] if i["kind"] == "instagram")
     assert ig_count == 10 and body["total"] == 13
-    assert body["counts"] == {"all": 13, "facebook": 1, "instagram": 11, "kiosk": 0}  # 10 Instagram leads + 1 Instagram lead-form lead
+    # 10 Instagram leads + 1 Instagram lead-form lead; Facebook = 1 Facebook lead-form lead + 1 whose platform Meta did not
+    # report (counted under Facebook, the ads run from the Bank Sakhi Facebook Page).
+    assert body["counts"] == {"all": 13, "facebook": 2, "instagram": 11, "kiosk": 0}
+    assert body["attributionCounts"] == {"facebookExact": 1, "facebookTagged": 0, "facebookUnrecorded": 1, "instagramExact": 1,
+                                         "instagramTagged": 0, "instagramOrganic": 10, "kioskMeta": 0, "kioskOther": 0}
     fb = client.get(api("/leads/unified?platform=facebook")).json()
-    assert fb["total"] == 1 and fb["counts"]["all"] == 13
-    item = fb["items"][0]
+    assert fb["total"] == 2 and fb["counts"]["all"] == 13
+    item = next(i for i in fb["items"] if i["id"] == "ad:9004")
     assert item["id"] == "ad:9004" and item["kind"] == "ad" and item["platform"] == "facebook" and item["sourceLabel"] == "Facebook lead form"
     assert item["name"] == "Test Person 9004" and item["phoneMasked"].endswith("9004") and "+91" not in item["phoneMasked"]
     assert item["pincode"] == "400001" and item["status"] is None and item["createdAt"].startswith("2026-09-04")
     assert set(item) == {"id", "kind", "platform", "name", "phoneMasked", "location", "pincode", "sourceLabel", "campaignId", "campaignName",
-                         "adName", "createdAt", "status", "qualificationStatus"}
+                         "adName", "createdAt", "status", "qualificationStatus", "attribution"}
+    assert item["attribution"]["certainty"] == "exact" and item["attribution"]["countedUnder"] == "facebook"
     ig = client.get(api("/leads/unified?platform=instagram")).json()
     assert ig["total"] == 11 and {i["sourceLabel"] for i in ig["items"]} >= {"Instagram comment", "Instagram lead form"}
     unknown = next(i for i in body["items"] if i["id"] == "ad:9001")
     assert unknown["platform"] is None and unknown["sourceLabel"] == "Meta lead form"
+    assert unknown["attribution"]["countedUnder"] == "facebook" and unknown["attribution"]["certainty"] == "unrecorded"
+    assert "not recorded" in unknown["attribution"]["chip"]
 
     # Viewers see ad leads masked (no name) and cannot search by name or phone.
-    masked = viewer_client.get(api("/leads/unified?platform=facebook")).json()["items"][0]
+    masked = next(i for i in viewer_client.get(api("/leads/unified?platform=facebook")).json()["items"] if i["id"] == "ad:9004")
     assert masked["name"] is None and masked["phoneMasked"] == item["phoneMasked"]
     assert viewer_client.get(api("/leads/unified?q=Test Person 9004")).json()["total"] == 0
     assert client.get(api("/leads/unified?q=Test Person 9004")).json()["total"] == 1
