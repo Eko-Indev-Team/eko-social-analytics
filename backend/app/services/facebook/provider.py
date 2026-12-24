@@ -43,6 +43,7 @@ POST_FIELDS = ("id,message,permalink_url,created_time,status_type,full_picture,s
                "likes.summary(true).limit(0),comments.summary(true).limit(0)")
 SCHEDULED_FIELDS = "id,message,permalink_url,created_time,full_picture,is_published,scheduled_publish_time"
 COMMENT_FIELDS = "id,message,created_time,from{id,name},like_count,is_hidden,parent{id}"
+POSTS_PAGE_SIZE = 50  # posts per call: the size Meta has answered with POST_FIELDS (likes/comments summaries)
 
 logger = logging.getLogger("nadia.facebook")
 for _noisy in ("httpx", "httpcore"):  # httpx logs full URLs (with access_token) at INFO
@@ -186,9 +187,20 @@ class FacebookClient:
     def page(self, token: str, page_id: str) -> dict[str, Any]:
         return self._get(page_id, token, {"fields": PAGE_FIELDS})
 
-    def posts(self, token: str, page_id: str, *, limit: int) -> list[dict[str, Any]]:
-        rows, _ = self._page(self._get(f"{page_id}/posts", token, {"fields": POST_FIELDS, "limit": str(min(limit, 100))}))
-        return rows[:limit]
+    def posts(self, token: str, page_id: str, *, limit: int) -> tuple[list[dict[str, Any]], bool]:
+        """Published posts, newest first, following Meta's paging up to ``limit`` (a single call only ever returned the
+        newest page, so older posts were never stored). The flag says whether the Page's oldest post was reached."""
+        rows: list[dict[str, Any]] = []
+        params = {"fields": POST_FIELDS, "limit": str(min(limit, POSTS_PAGE_SIZE))}
+        for _ in range(2 * -(-limit // POSTS_PAGE_SIZE)):  # bounded: a cursor that never ends cannot loop forever
+            batch, after = self._page(self._get(f"{page_id}/posts", token, params))
+            rows.extend(batch)
+            if after is None:
+                return rows[:limit], len(rows) <= limit
+            if len(rows) >= limit:
+                break
+            params = {**params, "after": after}
+        return rows[:limit], False
 
     def scheduled_posts(self, token: str, page_id: str, *, limit: int = 100) -> list[dict[str, Any]]:
         rows, _ = self._page(self._get(f"{page_id}/scheduled_posts", token, {"fields": SCHEDULED_FIELDS, "limit": str(min(limit, 100))}))

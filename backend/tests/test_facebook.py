@@ -170,8 +170,12 @@ class FakeGraph:
                 post = {"id": node, "permalink_url": f"https://facebook.com/{node}", "created_time": graph_time(0), "is_published": True}
             return httpx.Response(200, json=post) if post else self.error(100, subcode=33)
         edge = parts[1]
-        if edge == "posts":
-            return httpx.Response(200, json={"data": self.posts, "paging": {"cursors": {"before": "x"}}})
+        if edge == "posts":  # pages like Meta: ``limit`` rows, then a cursor while more remain
+            size, start = int(params.get("limit") or 25), int(params.get("after") or 0)
+            paging: dict = {"cursors": {"before": "x"}}
+            if start + size < len(self.posts):
+                paging = {"cursors": {"before": "x", "after": str(start + size)}, "next": "https://graph.example/next"}
+            return httpx.Response(200, json={"data": self.posts[start:start + size], "paging": paging})
         if edge == "scheduled_posts":
             return httpx.Response(200, json={"data": self.scheduled})
         if edge == "comments":
@@ -548,6 +552,36 @@ def test_sync_is_idempotent(synced, connection, graph):
     assert run_sync(owner.app, page_id, include_insights=True) == "ok"
     assert run_sync(owner.app, page_id, include_insights=True) == "ok"
     assert {m.__name__: count(connection, m) for m in (FacebookPost, FacebookComment, FacebookPageDaily)} == before
+
+
+def test_sync_reads_every_page_of_posts_and_gives_old_posts_insights(synced, connection, graph):
+    """Meta returns posts a page at a time: every page is read (one call only ever stored the newest 50), and posts
+    older than the insight window still get their views/reach once, a batch per run."""
+    owner, page_id = synced
+    graph.posts = [{"id": f"{PAGE_ID}_h{i}", "message": f"History {i}", "created_time": graph_time(10 + i), "is_published": True,
+                    "likes": {"summary": {"total_count": 1}}, "comments": {"summary": {"total_count": 0}}} for i in range(120)]
+    calls = graph.count(f"{PAGE_ID}/posts")
+    assert run_sync(owner.app, page_id) == "ok"
+    assert graph.count(f"{PAGE_ID}/posts") - calls == 3  # 50 + 50 + 20, following Meta's cursor
+    published = (FacebookPost.page_id == page_id, FacebookPost.status == "published")
+    assert count(connection, FacebookPost, *published) == 120  # every post read: the two Meta no longer has are deleted
+    with_views = (*published, FacebookPost.impressions.is_not(None))
+    assert count(connection, FacebookPost, *with_views) == 50  # the newest 25 + a batch of 25 older posts
+    for _ in range(3):
+        assert run_sync(owner.app, page_id) == "ok"
+    assert count(connection, FacebookPost, *with_views) == 120
+
+
+def test_rotating_window_gives_every_post_a_turn():
+    from app.services.facebook.sync import rotating_window
+
+    items, seen = list(range(10)), set()
+    for hour in range(4):
+        window = rotating_window(items, 3, utcnow() + timedelta(hours=hour))
+        assert len(window) == 3
+        seen |= set(window)
+    assert seen == set(items)
+    assert rotating_window(items[:2], 3, utcnow()) == [0, 1] and rotating_window(items, 0, utcnow()) == []
 
 
 def test_insights_run_once_a_day_and_deletions_are_detected(synced, connection, graph):

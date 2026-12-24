@@ -166,6 +166,14 @@ def resolve_metrics(client: FacebookClient, token: str, object_id: str, mapping:
     return resolved
 
 
+def rotating_window(items: list, size: int, now: datetime) -> list:
+    """``size`` items from an offset that moves every hour: each item gets its turn without any stored state."""
+    if size <= 0 or len(items) <= size:
+        return items[:max(size, 0)]
+    start = int(now.timestamp() // 3600) * size % len(items)
+    return (items + items)[start:start + size]
+
+
 def refresh_post_insights(client: FacebookClient, token: str, post: FacebookPost, metrics: dict[str, str]) -> None:
     """One batched call per post; a metric Meta does not return becomes NULL."""
     if not metrics:
@@ -279,7 +287,7 @@ def sync_page(db: Session, settings: Settings, client: FacebookClient, token: st
     result = SyncResult()
     conn.apply_page_profile(page, client.page(token, page.page_id))
 
-    rows = client.posts(token, page.page_id, limit=settings.facebook_sync_max_posts)
+    rows, complete = client.posts(token, page.page_id, limit=settings.facebook_sync_max_posts)
     seen: set[str] = set()
     posts: list[FacebookPost] = []
     for data in rows:
@@ -288,7 +296,6 @@ def sync_page(db: Session, settings: Settings, client: FacebookClient, token: st
         posts.append(post)
     result.posts = len(rows)
     oldest = min((p.created_time for p in posts if p.created_time), default=None)
-    complete = len(rows) < settings.facebook_sync_max_posts
     for stored in db.scalars(select(FacebookPost).where(FacebookPost.page_id == page.id, FacebookPost.status == "published")):
         if stored.fb_post_id in seen or stored.created_time is None:
             continue
@@ -316,7 +323,14 @@ def sync_page(db: Session, settings: Settings, client: FacebookClient, token: st
 
     recent = sorted((p for p in posts if p.status == "published"), key=lambda p: p.created_time or now, reverse=True)
     try:
-        insight_posts = [p for p in recent if p.created_time and now - p.created_time <= POST_INSIGHTS_MAX_AGE][:settings.facebook_sync_max_post_insights]
+        cap = settings.facebook_sync_max_post_insights
+        dated = [p for p in recent if p.created_time]
+        fresh = [p for p in dated if now - p.created_time <= POST_INSIGHTS_MAX_AGE][:cap]
+        # Older posts that never got views/reach (e.g. first stored by the full-history read) get them once, a batch
+        # per run; the batch moves every hour, so a post Meta never answers for cannot hold up the others.
+        fresh_ids = {p.fb_post_id for p in fresh}
+        missing = [p for p in dated if p.fb_post_id not in fresh_ids and p.reach is None and p.impressions is None]
+        insight_posts = fresh + rotating_window(missing, cap, now)
         metrics = resolve_metrics(client, token, insight_posts[0].fb_post_id, POST_METRICS, period="lifetime") if insight_posts else {}
         for post in insight_posts:
             refresh_post_insights(client, token, post, metrics)
