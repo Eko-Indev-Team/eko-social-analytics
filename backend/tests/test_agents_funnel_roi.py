@@ -144,7 +144,7 @@ def _fake_kai(calls: list, *, fail: str | None = None, sse: bool = False):
         assert request.url.host == "kai.test"  # never the real server
         assert request.headers["authorization"] == "Bearer test-token"
         msg = json.loads(request.content)
-        calls.append((msg.get("method"), request.headers.get("mcp-session-id")))
+        calls.append((msg.get("method"), request.headers.get("mcp-session-id"), (msg.get("params") or {}).get("name")))
         if fail == "401":
             return httpx.Response(401)
         if msg["method"] == "initialize":
@@ -153,7 +153,10 @@ def _fake_kai(calls: list, *, fail: str | None = None, sse: bool = False):
         if msg["method"] == "notifications/initialized":
             return httpx.Response(202)
         if msg["method"] == "tools/list":
-            return httpx.Response(200, json={"jsonrpc": "2.0", "id": msg["id"], "result": {"tools": [{"name": "ekokiosk_lead_funnel"}]}})
+            return httpx.Response(200, json={"jsonrpc": "2.0", "id": msg["id"], "result": {"tools": [{"name": "ekokiosk.lead_funnel"}]}})
+        if msg["params"]["name"] != "ekokiosk.lead_funnel":  # like the real server, which knows only the dotted name
+            text = f"Unknown tool: {msg['params']['name']}"
+            return httpx.Response(200, json={"jsonrpc": "2.0", "id": msg["id"], "result": {"content": [{"type": "text", "text": text}], "isError": True}})
         by = msg["params"]["arguments"]["by"]
         groups = {"source": [{"value": "fb", "leads": 10, "submitted": 8}, {"value": "AutoGMap", "leads": 5, "submitted": 4}],
                   "campaign": [{"value": "bihar kiosk nov", "leads": 6, "submitted": 5}, {"value": "(none)", "leads": 9, "submitted": 7}],
@@ -174,8 +177,8 @@ def _kai_settings(db_url):
 def test_kai_client_protocol_session_and_sse(db_url):
     calls: list = []
     with KioskKaiClient(_kai_settings(db_url), transport=_fake_kai(calls, sse=True)) as kai:
-        assert kai.list_tools() == [{"name": "ekokiosk_lead_funnel"}]
-        result = kai.call_tool("ekokiosk_lead_funnel", {"by": "source"})
+        assert kai.list_tools() == [{"name": "ekokiosk.lead_funnel"}]
+        result = kai.call_tool("ekokiosk.lead_funnel", {"by": "source"})
     assert result["data"]["total"]["submitted"] == 12
     assert [c[0] for c in calls] == ["initialize", "notifications/initialized", "tools/list", "tools/call"]
     assert calls[0][1] is None and all(c[1] == "sess-1" for c in calls[1:])  # session header sent back
@@ -186,7 +189,7 @@ def test_kai_not_configured_and_errors(db_url):
         KioskKaiClient(make_settings(db_url))
     with KioskKaiClient(_kai_settings(db_url), transport=_fake_kai([], fail="401")) as kai:
         with pytest.raises(KaiError, match="refused"):
-            kai.call_tool("ekokiosk_lead_funnel")
+            kai.call_tool("ekokiosk.lead_funnel")
 
 
 def test_run_with_fake_kai_joins_only_matching_campaigns(ws, db_url, monkeypatch):
@@ -197,12 +200,20 @@ def test_run_with_fake_kai_joins_only_matching_campaigns(ws, db_url, monkeypatch
     run = runner.run_agent(ws, _kai_settings(db_url), DEV_WORKSPACE, FunnelRoi.key)
     kai = run.context_snapshot["kai"]
     assert kai["status"] == "ok" and kai["metaSubmitted"] == 8 and kai["total"]["submitted"] == 12
+    assert {c[2] for c in calls if c[0] == "tools/call"} == {"ekokiosk.lead_funnel"}
     joined = {c["utmCampaign"]: c for c in kai["byCampaign"]}
     assert joined["bihar kiosk nov"]["nadiaCampaign"] == "Bihar Kiosk Nov" and joined["bihar kiosk nov"]["costPerSubmitted"] == 1200.0
     assert joined["(none)"]["joined"] is False and joined["(none)"]["costPerSubmitted"] is None  # never invented
     assert any("cannot be joined" in c for c in kai["caveats"])
     action = ws.scalars(select(AgentAction).where(AgentAction.run_id == run.id)).one()
     assert "Kiosk KAI" in action.payload["body"] and "1 Kai campaign(s) joined" in action.payload["body"]
+
+
+def test_kai_unknown_tool_name_is_reported(db_url, monkeypatch):
+    # 2026-12-25: the live server answered "Unknown tool" to ekokiosk_lead_funnel, the name MCP clients display.
+    monkeypatch.setattr(funnel_roi, "KAI_FUNNEL_TOOL", "ekokiosk_lead_funnel")
+    result = funnel_roi.kai_section(_kai_settings(db_url), {}, [], {}, transport=_fake_kai([]))
+    assert result["status"] == "error" and "Unknown tool: ekokiosk_lead_funnel" in result["detail"]
 
 
 # -------------------------------------------------------------------------------------------------- API

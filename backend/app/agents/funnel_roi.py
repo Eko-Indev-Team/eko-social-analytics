@@ -11,7 +11,7 @@ Outcome sources:
   itself is **not stored**: only a keyed hash (to re-match later leads) and the matched lead key. Stored as one JSON
   document in ``workspace_documents`` (key ``agent.funnel_roi.outcomes``) — no migration.
 * **(b) Kiosk KAI** (``kiosk_kai.py``; ``KIOSK_KAI_TOKEN``): Kai returns aggregates only (no names or numbers), so it
-  cannot be joined lead by lead. The agent reads ``ekokiosk_lead_funnel`` by source, campaign and district and joins
+  cannot be joined lead by lead. The agent reads ``ekokiosk.lead_funnel`` by source, campaign and district and joins
   **only** what lines up: Kai ``utm_campaign`` values equal (case-insensitively) to a NADIA / Meta campaign name. Everything
   else is reported as "not joinable" with Kai's own caveats. Onboarded CSPs from TARA are not attributed to leads by Kai,
   so onboarded counts come from the CSV only.
@@ -47,6 +47,8 @@ STORE_KEY = "agent.funnel_roi.outcomes"
 MAX_CSV_BYTES = 2_000_000
 MAX_ROWS = 20_000
 KAI_TRANSPORT = None  # tests set an httpx.MockTransport (a fake Kai); never the real server
+# Kai's own tool name. MCP clients such as Claude Code display it as ekokiosk_lead_funnel; the server knows only this one.
+KAI_FUNNEL_TOOL = "ekokiosk.lead_funnel"
 DEFAULT_SETTINGS: dict[str, Any] = {
     "goalAmount": 10_000_000,     # ₹1 crore
     "goalBasis": "spend",         # "spend" (Meta spend so far) | "csp_value" (onboarded CSPs × valuePerCsp)
@@ -317,9 +319,9 @@ def kai_section(app_settings: Settings, agent_settings: dict[str, Any], campaign
     meta_sources = {str(s).lower() for s in agent_settings.get("kaiMetaSources") or []}
     try:
         with KioskKaiClient(app_settings, transport=transport) as kai:
-            by_source = kai.call_tool("ekokiosk_lead_funnel", {"by": "source", "days": days, "skill": "nadia-funnel-roi"})
-            by_campaign = kai.call_tool("ekokiosk_lead_funnel", {"by": "campaign", "days": days, "skill": "nadia-funnel-roi"})
-            by_district = kai.call_tool("ekokiosk_lead_funnel", {"by": "district", "days": days, "skill": "nadia-funnel-roi"})
+            by_source = kai.call_tool(KAI_FUNNEL_TOOL, {"by": "source", "days": days, "skill": "nadia-funnel-roi"})
+            by_campaign = kai.call_tool(KAI_FUNNEL_TOOL, {"by": "campaign", "days": days, "skill": "nadia-funnel-roi"})
+            by_district = kai.call_tool(KAI_FUNNEL_TOOL, {"by": "district", "days": days, "skill": "nadia-funnel-roi"})
     except KaiError as exc:
         return {"status": "error", "detail": str(exc)}
 
@@ -452,7 +454,7 @@ class FunnelRoi(Agent):
             _ev("Goal progress %", goal.get("progressPct"), f"agents.settings.goalAmount ({goal.get('basis')})"),
         ]
         if kai.get("status") == "ok":
-            evidence += [_ev("Kai submitted applications", kai["total"]["submitted"], f"Kiosk KAI ekokiosk_lead_funnel (as of {kai.get('asOf')})"),
+            evidence += [_ev("Kai submitted applications", kai["total"]["submitted"], f"Kiosk KAI {KAI_FUNNEL_TOOL} (as of {kai.get('asOf')})"),
                          _ev("Kai from Meta sources", kai.get("metaSubmitted"), "Kiosk KAI by utm_source")]
         return [ProposedAction(
             kind="notify", fingerprint=f"funnel_report:{year}-W{week:02d}", risk="low", confidence=0.9,
