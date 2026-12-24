@@ -62,9 +62,12 @@ def meta_time(at: datetime) -> str:
 
 
 def _enable(ws, **settings):
+    """Turn the reporter on, with the weekly report off unless a test turns it on. ``today_at`` follows the real clock, and the
+    weekly slot (Fri 17:00 IST by default) would also be due in the 19:10 runs on a Friday and in the daily test's 18:00
+    "yesterday" run on a Saturday, so those tests would pass or fail by the weekday they run on."""
     row = runner.ensure_agents(ws, DEV_WORKSPACE)["reporter"]
     row.enabled = True
-    row.settings = {**(row.settings or {}), **settings}
+    row.settings = {**(row.settings or {}), "weeklyEnabled": False, **settings}
     ws.flush()
     return row
 
@@ -203,7 +206,7 @@ def test_recipients_restricted_to_the_allowed_domain(ws, db_url, mails):
 
 def test_weekly_report_has_week_over_week_and_friday_win(ws, settings, mails):
     now = today_at(17, 30)
-    _enable(ws, weeklyDay=DAYS[now.weekday()], dailyAt="23:59")
+    _enable(ws, weeklyEnabled=True, weeklyDay=DAYS[now.weekday()], dailyAt="23:59")  # due today, whatever the weekday
     _ad(ws)
     _ad_lead(ws, 1, now - timedelta(days=1), "facebook")
     _ad_lead(ws, 2, now - timedelta(days=2), "instagram", "sbi_strong")
