@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.core.errors import ConflictError, NotFoundError, UnprocessableError
+from app.core.names import name_from_email
 from app.core.tenancy import WORKSPACE_KEY
 from app.models import (
     ActivityActor,
@@ -747,11 +748,6 @@ def _team_event(db: Session, title: str, summary: str, member: TeamMember, diff:
     )
 
 
-def _name_from_email(email: str) -> str:
-    parts = [p for p in email.split("@")[0].replace(".", " ").replace("_", " ").replace("-", " ").split() if p]
-    return " ".join(p[0].upper() + p[1:] for p in parts) or email
-
-
 def _actor_ctx(db: Session):
     from .common import auth_context
 
@@ -774,7 +770,7 @@ def invite_member(db: Session, body: TeamInviteIn, *, settings: Settings) -> s.T
         raise ConflictError(f"{body.email} is already a member of this workspace.")
     position = (db.scalar(select(func.max(TeamMember.position)).where(TeamMember.workspace_id == ws.id)) or 0) + 1
     member = TeamMember(
-        id=f"usr-{secrets.token_hex(4)}", workspace_id=ws.id, name=_name_from_email(body.email), email=body.email,
+        id=f"usr-{secrets.token_hex(4)}", workspace_id=ws.id, name=name_from_email(body.email), email=body.email,
         role=(body.role or "").strip() or "Invited collaborator", access=body.access, status="invited", last_active_label="Invite pending",
         position=position,
     )

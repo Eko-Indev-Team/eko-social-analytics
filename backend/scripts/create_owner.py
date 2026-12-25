@@ -30,6 +30,7 @@ from sqlalchemy import select
 from app.core.config import get_settings
 from app.core.database import build_engine, build_session_factory
 from app.core.errors import ApiError
+from app.core.names import name_from_email
 from app.models import Workspace
 from app.services.auth import provision_owner
 
@@ -68,7 +69,7 @@ def main() -> int:
 
                 member = db.get(TeamMember, args.member)
                 name = member.name if member else None
-            user, member = provision_owner(db, workspace_id=args.workspace, email=args.email, name=name or args.email.split("@")[0],
+            user, member = provision_owner(db, workspace_id=args.workspace, email=args.email, name=name or name_from_email(args.email),
                                            password=password, min_length=settings.min_password_length, member_id=args.member,
                                            create_workspace_name=args.create_workspace)
             if args.platform_admin:

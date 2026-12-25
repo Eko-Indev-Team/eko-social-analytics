@@ -7,6 +7,7 @@ import { Avatar } from '@/components/ui/Misc';
 import { useQuery } from '@/hooks/useQuery';
 import { useT } from '@/i18n/I18nContext';
 import { formatCompact } from '@/lib/format';
+import { firstNameOf } from '@/lib/personName';
 import { accountService } from '@/services/accounts';
 import { isDemoMode } from '@/lib/config';
 import { useLiveConnections } from '@/features/live/LiveCommon';
@@ -34,7 +35,7 @@ export function DashboardHeader({ activeCount, healthScore }: { activeCount?: nu
           followers: livePrimary.followersCount ?? undefined,
         }
       : undefined;
-  const firstName = displayName.split(' ')[0];
+  const firstName = firstNameOf(displayName);
   const accountName = primary?.displayName ?? workspaceName;
 
   return (

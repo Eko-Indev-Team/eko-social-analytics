@@ -35,6 +35,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
+from app.core.names import name_from_email
 from app.models import AuthSession, TeamMember, User, Workspace
 
 from . import auth as svc
@@ -288,7 +289,7 @@ def _can_bootstrap(db: Session, settings: Settings, email: str) -> bool:
 
 def _bootstrap_owner(db: Session, settings: Settings, claims: dict[str, Any], *, email: str, sub: str) -> User:
     """First run: create the (real, empty) workspace and its Owner, signed in with Google only (no password yet)."""
-    name = " ".join(str(claims.get("name") or "").split())[:160] or email.split("@")[0]
+    name = " ".join(str(claims.get("name") or "").split())[:160] or name_from_email(email)
     workspace = svc.create_workspace(db, workspace_id=settings.bootstrap_workspace_id, name=settings.bootstrap_workspace_name,
                                      created_by="Google first-run setup")
     user = User(id=f"usr_{secrets.token_hex(8)}", email=email, name=name, password_hash=None, google_sub=sub)
@@ -306,6 +307,6 @@ def _request_access(db: Session, settings: Settings, claims: dict[str, Any], *, 
     workspace = svc.signup_workspace(db, settings)
     if workspace is None:
         raise GoogleAuthError("signup_disabled", "no sign-up workspace configured")
-    name = " ".join(str(claims.get("name") or "").split())[:160] or email.split("@")[0]
+    name = " ".join(str(claims.get("name") or "").split())[:160] or name_from_email(email)
     member = svc.request_access(db, workspace, email=email, name=name, password_hash=None, google_sub=sub)
     return GoogleResult(outcome="pending", new_request=member)
