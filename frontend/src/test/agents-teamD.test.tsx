@@ -78,17 +78,18 @@ describe('inbox: scheduled posts', () => {
 });
 
 describe('settings panels', () => {
-  it('the content calendar owns posts per week and slots; the scheduler edits templates only', () => {
+  it('the content calendar owns posts per week and slots; the scheduler has no slot or template editor', () => {
     const onCalendar = vi.fn();
     renderAt('/', <Harness Panel={ContentCalendarSettings} initial={{}} onChange={onCalendar} />);
     fireEvent.change(screen.getByLabelText('Instagram: posts per week'), { target: { value: '6' } });
     expect(onCalendar.mock.lastCall![0].postsPerWeek).toEqual({ instagram: 6, facebook: 3 });
     cleanup();
     const onChange = vi.fn();
-    renderAt('/', <Harness Panel={ContentSchedulerSettings} initial={{ captionTemplates: [{ key: 'a', language: 'en', text: 'Hello' }] }} onChange={onChange} />);
+    renderAt('/', <Harness Panel={ContentSchedulerSettings} initial={{}} onChange={onChange} />);
     expect(screen.queryByLabelText('Instagram: posts per week')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /Add template/ }));
-    expect(onChange.mock.lastCall![0].captionTemplates).toHaveLength(2);
+    // Phase 2: caption and repost templates moved to the agent's own knowledge base (KnowledgeSection).
+    expect(screen.queryByRole('button', { name: /Add template/ })).toBeNull();
+    expect(screen.getByText(/Knowledge base below/)).toBeInTheDocument();
   });
 
   it('reporter toggles sections and previews the report without sending', async () => {

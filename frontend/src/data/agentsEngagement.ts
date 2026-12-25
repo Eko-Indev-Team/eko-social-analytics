@@ -22,7 +22,8 @@ export const ENGAGEMENT_DEMO_AGENTS: Record<string, Partial<AgentInfo>> = {
     requiredSources: [],
     optionalSources: [src('instagram', 'Instagram', '2 account(s) connected', 18), src('facebook_page', 'Facebook Page', '1 Page(s) connected', 34)],
     limits: LIMITS,
-    settings: { daily_reply_cap: 40, min_confidence: 0.6, lookback_days: 7, templates: ENGAGEMENT_DEFAULT_TEMPLATES },
+    // The FAQ templates live in the agent's own knowledge base (./agentsKnowledge), not in settings.
+    settings: { daily_reply_cap: 40, min_confidence: 0.6, lookback_days: 7 },
   },
   compliance_guard: {
     implemented: true,
@@ -31,7 +32,7 @@ export const ENGAGEMENT_DEMO_AGENTS: Record<string, Partial<AgentInfo>> = {
       'Before anything is published: banned claims, SBI/ESAF brand rules, Meta policy words, PII in public replies, all caps and language mismatches. Blocks or warns inline on every agent action; a nightly sweep flags drafts and scheduled posts.',
     tools: ['flag_content', 'block_action'],
     limits: { ...LIMITS, max_actions_per_run: 50, dedupe_hours: 168, action_ttl_hours: 72 },
-    settings: { rules: [{ id: 'fake_urgency', severity: 'block' }] },
+    settings: { ai: true }, // the rules live in the agent's own knowledge base (./agentsKnowledge)
   },
 };
 
@@ -89,7 +90,7 @@ export const engagementDemoActions: AgentAction[] = [
       { label: 'Intent', value: 'eligibility question (keyword classifier)', source: 'engagement_responder' },
       { label: 'Matched keywords', value: 'eligible, 12th, documents, kya chahiye', source: 'engagement_responder' },
       { label: 'Language', value: 'Hinglish — markers: chahiye, hoon, kya', source: 'engagement_responder' },
-      { label: 'Template used', value: 'eligibility/hinglish', source: 'agent settings · templates' },
+      { label: 'Template used', value: 'eligibility/hinglish', source: 'agent knowledge · template.eligibility' },
       { label: 'Replies today', value: '3 of 40', source: 'agent_actions' },
     ],
   }),
@@ -111,7 +112,7 @@ export const engagementDemoActions: AgentAction[] = [
     evidence: [
       { label: 'Comment', value: 'क्या यह मेरे गाँव में मिलेगा? जिला गोरखपुर', source: 'facebook_comments' },
       { label: 'Matched keywords', value: 'गाँव, जिला', source: 'engagement_responder' },
-      { label: 'Template used', value: 'location/hi', source: 'agent settings · templates' },
+      { label: 'Template used', value: 'location/hi', source: 'agent knowledge · template.location' },
     ],
   }),
   base('aga_demo_er_hide', ...ER, 'hide_comment', 31, {

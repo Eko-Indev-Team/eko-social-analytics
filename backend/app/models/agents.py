@@ -31,6 +31,9 @@ ACTION_STATUSES = ("proposed", "approved", "modified", "rejected", "executing", 
 OPEN_ACTION_STATUSES = ("proposed", "approved", "modified")
 RISK_LEVELS = ("low", "medium", "high")
 FEEDBACK_SIGNALS = ("accept", "modify", "reject", "undo", "copy")
+KNOWLEDGE_KINDS = ("rule", "template", "faq", "playbook", "threshold", "example")
+KNOWLEDGE_STATUSES = ("draft", "active", "retired")
+KNOWLEDGE_SOURCES = ("seed", "manual", "learned")
 
 
 def _in(column: str, values: tuple[str, ...]) -> str:
@@ -180,3 +183,38 @@ class AgentEvalRun(WorkspaceOwned, Base):
     passed: Mapped[int] = mapped_column(Integer, server_default="0")
     failed: Mapped[int] = mapped_column(Integer, server_default="0")
     results: Mapped[list[Any]] = mapped_column(server_default=text("'[]'::jsonb"))
+
+
+class AgentKnowledge(WorkspaceOwned, TimestampMixin, Base):
+    """One version of one entry of ONE agent's own knowledge base (docs/AGENTS_PLAN.md §2b, phase 2).
+
+    ``owner_agent_key`` is the only agent that may read or change the entry (``app.agents.knowledge``). Every change is
+    a new version; at most one version of a key is active per workspace and owner (partial unique index), the others
+    are retired (history) or drafts. ``source``: seed (code default, added lazily), manual (a person) or learned (an
+    approved ``propose_kb_change``)."""
+
+    __tablename__ = "agent_knowledge"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "owner_agent_key", "key", "version"),
+        Index("uq_agent_knowledge_one_active", "workspace_id", "owner_agent_key", "key", unique=True,
+              postgresql_where=text("status = 'active'")),
+        Index("ix_agent_knowledge_workspace_owner_status", "workspace_id", "owner_agent_key", "status"),
+        CheckConstraint(_in("kind", KNOWLEDGE_KINDS), name="kind_values"),
+        CheckConstraint(_in("status", KNOWLEDGE_STATUSES), name="status_values"),
+        CheckConstraint(_in("source", KNOWLEDGE_SOURCES), name="source_values"),
+        CheckConstraint("version >= 1", name="version_positive"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    owner_agent_key: Mapped[str] = mapped_column(String(48))
+    kind: Mapped[str] = mapped_column(String(16))
+    key: Mapped[str] = mapped_column(String(120))
+    body: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    version: Mapped[int] = mapped_column(Integer, server_default="1")
+    status: Mapped[str] = mapped_column(String(16))
+    source: Mapped[str] = mapped_column(String(16))
+    note: Mapped[str | None] = mapped_column(Text)  # why this version exists (the proposal's reason, the editor's note)
+    action_id: Mapped[str | None] = mapped_column(ForeignKey("agent_actions.id", ondelete="SET NULL"))  # learned: the approved proposal
+    created_by: Mapped[str | None] = mapped_column(ForeignKey("team_members.id", ondelete="SET NULL"))
+    approved_by: Mapped[str | None] = mapped_column(ForeignKey("team_members.id", ondelete="SET NULL"))
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -3,6 +3,7 @@ import { ADS_FIELD_LABELS, CampaignDraftSummary, ChangeBudgetSummary, DraftVaria
 import { CONTENT_FIELD_LABELS, ReportSummary, ScheduledPostSummary } from './ContentActionSummary';
 import { CommentSummary, ComplianceSummary, ENGAGEMENT_FIELD_LABELS } from './EngagementActionSummary';
 import { AlertMetaSummary, ContentPlanSummary, PrivateReplySummary } from './GrowthActionSummary';
+import { KnowledgeChangeSummary } from './KnowledgeActionSummary';
 
 export type { ActionSummaryProps } from './AdsActionSummary';
 
@@ -27,6 +28,7 @@ export const ACTION_SUMMARIES: Record<string, ComponentType<ActionSummaryProps>>
   send_private_reply: PrivateReplySummary,
   share_content_plan: ContentPlanSummary,
   notify: AlertMetaSummary,
+  propose_kb_change: KnowledgeChangeSummary,
 };
 
 /** Labels of editable payload fields, by field name. */

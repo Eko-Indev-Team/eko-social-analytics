@@ -47,6 +47,7 @@ from app.services.common import IST
 from . import tools_engagement as tools  # registers the tools
 from .base import Agent, AgentContext, ProposedAction
 from .compliance_rules import check_content, detect_language, hinglish_markers, workspace_rules
+from .knowledge import for_agent
 
 INTENTS = ("application", "eligibility", "product", "location", "positive_feedback", "complaint", "spam")
 LANGS = ("en", "hi", "hinglish")
@@ -213,16 +214,24 @@ class EngagementResponder(Agent):
     tools = ("reply_instagram_comment", "reply_facebook_comment", "hide_comment", "convert_to_lead", "create_task")
     default_schedule = "every 15m"
     default_limits = {"max_actions_per_run": 30, "daily_action_cap": 200, "dedupe_hours": 24 * 30, "action_ttl_hours": 48}
-    default_settings = {**DEFAULT_SETTINGS, "ai": True}
+    default_settings = {**{k: v for k, v in DEFAULT_SETTINGS.items() if k != "templates"}, "ai": True}
+    knowledge_settings_keys = ("templates",)
     implemented = True
     ai_capable = True
     trigger_label = "New comment + every 15 min"
     minutes_saved_per_action = 3.0
 
     # ------------------------------------------------------------------------------------------- collect
+    def knowledge_seed(self, saved_settings: dict[str, Any]) -> list[dict[str, Any]]:
+        """One reply template per intent ({en, hinglish, hi}). The keyword triage stays in code: ``comment_owner`` (which
+        agent owns a comment) reads it too, and the boundary between two agents is the harness's, not one agent's KB."""
+        templates = merged_settings(saved_settings)["templates"]
+        return [{"kind": "template", "key": f"template.{intent}", "body": templates[intent]} for intent in DEFAULT_TEMPLATES]
+
     def collect(self, ctx: AgentContext) -> dict[str, Any]:
         db, now = ctx.db, ctx.now
         cfg = merged_settings(ctx.agent.settings if ctx.agent is not None else None)
+        cfg["templates"] = merged_settings({"templates": for_agent(ctx, self).bodies("template.")})["templates"]
         since = now - timedelta(days=float(cfg.get("lookback_days") or 7))
         notes: list[str] = []
         items: list[dict[str, Any]] = []
@@ -422,7 +431,7 @@ class EngagementResponder(Agent):
                 kind=kind, fingerprint=f"reply:{platform}:{item['id']}", risk="medium", confidence=conf,
                 rationale=(f"{who} asked a {INTENT_LABELS[intent]} on {where} ({how}). The reply is the '{template_key}' FAQ template, "
                            f"in the comment's language. Public replies always wait for approval."),
-                evidence=[*evidence, _ev("Template used", template_key, "agent settings · templates"),
+                evidence=[*evidence, _ev("Template used", template_key, "agent knowledge · template." + template_key.split("/")[0]),
                           _ev("Replies today", f"{cap - budget['left']} of {cap}", "agent_actions")],
                 payload={"title": f"Reply to {who} on {where}", "message": draft, "platform": platform, "commentId": item["id"],
                          "intent": intent, "language": lang, "template": template_key, "audienceLanguage": lang, "originalComment": original},

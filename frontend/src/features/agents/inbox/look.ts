@@ -61,9 +61,10 @@ export const KIND_INFO: Record<string, { label: string; group: KindGroup; icon: 
   import_funnel_outcomes: { label: msg('Funnel import'), group: 'reports', icon: 'upload_file' },
   flag_content: { label: msg('Compliance flag'), group: 'alerts', icon: 'flag' },
   block_action: { label: msg('Compliance block'), group: 'alerts', icon: 'block' },
+  propose_kb_change: { label: msg('Knowledge change'), group: 'knowledge', icon: 'menu_book' },
 };
 
-export type KindGroup = 'alerts' | 'replies' | 'messages' | 'posts' | 'ads' | 'reports' | 'tasks' | 'other';
+export type KindGroup = 'alerts' | 'replies' | 'messages' | 'posts' | 'ads' | 'reports' | 'tasks' | 'knowledge' | 'other';
 export const KIND_GROUPS: { value: KindGroup; label: string; icon: string }[] = [
   { value: 'messages', label: msg('Messages'), icon: 'send' },
   { value: 'replies', label: msg('Comment replies'), icon: 'reply' },
@@ -72,5 +73,6 @@ export const KIND_GROUPS: { value: KindGroup; label: string; icon: string }[] = 
   { value: 'reports', label: msg('Reports'), icon: 'summarize' },
   { value: 'tasks', label: msg('Tasks & leads'), icon: 'task_alt' },
   { value: 'alerts', label: msg('Alerts'), icon: 'notifications' },
+  { value: 'knowledge', label: msg('Knowledge changes'), icon: 'menu_book' },
 ];
 export const kindInfo = (kind: string) => KIND_INFO[kind] ?? { label: kind, group: 'other' as KindGroup, icon: 'bolt' };

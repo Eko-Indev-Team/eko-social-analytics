@@ -28,6 +28,7 @@ from app.services.common import IST
 from . import tools_content, tools_growth  # noqa: F401  (registers the tools)
 from .base import Agent, AgentContext, ProposedAction
 from .compliance_rules import detect_language
+from .knowledge import for_agent
 from .engagement_responder import APPLICANT_INTENTS, classify_keywords, comment_owner
 
 LEAD_INTENTS = APPLICANT_INTENTS  # kept for older imports; the routing lives in comment_owner
@@ -91,14 +92,19 @@ class LeadCatcher(Agent):
     default_schedule = "every 30m"
     default_limits = {"max_actions_per_run": 20, "daily_action_cap": 60, "dedupe_hours": 24 * 30, "action_ttl_hours": 48,
                       "quiet_hours": {"start": "21:30", "end": "08:30"}}
-    default_settings = DEFAULT_SETTINGS
+    default_settings = {k: v for k, v in DEFAULT_SETTINGS.items() if k != "templates"}
+    knowledge_settings_keys = ("templates",)
     implemented = True
     trigger_label = "New comment + every 30 min"
     minutes_saved_per_action = 4.0
 
+    def knowledge_seed(self, saved_settings: dict[str, Any]) -> list[dict[str, Any]]:
+        return [{"kind": "template", "key": "template.private_reply", "body": settings_of(saved_settings)["templates"]}]
+
     def collect(self, ctx: AgentContext) -> dict[str, Any]:
         db, now = ctx.db, ctx.now
         cfg = settings_of(ctx.agent.settings if ctx.agent is not None else None)
+        cfg["templates"] = settings_of({"templates": for_agent(ctx, self).body("template.private_reply", {})})["templates"]
         since = now - timedelta(days=max(1, min(7, int(cfg.get("lookbackDays") or 7))))
         notes: list[str] = []
         comments: list[dict[str, Any]] = []

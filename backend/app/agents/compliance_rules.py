@@ -4,8 +4,9 @@
 ``{"ruleId", "label", "category", "severity": "block" | "warn", "message", "match"}``. ``match`` never repeats a full
 phone or Aadhaar number (it is masked).
 
-Rules come from ``DEFAULT_RULES`` merged with the workspace's edits, stored in the ``compliance_guard`` agent's
-``settings["rules"]`` (same ``id`` = override of ``enabled`` / ``severity`` / ``label`` / ``message`` / ``phrases`` /
+Rules come from ``DEFAULT_RULES`` merged with the workspace's edits, stored in the ``compliance_guard`` agent's OWN
+knowledge base (``agent_knowledge``, one ``rule.<id>`` entry per rule; before it is seeded, the old
+``settings["rules"]``) (same ``id`` = override of ``enabled`` / ``severity`` / ``label`` / ``message`` / ``phrases`` /
 ``channels``; a new ``id`` = a custom phrase rule). Custom rules are phrase lists only (no user regex, so a rule can never
 hang the checker). Rule types:
 
@@ -305,15 +306,30 @@ def evidence_rows(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 # ------------------------------------------------------------------------------------ workspace + runner
-def workspace_rules(db: Session) -> list[dict[str, Any]]:
-    """The active workspace's effective rules (the session is already bound to the workspace)."""
+def saved_rules(db: Session) -> list[dict[str, Any]]:
+    """The workspace's rule entries as compliance_guard keeps them in its OWN knowledge base (seeded lazily from its old
+    ``settings["rules"]``). The content check is compliance_guard's job, offered to the runner and the other agents as a
+    service: they call it, they never read or change these entries themselves."""
     from sqlalchemy import select
 
+    from app.core.tenancy import active_workspace
     from app.models import Agent as AgentRow
+
+    from .knowledge import Knowledge, ensure_seeded
+    from .registry import get_agent
 
     row = db.scalar(select(AgentRow).where(AgentRow.key == "compliance_guard"))
     saved = (row.settings or {}).get("rules") if row is not None else None
-    return effective_rules(saved if isinstance(saved, list) else None)
+    workspace_id, agent = active_workspace(db), get_agent("compliance_guard")
+    if not workspace_id or agent is None:
+        return saved if isinstance(saved, list) else []
+    ensure_seeded(db, workspace_id, agent, row.settings if row is not None else None)
+    return [e["body"] for e in Knowledge.load(db, workspace_id, agent).entries(kind="rule")]
+
+
+def workspace_rules(db: Session) -> list[dict[str, Any]]:
+    """The active workspace's effective rules (the session is already bound to the workspace)."""
+    return effective_rules(saved_rules(db))
 
 
 def payload_text(tool: Tool, payload: dict[str, Any] | None) -> str:

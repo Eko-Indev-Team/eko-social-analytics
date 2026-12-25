@@ -25,6 +25,7 @@ from app.models import AdsStudioDraft, AgentAction, FacebookPage, FacebookPost, 
 
 from .base import Agent, AgentContext, ProposedAction
 from .compliance_rules import check_content, effective_rules, payload_text
+from .knowledge import for_agent
 from .tools import Tool, ToolError, get_tool, has_tool, notify_run, notify_undo, register
 
 SWEEP_LIMIT = 200
@@ -120,11 +121,17 @@ class ComplianceGuard(Agent):
     tools = ("flag_content", "block_action")
     default_schedule = "daily 02:00"
     default_limits = {"max_actions_per_run": 50, "dedupe_hours": 24 * 7, "action_ttl_hours": 72}
-    default_settings = {"rules": [], "ai": True}
+    default_settings = {"ai": True}
+    knowledge_settings_keys = ("rules",)
     implemented = True
     ai_capable = True
     trigger_label = "Inline + nightly sweep"
     minutes_saved_per_action = 4.0
+
+    def knowledge_seed(self, saved_settings: dict[str, Any]) -> list[dict[str, Any]]:
+        """One ``rule.<id>`` entry per rule: the built-in rules with the workspace's saved edits, then its custom rules."""
+        saved = saved_settings.get("rules")
+        return [{"kind": "rule", "key": f"rule.{r['id']}", "body": r} for r in effective_rules(saved if isinstance(saved, list) else None)]
 
     def collect(self, ctx: AgentContext) -> dict[str, Any]:
         db = ctx.db
@@ -151,7 +158,7 @@ class ComplianceGuard(Agent):
             payload = a.final_payload if a.final_payload is not None else a.payload
             items.append({"type": "agent_action", "id": a.id, "label": f"Pending {a.kind} from {a.agent_key}", "channel": tool.content_channel,
                           "text": payload_text(tool, payload), "audienceLanguage": (payload or {}).get("audienceLanguage"), "href": "/agents/inbox"})
-        rules = (ctx.agent.settings or {}).get("rules") if ctx.agent is not None else None
+        rules = [e["body"] for e in for_agent(ctx, self).entries(kind="rule")]
         notes = [] if items else ["Nothing to check: no Ad Studio drafts, scheduled posts or pending agent messages."]
         return {"observedAt": ctx.now.isoformat(), "items": [i for i in items if i["text"].strip()], "rules": rules if isinstance(rules, list) else [],
                 "notes": notes}

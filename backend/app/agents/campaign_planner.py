@@ -32,6 +32,7 @@ from app.services.common import IST
 
 from . import tools_ads  # noqa: F401  (registers create_campaign_draft)
 from .base import Agent, AgentContext, ProposedAction
+from .knowledge import for_agent
 
 DEFAULT_SETTINGS: dict[str, Any] = {
     "weeklyLeadGoal": 70,
@@ -57,6 +58,14 @@ def ai_rewrite(text: str) -> str:  # optional, off: owner said no AI for now (ne
 
 def _norm(name: Any) -> str:
     return " ".join(str(name or "").split()).upper()
+
+
+def campaign_name(template: Any, districts: str, start: str) -> str:
+    """The draft's name from the knowledge-base template; the code default when the template is missing or broken."""
+    try:
+        return str(template or NAME_TEMPLATE).format(districts=districts, start=start)[:200]
+    except (KeyError, IndexError, ValueError):
+        return NAME_TEMPLATE.format(districts=districts, start=start)
 
 
 def effective_settings(row: dict[str, Any] | None) -> dict[str, Any]:
@@ -97,6 +106,10 @@ class CampaignPlanner(Agent):
     minutes_saved_per_action = 30.0
 
     # ------------------------------------------------------------------------------------------------ collect
+    def knowledge_seed(self, saved_settings: dict[str, Any]) -> list[dict[str, Any]]:
+        """How a campaign draft is named ({districts}, {start}). The ranking numbers stay in settings."""
+        return [{"kind": "template", "key": "template.campaign_name", "body": {"text": NAME_TEMPLATE}}]
+
     def collect(self, ctx: AgentContext) -> dict[str, Any]:
         from app.services.ads.studio.service import load_datasets
 
@@ -166,7 +179,8 @@ class CampaignPlanner(Agent):
             notes.append("No Meta ads history in NADIA: no cost per lead to plan with.")
         split = platform_split.split([(a.ad_id, a.breakdowns) for a in ads], platform_split.lead_counts(db)) if ads else {}
 
-        return {"observedAt": now.isoformat(), "settings": cfg, "districts": districts, "history": history, "states": states,
+        name_template = str((for_agent(ctx, self).body("template.campaign_name", {}) or {}).get("text") or NAME_TEMPLATE)
+        return {"observedAt": now.isoformat(), "settings": cfg, "nameTemplate": name_template, "districts": districts, "history": history, "states": states,
                 "account": account, "platformSplit": split, "currentCampaigns": current, "plannedDistricts": sorted(planned),
                 "savedExcluded": list(rules.EXCLUDED_DISTRICTS), "notes": notes}
 
@@ -255,7 +269,7 @@ class CampaignPlanner(Agent):
                             f"{int(cfg['recentDays'])} days, so {'it gets' if len(explore) == 1 else 'they get'} an exploration bonus. " if explore else "")
                          + f"Platform: {platform} ({platform_why}). {_money(daily)} a day for {days} days aims at about {goal} leads. "
                          "This only creates drafts; nothing is published.")
-            name = NAME_TEMPLATE.format(districts=" + ".join(names), start=start.strftime("%d %b"))
+            name = campaign_name(snapshot.get("nameTemplate"), " + ".join(names), start.strftime("%d %b"))
             out.append(ProposedAction(
                 kind="create_campaign_draft", fingerprint=f"plan:{'+'.join(sorted(_norm(n) for n in names))}:{week[0]}-W{week[1]:02d}",
                 risk="low", confidence=0.7 if all(r["basis"] == "district history" for r in g) else 0.55, rationale=rationale, evidence=evidence,

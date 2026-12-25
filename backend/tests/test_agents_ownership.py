@@ -69,7 +69,11 @@ def test_every_tool_of_the_real_agents_has_exactly_one_owner():
         for kind in agent.tools:
             assert kind in SHARED_TOOLS or owners[kind] == key, (key, kind)
             assert owner_check(agent, kind) is None, (key, kind)
-    assert SHARED_TOOLS == {"notify", "create_task"}  # team messages only: they act on no Meta object, lead or post
+    # Team messages, plus (phase 2) propose_kb_change, which changes only the proposing agent's OWN knowledge base and
+    # always waits for a person: none of them acts on a Meta object, lead or post.
+    assert SHARED_TOOLS == {"notify", "create_task", "propose_kb_change"}
+    for agent in AGENTS.values():
+        assert owner_check(agent, "propose_kb_change") is None, agent.key
 
 
 def test_two_agents_declaring_one_tool_is_an_error():

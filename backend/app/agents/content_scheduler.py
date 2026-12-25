@@ -33,6 +33,7 @@ from app.services.common import IST
 
 from . import tools_content  # noqa: F401  (registers the tools)
 from .base import Agent, AgentContext, ProposedAction
+from .knowledge import for_agent
 # The slot knowledge belongs to the Weekly content calendar; these names are re-exported for older imports.
 from .content_slots import (  # noqa: F401
     DAY_NAMES, DAYS, DEFAULT_SLOT_SETTINGS, EARLIEST, SLOT_GAP, _dt, _ev, _iso, approved_plans, best_slots, engagement_rate, free_times,
@@ -88,16 +89,30 @@ class ContentScheduler(Agent):
     default_schedule = "daily 07:00"
     default_autonomy = 1
     default_limits = {"max_actions_per_run": 12, "dedupe_hours": 168, "action_ttl_hours": 72}
-    default_settings = {**DEFAULT_SETTINGS, "ai": True}
+    default_settings = {**{k: v for k, v in DEFAULT_SETTINGS.items() if k not in ("repostTemplate", "captionTemplates")}, "ai": True}
+    knowledge_settings_keys = ("repostTemplate", "captionTemplates")
     implemented = True
     ai_capable = True
     trigger_label = "Daily 07:00 IST + manual"
     minutes_saved_per_action = 15.0
 
     # ------------------------------------------------------------------------------------------------ collect
+    def knowledge_seed(self, saved_settings: dict[str, Any]) -> list[dict[str, Any]]:
+        """The Facebook repost wording and the caption templates (one ``caption.<key>`` entry each)."""
+        cfg = {**DEFAULT_SETTINGS, **saved_settings}
+        out = [{"kind": "template", "key": "template.repost", "body": {"text": str(cfg.get("repostTemplate") or DEFAULT_SETTINGS["repostTemplate"])}}]
+        for i, t in enumerate(cfg.get("captionTemplates") or []):
+            if isinstance(t, dict) and str(t.get("text") or "").strip():
+                out.append({"kind": "template", "key": f"caption.{t.get('key') or f'caption_{i + 1}'}",
+                            "body": {"language": t.get("language") or "en", "text": str(t["text"])}})
+        return out
+
     def collect(self, ctx: AgentContext) -> dict[str, Any]:
         db, now = ctx.db, ctx.now
         cfg = settings_of(ctx.agent)
+        kb = for_agent(ctx, self)
+        cfg["repostTemplate"] = str(kb.body("template.repost", {}).get("text") or DEFAULT_SETTINGS["repostTemplate"])
+        cfg["captionTemplates"] = [{"key": k, **b} for k, b in kb.bodies("caption.").items()] or list(DEFAULT_SETTINGS["captionTemplates"])
         lookback = max(14, min(180, int(cfg.get("lookbackDays") or 90)))
         horizon = max(1, min(14, int(cfg.get("horizonDays") or 7)))
         since, until = now - timedelta(days=lookback), now + timedelta(days=horizon)
@@ -127,10 +142,9 @@ class ContentScheduler(Agent):
 
         library = [{"url": str(i.get("url")), "type": "video" if i.get("type") == "video" else "image"}
                    for i in (cfg.get("mediaLibrary") or []) if isinstance(i, dict) and str(i.get("url") or "").startswith("https://")]
-        from app.models import Agent as AgentRow
+        from .compliance_rules import saved_rules as guard_rules  # compliance_guard's check, offered as a service
 
-        guard = db.scalar(select(AgentRow).where(AgentRow.key == "compliance_guard"))
-        saved_rules = (guard.settings or {}).get("rules") if guard is not None else None
+        saved_rules = guard_rules(db)
         return {"observedAt": now.isoformat(), "settings": cfg, "slotSettings": load_slot_settings(db), "contentPlans": plans,
                 "lookbackDays": lookback, "horizonDays": horizon,
                 "complianceRules": saved_rules if isinstance(saved_rules, list) else [],

@@ -36,11 +36,6 @@ export const CONTENT_DEMO_AGENTS: Record<string, Partial<AgentInfo>> = {
     settings: {
       lookbackDays: 90,
       horizonDays: 7,
-      repostTemplate: '{caption}\n\n▶ Watch it on our Instagram: {permalink}',
-      captionTemplates: [
-        { key: 'csp_invite_en', language: 'en', text: 'Open an SBI Customer Service Point (CSP) in your village with Eko and serve your neighbours with banking every day. Apply today: link in bio. #EkoIndia #SBICSP #DigitalIndia' },
-        { key: 'csp_invite_hi', language: 'hi', text: 'Eko के साथ अपने गाँव में SBI ग्राहक सेवा केंद्र (CSP) खोलिए और हर दिन लोगों को बैंकिंग सेवा दीजिए। आज ही आवेदन करें: लिंक bio में। #EkoIndia #SBICSP #DigitalIndia' },
-      ],
       mediaLibrary: [{ url: 'https://cdn.example.com/eko/csp-sample-1.jpg', type: 'image' }],
     },
   },
@@ -62,11 +57,6 @@ export const CONTENT_DEMO_AGENTS: Record<string, Partial<AgentInfo>> = {
       weeklyDay: 'fri',
       weeklyAt: '17:00',
       sections: { leads: true, qualified: true, spend: true, topAds: true, topPosts: true, agentActions: true, issues: true, facebookPage: true },
-      subjectTemplate: 'NADIA {report} report: {period}',
-      template:
-        "Hello team,\n\nHere is the NADIA {report} report for {period}.\n\n{sections}\n\n{friday_win}\n\nAll numbers come from NADIA's own data. Meta ads last synced: {meta_synced}.\nSent by the NADIA Reporter agent.",
-      fridayWinTemplate: 'Friday win: {leads} leads this week ({leads_delta} vs last week), {qualified} qualified. Best ad: {top_ad}.',
-      fridayWinTemplateHi: 'शुक्रवार की जीत: इस हफ़्ते {leads} लीड ({leads_delta} पिछले हफ़्ते के मुकाबले), {qualified} योग्य। सबसे अच्छा विज्ञापन: {top_ad}।',
       language: 'en',
       sheetId: '',
       sheetTab: 'NADIA tracker',

@@ -1,5 +1,3 @@
-import { useMemo, useState } from 'react';
-import { Badge } from '@/components/ui/Badge';
 import { Checkbox, Field, Select, TextInput } from '@/components/ui/Controls';
 import { Notice } from '@/components/ui/Misc';
 import { useQuery } from '@/hooks/useQuery';
@@ -36,10 +34,7 @@ export const LEAD_FOLLOWUP_DEFAULT_TEMPLATES: Templates = {
   name_fallback: { en: 'there', hi: 'जी' },
 };
 
-const LANGS: Lang[] = ['hi', 'en'];
-const FIELD_KEYS = ['pincode', 'education', 'investment'] as const;
-
-function mergeTemplates(raw: unknown): Templates {
+export function mergeTemplates(raw: unknown): Templates {
   const given = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<keyof Templates, unknown>>;
   const out = structuredClone(LEAD_FOLLOWUP_DEFAULT_TEMPLATES);
   for (const key of Object.keys(out) as (keyof Templates)[]) {
@@ -65,24 +60,13 @@ export function previewMessages(templates: Templates, lang: Lang) {
   };
 }
 
-const textareaClass =
-  'mt-1 w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-lg text-sm text-slate-100 focus:outline-none focus:border-border-focused';
-
-/** Lead follow-up: message templates (Hindi + English) with a live preview, callers for hand-overs, language and window. */
+/** Lead follow-up: callers for hand-overs, language and window. Its message templates live in its own knowledge base. */
 export function LeadFollowupSettings({ value, onChange, readOnly }: AgentSettingsPanelProps) {
   const t = useT();
-  const templates = useMemo(() => mergeTemplates(value.templates), [value.templates]);
   const callers = Array.isArray(value.callers) ? (value.callers as string[]) : [];
   const team = useQuery('workspace:team', workspaceService.team);
-  const [previewLang, setPreviewLang] = useState<Lang>(value.defaultLanguage === 'en' ? 'en' : 'hi');
-  const preview = previewMessages(templates, previewLang);
 
   const set = (patch: Record<string, unknown>) => onChange({ ...value, ...patch });
-  const setTemplate = (mutate: (draft: Templates) => void) => {
-    const next = structuredClone(templates);
-    mutate(next);
-    set({ templates: next });
-  };
   const toggleCaller = (id: string, on: boolean) => set({ callers: on ? [...callers.filter((c) => c !== id), id] : callers.filter((c) => c !== id) });
   const active = (team.data ?? []).filter((m) => m.status === 'active' && m.access !== 'Viewer');
 
@@ -90,7 +74,7 @@ export function LeadFollowupSettings({ value, onChange, readOnly }: AgentSetting
     <fieldset className="space-y-4" data-testid="settings-lead_followup">
       <legend className="text-label-sm text-text-primary font-semibold mb-1">{t('Lead follow-up')}</legend>
       <Notice tone="info">
-        {t('No AI: messages come from these templates. Instagram DMs are only proposed when the DM permission is granted; otherwise the team gets a call task. Every DM needs approval.')}
+        {t('No AI: messages come from the agent’s templates. Instagram DMs are only proposed when the DM permission is granted; otherwise the team gets a call task. Every DM needs approval.')}
       </Notice>
       <div className="grid grid-cols-2 gap-2">
         <Field label={t('Default language')} htmlFor="lf-lang" hint={t('Used when the lead wrote nothing in Hindi or English.')}>
@@ -126,73 +110,9 @@ export function LeadFollowupSettings({ value, onChange, readOnly }: AgentSetting
         {callers.length === 0 && <p className="mt-1 text-[0.75rem] text-text-tertiary">{t('No callers: qualified leads are marked export ready but not assigned.')}</p>}
       </div>
 
-      <div className="space-y-3">
-        <p className="text-label-sm text-text-primary font-semibold">{t('Message templates')}</p>
-        <p className="text-[0.75rem] text-text-tertiary">{t('Placeholders: {name} (first name, Instagram leads only) and {missing} (the details still missing).', {})}</p>
-        {LANGS.map((lang) => (
-          <div key={lang} className="space-y-2 rounded-lg border border-border-strong p-3">
-            <Badge tone="neutral">{lang === 'hi' ? t('Hindi') : t('English')}</Badge>
-            <label className="block">
-              <span className="text-[0.6875rem] uppercase tracking-wide text-text-tertiary font-semibold">{t('Ask for missing details')}</span>
-              <textarea
-                className={textareaClass}
-                rows={3}
-                aria-label={t('Ask for missing details ({lang})', { lang })}
-                value={templates.ask_missing[lang]}
-                disabled={readOnly}
-                onChange={(e) => setTemplate((d) => void (d.ask_missing[lang] = e.target.value))}
-              />
-            </label>
-            <label className="block">
-              <span className="text-[0.6875rem] uppercase tracking-wide text-text-tertiary font-semibold">{t('ESAF pitch')}</span>
-              <textarea
-                className={textareaClass}
-                rows={3}
-                aria-label={t('ESAF pitch ({lang})', { lang })}
-                value={templates.esaf_pitch[lang]}
-                disabled={readOnly}
-                onChange={(e) => setTemplate((d) => void (d.esaf_pitch[lang] = e.target.value))}
-              />
-            </label>
-            <Field label={t('Reminder prefix')} htmlFor={`lf-reminder-${lang}`}>
-              <TextInput
-                id={`lf-reminder-${lang}`}
-                value={templates.reminder_prefix[lang]}
-                disabled={readOnly}
-                onChange={(e) => setTemplate((d) => void (d.reminder_prefix[lang] = e.target.value))}
-              />
-            </Field>
-            <div className="grid gap-2 sm:grid-cols-3">
-              {FIELD_KEYS.map((f) => (
-                <Field key={f} label={{ pincode: t('PIN code wording'), education: t('Education wording'), investment: t('Investment wording') }[f]} htmlFor={`lf-${f}-${lang}`}>
-                  <TextInput
-                    id={`lf-${f}-${lang}`}
-                    value={templates.fields[lang][f]}
-                    disabled={readOnly}
-                    onChange={(e) => setTemplate((d) => void (d.fields[lang][f] = e.target.value))}
-                  />
-                </Field>
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      <div className="rounded-lg border border-border-strong bg-surface-card-subtle p-3 space-y-2" data-testid="lf-preview">
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-label-sm text-text-primary font-semibold">{t('Preview')}</p>
-          <Select aria-label={t('Preview language')} value={previewLang} onChange={(e) => setPreviewLang(e.target.value as Lang)} className="w-auto">
-            <option value="hi">{t('Hindi')}</option>
-            <option value="en">{t('English')}</option>
-          </Select>
-        </div>
-        <p className="text-[0.75rem] text-text-tertiary">{t('Asking for PIN code and education:')}</p>
-        <p className="text-body-sm text-text-primary whitespace-pre-line">{preview.ask}</p>
-        <p className="text-[0.75rem] text-text-tertiary">{t('Reminder after 24 h / 72 h:')}</p>
-        <p className="text-body-sm text-text-primary whitespace-pre-line">{preview.reminder}</p>
-        <p className="text-[0.75rem] text-text-tertiary">{t('ESAF pitch (ad lead, no name):')}</p>
-        <p className="text-body-sm text-text-primary whitespace-pre-line">{preview.esaf}</p>
-      </div>
+      <p className="text-[0.75rem] text-text-tertiary">
+        {t('The message templates (Hindi and English) are in this agent’s Knowledge base below.')}
+      </p>
     </fieldset>
   );
 }

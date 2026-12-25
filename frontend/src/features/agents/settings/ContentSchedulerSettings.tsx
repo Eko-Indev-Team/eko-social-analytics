@@ -1,5 +1,4 @@
-import { Button } from '@/components/ui/Button';
-import { Field, Select, TextInput } from '@/components/ui/Controls';
+import { Field, TextInput } from '@/components/ui/Controls';
 import { useT } from '@/i18n/I18nContext';
 import { NumberSettings, SettingsSection } from './NumberSettings';
 import type { AgentSettingsPanelProps } from './types';
@@ -16,12 +15,6 @@ const PLATFORMS = [
   { key: 'instagram', label: 'Instagram' },
   { key: 'facebook', label: 'Facebook Page' },
 ];
-
-interface CaptionTemplate {
-  key: string;
-  language: string;
-  text: string;
-}
 
 const record = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
@@ -84,14 +77,12 @@ export function PostingSlotsFields({ value, onChange, readOnly, idPrefix = 'cc' 
   );
 }
 
-/** Content scheduler: history window, caption templates, repost template and the media library. The times come from the
- *  Weekly content calendar (its approved plan, else its slots). */
+/** Content scheduler: history window and the media library (its caption and repost templates are its own knowledge
+ *  base). The times come from the Weekly content calendar (its approved plan, else its slots). */
 export function ContentSchedulerSettings({ value, onChange, readOnly }: AgentSettingsPanelProps) {
   const t = useT();
   const set = (patch: Record<string, unknown>) => onChange({ ...value, ...patch });
-  const templates: CaptionTemplate[] = Array.isArray(value.captionTemplates) ? (value.captionTemplates as CaptionTemplate[]) : [];
   const library = Array.isArray(value.mediaLibrary) ? (value.mediaLibrary as { url: string; type?: string }[]) : [];
-  const setTemplate = (i: number, patch: Partial<CaptionTemplate>) => set({ captionTemplates: templates.map((tpl, j) => (j === i ? { ...tpl, ...patch } : tpl)) });
 
   return (
     <div className="space-y-3" data-testid="settings-content_scheduler">
@@ -109,50 +100,9 @@ export function ContentSchedulerSettings({ value, onChange, readOnly }: AgentSet
         />
       </SettingsSection>
 
-      <SettingsSection title="Caption templates">
-        <p className="text-[0.75rem] text-text-tertiary">
-          {t('Drafts for Instagram gaps rotate through these. Placeholders: {day_name}, {username}. No AI is used.')}
-        </p>
-        {templates.map((tpl, i) => (
-          <div key={i} className="space-y-1 rounded-lg border border-border-subtle p-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <TextInput aria-label={t('Template name')} className="flex-1 min-w-[140px]" value={tpl.key} disabled={readOnly} onChange={(e) => setTemplate(i, { key: e.target.value })} />
-              <Select aria-label={t('Language')} className="w-auto" value={tpl.language ?? 'en'} disabled={readOnly} onChange={(e) => setTemplate(i, { language: e.target.value })}>
-                <option value="en">{t('English')}</option>
-                <option value="hi">{t('Hindi')}</option>
-              </Select>
-              {!readOnly && (
-                <Button size="sm" variant="ghost" icon="delete" onClick={() => set({ captionTemplates: templates.filter((_, j) => j !== i) })}>
-                  {t('Remove')}
-                </Button>
-              )}
-            </div>
-            <textarea
-              aria-label={t('Caption template {n}', { n: i + 1 })}
-              value={tpl.text}
-              disabled={readOnly}
-              rows={3}
-              onChange={(e) => setTemplate(i, { text: e.target.value })}
-              className="w-full px-3 py-2 bg-surface-card border border-border-strong rounded-lg text-sm text-text-primary focus:outline-none focus:border-border-focused"
-            />
-          </div>
-        ))}
-        {!readOnly && (
-          <Button size="sm" icon="add" onClick={() => set({ captionTemplates: [...templates, { key: `template_${templates.length + 1}`, language: 'en', text: '' }] })}>
-            {t('Add template')}
-          </Button>
-        )}
-        <Field label={t('Facebook repost template')} htmlFor="cs-repost" hint={t('Placeholders: {caption}, {permalink}, {day_name}.')}>
-          <textarea
-            id="cs-repost"
-            value={String(value.repostTemplate ?? '{caption}\n\n▶ Watch it on our Instagram: {permalink}')}
-            disabled={readOnly}
-            rows={3}
-            onChange={(e) => set({ repostTemplate: e.target.value })}
-            className="w-full px-3 py-2 bg-surface-card border border-border-strong rounded-lg text-sm text-text-primary focus:outline-none focus:border-border-focused"
-          />
-        </Field>
-      </SettingsSection>
+      <p className="text-[0.75rem] text-text-tertiary">
+        {t('The caption templates and the Facebook repost template are in this agent’s Knowledge base below. No AI is used.')}
+      </p>
 
       <SettingsSection title="Media library">
         <Field

@@ -77,6 +77,10 @@ class AgentContext:
     member_id: str | None = None     # the human who triggered or decided, when there is one
     limits: dict[str, Any] = field(default_factory=dict)
     sources: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # The agent's OWN knowledge base (``app.agents.knowledge.Knowledge``), bound by the runner; read it through
+    # ``knowledge.for_agent(ctx, agent)``, which falls back to the in-memory seed without a database.
+    knowledge: Any = None
+    action_id: str | None = None     # the action a tool is executing (set by the runner's tool context)
 
 
 class Agent:
@@ -99,6 +103,9 @@ class Agent:
     minutes_saved_per_action: ClassVar[float] = 5.0
     # True for agents with an AI fallback (``ai_assist``); they get the ``ai`` settings toggle and the ``aiDailyLimit`` limit.
     ai_capable: ClassVar[bool] = False
+    # Settings keys whose content moved to the agent's knowledge base (phase 2): hidden from the settings API and refused
+    # on save; the seed still reads them once from the saved row so day one behaves as before.
+    knowledge_settings_keys: ClassVar[tuple[str, ...]] = ()
 
     def limits(self) -> dict[str, Any]:
         return {**BASE_LIMITS, **(AI_LIMITS if self.ai_capable else {}), **self.default_limits}
@@ -106,6 +113,13 @@ class Agent:
     def ai_assist(self, ai: Any, proposal: ProposedAction, snapshot: dict[str, Any]) -> None:
         """Handle ``proposal.ai_request`` with ``ai`` (``AgentAI``). Leave the proposal unchanged to keep the template."""
         return None
+
+    def knowledge_seed(self, saved_settings: dict[str, Any]) -> list[dict[str, Any]]:
+        """The agent's own knowledge base on day one: ``[{"kind", "key", "body": {...}}]`` (``app.agents.knowledge``).
+
+        ``saved_settings`` is the agent's saved settings row, so an entry that used to be edited in settings starts from
+        the value the agent used until now (the saved override, else the code default)."""
+        return []
 
     def collect(self, ctx: AgentContext) -> dict[str, Any]:
         return {}

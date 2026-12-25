@@ -69,6 +69,9 @@ class AgentAI:
         self.notes: list[str] = []
         self.stats = {"aiNeeded": 0, "aiUsed": 0, "aiCacheHits": 0, "aiFallback": 0}
         self._provider: AIProvider | None = None
+        # Only the agent's OWN active knowledge entries (``ctx.knowledge``, bound to its key); the AI step reads its templates
+        # and rules from there (via the snapshot the agent built from it), and every entry read is recorded on the run.
+        self.knowledge = getattr(ctx, "knowledge", None)
 
     @classmethod
     def for_run(cls, ctx: AgentContext, agent: Agent) -> AgentAI:

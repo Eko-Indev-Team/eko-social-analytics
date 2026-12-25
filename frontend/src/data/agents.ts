@@ -3,6 +3,7 @@ import type { AgentAction, AgentInfo, AgentRunDetail, AgentSource } from '@/type
 import { ADS_DEMO_AGENTS, adsDemoActions } from './agentsAds'; // Team C
 import { CONTENT_DEMO_AGENTS, contentDemoActions } from './agentsContent'; // Team D
 import { complianceDemoActions, ENGAGEMENT_DEMO_AGENTS, engagementDemoActions } from './agentsEngagement'; // Team B
+import { attachDemoKnowledgeUse } from './agentsKnowledge'; // phase 2: each agent's own knowledge base
 
 /**
  * DEMO DATA — NADIA agents. Sample agents, runs and inbox items so the Agents screens can be tried without the API.
@@ -490,3 +491,6 @@ demoAgentActions.push(...engagementDemoActions, ...complianceDemoActions);
 // Added 2026-12-24: lead_catcher, content_calendar, follow_through (sample agents + inbox items in ./agentsGrowth).
 demoAgents.push(...growthDemoAgents);
 demoAgentActions.push(...growthDemoActions);
+
+// Phase 2: the sample run and its alerts record which of the agent's own knowledge entries they used.
+attachDemoKnowledgeUse(demoAgentRuns, demoAgentActions);

@@ -6,6 +6,7 @@ import { Drawer } from '@/components/ui/Overlay';
 import { useT } from '@/i18n/I18nContext';
 import type { AgentInfo, AgentLimits, AgentPatch, AutonomyLevel } from '@/types/agents';
 import { AUTONOMY, LIMIT_LABELS } from './agentMeta';
+import { KnowledgeSection } from './KnowledgeSection';
 import { AGENT_SETTINGS_PANELS } from './settings';
 
 const NUMERIC_LIMITS = (limits: AgentLimits) => Object.keys(limits).filter((k) => k !== 'quiet_hours' && typeof limits[k] === 'number');
@@ -180,6 +181,7 @@ export function AgentSettingsDrawer({
             {error}
           </p>
         )}
+        {agent.implemented && <KnowledgeSection agentKey={agent.key} canManage={canManage} />}
         <div>
           <p className="text-label-sm text-text-primary font-semibold mb-1">{t('Tools')}</p>
           <p className="text-body-sm text-text-secondary font-mono-code">{agent.tools.join(', ')}</p>
