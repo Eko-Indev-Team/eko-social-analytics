@@ -9,6 +9,7 @@ import { useToast } from '@/components/ui/Toast';
 import { useMutation } from '@/hooks/useMutation';
 import { useQuery } from '@/hooks/useQuery';
 import { useT, type Translate } from '@/i18n/I18nContext';
+import { readableName } from '@/lib/personName';
 import { authService } from '@/services/auth';
 import type { AuthSessionInfo } from '@/types/auth';
 import { ConfirmModal, FieldError, inputCls, labelCls, roleLabel, SectionTitle, SettingsCard } from './settingsUi';
@@ -101,9 +102,9 @@ export function ApiSecurityTab({ retentionDays }: { retentionDays: number }) {
         <SectionTitle title={t('Your account')} />
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <Avatar name={me?.user.name ?? ''} size="sm" />
+            <Avatar name={readableName(me?.user.name)} size="sm" />
             <div>
-              <div className="text-label-md font-bold text-text-primary">{me?.user.name}</div>
+              <div className="text-label-md font-bold text-text-primary">{readableName(me?.user.name)}</div>
               <div className="text-xs text-text-secondary">
                 {me ? t('{email} · {role} in {workspace}', { email: me.user.email, role: t(roleLabel(me.role)), workspace: me.workspace.name }) : null}
               </div>

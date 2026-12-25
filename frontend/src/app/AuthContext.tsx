@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ApiError, setCsrfToken, UNAUTHORIZED_EVENT } from '@/lib/api/client';
 import { config } from '@/lib/config';
+import { readableName } from '@/lib/personName';
 import { msg } from '@/i18n/I18nContext';
 import { clearQueryCache } from '@/hooks/useQuery';
 import { authService } from '@/services/auth';
@@ -109,7 +110,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AuthValue>(() => ({
     status,
     me,
-    displayName: me?.user.name ?? sessionUser.name,
+    displayName: readableName(me?.user.name ?? sessionUser.name),
     displayRole: me ? me.member.role : sessionUser.role,
     workspaceName: me?.workspace.name ?? sessionWorkspace.name,
     can: (permission) => status === 'demo' || !!me?.permissions.includes(permission),
