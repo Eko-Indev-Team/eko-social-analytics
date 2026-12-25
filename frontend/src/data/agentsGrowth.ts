@@ -38,7 +38,7 @@ export const growthDemoAgents: AgentInfo[] = [
   agent(
     'lead_catcher',
     'Comment lead catcher',
-    'Finds comments from people who want to open a CSP (how to apply, documents, is it in my area, earnings) and follows up in private: an Instagram private reply with the apply link in their language, or a team task for Facebook. Every message waits for your approval.',
+    'Owns the comments of people who want to apply (the Engagement responder leaves them alone) and follows up in private: an Instagram private reply with the apply link in their language, or a team task for Facebook. Every message waits for your approval.',
     'every 30m',
     'New comment + every 30 min',
     ['send_private_reply', 'create_task'],
@@ -47,7 +47,7 @@ export const growthDemoAgents: AgentInfo[] = [
   agent(
     'content_calendar',
     'Weekly content calendar',
-    "Every Monday drafts the week's posting plan: best times per platform, the format that works, a content pillar per day and the top posts worth re-using. You approve it and the team gets it as a task. Nothing is posted.",
+    "Decides what to post and when: every Monday drafts the week's plan (best times per platform, the format that works, a content pillar per day, the top posts worth re-using) and owns the posting slots. You approve it, the team gets it as a task and the Content scheduler follows it. Nothing is posted by this agent.",
     'weekly mon 08:00',
     'Mondays 08:00',
     ['share_content_plan'],
@@ -56,7 +56,7 @@ export const growthDemoAgents: AgentInfo[] = [
   agent(
     'follow_through',
     'Follow-through watchdog',
-    'Every day checks that nothing is dropped: approvals about to expire, comments nobody has answered, and agents switched off while their data is waiting. Sends one short digest to the team.',
+    'Once a day at 10:00 checks that no approval runs out unseen: proposals that expire soon, with the agent each one belongs to. Sends one short digest to the team.',
     'daily 10:00',
     'Daily 10:00',
     ['notify'],
@@ -188,21 +188,16 @@ export const growthDemoActions: AgentAction[] = [
     rationale: 'Things the team or the agents found are waiting with nobody on them; one digest instead of many alerts.',
     evidence: [
       { label: 'Approvals expiring soon', value: 2, source: 'agent_actions' },
-      { label: 'Unanswered comments', value: 7, source: 'instagram_comments + facebook_comments' },
-      { label: 'Agents off with data waiting', value: 'Ads watchdog, Engagement responder', source: 'agents + sources' },
+      { label: 'Responsible agents', value: 'Comment lead catcher (1), Creative studio (1)', source: 'agent_actions.agent_key' },
     ],
     payload: {
-      title: 'Follow-through: 2 expiring approvals, 7 unanswered comments, 2 idle agents',
-      body: '• 2 approval(s) in the inbox expire within 12 h (the first in about 3 h).\n• 7 comment(s) older than 24 h have no reply and no agent on them (5 on Instagram, 2 on Facebook).\n• Data from Instagram, Meta ads is connected but Ads watchdog, Engagement responder are switched off.',
+      title: 'Follow-through: 2 expiring approvals',
+      body: '• 2 approval(s) in the inbox expire within 12 h (the first in about 3 h).\n• Comment lead catcher: 1\n• Creative studio: 1',
       severity: 'high',
       category: 'account',
       href: '/agents/inbox',
       fixLabel: 'Open',
-      meta: [
-        { label: 'Expiring approvals', value: '2' },
-        { label: 'Unanswered comments', value: '7' },
-        { label: 'Idle agents', value: '2' },
-      ],
+      meta: [{ label: 'Expiring approvals', value: '2' }],
       agentTitle: 'Follow-through watchdog',
     },
   }),

@@ -27,7 +27,7 @@ from app.models.enums import IgConnectionStatus
 from app.services.common import IST
 
 from .base import AgentContext
-from .tools import Tool, ToolError, get_tool, has_tool, register
+from .tools import Tool, ToolError, agent_key_of, get_tool, has_tool, register
 
 # Schedules closer than this are refused at execution time: an approval that arrives after the slot must not turn into an
 # immediate post (Instagram publishes "now" for a time in the past; Facebook needs at least 10 minutes).
@@ -243,7 +243,7 @@ def task_run(ctx: AgentContext, payload: dict[str, Any]) -> dict[str, Any]:
         badge={"label": agent_title, "tone": "slate", "dot": False}, tags=[{"label": "Team task"}, {"label": f"Agent: {agent_title}"}],
         primary_action={"label": "Open", "href": fields["href"]}, secondary_action={"label": "Dismiss", "kind": "dismiss"},
         meta=[{"label": str(m.get("label")), "value": str(m.get("value", ""))} for m in payload.get("meta") or [] if isinstance(m, dict)][:8],
-        position=-(int(ctx.now.timestamp()) % 2_000_000_000),
+        position=-(int(ctx.now.timestamp()) % 2_000_000_000), agent_key=agent_key_of(ctx),
     )
     ctx.db.add(note)
     ctx.db.flush()

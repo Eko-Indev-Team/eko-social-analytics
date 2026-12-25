@@ -72,7 +72,7 @@ function stub(
 export const demoAgents: AgentInfo[] = [
   stub('lead_followup', 'Lead follow-up', 'Every new lead: runs the SBI/ESAF check, asks for missing details in the lead\'s language, pitches ESAF when SBI does not fit, hands qualified leads over and sends reminders after 24 h and 72 h.', 'every 1h', 'New lead + hourly', ['send_whatsapp', 'send_instagram_dm', 'update_lead', 'assign_lead', 'export_lead'], ['whatsapp', 'ai']),
   stub('engagement_responder', 'Engagement responder', 'Comments and DMs on Instagram and Facebook: sorts by intent, drafts a reply in the same language from the FAQ, hides spam, turns applicants into leads and hands hard cases to a person.', 'every 15m', 'New comment + every 15 min', ['reply_comment', 'hide_comment', 'convert_to_lead', 'reply_dm'], ['instagram', 'facebook_page', 'ai']),
-  stub('ads_watchdog', 'Ads watchdog', 'Every morning: cost per lead per ad and platform, ad fatigue and spend pacing. Proposes pausing expensive ads, moving budget and refreshing tired creatives, capped at ±20% a day.', 'daily 08:00', 'Daily 08:00 IST + on sync', ['pause_ad', 'resume_ad', 'change_budget'], ['meta_ads']),
+  stub('ads_watchdog', 'Ads watchdog', 'Every morning and after each ads sync: cost per lead per ad and platform, ad fatigue, spend pacing, spend spikes and live lead ads with no leads. Proposes pausing expensive ads, moving budget and refreshing tired creatives, capped at ±20% a day. The only agent that watches ad spend.', 'daily 08:00', 'Daily 08:00 IST + on sync', ['pause_ad', 'resume_ad', 'change_budget'], ['meta_ads']),
   stub('campaign_planner', 'Campaign planner', 'Weekly: suggests the next campaigns from SBI branch coverage, past cost per lead by district and the lead goal, and creates draft campaigns (dry run).', 'weekly mon 09:00', 'Weekly (Mon) + manual', ['create_campaign_draft'], ['meta_ads', 'ai']),
   stub('creative_studio', 'Creative studio', 'Ad copy and picture variants per language and audience inside the guardrails; learns which angle wins and proposes A/B variants.', 'weekly thu 10:00', 'Weekly + on ad fatigue', ['add_draft_variant'], ['ai']),
   stub('compliance_guard', 'Compliance guard', 'Before anything is published: banned claims, SBI/ESAF brand rules, Meta ad policy keywords, PII in public replies and language mismatches. Blocks or flags with reasons.', 'daily 02:00', 'Inline + nightly sweep', ['flag_content', 'block_action'], []),
@@ -83,7 +83,7 @@ export const demoAgents: AgentInfo[] = [
     key: 'ops_watchdog',
     title: 'Ops watchdog',
     description:
-      'Health checks every 15 minutes: expiring tokens, failed or stuck syncs, missing Meta permissions, spend spikes, live ads with no leads, and a stale worker or scheduler. Alerts in-app and by email with the fix.',
+      'Health checks every 15 minutes: expiring tokens, failed or stuck syncs, missing Meta permissions, a stale worker or scheduler, and agents switched off while their data is waiting (ad spend is the Ads watchdog\'s job). Alerts in-app and by email with the fix.',
     implemented: true,
     status: 'active',
     enabled: true,
@@ -248,7 +248,7 @@ const snapshot = (minutesAgo: number, notes: string[], extra: Record<string, unk
     { id: 'igc_demo_regional', username: 'ekoregional', status: 'connected', tokenExpiresAt: ahead(41 * 24 * 60), missingScopes: ['instagram_business_manage_comments'] },
   ],
   facebookPages: [{ id: 'fbpg_demo', name: 'Eko India (sample)', status: 'connected', lastErrorCode: null }],
-  metaAds: { configured: true, adCount: 14, totalSpend: 186420.5, lastSuccessAt: ago(minutesAgo + 12) },
+  metaAds: { configured: true, adCount: 14, liveAds: 6, lastSuccessAt: ago(minutesAgo + 12) },
   heartbeats: { backgroundConfigured: true, worker: ago(minutesAgo + 1), scheduler: ago(minutesAgo + 3) },
   notes,
   ...extra,
@@ -342,14 +342,14 @@ builtA('lead_followup', {
 });
 builtA('funnel_roi', {
   description:
-    'Joins NADIA leads with what happened next (Kiosk application, onboarded CSP): cost per application and per CSP by campaign, platform and district, and progress against the ₹1 crore goal. Weekly funnel report.',
+    'Joins NADIA leads with what happened next (Kiosk application, onboarded CSP): cost per application and per CSP by campaign, platform and district, and progress against the ₹1 crore goal. Alerts once a week only when the goal is behind pace; the Reporter\'s weekly email carries the numbers.',
   tools: ['notify'],
   schedule: 'weekly mon 09:00',
   triggerLabel: 'Weekly (Mon 09:00 IST) + manual',
   requiredSources: [],
   optionalSources: [SOURCES.meta_ads(false), src('kiosk_kai', 'Kiosk KAI', false, 'KIOSK_KAI_TOKEN is not set', false), SOURCES.smtp(false)],
   limits: { ...BASE_LIMITS, max_actions_per_run: 2, daily_action_cap: 5, dedupe_hours: 168, action_ttl_hours: 120 },
-  settings: { goalAmount: 10_000_000, goalBasis: 'spend', valuePerCsp: null, kaiDays: 90 },
+  settings: { goalAmount: 10_000_000, goalBasis: 'spend', valuePerCsp: null, kaiDays: 90, goalStart: '2026-10-01', goalEnd: '2026-12-31', offTrackMarginPct: 10 },
 });
 
 const leadAction = (
@@ -454,13 +454,13 @@ demoAgentActions.push(
     agentKey: 'funnel_roi',
     agentTitle: 'Funnel ROI',
     target: null,
-    fingerprint: 'funnel_report:demo',
+    fingerprint: 'funnel_off_track:demo',
     rationale:
-      'Weekly funnel report: NADIA leads joined to Kiosk applications and onboarded CSPs. Only matched rows count; unmatched rows and Kai figures that cannot be joined are shown separately.',
+      'The goal is behind pace: 1.86% reached against 92% expected by now (margin 10%). Only matched rows count; Kai figures that cannot be joined are shown separately.',
     payload: {
-      title: 'Funnel report (sample)',
-      body: 'Meta spend: ₹186,420. Outcome rows: 64 (51 matched to NADIA leads, 13 not matched).\nApplications: 48 · onboarded CSPs: 9.\nCost per application: ₹3,884 · cost per onboarded CSP: ₹20,713.\nGoal ₹10,000,000 (Meta spend): ₹186,420 so far (1.86%).\nKiosk KAI: not_configured.',
-      severity: 'standard',
+      title: 'Goal off track: 1.86% reached, 92% expected (sample)',
+      body: 'Off track: 1.86% of the goal reached, but 92% of the goal period (2026-10-01 to 2026-12-31) has passed.\nMeta spend: ₹186,420. Outcome rows: 64 (51 matched to NADIA leads, 13 not matched).\nApplications: 48 · onboarded CSPs: 9.\nCost per application: ₹3,884 · cost per onboarded CSP: ₹20,713.\nGoal ₹10,000,000 (Meta spend): ₹186,420 so far (1.86%).\nKiosk KAI: not_configured.',
+      severity: 'high',
       category: 'reports',
       href: '/agents?agent=funnel_roi',
       fixLabel: 'Open funnel summary',

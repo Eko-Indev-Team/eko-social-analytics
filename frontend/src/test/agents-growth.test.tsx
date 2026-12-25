@@ -42,7 +42,7 @@ describe('new agents in the inbox', () => {
     expect(within(grid).getAllByRole('listitem')).toHaveLength(6);
     expect(within(grid).getByText('How to apply')).toBeInTheDocument();
     const digest = screen.getByTestId('inbox-card-aga_demo_ft_digest');
-    expect(within(within(digest).getByTestId('alert-meta')).getByText('Unanswered comments')).toBeInTheDocument();
+    expect(within(within(digest).getByTestId('alert-meta')).getByText('Expiring approvals')).toBeInTheDocument();
   });
 });
 

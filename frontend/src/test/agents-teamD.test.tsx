@@ -2,11 +2,12 @@
  * Team D (demo mode, sample data): content_scheduler + reporter. Scheduled-post inbox cards (platform, time, caption
  * preview, editable caption), the agent-specific settings panels and the report preview.
  */
-import { configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { withProviders } from '@/App';
 import { parseSlots, ContentSchedulerSettings } from '@/features/agents/settings/ContentSchedulerSettings';
+import { ContentCalendarSettings } from '@/features/agents/settings/GrowthAgentsSettings';
 import { parseRecipients, ReporterSettings } from '@/features/agents/settings/ReporterSettings';
 import { AGENT_SETTINGS_PANELS } from '@/features/agents/settings';
 import { formatIst } from '@/features/agents/inbox/ContentActionSummary';
@@ -77,11 +78,15 @@ describe('inbox: scheduled posts', () => {
 });
 
 describe('settings panels', () => {
-  it('content scheduler edits posts per week and templates', () => {
+  it('the content calendar owns posts per week and slots; the scheduler edits templates only', () => {
+    const onCalendar = vi.fn();
+    renderAt('/', <Harness Panel={ContentCalendarSettings} initial={{}} onChange={onCalendar} />);
+    fireEvent.change(screen.getByLabelText('Instagram: posts per week'), { target: { value: '6' } });
+    expect(onCalendar.mock.lastCall![0].postsPerWeek).toEqual({ instagram: 6, facebook: 3 });
+    cleanup();
     const onChange = vi.fn();
     renderAt('/', <Harness Panel={ContentSchedulerSettings} initial={{ captionTemplates: [{ key: 'a', language: 'en', text: 'Hello' }] }} onChange={onChange} />);
-    fireEvent.change(screen.getByLabelText('Instagram: posts per week'), { target: { value: '6' } });
-    expect(onChange.mock.lastCall![0].postsPerWeek).toEqual({ instagram: 6, facebook: 3 });
+    expect(screen.queryByLabelText('Instagram: posts per week')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Add template/ }));
     expect(onChange.mock.lastCall![0].captionTemplates).toHaveLength(2);
   });

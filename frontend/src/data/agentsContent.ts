@@ -28,16 +28,13 @@ export const CONTENT_DEMO_AGENTS: Record<string, Partial<AgentInfo>> = {
     implemented: true,
     status: 'disabled',
     description:
-      'Organic calendar for Instagram and the Facebook Page: best posting times from past engagement, reuses the top Instagram reel or post as a Facebook post, fills calendar gaps with drafts from the caption templates, and schedules the approved ones.',
+      'Schedules organic posts for Instagram and the Facebook Page at the times the Weekly content calendar set (the approved weekly plan, else the calendar\'s slots): reuses the top Instagram reel or post as a Facebook post, fills the planned times with drafts from the caption templates, and schedules the approved ones.',
     tools: ['schedule_instagram_post', 'schedule_facebook_post', 'create_task'],
     triggerLabel: 'Daily 07:00 IST + manual',
     requiredSources: [],
     limits: LIMITS,
     settings: {
-      postsPerWeek: { instagram: 4, facebook: 3 },
-      defaultSlots: { instagram: ['tue 19:00', 'thu 19:00', 'sat 11:00', 'sun 18:00'], facebook: ['mon 13:00', 'wed 13:00', 'fri 18:00'] },
       lookbackDays: 90,
-      minPostsForSlots: 8,
       horizonDays: 7,
       repostTemplate: '{caption}\n\n▶ Watch it on our Instagram: {permalink}',
       captionTemplates: [

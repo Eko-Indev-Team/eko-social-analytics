@@ -33,6 +33,38 @@ AGENTS: dict[str, Agent] = {a.key: a for a in (
 )}
 
 
+# One owner per job (docs/AGENTS_PLAN.md §2b): every tool kind belongs to exactly one agent, read from each agent's
+# ``tools``. Only these generic team-message tools are shared: ``notify`` (an in-app alert + email to admins) and
+# ``create_task`` (an in-app task for a person). Neither acts on Meta, a lead or a post; they only tell people.
+SHARED_TOOLS = frozenset({"notify", "create_task"})
+
+
+class ToolOwnershipError(ValueError):
+    pass
+
+
+def tool_owners(agents: dict[str, Agent] | None = None) -> dict[str, str]:
+    """{tool kind: owning agent key} for every non-shared tool. Raises when two agents declare the same tool."""
+    owners: dict[str, str] = {}
+    for key, agent in (agents if agents is not None else AGENTS).items():
+        for kind in agent.tools:
+            if kind in SHARED_TOOLS:
+                continue
+            if kind in owners and owners[kind] != key:
+                raise ToolOwnershipError(f"Tool '{kind}' is declared by both {owners[kind]} and {key}; a tool belongs to one agent.")
+            owners[kind] = key
+    return owners
+
+
+def owner_check(agent: Agent, kind: str) -> str | None:
+    """None when ``agent`` may propose ``kind``; else the reason it may not (``not_owner``)."""
+    if kind not in agent.tools:
+        return "not_owner"
+    if kind not in SHARED_TOOLS and any(k != agent.key and kind in other.tools for k, other in AGENTS.items()):
+        return "not_owner"  # another agent declares it too: neither may use it until the overlap is fixed
+    return None
+
+
 def get_agent(key: str) -> Agent | None:
     return AGENTS.get(key)
 

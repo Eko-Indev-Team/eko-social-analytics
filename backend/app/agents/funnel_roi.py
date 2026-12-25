@@ -2,7 +2,10 @@
 
 It joins NADIA leads to what happened next — Kiosk application → onboarded CSP — and computes the cost per application
 and per onboarded CSP by campaign, platform and district, plus progress against the goal (``settings.goalAmount``,
-₹1 crore by default). Once a week it proposes a ``notify`` "funnel report" with the numbers and the evidence.
+₹1 crore by default). Once a week it checks the pace: when progress is behind the share of the goal period
+(``goalStart``–``goalEnd``) that has passed, by more than ``offTrackMarginPct`` points of that share, it proposes ONE
+``notify`` alert with the numbers and the evidence. On track → no message. Since 2026-12-25 it sends no weekly report:
+the Reporter alone sends reports and quotes this agent's latest numbers (one owner per job, docs/AGENTS_PLAN.md §2b ④).
 
 Outcome sources:
 
@@ -53,6 +56,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "goalAmount": 10_000_000,     # ₹1 crore
     "goalBasis": "spend",         # "spend" (Meta spend so far) | "csp_value" (onboarded CSPs × valuePerCsp)
     "valuePerCsp": None,          # ₹ per onboarded CSP, needed for goalBasis "csp_value"
+    "goalStart": "2026-10-01",    # the goal period (IST dates, inclusive); the pace is the share of it that has passed
+    "goalEnd": "2026-12-31",
+    "offTrackMarginPct": 10,      # alert when progress is more than this % behind the expected pace
     "kaiDays": 90,                # Kiosk KAI window (1–365)
     "kaiMetaSources": ["fb", "ig", "facebook", "instagram", "an", "meta"],  # utm_source values that mean Meta ads
 }
@@ -387,7 +393,8 @@ class FunnelRoi(Agent):
     key = "funnel_roi"
     title = "Funnel ROI"
     description = ("Joins NADIA leads with what happened next (Kiosk application, onboarded CSP): cost per application and per CSP by "
-                   "campaign, platform and district, and progress against the ₹1 crore goal. Weekly funnel report.")
+                   "campaign, platform and district, and progress against the ₹1 crore goal. Alerts only when the goal is off "
+                   "track; the Reporter's weekly email carries the numbers.")
     required_sources = ()
     optional_sources = ("meta_ads", "kiosk_kai", "smtp")
     tools = ("notify",)
@@ -412,7 +419,8 @@ class FunnelRoi(Agent):
             notes.append("No outcome CSV uploaded yet: applications and onboarded CSPs from the CSV are 0.")
         if kai["status"] != "ok":
             notes.append(f"Kiosk KAI: {kai['status']} ({kai.get('detail')}).")
-        return {"observedAt": ctx.now.isoformat(), "settings": {k: settings[k] for k in ("goalAmount", "goalBasis", "valuePerCsp", "kaiDays")},
+        return {"observedAt": ctx.now.isoformat(), "settings": {k: settings.get(k) for k in ("goalAmount", "goalBasis", "valuePerCsp", "kaiDays", "goalStart", "goalEnd",
+                                                                              "offTrackMarginPct")},
                 "upload": {"uploadedAt": store.get("uploadedAt"), "rows": len(store.get("rows") or [])},
                 **numbers, "kai": kai, "notes": notes}
 
@@ -424,6 +432,9 @@ class FunnelRoi(Agent):
         observed = datetime.fromisoformat(snapshot["observedAt"]) if snapshot.get("observedAt") else datetime.now(IST)
         year, week, _ = observed.astimezone(IST).isocalendar()
         goal = snapshot.get("goal") or {}
+        pace = goal_pace(goal, {**DEFAULT_SETTINGS, **(snapshot.get("settings") or {})}, observed)
+        if pace is None or not pace["offTrack"]:
+            return []  # on track, or the pace cannot be computed: no message (the Reporter carries the numbers)
         src_csv, src_meta = "workspace_documents (outcome CSV) + ads_leads/leads", "ads_meta_ads (lifetime spend)"
         lines = [
             f"Meta spend: {_money(totals.get('spend'))}. Outcome rows: {totals.get('outcomeRows', 0)} "
@@ -431,6 +442,8 @@ class FunnelRoi(Agent):
             f"Applications: {totals.get('applications', 0)} · onboarded CSPs: {totals.get('onboarded', 0)}.",
             f"Cost per application: {_money(totals.get('costPerApplication'))} · cost per onboarded CSP: {_money(totals.get('costPerOnboarded'))}.",
         ]
+        lines.insert(0, f"Off track: {pace['progressPct']}% of the goal reached, but {pace['expectedPct']}% of the goal period "
+                        f"({pace['start']} to {pace['end']}) has passed.")
         if goal.get("amount"):
             lines.append(f"Goal {_money(goal.get('amount'))} ({'Meta spend' if goal.get('basis') == 'spend' else 'onboarded CSP value'}): "
                          + (f"{_money(goal.get('achieved'))} so far ({goal.get('progressPct')}%)." if goal.get("achieved") is not None
@@ -452,16 +465,18 @@ class FunnelRoi(Agent):
             _ev("Cost per application", totals.get("costPerApplication"), "spend ÷ matched applications"),
             _ev("Cost per onboarded CSP", totals.get("costPerOnboarded"), "spend ÷ matched onboarded"),
             _ev("Goal progress %", goal.get("progressPct"), f"agents.settings.goalAmount ({goal.get('basis')})"),
+            _ev("Expected by now %", pace["expectedPct"], f"share of {pace['start']} to {pace['end']} passed"),
         ]
         if kai.get("status") == "ok":
             evidence += [_ev("Kai submitted applications", kai["total"]["submitted"], f"Kiosk KAI {KAI_FUNNEL_TOOL} (as of {kai.get('asOf')})"),
                          _ev("Kai from Meta sources", kai.get("metaSubmitted"), "Kiosk KAI by utm_source")]
         return [ProposedAction(
-            kind="notify", fingerprint=f"funnel_report:{year}-W{week:02d}", risk="low", confidence=0.9,
-            rationale="Weekly funnel report: NADIA leads joined to Kiosk applications and onboarded CSPs. Only matched rows count; "
-                      "unmatched rows and Kai figures that cannot be joined are shown separately.",
+            kind="notify", fingerprint=f"funnel_off_track:{year}-W{week:02d}", risk="low", confidence=0.85,
+            rationale=(f"The goal is behind pace: {pace['progressPct']}% reached against {pace['expectedPct']}% expected by now "
+                       f"(margin {pace['marginPct']:g}%). Only matched rows count; Kai figures that cannot be joined are shown separately."),
             evidence=evidence,
-            payload={"title": f"Funnel report, week {week} of {year}", "body": "\n".join(lines), "severity": "standard", "category": "reports",
+            payload={"title": f"Goal off track: {pace['progressPct']}% reached, {pace['expectedPct']}% expected", "body": "\n".join(lines),
+                     "severity": "high", "category": "reports",
                      "href": "/agents?agent=funnel_roi", "fixLabel": "Open funnel summary", "agentTitle": self.title,
                      "meta": [{"label": "Applications", "value": str(totals.get("applications", 0))},
                               {"label": "Onboarded CSPs", "value": str(totals.get("onboarded", 0))},
@@ -476,5 +491,29 @@ class FunnelRoi(Agent):
                            "costPerApplication": 16666.67, "costPerOnboarded": 50000}, "byCampaign": []}
         return [
             {"name": "no outcomes and no Kai: nothing to report", "input": empty, "expected": {"maxActions": 0}},
-            {"name": "weekly report with CSV outcomes", "input": data, "expected": {"fingerprints": ["funnel_report:2026-W50"], "kinds": ["notify"]}},
+            {"name": "goal behind pace raises one alert", "input": data,
+             "expected": {"fingerprints": ["funnel_off_track:2026-W50"], "kinds": ["notify"]}},
+            {"name": "goal on pace: no message", "input": {**data, "goal": {**data["goal"], "achieved": 7_500_000, "progressPct": 75.0}},
+             "expected": {"maxActions": 0}},
         ]
+
+
+def goal_pace(goal: dict[str, Any], settings: dict[str, Any], now: datetime) -> dict[str, Any] | None:
+    """Progress against the share of the goal period that has passed. None when it cannot be computed."""
+    from datetime import date
+
+    if not goal.get("amount") or goal.get("progressPct") is None:
+        return None
+    try:
+        start, end = date.fromisoformat(str(settings.get("goalStart"))), date.fromisoformat(str(settings.get("goalEnd")))
+    except ValueError:
+        return None
+    today = now.astimezone(IST).date()
+    total = (end - start).days + 1
+    if total <= 0 or today < start:
+        return None
+    expected = round(100 * min(1.0, ((today - start).days + 1) / total), 2)
+    margin = float(settings.get("offTrackMarginPct") or 0)
+    progress = float(goal["progressPct"])
+    return {"start": start.isoformat(), "end": end.isoformat(), "expectedPct": expected, "progressPct": progress, "marginPct": margin,
+            "offTrack": progress < expected * (1 - margin / 100)}

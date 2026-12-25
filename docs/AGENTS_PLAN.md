@@ -95,15 +95,15 @@ House rules (unchanged):
 | # | Key | What it does | Trigger | Main tools | Needs |
 |---|---|---|---|---|---|
 | 1 | `lead_followup` | **Every new lead** (Facebook or Instagram form, Instagram comment or DM): runs the SBI/ESAF check; asks for missing details (PIN, education, investment) in the lead's language; pitches ESAF when SBI does not fit; marks qualified leads and hands them over (Zoho or Kiosk export, caller assignment); sends reminders after 24 h and 72 h; stops when the lead says no. | event (new lead) and hourly | `send_whatsapp`, `send_instagram_dm`, `update_lead`, `assign_lead`, `export_lead` | WhatsApp Cloud API (or AutoGMap's), `instagram_manage_messages`; AI for wording (templates without AI) |
-| 2 | `engagement_responder` | **Comments and DMs on Instagram and Facebook**: sorts each one by intent (the existing classifier), drafts a reply in the same language from the FAQ knowledge base, hides spam, turns applicants into leads, and hands hard or complaint cases to a person. | event (new comment) and every 15 min | `reply_comment`, `hide_comment`, `convert_to_lead`, `reply_dm` | Instagram comment scope, Facebook Page scopes, AI |
-| 3 | `ads_watchdog` | **Every morning**: cost per lead for each ad and each platform, ad fatigue (frequency, CTR drop), and spend pacing against budget. Proposes pausing expensive ads, moving budget between Facebook and Instagram or ad sets, and refreshing tired creatives. Each change is capped at ±20%/day. | daily 08:00 IST and on sync | `pause_ad`, `resume_ad`, `change_budget` | Meta Ads token with `ads_management` |
+| 2 | `engagement_responder` | **Comments and DMs on Instagram and Facebook**: sorts each one by intent (the existing classifier), drafts a reply in the same language from the FAQ knowledge base, hides spam, and hands hard or complaint cases to a person. Comments from applicants are the Comment lead catcher's (§2b). | event (new comment) and every 15 min | `reply_comment`, `hide_comment`, `convert_to_lead`, `reply_dm` | Instagram comment scope, Facebook Page scopes, AI |
+| 3 | `ads_watchdog` | **Every morning**: cost per lead for each ad and each platform, ad fatigue (frequency, CTR drop), spend pacing against budget, spend spikes and live lead ads with no leads (the only agent that watches spend). Proposes pausing expensive ads, moving budget between Facebook and Instagram or ad sets, and refreshing tired creatives. Each change is capped at ±20%/day. | daily 08:00 IST and on sync | `pause_ad`, `resume_ad`, `change_budget` | Meta Ads token with `ads_management` |
 | 4 | `campaign_planner` | **Weekly**: suggests the next campaigns (districts with SBI branch coverage, past CPL by district and platform, lead goal) and creates **draft** campaigns in the New campaign flow (dry run). | weekly (Mon) and manual | `create_campaign_draft` | SBI pincodes reference, Meta history; AI for the write-up |
 | 5 | `creative_studio` | **Ad copy and picture variants** per language and audience, inside the guardrails (approved CTAs, locked phrases). It learns from Experiments results which angle wins and proposes A/B variants for active campaigns. | weekly and on fatigue from #3 | `add_draft_variant` | AI (text), image generation if configured |
 | 6 | `compliance_guard` | **Before anything is published** (ads, posts, replies, messages): checks banned claims ("guaranteed income"), SBI/ESAF brand rules, Meta ad policy keywords, PII in public replies, and language mismatches. It blocks or flags with reasons. It also runs inside other agents' plans. | inline and nightly sweep | `flag_content`, `block_action` | rules file; AI optional (rules work without AI) |
-| 7 | `content_scheduler` | **Organic calendar for Instagram and the Facebook Page**: best posting times from past engagement, reuses top Instagram reels as Facebook posts, fills gaps in the calendar with draft posts, and schedules approved ones. | daily and manual | `schedule_instagram_post`, `schedule_facebook_post` | `instagram:publish`, Facebook Page permissions; AI for captions |
+| 7 | `content_scheduler` | **Organic posts for Instagram and the Facebook Page** at the times the Weekly content calendar set (§2b): reuses top Instagram reels as Facebook posts, fills the planned times with draft posts, and schedules approved ones. | daily and manual | `schedule_instagram_post`, `schedule_facebook_post` | `instagram:publish`, Facebook Page permissions; AI for captions |
 | 8 | `reporter` | **Daily EOD and weekly report** (leads by platform, Total spent, CPL, qualified, best ads and posts, issues) by email. Updates the team's task-tracker sheet (Google Sheets API, optional). Friday win summary. | daily 19:00 IST, weekly Fri | `send_email_report`, `update_tracker_sheet` | SMTP (set), a Google Sheets service account (optional), AI for the narrative (numbers are deterministic) |
-| 9 | `funnel_roi` | **Joins NADIA leads with what happened next**: Kiosk application → CSP onboarded (TARA). Cost per real CSP by campaign, platform and district, and progress against the ₹1 Crore goal. | daily | `import_funnel_outcomes` | an outcome feed: CSV upload now; the Kiosk/TARA API (Kiosk KAI) when an endpoint and token are given |
-| 10 | `ops_watchdog` | **Health**: expiring tokens, failed syncs, missing Meta permissions, spend spikes, zero leads for N hours on a live ad, an unhealthy worker or beat. Alerts by email and in-app, and proposes the fix (reconnect link). | every 15 min | `notify`, `open_incident` | none (reads NADIA's own state) |
+| 9 | `funnel_roi` | **Joins NADIA leads with what happened next**: Kiosk application → CSP onboarded (TARA). Cost per real CSP by campaign, platform and district, and progress against the ₹1 Crore goal. Alerts once a week only when the goal is behind pace; the Reporter sends the numbers. | weekly (Mon) | `import_funnel_outcomes` | an outcome feed: CSV upload now; the Kiosk/TARA API (Kiosk KAI) when an endpoint and token are given |
+| 10 | `ops_watchdog` | **Health**: expiring tokens, failed syncs, missing Meta permissions, an unhealthy worker or beat, and agents switched off while their data waits. Spend is the Ads watchdog's (§2b). Alerts by email and in-app, and proposes the fix (reconnect link). | every 15 min | `notify`, `open_incident` | none (reads NADIA's own state) |
 
 **Defaults.** Every agent starts **disabled at L1** (draft and wait for approval). Exceptions:
 - `ops_watchdog` and `reporter` start at **L2** because they only notify.
@@ -111,6 +111,83 @@ House rules (unchanged):
 
 Messages to people (WhatsApp, DMs, public replies) and money changes (budgets, pausing, publishing) **always need
 approval**. An Owner can lift that per tool once the metrics justify it (acceptance > 75%, edit distance near 0).
+
+## 2b. One owner for every job (owner decision, 2026-12-25)
+
+**(a) The rule.** One agent for every job, and each agent has its own knowledge base. No agent does another agent's
+work. Whatever happens, we can tell which agent did it, so a mistake is never blamed on the wrong agent. The end goal
+is end-to-end autonomy. For now the agents must at least run automatically.
+
+**(b) The map.** The jobs follow the funnel, from goal to report. "Planned" agents are not built yet (phase 3).
+
+| Stage | Agent | Its job (and nothing else) | Its own knowledge base | Status |
+|---|---|---|---|---|
+| Goal | Goal Keeper (`goal_keeper`) | Turns the ₹1 Cr goal into weekly lead and spend targets and keeps the goal live | goal, period, TARA/Kiosk targets | planned, phase 3 |
+| Plan | Campaign planner (`campaign_planner`) | Which districts to target next and the draft campaigns | district CPL history, SBI coverage, budget rules | built |
+| Plan | Weekly content calendar (`content_calendar`) | What to post and **when**: the weekly plan and the posting slots | pillars, slot rules, past post engagement | built |
+| Create | Creative studio (`creative_studio`) | Ad copy and picture variants | angle templates, guardrails, angle results | built |
+| Check | Compliance guard (`compliance_guard`) | Blocks or flags risky words before anything goes out | compliance rules file | built |
+| Check | Link Keeper (`link_keeper`) | Every apply link is tracked and works | link list, UTM rules | planned, phase 3 |
+| Publish | Content scheduler (`content_scheduler`) | Schedules organic posts at the calendar's times | caption templates, repost template, media library | built |
+| Publish | Ad Launcher (`ad_launcher`) | Publishes approved campaign drafts to Meta | launch checklist | planned, phase 3 |
+| Engage | Engagement responder (`engagement_responder`) | Public replies to comments, hiding spam, team tasks for hard cases | FAQ replies, intent rules | built |
+| Engage | Comment lead catcher (`lead_catcher`) | Comments from people who want to apply: the private reply with the apply link | private-reply templates | built |
+| Engage | DM Responder (`dm_responder`) | Answers Instagram and Messenger DMs | FAQ, DM templates | planned, phase 3 |
+| Convert | Lead follow-up (`lead_followup`) | Each lead until hand-over: missing details, ESAF, callers, reminders | qualification rules, message templates, callers | built |
+| Measure | Ads watchdog (`ads_watchdog`) | Ad spend and cost per lead: pauses, budget moves, spend spikes, live ads with no leads, **the spend record** | CPL, fatigue and spend thresholds | built |
+| Measure | Funnel ROI (`funnel_roi`) | Lead → application → CSP, cost per CSP, goal pace; alerts only when off track | outcome rows, goal settings | built |
+| Report | Reporter (`reporter`) | The only agent that sends reports (daily, weekly, tracker sheet) | sections, recipients, templates | built |
+| Run | Ops watchdog (`ops_watchdog`) | System health: tokens, syncs, permissions, worker, and agents switched off while their data waits | fix links, thresholds | built |
+| Run | Follow-through watchdog (`follow_through`) | Approvals that will expire unseen, named by agent | expiry window | built |
+
+**(c) Boundaries fixed in phase 1.** Where two agents did one job, one now owns it:
+1. **Applicant comments** belong to the Comment lead catcher. On Instagram and Facebook, a comment with the keyword
+   intent `application` goes to it (`comment_owner()` in `engagement_responder.py`). The Engagement responder skips
+   it and no longer creates a "lead" task. Questions on eligibility, products and location still get a public reply.
+2. **Posting times** belong to the Weekly content calendar. Slot settings and rules are in `content_slots.py`. The
+   Content scheduler uses the approved weekly plan's days, else the calendar's slot rule. Slot settings saved
+   earlier on the scheduler are still read.
+3. **Ad spend** belongs to the Ads watchdog: the spend-spike and no-leads alerts, and the spend reading stored in each
+   run (`spendObservation`). The Ops watchdog stops watching spend. The Reporter reads the Ads watchdog's readings
+   (its own older readings too).
+4. **Reports** belong to the Reporter. Funnel ROI sends no weekly report; it alerts once a week only when the goal is
+   behind pace (`offTrackMarginPct`). The Reporter's weekly email has a "Funnel and goal" section from its last run.
+5. **Agents switched off while their data waits** are the Ops watchdog's job (weekly per agent). The Follow-through
+   watchdog keeps only approvals about to expire, grouped by agent. Unanswered comments left its digest.
+6. **Lead follow-up waits 24 h** after the lead catcher's private reply to the same Instagram handle before it messages
+   that person. Assigning and hand-over still happen. Ad-form leads have no handle and cannot be linked.
+
+**(d) Phase 2: each agent's own knowledge base.** A table `agent_knowledge` (`workspace_id`, `owner_agent_key`,
+`kind` rule|template|faq|playbook|threshold|example, `key`, `body` jsonb, `version`, `status` draft|active|retired,
+`source` seed|manual|learned, `created_by`, `approved_by`, timestamps). One active version per key. Only the owner agent
+reads and changes its own entries. Each run records the `{id, version}` it used in `agent_runs.context_snapshot.kb`, so
+a decision can be traced to the knowledge behind it. A tool `propose_kb_change` (always needs approval, own entries
+only) closes the learning loop of §3 inside each agent; there is no central "learner" agent. Later, leads and posts
+record the action that created them.
+
+**(e) Enforcement (built).**
+- `registry.SHARED_TOOLS = {notify, create_task}`. These only message the team. Every other tool kind is declared by
+  exactly one agent; `tool_owners()` raises `ToolOwnershipError` on an overlap, and `tests/test_agents_ownership.py`
+  checks the real registry.
+- The runner refuses a proposal whose tool is not the agent's (`not_owner`). It also refuses one that touches a
+  comment or lead another agent acted on in the last 30 days (`claimed_by:<agent>`; target types
+  `instagram_comment`, `facebook_comment`, `comment`, `lead`; proposed, approved, modified, executing or done
+  actions). Refusals are counted (`counts.refused`) and listed in the run's decisions.
+- Every notification and team task records the agent that sent it (`notifications.agent_key`, migration
+  `f3b9d1e5a7c4`).
+
+**(f) Autonomy path.** L1 (approve each) → L2 (low-risk steps automatic) → L3, one agent at a time. Only after its
+golden cases pass and its drafts are almost always approved unchanged. Messages to people and money changes still
+need approval until the owner lifts that per tool.
+
+**(g) Meta blockers.** DM Responder needs `instagram_manage_messages` and `pages_messaging` (app review). Ad Launcher
+needs `ads_management` (status not checked). Lead-form leads return 0 rows until the app mode and Leads Access are fixed.
+
+**(h) Left out on purpose.** A competitor watcher, a crisis agent, and lead-form intake as its own agent (it is a
+sync, not a decision).
+
+**(i) Phases.** Phase 1 (built): the boundaries in (c) and the enforcement in (e). Phase 2: the knowledge bases in (d).
+Phase 3: the planned agents in (b), and caption writing moves from the Content scheduler to the Creative studio.
 
 ## 3. Learning loop and evaluation
 - Every decision feeds `agent_feedback`, and the metrics page shows the trend.
@@ -196,13 +273,18 @@ The harness is in `backend/app/agents/`. An agent only reads data and proposes a
    `run(ctx, payload)` returning a JSON result (put an `undo` record in it when the change can be reversed), `dry_run`,
    optional `undo(ctx, payload, undo)`, and `editable_fields` (what a person may edit in the inbox). Tools must wrap
    NADIA's own services and raise `ToolError` with a safe message on refusal.
+   **One owner per tool (§2b):** list every tool kind the agent uses in its `tools`. A kind belongs to one agent only,
+   unless it is in `registry.SHARED_TOOLS` (`notify`, `create_task`). If another agent already owns the job, change
+   that agent instead of adding a second one. The runner refuses other agents' tools and targets (comments, leads)
+   another agent acted on in the last 30 days.
 4. **Events**: call `app.agents.emit("lead.created", ref, workspace_id=...)` where the event happens. In Phase 1 map
    events to agents in `app/agents/events.py` and queue `runner.enqueue_run(..., trigger="event", event_ref=ref)`.
 5. **UI**: nothing to add for the generic screens (cards, inbox, activity, metrics read the API). Add any
    agent-specific settings to the settings drawer if the JSON editor is not enough. Add demo items to
    `frontend/src/data/agents.ts`.
 6. **Tests**: copy the pattern of `backend/tests/test_agents_ops_watchdog.py` (real rows in → actions out, and
-   "no data → no actions"); the harness itself is covered by `tests/test_agents.py`.
+   "no data → no actions"); the harness itself is covered by `tests/test_agents.py`. `tests/test_agents_ownership.py`
+   must pass: it fails when two agents declare the same tool.
 
 ## Phase 0 deviations
 
@@ -220,8 +302,9 @@ What Phase 0 built differently from section 1, and why:
 - **`ops_watchdog` starts enabled** (L2) because it only reads NADIA's own state and notifies; every other agent starts
   disabled. `reporter` defaults to L2 but stays off until it is built.
 - **Spend spike.** Meta insights are stored as lifetime totals only (`date_preset=maximum`), so there is no daily spend
-  table. `ops_watchdog` records the lifetime total in each run's snapshot (`metaAds.totalSpend`) and compares the last
-  24 h against the 7-day daily average from its own earlier runs. It needs about 7 days of runs before it can fire.
+  table. Since 2026-12-25 `ads_watchdog` records the lifetime total in each run's snapshot (`spendObservation`) and
+  compares the last 24 h against the 7-day daily average from its own earlier runs (and `ops_watchdog`'s older
+  `metaAds.totalSpend` readings). It needs about 7 days of readings before it can fire.
 - **Facebook Page tokens** have no stored expiry date, so only an already-expired Page (status `expired`) is reported,
   not "expiring soon".
 - **`open_incident`** is not built (there is no incidents table); `ops_watchdog` only uses `notify`.

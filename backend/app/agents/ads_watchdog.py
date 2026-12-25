@@ -13,6 +13,12 @@ What it checks (thresholds are in the agent's ``settings``, editable in the sett
   expensive gets less → ``change_budget``, each capped at ±``budgetMovePct`` % (never above 20 %) and once per ad set
   per day. The cheaper platform (Facebook vs Instagram, from Meta's platform breakdown and lead platforms) is shown
   in the evidence and breaks ties.
+* **Spend spike** (moved from ``ops_watchdog`` on 2026-12-25; this agent alone owns ad spend): last-24 h spend above
+  ``spendSpikeFactor`` × the 7-day daily average → ``notify``. Needs 7 days of spend readings; each run records one
+  (``spendObservation``, lifetime total with the Facebook / Instagram split) and the ``reporter`` reads these readings
+  for the spend in its report period. Readings ``ops_watchdog`` stored before the move are read too.
+* **Live lead-form ad with no lead in 24 h** (also moved from ``ops_watchdog``): only when the Meta data is at most
+  ``zeroLeadFreshHours`` old and the ad had its first impression before yesterday → ``notify``.
 * **No data → quiet.** Missing ads, too few ads for a median, no history: nothing is proposed and ``notes`` says why.
 
 Tools: ``pause_ad``, ``resume_ad``, ``change_budget`` (all ``requires_approval``) and ``notify``.
@@ -25,9 +31,9 @@ import statistics
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
-from app.models import AdsLead, AdsMetaAd, AdsOptimization, AdsSyncRun, AgentRun
+from app.models import AdsLead, AdsMetaAd, AdsOptimization, AdsSyncRun, AgentAction, AgentRun
 from app.services.ads import platform_split
 from app.services.common import IST
 
@@ -47,8 +53,12 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "budgetMovePct": 20,        # size of a budget move (capped at the limit and 20 %)
     "budgetMarginPct": 25,      # an ad set must be this % cheaper / dearer than the median to move budget
     "pacingMinPct": 80,         # only raise the budget of an ad set that spends at least this % of it
+    "spendSpikeFactor": 1.5,    # spend spike: last 24 h above this × the 7-day daily average
+    "zeroLeadFreshHours": 6,    # zero-lead check only when the Meta data is at most this many hours old
 }
 HISTORY_DAYS = 16
+# Alerts ops_watchdog raised before 2026-12-25; not raised again here within a day.
+MOVED_FINGERPRINT_PREFIXES = ("ads_spend_spike:", "ads_zero_leads:")
 
 
 def _f(value: Any) -> float:
@@ -66,6 +76,15 @@ def _dt(value: str | None) -> datetime | None:
     except ValueError:
         return None
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=IST)
+
+
+def _meta_dt(value: str | None) -> datetime | None:
+    """Meta times such as ``2026-12-01T10:00:00+0000``."""
+    import re
+
+    if not value:
+        return None
+    return _dt(re.sub(r"([+-]\d{2})(\d{2})$", r"\1:\2", str(value).strip()))
 
 
 def _money(value: float | None) -> str:
@@ -102,8 +121,9 @@ def _closest(history: list[dict[str, Any]], target: datetime, tolerance_hours: f
 class AdsWatchdog(Agent):
     key = "ads_watchdog"
     title = "Ads watchdog"
-    description = ("Every morning and after each ads sync: cost per lead per ad and platform, ad fatigue and spend pacing. Proposes "
-                   "pausing expensive ads, moving budget and refreshing tired creatives, capped at ±20% a day.")
+    description = ("Every morning and after each ads sync: cost per lead per ad and platform, ad fatigue, spend pacing, spend "
+                   "spikes and live lead ads with no leads. Proposes pausing expensive ads, moving budget and refreshing tired "
+                   "creatives, capped at ±20% a day. The only agent that watches ad spend.")
     required_sources = ("meta_ads",)
     tools = ("pause_ad", "resume_ad", "change_budget", "notify")
     default_schedule = "daily 08:00"
@@ -158,10 +178,40 @@ class AdsWatchdog(Agent):
         if ads and not history:
             notes.append("First observation: N-day CPL and week-on-week CTR need this agent's earlier daily runs.")
 
+        # Spend readings (lifetime totals; the difference between two readings is the pace). Before 2026-12-25 the
+        # ops_watchdog recorded them (context_snapshot.metaAds.totalSpend); those are read too.
+        from .reporter import spend_observation
+
+        spend_now = spend_observation(db, now)
+        readings: list[dict[str, Any]] = []
+        for at, mine, old in db.execute(
+                select(AgentRun.started_at, AgentRun.context_snapshot["spendObservation"]["total"].astext,
+                       AgentRun.context_snapshot["metaAds"]["totalSpend"].astext)
+                .where(AgentRun.agent_key.in_((self.key, "ops_watchdog")), AgentRun.status == "succeeded",
+                       AgentRun.started_at >= now - timedelta(days=8))
+                .order_by(AgentRun.started_at)):
+            value = mine if mine not in (None, "null") else old
+            if at is not None and value not in (None, "null"):
+                readings.append({"at": at.isoformat(), "totalSpend": float(value)})
+        live = [a for a in ads if a["status"] == "ACTIVE" and a["channel"] == "lead_form"]
+        if live:
+            since = now - timedelta(hours=24)
+            last24: dict[str, int] = {a["adId"]: 0 for a in live}
+            for ad_id, created in db.execute(select(AdsLead.ad_id, AdsLead.created_time).where(AdsLead.ad_id.in_(list(last24)))):
+                created_at = _meta_dt(created)
+                if created_at and created_at >= since:
+                    last24[ad_id] += 1
+            for a in live:
+                a["leads24h"] = last24[a["adId"]]
+        recent = set(db.scalars(select(AgentAction.fingerprint).where(
+            AgentAction.agent_key == "ops_watchdog", AgentAction.created_at >= now - timedelta(hours=24),
+            or_(*[AgentAction.fingerprint.like(f"{p}%") for p in MOVED_FINGERPRINT_PREFIXES]))))
+
         observation = {"at": now.isoformat(), "ads": {a["adId"]: {k: a[k] for k in ("spend", "leads", "impressions", "clicks")} for a in ads}}
         return {"observedAt": now.isoformat(), "settings": cfg, "maxBudgetChangePct": min(20.0, _f(ctx.limits.get("max_budget_change_pct")) or 20.0),
                 "ads": ads, "budgets": budgets, "platformSplit": account_split, "lastSyncAt": last_sync.isoformat() if last_sync else None,
-                "history": history, "observation": observation, "notes": notes}
+                "history": history, "observation": observation, "spendObservation": spend_now, "spendHistory": readings,
+                "raisedByOpsWatchdog": sorted(f for f in recent if f), "notes": notes}
 
     # --------------------------------------------------------------------------------------------------- plan
     def plan(self, ctx: AgentContext | None, snapshot: dict[str, Any]) -> list[ProposedAction]:
@@ -317,6 +367,65 @@ class AdsWatchdog(Agent):
                              "campaignName": c["name"], "previousDailyBudget": c["budget"], "newDailyBudget": new,
                              "changePct": round(direction * cap, 1), "cpl": round(c["cpl"], 2), "medianCpl": round(camp_median, 2)},
                 ))
+
+        out.extend(self._spend_alerts(snapshot, cfg, now, ads))
+        return out
+
+    def _spend_alerts(self, snapshot: dict[str, Any], cfg: dict[str, Any], now: datetime, ads: list[dict[str, Any]]) -> list[ProposedAction]:
+        """Spend spike and live lead ads with no lead in 24 h (both moved from ops_watchdog on 2026-12-25)."""
+        out: list[ProposedAction] = []
+        skip = set(snapshot.get("raisedByOpsWatchdog") or [])
+        factor = cfg["spendSpikeFactor"]
+
+        def alert(fp: str, title: str, body: str, *, severity: str, evidence: list[dict], rationale: str, confidence: float,
+                  target: tuple[str, str] | None = None) -> None:
+            if fp in skip:
+                return
+            out.append(ProposedAction(
+                kind="notify", fingerprint=fp, rationale=rationale, evidence=evidence, confidence=confidence, risk="low",
+                target_type=target[0] if target else None, target_id=target[1] if target else None,
+                payload={"title": title, "body": body, "severity": severity, "category": "campaigns", "href": "/ads", "fixLabel": "Open Ads",
+                         "meta": [{"label": e["label"], "value": str(e["value"])} for e in evidence[:4]], "agentTitle": self.title},
+            ))
+
+        # Spend spike (only with 7 days of readings).
+        total = (snapshot.get("spendObservation") or {}).get("total")
+        history = [(_dt(h.get("at")), h.get("totalSpend")) for h in snapshot.get("spendHistory") or []]
+        history = [(at, float(v)) for at, v in history if at is not None and v is not None]
+        if total is not None and history:
+            week = [(at, v) for at, v in history if at <= now - timedelta(days=6, hours=12)]
+            day = [(at, v) for at, v in history if now - timedelta(hours=27) <= at <= now - timedelta(hours=21)]
+            if week and day:
+                base_at, base_total = week[-1]
+                day_at, day_total = min(day, key=lambda x: abs((now - x[0]) - timedelta(hours=24)))
+                days = (now - base_at).total_seconds() / 86400
+                last24 = (float(total) - day_total) * (24 * 3600 / max(1.0, (now - day_at).total_seconds()))
+                avg = (float(total) - base_total) / days if days > 0 else 0.0
+                if avg > 0 and last24 >= 0 and last24 > factor * avg:
+                    src = "ads_meta_ads (lifetime spend read by ads_watchdog runs)"
+                    alert(f"ads_spend_spike:{now.astimezone(IST).date().isoformat()}", "Meta ads spend is running hot",
+                          f"Spend in the last 24 h is {_money(last24)}, {last24 / avg:.1f}× the 7-day daily average of {_money(avg)}. "
+                          "Check budgets and any ad that was changed recently.",
+                          severity="high", confidence=0.8, rationale=f"Last-24 h spend is above {factor:g}× the 7-day average.",
+                          evidence=[_ev("Spend, last 24 h", round(last24, 2), src), _ev("7-day daily average", round(avg, 2), src),
+                                    _ev("Lifetime spend now", total, src), _ev("Observed since", base_at.isoformat(), src)])
+
+        # Live lead-form ads with no lead in 24 h (only when the Meta data is fresh).
+        last_ok = _dt(snapshot.get("lastSyncAt"))
+        if last_ok and now - last_ok <= timedelta(hours=cfg["zeroLeadFreshHours"]):
+            yesterday = (now.astimezone(IST) - timedelta(days=1)).date().isoformat()
+            for a in ads:
+                started = a.get("firstImpressionDate")
+                if (a["status"] == "ACTIVE" and a.get("channel") == "lead_form" and a.get("leads24h") == 0
+                        and started and started <= yesterday):
+                    src = "ads_meta_ads + ads_leads"
+                    alert(f"ads_zero_leads:{a['adId']}", f"No leads in 24 h from live ad \"{a['adName']}\"",
+                          f"\"{a['adName']}\" ({a.get('campaignName') or 'campaign not named'}) is ACTIVE but brought no leads in the last "
+                          "24 hours. Check the lead form, the budget and the audience.",
+                          severity="standard", target=("meta_ad", a["adId"]), confidence=0.75,
+                          rationale="Ad status ACTIVE, objective lead form, first impression before yesterday, 0 leads with created_time in the last 24 h.",
+                          evidence=[_ev("Ad", a["adName"], src), _ev("Leads, last 24 h", 0, src), _ev("Leads, lifetime", a.get("leads", 0), src),
+                                    _ev("First impression", started, src), _ev("Meta data synced", last_ok.isoformat(), src)])
         return out
 
     # -------------------------------------------------------------------------------------------- golden set
@@ -330,6 +439,8 @@ class AdsWatchdog(Agent):
 
         base = {"observedAt": now, "settings": DEFAULT_SETTINGS, "maxBudgetChangePct": 20, "budgets": {}, "platformSplit": {}, "history": []}
         ok = [ad(1, 1000, 10), ad(2, 1200, 10), ad(3, 900, 10)]
+        spend_history = [{"at": f"2026-11-{day:02d}T02:30:00+00:00", "totalSpend": 1000.0 + (day - 25) * 100} for day in range(25, 31)]
+        spend_history.append({"at": "2026-12-01T02:30:00+00:00", "totalSpend": 1600.0})
         return [
             {"name": "no data raises nothing", "input": {**base, "ads": []}, "expected": {"maxActions": 0}},
             {"name": "expensive ad is paused", "input": {**base, "ads": [*ok, ad(4, 5000, 10)]},
@@ -339,6 +450,21 @@ class AdsWatchdog(Agent):
             {"name": "too few ads for a median is quiet", "input": {**base, "ads": [ad(1, 1000, 10), ad(4, 5000, 10)]}, "expected": {"maxActions": 0}},
             {"name": "high frequency is fatigue", "input": {**base, "ads": [ad(6, 1000, 10, reach=4000)]},
              "expected": {"kinds": ["notify"], "maxActions": 1}},
+            {"name": "spend spike over 1.5x the 7-day average", "input": {**base, "ads": [ad(1, 1000, 10)], "spendHistory": spend_history,
+                                                                          "spendObservation": {"total": 1900.0}},
+             "expected": {"fingerprints": ["ads_spend_spike:2026-12-02"], "kinds": ["notify"]}},
+            {"name": "steady spend is not a spike", "input": {**base, "ads": [ad(1, 1000, 10)], "spendHistory": spend_history,
+                                                              "spendObservation": {"total": 1700.0}},
+             "expected": {"maxActions": 0}},
+            {"name": "spike already raised by ops_watchdog today is not repeated",
+             "input": {**base, "ads": [ad(1, 1000, 10)], "spendHistory": spend_history, "spendObservation": {"total": 1900.0},
+                       "raisedByOpsWatchdog": ["ads_spend_spike:2026-12-02"]},
+             "expected": {"maxActions": 0}},
+            {"name": "live lead ad with no lead in 24 h", "input": {**base, "ads": [ad(7, 100, 1, leads24h=0)], "lastSyncAt": now},
+             "expected": {"fingerprints": ["ads_zero_leads:ad7"], "kinds": ["notify"]}},
+            {"name": "stale Meta data: no zero-lead alert", "input": {**base, "ads": [ad(7, 100, 1, leads24h=0)],
+                                                                      "lastSyncAt": "2026-12-01T12:00:00+00:00"},
+             "expected": {"maxActions": 0}},
         ]
 
 

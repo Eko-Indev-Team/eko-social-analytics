@@ -21,7 +21,7 @@ from app.agents.base import AgentContext
 from app.agents.reporter import DAYS, Reporter, due_kinds, render
 from app.agents.tools import ToolError, get_tool
 from app.core.tenancy import bind_workspace
-from app.models import AdsLead, AdsMetaAd, AgentAction, Campaign, Lead, Workspace
+from app.models import AdsLead, AdsMetaAd, AgentAction, AgentRun, Campaign, Lead, Workspace
 from app.services.common import IST, utcnow
 
 from .conftest import DEV_WORKSPACE, api, make_settings
@@ -151,19 +151,27 @@ def test_smtp_missing_skips_the_run(ws, db_url):
     assert run.status == "skipped_not_configured" and "smtp" in run.error
 
 
-def test_not_due_records_spend_only(ws, settings, mails):
+def test_not_due_sends_nothing_and_records_no_spend(ws, settings, mails):
     _enable(ws)
     _ad(ws)
     run, actions = _run(ws, settings, today_at(10))
     assert actions == [] and mails == []
-    assert run.context_snapshot["spendObservation"]["total"] == 1000.0 and run.context_snapshot["spendObservation"]["facebook"] == 600.0
+    assert "spendObservation" not in run.context_snapshot  # the ads_watchdog alone records spend readings (2026-12-25)
     assert "No report is due now." in run.context_snapshot["notes"]
+
+
+def _spend_reading(ws, at: datetime, total: float, fb: float, ig: float, *, agent_key: str = "ads_watchdog") -> None:
+    """A spend reading as the ads_watchdog records it in its run snapshot."""
+    ws.add(AgentRun(id=f"run_spend_{agent_key}_{int(at.timestamp())}", agent_key=agent_key, trigger="schedule", status="succeeded",
+                    started_at=at, finished_at=at,
+                    context_snapshot={"spendObservation": {"at": at.isoformat(), "total": total, "facebook": fb, "instagram": ig}}))
+    ws.flush()
 
 
 def test_daily_report_numbers_and_email(ws, settings, mails):
     _enable(ws, recipients=["owner@eko.co.in", "Team@Eko.co.in"])
     _ad(ws, spend=1000.0, fb=600.0, ig=400.0)
-    _run(ws, settings, today_at(18, days=-1))  # yesterday 18:00 IST: the spend baseline (not due: the 19:00 slot of yesterday is earlier)
+    _spend_reading(ws, today_at(18, days=-1), 1000.0, 600.0, 400.0)  # yesterday 18:00 IST: the ads_watchdog's reading is the baseline
     ws.execute(AdsMetaAd.__table__.update().where(AdsMetaAd.ad_id == "ad_rep_1").values(
         metrics={"spend": 1500.0}, breakdowns={"platform": [{"publisher_platform": "facebook", "spend": 900.0},
                                                            {"publisher_platform": "instagram", "spend": 600.0}]}))

@@ -433,8 +433,8 @@ def test_creative_studio_ai_only_when_every_template_fails(ws, db_url, cli, fake
 
 # ========================================================================================= ops watchdog
 OPS_EMPTY = {"observedAt": "2026-12-02T06:00:00+00:00", "instagram": [], "facebookPages": [], "instagramSyncRuns": [], "adsSyncRuns": [],
-             "metaAds": {"configured": False, "lastSuccessAt": None, "adCount": 0, "totalSpend": None, "liveLeadAds": []},
-             "spendHistory": [], "heartbeats": {"backgroundConfigured": False}}
+             "metaAds": {"configured": False, "lastSuccessAt": None, "adCount": 0, "liveAds": 0},
+             "heartbeats": {"backgroundConfigured": False}}
 
 
 def test_ops_watchdog_explains_only_unknown_codes_and_is_off_by_default(ws, db_url, cli, fake_ai):

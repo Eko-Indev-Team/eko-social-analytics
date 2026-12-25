@@ -5,9 +5,13 @@ Every 15 minutes it reads NADIA's own tables and raises one ``notify`` action pe
 * Instagram tokens expiring within 7 days or already expired; Facebook Page connections that expired;
 * failed or stuck syncs (``instagram_sync_runs``, Facebook Page sync errors, Meta ``ads_sync_runs``);
 * permissions missing on a connection;
-* Meta ads spend spike: last 24 h above 1.5× the 7-day daily average — only with 7 days of its own spend observations;
-* live lead-form ads with zero leads in 24 h (only when the Meta data is fresh);
-* worker or beat heartbeat stale (only when background work is configured).
+* worker or beat heartbeat stale (only when background work is configured);
+* an agent switched off while its data is waiting (for example Meta ads are synced but the Ads watchdog is off), so
+  that data is never acted on (moved here from ``follow_through`` on 2026-12-25).
+
+Ad spend is not watched here: the spend spike and the zero-lead check moved to ``ads_watchdog`` on 2026-12-25 (one
+owner per job, docs/AGENTS_PLAN.md §2b ③). While live ads exist and the Ads watchdog is off, the idle-agent check
+above says so.
 
 Each issue has a stable fingerprint, so an unresolved problem is raised once per dedupe window (24 h by default),
 not on every run. Numbers come only from the tables above; when there is no data the check is skipped and the
@@ -26,7 +30,7 @@ from typing import Any
 from sqlalchemy import select
 
 from app.core.config import FACEBOOK_REQUIRED_SCOPES
-from app.models import AdsLead, AdsMetaAd, AdsSyncRun, AgentRun, FacebookPage, InstagramConnection, InstagramSyncRun, WorkerHeartbeat
+from app.models import Agent as AgentRow, AdsMetaAd, AdsSyncRun, FacebookPage, InstagramConnection, InstagramSyncRun, WorkerHeartbeat
 from app.models.enums import IgConnectionStatus
 from app.services.common import IST
 
@@ -35,8 +39,6 @@ from .base import Agent, AgentContext, ProposedAction
 TOKEN_WARN_DAYS = 7
 IG_STUCK_QUEUED_MINUTES = 30
 ADS_STUCK_MINUTES = 60
-SPIKE_FACTOR = 1.5
-ADS_FRESH_HOURS = 6
 WORKER_STALE_SECONDS = 180
 # Error codes / categories NADIA itself writes or explains already; anything else may get an AI explanation (when enabled).
 KNOWN_ERROR_CODES = frozenset({
@@ -47,7 +49,16 @@ KNOWN_ERROR_CODES = frozenset({
     "auth", "unknown", "server_error", "invalid_response", "not_found",
 })
 
+# data source → agents that act on it (only the ones that need nothing else to be useful); moved from follow_through.
+SOURCE_AGENTS: dict[str, tuple[str, ...]] = {
+    "meta_ads": ("ads_watchdog",),
+    "instagram": ("engagement_responder", "content_scheduler", "lead_catcher"),
+    "facebook_page": ("engagement_responder", "content_scheduler"),
+}
+SOURCE_NAMES = {"meta_ads": "Meta ads", "instagram": "Instagram", "facebook_page": "the Facebook Page"}
+
 FIX_LINKS = {
+    "agents": ("/agents", "Open Agents"),
     "instagram": ("/settings?tab=instagram", "Reconnect Instagram"),
     "facebook": ("/facebook", "Open Facebook Page settings"),
     "ads": ("/ads", "Open Ads"),
@@ -90,8 +101,8 @@ def _ev(label: str, value: Any, source: str) -> dict[str, Any]:
 class OpsWatchdog(Agent):
     key = "ops_watchdog"
     title = "Ops watchdog"
-    description = ("Health checks every 15 minutes: expiring tokens, failed or stuck syncs, missing Meta permissions, spend spikes, "
-                   "live ads with no leads, and a stale worker or scheduler. Alerts in-app and by email with the fix.")
+    description = ("Health checks every 15 minutes: expiring tokens, failed or stuck syncs, missing Meta permissions, a stale "
+                   "worker or scheduler, and agents switched off while their data is waiting. Alerts in-app and by email with the fix.")
     required_sources = ()
     optional_sources = ("smtp", "meta_ads", "instagram", "facebook_page")
     tools = ("notify",)
@@ -149,35 +160,18 @@ class OpsWatchdog(Agent):
         last_meta_ok = db.scalars(select(AdsSyncRun.finished_at).where(AdsSyncRun.kind == "meta", AdsSyncRun.status == "succeeded")
                                   .order_by(AdsSyncRun.finished_at.desc()).limit(1)).first()
 
-        ads = list(db.scalars(select(AdsMetaAd)))
-        from .sources import meta_ads_settings
+        from .sources import check_sources, meta_ads_settings
 
-        meta: dict[str, Any] = {"configured": meta_ads_settings(db, settings, ctx.workspace_id)[0] is not None, "lastSuccessAt": _iso(last_meta_ok), "adCount": len(ads),
-                                "totalSpend": None, "liveLeadAds": []}
-        if ads:
-            meta["totalSpend"] = round(sum(float((a.metrics or {}).get("spend") or 0) for a in ads), 2)
-            live = [a for a in ads if (a.status or "").upper() == "ACTIVE" and a.channel == "lead_form"]
-            if live:
-                since = now - timedelta(hours=24)
-                counts: dict[str, dict[str, int]] = {a.ad_id: {"total": 0, "last24h": 0} for a in live}
-                for ad_id, created in db.execute(select(AdsLead.ad_id, AdsLead.created_time).where(AdsLead.ad_id.in_(list(counts)))):
-                    counts[ad_id]["total"] += 1
-                    created_at = _dt(created)
-                    if created_at and created_at >= since:
-                        counts[ad_id]["last24h"] += 1
-                meta["liveLeadAds"] = [{"adId": a.ad_id, "adName": a.ad_name, "campaignName": a.campaign_name,
-                                        "firstImpressionDate": a.first_impression_date, "createdTime": a.created_time,
-                                        "leads24h": counts[a.ad_id]["last24h"], "leadsTotal": counts[a.ad_id]["total"]} for a in live]
-        else:
-            notes.append("No Meta ads data in NADIA: spend and zero-lead checks skipped.")
+        ads = list(db.execute(select(AdsMetaAd.status, AdsMetaAd.channel)))
+        live = sum(1 for status, _channel in ads if (status or "").upper() == "ACTIVE")
+        if not ads:
+            notes.append("No Meta ads data in NADIA (ad spend is the Ads watchdog's job).")
+        meta: dict[str, Any] = {"configured": meta_ads_settings(db, settings, ctx.workspace_id)[0] is not None, "lastSuccessAt": _iso(last_meta_ok),
+                                "adCount": len(ads), "liveAds": live}
 
-        # Spend observations from this agent's own earlier runs (Meta gives lifetime spend; the difference is the pace).
-        history = []
-        if self.key and ctx.workspace_id:
-            rows = db.execute(select(AgentRun.started_at, AgentRun.context_snapshot["metaAds"]["totalSpend"].astext)
-                              .where(AgentRun.agent_key == self.key, AgentRun.status == "succeeded", AgentRun.started_at >= now - timedelta(days=8))
-                              .order_by(AgentRun.started_at))
-            history = [{"at": _iso(at), "totalSpend": float(total)} for at, total in rows if at is not None and total not in (None, "null")]
+        # Agents switched off while their data source is connected.
+        sources = ctx.sources or check_sources(db, settings, tuple(SOURCE_AGENTS))
+        agents = {a.key: {"enabled": bool(a.enabled), "paused": bool(a.paused_reason)} for a in db.scalars(select(AgentRow))}
 
         beats = {h.name: h.last_seen_at for h in db.scalars(select(WorkerHeartbeat).where(WorkerHeartbeat.name.in_(("worker", "scheduler"))))}
         heartbeats = {"backgroundConfigured": bool(settings.redis_url), "worker": _iso(beats.get("worker")), "scheduler": _iso(beats.get("scheduler")),
@@ -187,7 +181,8 @@ class OpsWatchdog(Agent):
             notes.append("Background work (REDIS_URL) is not configured: heartbeat checks skipped.")
 
         return {"observedAt": now.isoformat(), "instagram": instagram, "facebookPages": pages, "instagramSyncRuns": ig_runs,
-                "adsSyncRuns": ads_runs, "metaAds": meta, "spendHistory": history, "heartbeats": heartbeats, "notes": notes}
+                "adsSyncRuns": ads_runs, "metaAds": meta, "heartbeats": heartbeats, "agents": agents,
+                "sources": {k: {"ok": bool(v.get("ok"))} for k, v in sources.items() if k in SOURCE_AGENTS}, "notes": notes}
 
     # --------------------------------------------------------------------------------------------------- plan
     def plan(self, ctx: AgentContext | None, snapshot: dict[str, Any]) -> list[ProposedAction]:
@@ -309,47 +304,6 @@ class OpsWatchdog(Agent):
                       rationale=f"The run has been active for over {ADS_STUCK_MINUTES} minutes or its lease expired.",
                       evidence=[_ev("Sync", label, src), _ev("Run", r["id"], src), _ev("Status", r["status"], src), _ev("Queued", r.get("queuedAt") or "—", src)])
 
-        # 5. Spend spike (only with 7 days of observations).
-        meta = snapshot.get("metaAds") or {}
-        total = meta.get("totalSpend")
-        history = [(_dt(h.get("at")), h.get("totalSpend")) for h in snapshot.get("spendHistory") or []]
-        history = [(at, float(v)) for at, v in history if at is not None and v is not None]
-        if total is not None and history:
-            week = [(at, v) for at, v in history if at <= now - timedelta(days=6, hours=12)]
-            day = [(at, v) for at, v in history if now - timedelta(hours=27) <= at <= now - timedelta(hours=21)]
-            if week and day:
-                base_at, base_total = week[-1]
-                day_at, day_total = min(day, key=lambda x: abs((now - x[0]) - timedelta(hours=24)))
-                days = (now - base_at).total_seconds() / 86400
-                last24 = (float(total) - day_total) * (24 * 3600 / max(1.0, (now - day_at).total_seconds()))
-                avg = (float(total) - base_total) / days if days > 0 else 0.0
-                if avg > 0 and last24 >= 0 and last24 > SPIKE_FACTOR * avg:
-                    src = "ads_meta_ads (lifetime spend observed by ops_watchdog runs)"
-                    alert(f"ads_spend_spike:{now.astimezone(IST).date().isoformat()}", "Meta ads spend is running hot",
-                          f"Spend in the last 24 h is {_money(last24)}, {last24 / avg:.1f}× the 7-day daily average of {_money(avg)}. "
-                          "Check budgets and any ad that was changed recently.",
-                          severity="high", fix="ads", confidence=0.8,
-                          rationale=f"Last-24 h spend is above {SPIKE_FACTOR}× the 7-day average.",
-                          evidence=[_ev("Spend, last 24 h", round(last24, 2), src), _ev("7-day daily average", round(avg, 2), src),
-                                    _ev("Lifetime spend now", total, src), _ev("Observed since", base_at.isoformat(), src)])
-
-        # 6. Live lead ads with no leads in 24 h (only when the Meta data is fresh).
-        last_ok = _dt(meta.get("lastSuccessAt"))
-        if last_ok and now - last_ok <= timedelta(hours=ADS_FRESH_HOURS):
-            yesterday = (now.astimezone(IST) - timedelta(days=1)).date().isoformat()
-            for ad in meta.get("liveLeadAds") or []:
-                started = ad.get("firstImpressionDate")
-                if ad.get("leads24h") == 0 and started and started <= yesterday:
-                    src = "ads_meta_ads + ads_leads"
-                    name = ad.get("adName") or ad["adId"]
-                    alert(f"ads_zero_leads:{ad['adId']}", f"No leads in 24 h from live ad \"{name}\"",
-                          f"\"{name}\" ({ad.get('campaignName') or 'campaign not named'}) is ACTIVE but brought no leads in the last 24 hours. "
-                          "Check the lead form, the budget and the audience.",
-                          severity="standard", fix="ads", target=("meta_ad", ad["adId"]), confidence=0.75,
-                          rationale="Ad status ACTIVE, objective lead form, first impression before yesterday, 0 leads with created_time in the last 24 h.",
-                          evidence=[_ev("Ad", name, src), _ev("Leads, last 24 h", 0, src), _ev("Leads, lifetime", ad.get("leadsTotal", 0), src),
-                                    _ev("First impression", started, src), _ev("Meta data synced", last_ok.isoformat(), src)])
-
         # 7. Worker / beat heartbeats.
         beats = snapshot.get("heartbeats") or {}
         if beats.get("backgroundConfigured"):
@@ -363,6 +317,34 @@ class OpsWatchdog(Agent):
                           rationale=f"worker_heartbeats.{name} is older than {int(limit)} seconds.",
                           evidence=[_ev("Component", label, "worker_heartbeats"), _ev("Last seen", seen.isoformat() if seen else "never", "worker_heartbeats"),
                                     _ev("Stale after (s)", int(limit), "worker_heartbeats")])
+
+        # 6. Agents switched off while their data is waiting (one alert per agent).
+        from .registry import AGENTS
+
+        agents, sources = snapshot.get("agents") or {}, snapshot.get("sources") or {}
+        idle: dict[str, list[str]] = {}
+        for source, keys in SOURCE_AGENTS.items():
+            if not sources.get(source, {}).get("ok"):
+                continue
+            for key in keys:
+                state = agents.get(key)
+                if state is not None and not state.get("enabled"):
+                    idle.setdefault(key, []).append(SOURCE_NAMES[source])
+        live_ads = (snapshot.get("metaAds") or {}).get("liveAds") or 0
+        iso = now.astimezone(IST).isocalendar()
+        week = f"{iso[0]}-W{iso[1]:02d}"  # an agent left off on purpose is mentioned once a week, not every day
+        for key, names in idle.items():
+            title = AGENTS[key].title if key in AGENTS else key
+            data = " and ".join(names)
+            extra = (f" {live_ads} live ad(s) exist, so nobody watches their spend, cost per lead or zero-lead days."
+                     if key == "ads_watchdog" and live_ads else "")
+            alert(f"agent_idle:{key}:{week}", f"{title} is off while data from {data} is waiting",
+                  f"Data from {data} is connected but {title} is switched off, so that data is never acted on.{extra} "
+                  "Switch it on in Agents, or disconnect the data if it is not needed.",
+                  severity="high" if extra else "standard", fix="agents", target=("agent", key), confidence=0.9,
+                  rationale="The data source check passes and the agent that acts on it is disabled.",
+                  evidence=[_ev("Agent", title, "agents"), _ev("Data connected", data, "sources"),
+                            *([_ev("Live ads", live_ads, "ads_meta_ads")] if key == "ads_watchdog" else [])])
         return out
 
     # -------------------------------------------------------------------------------------------- golden set
@@ -382,11 +364,9 @@ class OpsWatchdog(Agent):
     def golden_cases(self) -> list[dict[str, Any]]:
         now = "2026-12-02T06:00:00+00:00"
         empty = {"observedAt": now, "instagram": [], "facebookPages": [], "instagramSyncRuns": [], "adsSyncRuns": [],
-                 "metaAds": {"configured": False, "lastSuccessAt": None, "adCount": 0, "totalSpend": None, "liveLeadAds": []},
-                 "spendHistory": [], "heartbeats": {"backgroundConfigured": False}}
+                 "metaAds": {"configured": False, "lastSuccessAt": None, "adCount": 0, "liveAds": 0},
+                 "heartbeats": {"backgroundConfigured": False}}
         ig = {"id": "igc_eval", "username": "eval", "status": "connected", "tokenExpiresAt": "2026-12-01T00:00:00+00:00", "missingScopes": []}
-        history = [{"at": f"2026-11-{day:02d}T06:00:00+00:00", "totalSpend": 1000.0 + (day - 25) * 100} for day in range(25, 31)]
-        history.append({"at": "2026-12-01T06:00:00+00:00", "totalSpend": 1600.0})
         return [
             {"name": "no data raises nothing", "input": empty, "expected": {"maxActions": 0}},
             {"name": "expired Instagram token", "input": {**empty, "instagram": [ig]},
@@ -394,10 +374,12 @@ class OpsWatchdog(Agent):
             {"name": "failed Meta ads sync", "input": {**empty, "adsSyncRuns": [{"id": "adsr_eval", "kind": "meta", "status": "failed",
                                                                                    "queuedAt": now, "errorCode": "token_expired"}]},
              "expected": {"fingerprints": ["ads_sync_failed:meta"]}},
-            {"name": "spend spike over 1.5x the 7-day average", "input": {
-                **empty, "metaAds": {**empty["metaAds"], "configured": True, "adCount": 3, "totalSpend": 1900.0}, "spendHistory": history},
-             "expected": {"fingerprints": ["ads_spend_spike:2026-12-02"]}},
-            {"name": "steady spend is not a spike", "input": {
-                **empty, "metaAds": {**empty["metaAds"], "configured": True, "adCount": 3, "totalSpend": 1700.0}, "spendHistory": history},
+            {"name": "ads synced but Ads watchdog off", "input": {
+                **empty, "metaAds": {**empty["metaAds"], "configured": True, "adCount": 3, "liveAds": 2},
+                "sources": {"meta_ads": {"ok": True}}, "agents": {"ads_watchdog": {"enabled": False}}},
+             "expected": {"fingerprints": ["agent_idle:ads_watchdog:2026-W49"], "maxActions": 1}},
+            {"name": "spend is the Ads watchdog's: no spike alert here", "input": {
+                **empty, "metaAds": {**empty["metaAds"], "configured": True, "adCount": 3, "liveAds": 2},
+                "sources": {"meta_ads": {"ok": True}}, "agents": {"ads_watchdog": {"enabled": True}}},
              "expected": {"maxActions": 0}},
         ]

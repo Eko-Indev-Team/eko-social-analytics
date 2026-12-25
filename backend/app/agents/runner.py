@@ -37,7 +37,7 @@ from app.services.common import IST, utcnow
 
 from . import schedule as schedules
 from .base import Agent, AgentContext, NotImplementedYet, ProposedAction
-from .registry import AGENTS, get_agent
+from .registry import AGENTS, get_agent, owner_check
 from .sources import check_sources
 from .tools import Tool, ToolError, get_tool, has_tool
 
@@ -46,6 +46,11 @@ logger = logging.getLogger("nadia.agents")
 RUN_PREFIX, ACTION_PREFIX, AGENT_PREFIX = "agr_", "aga_", "agt_"
 STALE_RUN_MINUTES = 30
 SUPPRESSING_STATUSES = ("proposed", "approved", "modified", "executing", "done", "rejected", "undone")
+# One owner per target (docs/AGENTS_PLAN.md §2b): a comment or a lead that one agent already has a live or done action on
+# is not touched by another agent for CLAIM_DAYS (the comment agents' own dedupe window).
+CLAIMED_TARGET_TYPES = frozenset({"instagram_comment", "facebook_comment", "comment", "lead"})
+CLAIMING_STATUSES = ("proposed", "approved", "modified", "executing", "done")
+CLAIM_DAYS = 30
 
 
 def new_id(prefix: str) -> str:
@@ -113,6 +118,16 @@ def _is_duplicate(db: Session, workspace_id: str, key: str, fingerprint: str, si
     return db.scalar(select(AgentAction.id).where(
         AgentAction.workspace_id == workspace_id, AgentAction.agent_key == key, AgentAction.fingerprint == fingerprint,
         AgentAction.created_at >= since, AgentAction.status.in_(SUPPRESSING_STATUSES)).limit(1)) is not None
+
+
+def claimed_by(db: Session, workspace_id: str, key: str, target_type: str | None, target_id: str | None, now: datetime) -> str | None:
+    """The other agent that already owns this comment / lead, or None."""
+    if target_type not in CLAIMED_TARGET_TYPES or not target_id:
+        return None
+    return db.scalar(select(AgentAction.agent_key).where(
+        AgentAction.workspace_id == workspace_id, AgentAction.agent_key != key, AgentAction.target_type == target_type,
+        AgentAction.target_id == target_id, AgentAction.status.in_(CLAIMING_STATUSES),
+        AgentAction.created_at >= now - timedelta(days=CLAIM_DAYS)).order_by(AgentAction.created_at).limit(1))
 
 
 # -------------------------------------------------------------------------------------------------- runs
@@ -237,7 +252,7 @@ def _process(db: Session, settings: Settings, run: AgentRun, now: datetime) -> N
 def apply_proposals(db: Session, settings: Settings, ctx: AgentContext, agent: Agent, row: AgentRow, proposals: list[ProposedAction],
                     limits: dict[str, Any], now: datetime, *, snapshot: dict[str, Any] | None = None,
                     ai: AgentAI | None = None) -> tuple[list[dict[str, Any]], dict[str, int]]:
-    counts = {"planned": len(proposals), "proposed": 0, "autoExecuted": 0, "deduplicated": 0, "overLimit": 0, "failed": 0}
+    counts = {"planned": len(proposals), "proposed": 0, "autoExecuted": 0, "deduplicated": 0, "overLimit": 0, "failed": 0, "refused": 0}
     decisions: list[dict[str, Any]] = []
     dedupe_since = now - timedelta(hours=float(limits.get("dedupe_hours") or 0))
     day_used = _created_since(db, row.workspace_id, agent.key, _ist_day_start(now))
@@ -251,6 +266,10 @@ def apply_proposals(db: Session, settings: Settings, ctx: AgentContext, agent: A
         if not has_tool(p.kind):
             decisions.append({**entry, "outcome": "unknown_tool"})
             counts["failed"] += 1
+            continue
+        if (refused := _refusal(db, row, agent, p, now)) is not None:
+            decisions.append({**entry, "outcome": refused})
+            counts["refused"] += 1
             continue
         if p.fingerprint and limits.get("dedupe_hours") and _is_duplicate(db, row.workspace_id, agent.key, p.fingerprint, dedupe_since):
             decisions.append({**entry, "outcome": "deduplicated"})
@@ -267,6 +286,10 @@ def apply_proposals(db: Session, settings: Settings, ctx: AgentContext, agent: A
                 counts["failed"] += 1
                 continue
             entry["kind"] = p.kind
+            if (refused := _refusal(db, row, agent, p, now)) is not None:  # AI may have changed the kind
+                decisions.append({**entry, "outcome": refused})
+                counts["refused"] += 1
+                continue
         tool = get_tool(p.kind)
         if tool.content_fields:  # compliance_guard inline check: findings show as evidence on the Inbox card
             from .compliance_rules import proposal_evidence
@@ -297,6 +320,15 @@ def apply_proposals(db: Session, settings: Settings, ctx: AgentContext, agent: A
             outcome = "suggested" if mode == "suggest" else "awaiting_approval"
         decisions.append({**entry, "outcome": outcome, "actionId": action.id})
     return decisions, counts
+
+
+def _refusal(db: Session, row: AgentRow, agent: Agent, p: ProposedAction, now: datetime) -> str | None:
+    """``not_owner`` (the tool is not this agent's) or ``claimed_by:<agent>`` (another agent owns the target), else None."""
+    if (reason := owner_check(agent, p.kind)) is not None:
+        return reason
+    if (other := claimed_by(db, row.workspace_id, agent.key, p.target_type, p.target_id, now)) is not None:
+        return f"claimed_by:{other}"
+    return None
 
 
 def _ai_step(ai: AgentAI, agent: Agent, p: ProposedAction, snapshot: dict[str, Any]) -> None:

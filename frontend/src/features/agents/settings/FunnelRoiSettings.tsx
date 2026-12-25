@@ -104,6 +104,18 @@ export function FunnelRoiSettings({ value, onChange, readOnly }: AgentSettingsPa
               onChange={(e) => set({ valuePerCsp: e.target.value === '' ? null : Math.max(0, Number(e.target.value) || 0) })} />
           </Field>
         )}
+        <Field label={t('Goal starts')} htmlFor="fr-goal-start">
+          <TextInput id="fr-goal-start" type="date" value={String(value.goalStart ?? '2026-10-01')} disabled={readOnly}
+            onChange={(e) => set({ goalStart: e.target.value })} />
+        </Field>
+        <Field label={t('Goal ends')} htmlFor="fr-goal-end">
+          <TextInput id="fr-goal-end" type="date" value={String(value.goalEnd ?? '2026-12-31')} disabled={readOnly}
+            onChange={(e) => set({ goalEnd: e.target.value })} />
+        </Field>
+        <Field label={t('Alert when behind pace by (points)')} htmlFor="fr-margin" hint={t('One alert a week, only when the goal is off track.')}>
+          <TextInput id="fr-margin" type="number" min={0} max={100} value={String(value.offTrackMarginPct ?? 10)} disabled={readOnly}
+            onChange={(e) => set({ offTrackMarginPct: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })} />
+        </Field>
         <Field label={t('Kiosk KAI window (days)')} htmlFor="fr-kai-days">
           <TextInput id="fr-kai-days" type="number" min={1} max={365} value={String(value.kaiDays ?? 90)} disabled={readOnly}
             onChange={(e) => set({ kaiDays: Math.min(365, Math.max(1, Number(e.target.value) || 1)) })} />

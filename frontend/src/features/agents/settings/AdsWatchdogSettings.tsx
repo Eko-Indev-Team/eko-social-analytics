@@ -14,6 +14,8 @@ export const ADS_WATCHDOG_DEFAULTS: Record<string, number> = {
   budgetMovePct: 20,
   budgetMarginPct: 25,
   pacingMinPct: 80,
+  spendSpikeFactor: 1.5,
+  zeroLeadFreshHours: 6,
 };
 
 const CPL: NumberSpec[] = [
@@ -33,7 +35,12 @@ const BUDGET: NumberSpec[] = [
   { key: 'pacingMinPct', label: msg('Raise only ad sets spending at least (% of budget)'), max: 100 },
 ];
 
-/** Ads watchdog thresholds: cost per lead, fatigue and budget moves. */
+const SPEND: NumberSpec[] = [
+  { key: 'spendSpikeFactor', label: msg('Alert when spend is above (× the daily average)'), hint: msg('1.5 = half as much again as the last 7 days.'), step: 0.1, min: 1.1 },
+  { key: 'zeroLeadFreshHours', label: msg('Ads data must be newer than (hours) for a no-leads alert'), min: 1, max: 48 },
+];
+
+/** Ads watchdog thresholds: cost per lead, fatigue, budget moves and spend alerts (the spend record is this agent's). */
 export function AdsWatchdogSettings(props: AgentSettingsPanelProps) {
   return (
     <div className="space-y-3" data-testid="settings-panel-ads_watchdog">
@@ -45,6 +52,9 @@ export function AdsWatchdogSettings(props: AgentSettingsPanelProps) {
       </SettingsSection>
       <SettingsSection title={msg('Budget moves')}>
         <NumberSettings {...props} specs={BUDGET} defaults={ADS_WATCHDOG_DEFAULTS} idPrefix="aw" />
+      </SettingsSection>
+      <SettingsSection title={msg('Spend alerts')}>
+        <NumberSettings {...props} specs={SPEND} defaults={ADS_WATCHDOG_DEFAULTS} idPrefix="aw" />
       </SettingsSection>
     </div>
   );

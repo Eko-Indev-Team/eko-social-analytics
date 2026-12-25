@@ -23,7 +23,7 @@ from app.agents.tools import ToolError, get_tool
 from app.core.errors import ConflictError
 from app.core.tenancy import bind_workspace
 from app.models import (
-    AdsCreative, AdsLead, AdsMetaAd, AdsOptimization, AdsReferenceDataset, AdsStudioDraft, AgentAction, AgentRun, Campaign,
+    AdsCreative, AdsLead, AdsMetaAd, AdsOptimization, AdsReferenceDataset, AdsStudioDraft, AdsSyncRun, AgentAction, AgentRun, Campaign,
     Workspace,
 )
 from app.services.ads.studio import rules
@@ -198,7 +198,29 @@ def test_watchdog_moves_budget_toward_the_cheaper_ad_set(ws, settings):
     assert any(e["label"] == "Daily budget before → after" for e in up.evidence)
 
 
-def test_watchdog_golden_cases():
+def test_watchdog_owns_spend_spike_and_zero_lead_alerts(ws, settings):
+    """Moved from ops_watchdog on 2026-12-25: the ads_watchdog alone watches ad spend, records the spend readings, and
+    reads the readings ops_watchdog stored before the move."""
+    _enable(ws, "ads_watchdog")
+    yesterday = (utcnow().astimezone(IST) - timedelta(days=5)).date().isoformat()
+    ws.add(AdsMetaAd(workspace_id=DEV_WORKSPACE, ad_id="ad_live0", campaign_id="90009", campaign_name="Live", status="ACTIVE",
+                     channel="lead_form", ad_name="Live ad", first_impression_date=yesterday, metrics={"spend": 1900.0},
+                     breakdowns={"platform": []}, last_seen_at=utcnow()))
+    ws.add(AdsSyncRun(id="adsr_spend1", workspace_id=DEV_WORKSPACE, kind="meta", trigger="scheduled", status="succeeded", counts={},
+                      queued_at=utcnow() - timedelta(minutes=30), finished_at=utcnow() - timedelta(minutes=20)))
+    for days_ago, total in ((7, 1000.0), (1, 1600.0)):  # old ops_watchdog readings: ₹100/day for a week, then ₹300 in a day
+        at = utcnow() - timedelta(days=days_ago)
+        ws.add(AgentRun(id=runner.new_id("agr_"), workspace_id=DEV_WORKSPACE, agent_key="ops_watchdog", trigger="schedule", status="succeeded",
+                        queued_at=at, started_at=at, finished_at=at, counts={}, context_snapshot={"metaAds": {"totalSpend": total}}))
+    ws.flush()
+    run, actions = _run(ws, settings, "ads_watchdog")
+    spike = next(a for fp, a in actions.items() if fp.startswith("ads_spend_spike:"))
+    assert spike.kind == "notify" and spike.payload["agentTitle"] == "Ads watchdog" and "running hot" in spike.payload["title"]
+    assert "ads_zero_leads:ad_live0" in actions
+    assert run.context_snapshot["spendObservation"]["total"] == 1900.0  # the reading the reporter uses for period spend
+
+
+
     _assert_golden(AdsWatchdog())
 
 

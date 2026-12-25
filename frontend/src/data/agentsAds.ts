@@ -21,7 +21,7 @@ export const ADS_DEMO_AGENTS: Record<string, Partial<AgentInfo>> = {
     triggerLabel: 'Daily 08:00 IST + after each ads sync',
     tools: ['pause_ad', 'resume_ad', 'change_budget', 'notify'],
     limits: { max_actions_per_run: 10, daily_action_cap: 100, monthly_action_cap: 2000, dedupe_hours: 72, action_ttl_hours: 72, quiet_hours: null, max_budget_change_pct: 20 },
-    settings: { cplThresholdPct: 150, cplDays: 3, minSpendForCpl: 500, frequencyMax: 3.5, ctrDropPct: 30, budgetMovePct: 20, budgetMarginPct: 25, pacingMinPct: 80 },
+    settings: { cplThresholdPct: 150, cplDays: 3, minSpendForCpl: 500, frequencyMax: 3.5, ctrDropPct: 30, budgetMovePct: 20, budgetMarginPct: 25, pacingMinPct: 80, spendSpikeFactor: 1.5, zeroLeadFreshHours: 6 },
     requiredSources: [metaAds],
     lastRunAt: ago(140),
     metrics7d: { runs: 31, proposed: 9, accepted: 5, rejected: 1, done: 5 },

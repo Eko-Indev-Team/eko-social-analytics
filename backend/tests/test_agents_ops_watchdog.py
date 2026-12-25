@@ -53,7 +53,7 @@ def test_no_data_means_no_alerts(ws, settings):
     assert run.counts["proposed"] == 0
     notes = " ".join(run.context_snapshot["notes"])
     assert "No Instagram account" in notes and "No Meta ads data" in notes and "heartbeat checks skipped" in notes
-    assert run.context_snapshot["metaAds"]["totalSpend"] is None  # no number is made up
+    assert "totalSpend" not in run.context_snapshot["metaAds"]  # ad spend is the ads_watchdog's (2026-12-25)
 
 
 def test_expired_token_alerts_once_and_writes_a_notification(ws, settings):
@@ -67,7 +67,7 @@ def test_expired_token_alerts_once_and_writes_a_notification(ws, settings):
     assert notification is not None and "expired" in notification.title and notification.primary_action["href"] == "/settings?tab=instagram"
     assert action.result["emailSkipped"] == "smtp_not_configured"
     _run2, again = _run(ws, settings)
-    assert again == {} and _run2.counts["deduplicated"] == 1
+    assert again == {} and _run2.counts["deduplicated"] == len(actions)  # incl. "agent off while Instagram is connected"
 
 
 def test_token_expiring_within_seven_days(ws, settings):
@@ -80,7 +80,7 @@ def test_token_expiring_within_seven_days(ws, settings):
 def test_token_far_away_is_fine(ws, settings):
     _ig(ws, token_expires_at=utcnow() + timedelta(days=40))
     _run_, actions = _run(ws, settings)
-    assert actions == {}
+    assert not [fp for fp in actions if not fp.startswith("agent_idle:")]  # only "agent off while Instagram is connected"
 
 
 def test_failed_syncs_and_missing_permissions(ws, settings):
@@ -108,19 +108,23 @@ def test_stuck_ads_sync(ws, settings):
     assert "ads_sync_stuck:meta" in actions
 
 
-def test_live_ad_with_no_leads_for_24h(ws, settings):
+def test_ads_are_not_watched_here_but_an_idle_ads_watchdog_is_flagged(ws, db_url):
+    """Spend and zero-lead alerts belong to the ads_watchdog; the ops_watchdog only says when that agent is off."""
+    from app.agents import ops_watchdog
+
+    settings = make_settings(db_url, meta_ads_access_token="test-token")  # Meta ads connected
     ws.add(AdsSyncRun(id="adsr_watch3", workspace_id=DEV_WORKSPACE, kind="meta", trigger="scheduled", status="succeeded", counts={},
                       queued_at=utcnow() - timedelta(minutes=30), finished_at=utcnow() - timedelta(minutes=20)))
     old = (utcnow().astimezone(IST) - timedelta(days=5)).date().isoformat()
     ws.add(AdsMetaAd(workspace_id=DEV_WORKSPACE, ad_id="ad_watch_1", campaign_id="c1", status="ACTIVE", channel="lead_form", ad_name="Watched ad",
                      first_impression_date=old, metrics={"spend": 1200.5}, last_seen_at=utcnow()))
-    ws.add(AdsMetaAd(workspace_id=DEV_WORKSPACE, ad_id="ad_watch_2", campaign_id="c2", status="PAUSED", channel="lead_form", ad_name="Paused ad",
-                     first_impression_date=old, metrics={"spend": 10}, last_seen_at=utcnow()))
     ws.flush()
     run, actions = _run(ws, settings)
-    assert set(actions) == {"ads_zero_leads:ad_watch_1"}
-    assert run.context_snapshot["metaAds"]["totalSpend"] == 1210.5
-    assert "spendHistory" in run.context_snapshot  # spike check needs 7 days of its own observations; none yet → no spike
+    assert not [fp for fp in actions if fp.startswith(("ads_zero_leads:", "ads_spend_spike:"))]
+    idle = [a for fp, a in actions.items() if fp.startswith("agent_idle:ads_watchdog:")]
+    assert len(idle) == 1 and "1 live ad(s)" in idle[0].payload["body"] and idle[0].payload["severity"] == "high"
+    assert run.context_snapshot["metaAds"]["liveAds"] == 1
+    assert ops_watchdog.OpsWatchdog.tools == ("notify",)
 
 
 def test_stale_heartbeats_only_when_background_is_configured(ws, db_url):

@@ -1,13 +1,15 @@
 """Comment lead catcher (added 2026-12-24).
 
-People write "how do I open a CSP?", "mere gaon me milega?", "documents kya chahiye?" under Eko's posts and ads. The
-Engagement responder answers them in public; this agent follows up in private, where people actually share a PIN code:
+People write "I want to open a CSP", "apply kaise karein?", "mujhe chahiye" under Eko's posts and ads. Which comments
+are this agent's is decided by ``engagement_responder.comment_owner`` (keyword intent "application" on Instagram or
+Facebook; docs/AGENTS_PLAN.md §2b ①): the Engagement responder leaves those alone and answers the rest in public; this
+agent follows them up in private, where people actually share a PIN code:
 
 * Instagram: proposes a **private reply** (one DM addressed by the comment id, allowed by Meta within 7 days of the
   comment, once per comment) in the commenter's language, with the apply link. ALWAYS needs approval.
 * Facebook: NADIA cannot DM from a Page comment, so it proposes a team task with the draft message and the comment.
 
-It never touches comments that are spam or complaints (those go to the Engagement responder) and never proposes the
+It never touches any other comment (questions, spam, complaints: the Engagement responder's) and never proposes the
 same comment twice. Woken by new comments (webhook events) and every 30 minutes.
 """
 
@@ -26,9 +28,9 @@ from app.services.common import IST
 from . import tools_content, tools_growth  # noqa: F401  (registers the tools)
 from .base import Agent, AgentContext, ProposedAction
 from .compliance_rules import detect_language
-from .engagement_responder import classify_keywords
+from .engagement_responder import APPLICANT_INTENTS, classify_keywords, comment_owner
 
-LEAD_INTENTS = ("application", "eligibility", "location", "product")
+LEAD_INTENTS = APPLICANT_INTENTS  # kept for older imports; the routing lives in comment_owner
 OPEN_OR_DONE = ("proposed", "approved", "modified", "executing", "done")
 PIN_RX = re.compile(r"(?<!\d)([1-8]\d{5})(?!\d)")
 
@@ -80,7 +82,7 @@ def draft_message(cfg: dict[str, Any], language: str, name: str | None) -> str:
 class LeadCatcher(Agent):
     key = "lead_catcher"
     title = "Comment lead catcher"
-    description = ("Finds comments from people who want to open a CSP (how to apply, documents, is it in my area, earnings) and "
+    description = ("Finds comments from people who want to open a CSP (\"I want to apply\", \"how do I join\") and "
                    "follows up in private: an Instagram private reply with the apply link in their language, or a team task for "
                    "Facebook. Every message waits for your approval.")
     required_sources = ()
@@ -141,9 +143,9 @@ class LeadCatcher(Agent):
         for c in snapshot.get("comments") or []:
             if c.get("id") in handled:
                 continue
-            intent, confidence, matched = classify_keywords(c.get("text"))
-            if intent not in LEAD_INTENTS:
+            if comment_owner(c.get("platform"), c.get("text")) != self.key:
                 continue
+            intent, confidence, matched = classify_keywords(c.get("text"))
             language = detect_language(c.get("text"))
             pin = PIN_RX.search(c.get("text") or "")
             at = _dt(c.get("createdAt"))
@@ -186,7 +188,7 @@ class LeadCatcher(Agent):
     def golden_cases(self) -> list[dict[str, Any]]:
         now = "2026-12-24T06:00:00+00:00"
         ig = {"platform": "instagram", "id": "igcm_eval", "author": "eval_user", "account": "@eko", "createdAt": "2026-12-23T06:00:00+00:00",
-              "canDm": True, "text": "How can I apply for CSP in my village? pincode 834001"}
+              "canDm": True, "text": "I want to apply for CSP, how to join? pincode 834001"}
         return [
             {"name": "applicant on Instagram gets a private reply", "input": {"observedAt": now, "comments": [ig]},
              "expected": {"fingerprints": ["privreply:instagram:igcm_eval"], "kinds": ["send_private_reply"]}},
@@ -194,6 +196,8 @@ class LeadCatcher(Agent):
              "expected": {"fingerprints": ["leadtask:instagram:igcm_eval"]}},
             {"name": "spam and praise are ignored", "input": {"observedAt": now, "comments": [
                 {**ig, "id": "a", "text": "follow me for followers"}, {**ig, "id": "b", "text": "nice"}]}, "expected": {"maxActions": 0}},
+            {"name": "questions are the engagement responder's", "input": {"observedAt": now, "comments": [
+                {**ig, "id": "q", "text": "Is this available in my village? commission kitna milega"}]}, "expected": {"maxActions": 0}},
             {"name": "handled comments are skipped", "input": {"observedAt": now, "comments": [ig], "handled": ["igcm_eval"]},
              "expected": {"maxActions": 0}},
         ]
