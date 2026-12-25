@@ -241,8 +241,13 @@ def test_upload_and_summary_api_with_rbac(ws, client_as, viewer_client):
     assert summary.status_code == 200
     body = summary.json()
     assert body["totals"]["onboarded"] == 1 and body["kai"]["status"] == "not_configured" and body["upload"]["rows"] == 3
-    enable = admin.patch(api("/agents/funnel_roi"), json={"enabled": True, "settings": {"goalAmount": 5000000}})
-    assert enable.status_code == 200 and enable.json()["settings"]["goalAmount"] == 5000000
+    # The goal moved to the Goal Keeper on 2026-12-25: Funnel ROI refuses it and keeps only its off-track margin.
+    moved = admin.patch(api("/agents/funnel_roi"), json={"enabled": True, "settings": {"goalAmount": 5000000}})
+    assert moved.status_code == 422 and "Goal Keeper" in moved.text
+    enable = admin.patch(api("/agents/funnel_roi"), json={"enabled": True, "settings": {"offTrackMarginPct": 15}})
+    assert enable.status_code == 200 and enable.json()["settings"]["offTrackMarginPct"] == 15
+    assert "goalAmount" not in enable.json()["settings"]
+    assert body["goal"]["source"] == "default" and body["goal"]["amount"] == 10_000_000
 
 
 def test_other_workspace_cannot_see_outcomes(ws, settings, connection):

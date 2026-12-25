@@ -21,6 +21,9 @@ export function CreativeStudioSettings(props: AgentSettingsPanelProps) {
       <p className="text-[0.75rem] text-text-tertiary">
         {t('The ad copy template library (A/B variants per angle and language) is in this agent’s Knowledge base below. Templates that break the guardrails are skipped.')}
       </p>
+      <p className="text-[0.75rem] text-text-tertiary" data-testid="cs-captions-note">
+        {t('Post captions are written here too: for every post the Content scheduler is waiting on, it proposes a caption from the caption templates (caption.<key>) and the repost template (repost.template) in the Knowledge base, using AI only when no template fits. Every caption waits for your approval.')}
+      </p>
     </div>
   );
 }

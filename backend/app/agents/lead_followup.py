@@ -400,7 +400,9 @@ class LeadFollowup(Agent):
             out.append(ProposedAction(
                 kind="send_instagram_dm", fingerprint=f"lf:{key}:{seq}:{stage}", target_type="lead", target_id=key, risk="medium", confidence=0.85,
                 rationale=why + " Sent as an Instagram DM after approval.", evidence=evidence,
-                payload={**payload, "recipientId": lead.get("recipientId"), "title": f"DM {label}: {topic}{stage_label}", "body": text},
+                # threadKey: this lead's DM conversation is Lead follow-up's (DM Responder leaves it alone, runner claim).
+                payload={**payload, "recipientId": lead.get("recipientId"), "threadKey": f"instagram:{lead.get('recipientId')}",
+                         "title": f"DM {label}: {topic}{stage_label}", "body": text},
             ))
         else:
             assignee = callers[0] if callers else None

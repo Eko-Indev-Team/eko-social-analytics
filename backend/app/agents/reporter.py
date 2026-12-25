@@ -15,7 +15,8 @@ weekly on ``weeklyDay`` at ``weeklyAt``, default Fri 17:00 IST) it builds the re
 * agent actions approved, done automatically, rejected and pending; issues raised by ``ops_watchdog``;
 * Facebook Page growth when a Page is connected;
 * weekly only: the funnel and goal numbers of the latest ``funnel_roi`` run, quoted as they are (since 2026-12-25 the
-  Reporter alone sends reports; Funnel ROI only alerts when the goal is off track).
+  Reporter alone sends reports; Funnel ROI only alerts when the goal is off track);
+* weekly only: this week's targets (spend, leads, applications, CSPs) published by the latest ``goal_keeper`` run.
 
 The text comes from editable templates (``template`` with ``{sections}``, ``subjectTemplate``, ``fridayWinTemplate``);
 no AI (owner decision). It proposes ``send_email_report`` (low risk, internal recipients only) and, when a Google Sheets
@@ -50,10 +51,11 @@ from .knowledge import Knowledge, ensure_seeded, for_agent
 
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 KINDS = ("daily", "weekly")
-SECTION_KEYS = ("leads", "qualified", "spend", "topAds", "topPosts", "agentActions", "issues", "facebookPage", "funnel")
+SECTION_KEYS = ("leads", "qualified", "spend", "topAds", "topPosts", "agentActions", "issues", "facebookPage", "funnel", "targets")
 SECTION_TITLES = {"leads": "Leads", "qualified": "Qualified leads", "spend": "Spend and cost per lead", "topAds": "Top ads",
                   "topPosts": "Top posts (last 7 days)", "agentActions": "Agent actions", "issues": "Issues (Ops watchdog)",
-                  "facebookPage": "Facebook Page growth", "funnel": "Funnel and goal (from Funnel ROI)"}
+                  "facebookPage": "Facebook Page growth", "funnel": "Funnel and goal (from Funnel ROI)",
+                  "targets": "This week's targets (from Goal Keeper)"}
 SHEET_HEADER = ["Key", "Report", "Period", "Generated (IST)", "Leads", "Facebook leads", "Instagram leads", "Qualified", "SBI strong",
                 "ESAF strong", "Spent in period (INR)", "Total spent, lifetime (INR)", "CPL Facebook (INR)", "CPL Instagram (INR)",
                 "Agent actions approved", "Agent actions pending", "Ops issues"]
@@ -349,9 +351,19 @@ def build_report(db: Session, settings: Settings, kind: str, now: datetime, hist
             funnel = {"at": _iso(last[0]), "totals": last[1], "goal": last[2] if isinstance(last[2], dict) else {}}
         else:
             notes.append("Funnel ROI has not run yet: the funnel and goal section is not shown.")
+    # Weekly targets: quoted from the latest goal_keeper run (Goal Keeper owns the goal and its targets).
+    targets = None
+    if kind == "weekly":
+        from .outputs import latest_output
+
+        published, at = latest_output(db, "goal_keeper")
+        if isinstance(published.get("targets"), dict):
+            targets = {**published["targets"], "at": _iso(at)}
+        else:
+            notes.append("Goal Keeper has not run yet: the weekly targets section is not shown.")
 
     return {"kind": kind, "period": period, "generatedAt": now.isoformat(), "leads": leads, "previousLeads": previous, "spend": spend,
-            "funnel": funnel, "topAds": top_ads, "topPosts": posts[:5], "agentActions": actions, "issues": issues, "facebookPage": facebook_page, "notes": notes}
+            "funnel": funnel, "targets": targets, "topAds": top_ads, "topPosts": posts[:5], "agentActions": actions, "issues": issues, "facebookPage": facebook_page, "notes": notes}
 
 
 # =========================================================================================== render
@@ -432,6 +444,17 @@ def _sections(report: dict[str, Any], enabled: dict[str, bool]) -> list[dict[str
             rows.append(["Goal progress", f"{money(g.get('achieved'))} of {money(g.get('amount'))} ({g.get('progressPct')}%)"
                          if g.get("achieved") is not None else "not computable yet"])
         add("funnel", ["", "Value"], rows, f"As computed by Funnel ROI at {funnel.get('at') or 'its last run'}.")
+    targets = report.get("targets")
+    if weekly and targets:
+        def target(value: Any, unit: str = "") -> str:
+            return "not known yet" if value is None else (money(value) if unit == "money" else _num(value))
+
+        rows = [["Spend this week", target(targets.get("weeklySpend"), "money")], ["Leads this week", target(targets.get("weeklyLeads"))],
+                ["Applications this week", target(targets.get("weeklyApplications"))], ["Onboarded CSPs this week", target(targets.get("weeklyCsps"))],
+                ["Leads in the last 7 days", target(targets.get("leadsLast7Days"))], ["Weeks left", target(targets.get("weeksLeft"))]]
+        reasons = [str(r) for r in targets.get("reasons") or []][:2]
+        add("targets", ["Target", "Value"], rows,
+            " ".join([f"Set by Goal Keeper at {targets.get('at') or 'its last run'} for the goal ending {targets.get('end')}.", *reasons]))
     return out
 
 

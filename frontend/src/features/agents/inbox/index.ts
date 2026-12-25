@@ -4,6 +4,7 @@ import { CONTENT_FIELD_LABELS, ReportSummary, ScheduledPostSummary } from './Con
 import { CommentSummary, ComplianceSummary, ENGAGEMENT_FIELD_LABELS } from './EngagementActionSummary';
 import { AlertMetaSummary, ContentPlanSummary, PrivateReplySummary } from './GrowthActionSummary';
 import { KnowledgeChangeSummary } from './KnowledgeActionSummary';
+import { DmReplySummary, LaunchDraftSummary } from './Phase3ActionSummary';
 
 export type { ActionSummaryProps } from './AdsActionSummary';
 
@@ -29,6 +30,9 @@ export const ACTION_SUMMARIES: Record<string, ComponentType<ActionSummaryProps>>
   share_content_plan: ContentPlanSummary,
   notify: AlertMetaSummary,
   propose_kb_change: KnowledgeChangeSummary,
+  write_post_caption: ScheduledPostSummary,
+  send_dm_reply: DmReplySummary,
+  launch_campaign_draft: LaunchDraftSummary,
 };
 
 /** Labels of editable payload fields, by field name. */
@@ -37,4 +41,5 @@ export const ACTION_FIELD_LABELS: Record<string, string> = {
   ...CONTENT_FIELD_LABELS,
   ...ENGAGEMENT_FIELD_LABELS,
   summary: 'Summary',
+  text: 'Reply text',
 };

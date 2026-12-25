@@ -10,7 +10,8 @@ Intelligence reads that table); for media NADIA has not stored yet, a normal bac
 causes repeated calls. Nothing is replied to automatically.
 
 ``messages`` and other messaging events — NADIA has no inbox module, so they are matched to the account and recorded
-(``messaging_not_enabled``); the message text is never stored. Reach, views, impressions, watch time and audience
+(``messaging_not_enabled``); the message text is never stored. Exception (phase 3): while the DM Responder agent is on,
+intake saves the DM for it and this answers ``dm_saved`` and wakes that agent (``processing.saved_direct_message``). Reach, views, impressions, watch time and audience
 metrics are not delivered by webhooks: the scheduled Insights sync keeps providing them.
 """
 
@@ -95,7 +96,10 @@ def handle_messaging(ctx: Context) -> Outcome:
     connections = _connections(ctx)
     if not connections:
         return Outcome("ignored", "unknown_account")
-    return Outcome("ignored", "messaging_not_enabled", connections[0].workspace_id)
+    from .processing import saved_direct_message
+
+    saved = saved_direct_message(ctx) if ctx.event.field == "messages" else None
+    return saved or Outcome("ignored", "messaging_not_enabled", connections[0].workspace_id)
 
 
 def handle_mentions(ctx: Context) -> Outcome:

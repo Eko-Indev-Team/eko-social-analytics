@@ -1,4 +1,5 @@
 import { growthDemoActions, growthDemoAgents } from './agentsGrowth';
+import { phase3DemoActions, phase3DemoAgents } from './agentsPhase3';
 import type { AgentAction, AgentInfo, AgentRunDetail, AgentSource } from '@/types/agents';
 import { ADS_DEMO_AGENTS, adsDemoActions } from './agentsAds'; // Team C
 import { CONTENT_DEMO_AGENTS, contentDemoActions } from './agentsContent'; // Team D
@@ -350,7 +351,7 @@ builtA('funnel_roi', {
   requiredSources: [],
   optionalSources: [SOURCES.meta_ads(false), src('kiosk_kai', 'Kiosk KAI', false, 'KIOSK_KAI_TOKEN is not set', false), SOURCES.smtp(false)],
   limits: { ...BASE_LIMITS, max_actions_per_run: 2, daily_action_cap: 5, dedupe_hours: 168, action_ttl_hours: 120 },
-  settings: { goalAmount: 10_000_000, goalBasis: 'spend', valuePerCsp: null, kaiDays: 90, goalStart: '2026-10-01', goalEnd: '2026-12-31', offTrackMarginPct: 10 },
+  settings: { kaiDays: 90, offTrackMarginPct: 10 },
 });
 
 const leadAction = (
@@ -491,6 +492,10 @@ demoAgentActions.push(...engagementDemoActions, ...complianceDemoActions);
 // Added 2026-12-24: lead_catcher, content_calendar, follow_through (sample agents + inbox items in ./agentsGrowth).
 demoAgents.push(...growthDemoAgents);
 demoAgentActions.push(...growthDemoActions);
+
+// Phase 3 (2026-12-25): goal_keeper, link_keeper, ad_launcher, dm_responder (sample agents + inbox items in ./agentsPhase3).
+demoAgents.push(...phase3DemoAgents);
+demoAgentActions.push(...phase3DemoActions);
 
 // Phase 2: the sample run and its alerts record which of the agent's own knowledge entries they used.
 attachDemoKnowledgeUse(demoAgentRuns, demoAgentActions);

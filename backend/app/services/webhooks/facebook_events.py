@@ -307,7 +307,9 @@ def handle_feed(ctx: Context) -> Outcome:
 def handle_recorded(ctx: Context) -> Outcome:
     """Permissions / ad account / Page messaging: recorded for the operations view, no action."""
     if ctx.event.object == "page":
-        return Outcome("ignored", "messaging_not_enabled")
+        from .processing import saved_direct_message
+
+        return (saved_direct_message(ctx) if ctx.event.field == "messages" else None) or Outcome("ignored", "messaging_not_enabled")
     return Outcome("processed", "recorded")
 
 

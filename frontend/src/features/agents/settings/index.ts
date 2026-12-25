@@ -8,6 +8,7 @@ import { EngagementResponderSettings } from './EngagementResponderSettings';
 import { FunnelRoiSettings } from './FunnelRoiSettings';
 import { ContentCalendarSettings, FollowThroughSettings, LeadCatcherSettings } from './GrowthAgentsSettings';
 import { LeadFollowupSettings } from './LeadFollowupSettings';
+import { AdLauncherSettings, DmResponderSettings, GoalKeeperSettings, LinkKeeperSettings } from './Phase3AgentsSettings';
 import { ReporterSettings } from './ReporterSettings';
 import type { AgentSettingsPanelProps } from './types';
 
@@ -27,4 +28,8 @@ export const AGENT_SETTINGS_PANELS: Record<string, ComponentType<AgentSettingsPa
   lead_catcher: LeadCatcherSettings,
   content_calendar: ContentCalendarSettings,
   follow_through: FollowThroughSettings,
+  goal_keeper: GoalKeeperSettings,
+  link_keeper: LinkKeeperSettings,
+  ad_launcher: AdLauncherSettings,
+  dm_responder: DmResponderSettings,
 };

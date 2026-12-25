@@ -222,3 +222,23 @@ def purge_finished(db: Session, retention_days: int) -> int:
     """Delete finished events older than the retention period (they may hold comment text). Does not commit."""
     cutoff = utcnow() - timedelta(days=retention_days)
     return db.execute(delete(MetaWebhookEvent).where(MetaWebhookEvent.status.in_(FINISHED), MetaWebhookEvent.received_at < cutoff)).rowcount or 0
+
+
+def saved_direct_message(ctx: "Context") -> Outcome | None:
+    """For a ``messages`` event: when intake saved the inbound DM (DM Responder on), wake the DM Responder and return
+    ``processed / dm_saved``; None when nothing was saved (the handler keeps answering ``messaging_not_enabled``)."""
+    from sqlalchemy import select
+
+    from app.agents import events as agent_events
+    from app.models import DirectMessage
+
+    mid = (ctx.event.payload or {}).get("mid")
+    if not mid or (ctx.event.payload or {}).get("is_echo"):
+        return None
+    platform = "instagram" if ctx.event.object == "instagram" else "facebook"
+    row = ctx.db.scalar(select(DirectMessage).where(DirectMessage.platform == platform, DirectMessage.mid == str(mid),
+                                                    DirectMessage.direction == "in"))
+    if row is None:
+        return None
+    agent_events.emit("direct_message.received", f"{platform}:{row.thread_id}", workspace_id=row.workspace_id, db=ctx.db)
+    return Outcome("processed", "dm_saved", row.workspace_id)

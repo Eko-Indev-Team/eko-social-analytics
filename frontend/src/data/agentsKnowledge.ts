@@ -57,10 +57,10 @@ const SEEDS: SeedRow[] = [
   ["akb_demo_040", "compliance_guard", "rule", "rule.style_all_caps", {"id": "style_all_caps", "category": "style", "label": "ALL CAPS", "severity": "warn", "type": "builtin", "check": "all_caps", "message": "Too much text in capital letters reads as shouting (and Meta may reject the ad).", "enabled": true, "phrases": [], "channels": null, "builtIn": true}],
   ["akb_demo_041", "compliance_guard", "rule", "rule.style_punctuation", {"id": "style_punctuation", "category": "style", "label": "Excessive punctuation", "severity": "warn", "type": "builtin", "check": "punctuation", "message": "Use at most one ! or ? at a time.", "enabled": true, "phrases": [], "channels": null, "builtIn": true}],
   ["akb_demo_042", "compliance_guard", "rule", "rule.language_mismatch", {"id": "language_mismatch", "category": "language", "label": "Language does not match the audience", "severity": "warn", "type": "builtin", "check": "language_mismatch", "message": "The text is in a different language from its audience (for example an English reply to a Hindi comment).", "enabled": true, "phrases": [], "channels": null, "builtIn": true}],
-  ["akb_demo_043", "content_scheduler", "template", "template.repost", {"text": "{caption}\n\n▶ Watch it on our Instagram: {permalink}"}],
-  ["akb_demo_044", "content_scheduler", "template", "caption.csp_invite_en", {"language": "en", "text": "Open an SBI Customer Service Point (CSP) in your village with Eko and serve your neighbours with banking every day. Apply today: link in bio. #EkoIndia #SBICSP #DigitalIndia"}],
-  ["akb_demo_045", "content_scheduler", "template", "caption.csp_invite_hi", {"language": "hi", "text": "Eko के साथ अपने गाँव में SBI ग्राहक सेवा केंद्र (CSP) खोलिए और हर दिन लोगों को बैंकिंग सेवा दीजिए। आज ही आवेदन करें: लिंक bio में। #EkoIndia #SBICSP #DigitalIndia"}],
-  ["akb_demo_046", "content_scheduler", "template", "caption.csp_story_en", {"language": "en", "text": "Meet the Eko CSPs who bring cash withdrawals, deposits and account opening to their village. {day_name} is a good day to start. Link in bio. #EkoIndia #SBICSP"}],
+  ["akb_demo_043", "creative_studio", "template", "repost.template", {"text": "{caption}\n\n▶ Watch it on our Instagram: {permalink}"}],
+  ["akb_demo_044", "creative_studio", "template", "caption.csp_invite_en", {"language": "en", "text": "Open an SBI Customer Service Point (CSP) in your village with Eko and serve your neighbours with banking every day. Apply today: link in bio. #EkoIndia #SBICSP #DigitalIndia"}],
+  ["akb_demo_045", "creative_studio", "template", "caption.csp_invite_hi", {"language": "hi", "text": "Eko के साथ अपने गाँव में SBI ग्राहक सेवा केंद्र (CSP) खोलिए और हर दिन लोगों को बैंकिंग सेवा दीजिए। आज ही आवेदन करें: लिंक bio में। #EkoIndia #SBICSP #DigitalIndia"}],
+  ["akb_demo_046", "creative_studio", "template", "caption.csp_story_en", {"language": "en", "text": "Meet the Eko CSPs who bring cash withdrawals, deposits and account opening to their village. {day_name} is a good day to start. Link in bio. #EkoIndia #SBICSP"}],
   ["akb_demo_047", "reporter", "template", "template.subject", {"text": "NADIA {report} report: {period}"}],
   ["akb_demo_048", "reporter", "template", "template.body", {"text": "Hello team,\n\nHere is the NADIA {report} report for {period}.\n\n{sections}\n\n{friday_win}\n\nAll numbers come from NADIA's own data. Meta ads last synced: {meta_synced}.\nSent by the NADIA Reporter agent."}],
   ["akb_demo_049", "reporter", "template", "template.friday_win", {"text": "Friday win: {leads} leads this week ({leads_delta} vs last week), {qualified} qualified. Best ad: {top_ad}."}],
@@ -80,6 +80,17 @@ const SEEDS: SeedRow[] = [
   ["akb_demo_063", "content_calendar", "playbook", "pillar.trust", {"theme": "Trust & safety", "idea": "Eko is an authorised SBI business correspondent: how to spot fake offers."}],
   ["akb_demo_064", "follow_through", "template", "template.digest_line", {"text": "• {count} approval(s) in the inbox expire within {within} h (the first in about {first} h)."}],
   ["akb_demo_065", "follow_through", "playbook", "playbook.why_digest", {"text": "Proposals in the inbox will expire unseen unless someone decides them; one digest instead of many alerts."}],
+  // Phase 3 (2026-12-25): the four new agents' own knowledge; captions moved from content_scheduler to creative_studio above.
+  ["akb_demo_066", "content_scheduler", "rule", "rule.caption_use", {"maxAgeDays": 30, "text": "Use only captions a person approved in the Creative studio; otherwise the slot waits."}],
+  ["akb_demo_067", "goal_keeper", "rule", "goal.revenue", {"amount": 10000000, "basis": "spend", "start": "2026-10-01", "end": "2026-12-31", "valuePerCsp": null}],
+  ["akb_demo_068", "goal_keeper", "threshold", "rule.targets", {"minLeadsForRates": 10}],
+  ["akb_demo_069", "link_keeper", "rule", "rule.apply_hosts", {"hosts": ["kiosk.eko.in"]}],
+  ["akb_demo_070", "link_keeper", "rule", "rule.utm", {"required": ["utm_source", "utm_medium", "utm_campaign"]}],
+  ["akb_demo_071", "link_keeper", "threshold", "threshold.http_check", {"timeoutSeconds": 5, "maxChecksPerRun": 20}],
+  ["akb_demo_072", "ad_launcher", "rule", "rule.launch_checklist", {"maxDailyBudget": 2000, "maxTotalBudget": 60000, "requireTargeting": true, "requireCompliance": true, "requireTrackedLink": true, "requireImage": true, "trackedParams": ["utm_source", "utm_campaign"], "lookbackDays": 30}],
+  ["akb_demo_073", "dm_responder", "template", "faq.application", {"keywords": ["apply", "form", "kaise"], "en": "Thanks for writing to Eko! You can apply to open an SBI CSP here: {link}", "hinglish": "Eko ko message karne ke liye dhanyavaad! SBI CSP ke liye yahan apply karein: {link}"}],
+  ["akb_demo_074", "dm_responder", "template", "template.dm_fallback", {"en": "Thanks for your message! Our team will reply soon. Meanwhile you can apply here: {link}", "hinglish": "Message ke liye dhanyavaad! Hamari team jaldi reply karegi. Tab tak yahan apply karein: {link}"}],
+  ["akb_demo_075", "dm_responder", "rule", "rule.dm_window", {"hours": 24, "link": "https://kiosk.eko.in/signup?utm_source=instagram&utm_medium=dm&utm_campaign=dm_responder"}],
 ];
 
 const entry = (row: SeedRow, extra: Partial<KnowledgeEntry> = {}): KnowledgeEntry => ({

@@ -5,6 +5,9 @@
   scheduled.
 * ``schedule_facebook_post`` — ``app.services.facebook.actions.create_post`` with ``scheduled_at`` (Facebook holds the
   post until then). Needs approval and ``facebook:publish``. Undo = delete the scheduled post on Facebook.
+* ``write_post_caption`` — tool of ``creative_studio`` (since 2026-12-25 it writes the post captions): approving it
+  records the caption a person approved (edited or not). Nothing is posted; the Content scheduler later schedules a post
+  with it. Always needs approval. Undo withdraws the caption while no post uses it yet.
 * ``create_task`` — an internal task for the team, written as an in-app notification (there is no tasks table). Used when
   a post cannot be scheduled automatically (no picture available, no publishing permission).
 
@@ -216,6 +219,46 @@ def fb_undo(ctx: AgentContext, payload: dict[str, Any], undo: dict[str, Any]) ->
     return {"postId": post.id, "status": post.status}
 
 
+# -------------------------------------------------------------------------------- write_post_caption
+CAPTION_PLATFORMS = ("instagram", "facebook")
+
+
+def _caption_fields(payload: dict[str, Any]) -> dict[str, Any]:
+    caption = _caption(payload)
+    if len(caption) > 2200:
+        raise ToolError("The caption is longer than 2,200 characters (Instagram's limit).")
+    platform = payload.get("platform")
+    if platform not in CAPTION_PLATFORMS:
+        raise ToolError("The caption needs a platform (instagram or facebook).")
+    return {"caption": caption, "platform": platform, "language": payload.get("language"), "sourceMediaId": payload.get("sourceMediaId"),
+            "connectionId": payload.get("connectionId"), "pageId": payload.get("pageId")}
+
+
+def caption_dry_run(ctx: AgentContext, payload: dict[str, Any]) -> dict[str, Any]:
+    fields = _caption_fields(payload)
+    return {"wouldRecord": True, "platform": fields["platform"], "characters": len(fields["caption"]), "posted": False}
+
+
+def caption_run(ctx: AgentContext, payload: dict[str, Any]) -> dict[str, Any]:
+    fields = _caption_fields(payload)
+    return {**fields, "approvedCaption": True, "posted": False, "undo": {"withdraw": True}}
+
+
+def caption_undo(ctx: AgentContext, payload: dict[str, Any], undo: dict[str, Any]) -> dict[str, Any]:
+    from sqlalchemy import select
+
+    from app.models import AgentAction
+
+    action_id = getattr(ctx, "action_id", None)
+    if action_id:
+        used = ctx.db.scalar(select(AgentAction.id).where(
+            AgentAction.agent_key == "content_scheduler", AgentAction.payload["captionActionId"].astext == action_id,
+            AgentAction.status.in_(("proposed", "approved", "modified", "executing", "done"))).limit(1))
+        if used:
+            raise ToolError("A scheduled post already uses this caption: undo or reject that post first.")
+    return {"withdrawn": True}
+
+
 # ------------------------------------------------------------------------------------- create_task
 def _task_fields(payload: dict[str, Any]) -> dict[str, Any]:
     title = str(payload.get("title") or "").strip()
@@ -266,6 +309,13 @@ register(Tool(
     name="schedule_facebook_post", risk="medium", permission="facebook:publish", requires_approval=True,
     description="Schedules a Facebook Page post (Facebook publishes it at the scheduled time).",
     run=fb_run, dry_run=fb_dry_run, undo=fb_undo, editable_fields=("caption", "scheduledAt"),
+    content_fields=("caption",), content_channel="post",
+))
+register(Tool(
+    name="write_post_caption", risk="medium", permission="write", requires_approval=True,
+    description=("Records a post caption a person approved, for the Content scheduler to schedule with. Nothing is posted by "
+                 "this tool; the post itself needs its own approval."),
+    run=caption_run, dry_run=caption_dry_run, undo=caption_undo, editable_fields=("caption",),
     content_fields=("caption",), content_channel="post",
 ))
 # Another team may register a create_task of its own; the first registration wins so the two never fight.

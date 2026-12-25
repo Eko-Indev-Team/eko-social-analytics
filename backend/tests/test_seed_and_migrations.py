@@ -51,6 +51,33 @@ def test_models_and_migrations_are_in_sync(connection):
     assert compare_metadata(context, Base.metadata) == []
 
 
+def test_caption_migration_reowns_rows_and_keeps_manual_edits(engine, db_url):
+    """Phase 3: caption KB rows move from the Content scheduler to the Creative studio, edits and all."""
+    from sqlalchemy import text
+
+    from .conftest import DEV_WORKSPACE
+
+    cfg = alembic_config(db_url)
+    command.downgrade(cfg, "c8e4a2f6b0d3")
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("""INSERT INTO agent_knowledge (id, workspace_id, owner_agent_key, kind, key, body, version, status, source)
+                                 VALUES ('akn_mig_1', :ws, 'content_scheduler', 'template', 'caption.manual', '{"text": "edited by a person"}', 2, 'active', 'manual'),
+                                        ('akn_mig_2', :ws, 'content_scheduler', 'template', 'template.repost', '{"text": "{caption}"}', 1, 'active', 'seed')"""),
+                         {"ws": DEV_WORKSPACE})
+        command.upgrade(cfg, "head")
+        with engine.connect() as conn:
+            rows = {r.id: r for r in conn.execute(text("SELECT id, owner_agent_key, key, body, source, version FROM agent_knowledge "
+                                                       "WHERE id IN ('akn_mig_1', 'akn_mig_2')"))}
+        assert rows["akn_mig_1"].owner_agent_key == "creative_studio" and rows["akn_mig_1"].key == "caption.manual"
+        assert rows["akn_mig_1"].body == {"text": "edited by a person"} and rows["akn_mig_1"].source == "manual"
+        assert rows["akn_mig_2"].owner_agent_key == "creative_studio" and rows["akn_mig_2"].key == "repost.template"
+    finally:
+        command.upgrade(cfg, "head")
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM agent_knowledge WHERE id IN ('akn_mig_1', 'akn_mig_2')"))
+
+
 def test_migrations_downgrade_and_upgrade_cleanly(engine, db_url):
     """Runs last-in-file: rebuilds the schema from scratch and re-seeds for any later tests."""
     cfg = alembic_config(db_url)

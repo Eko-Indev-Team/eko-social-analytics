@@ -28,7 +28,7 @@ export const CONTENT_DEMO_AGENTS: Record<string, Partial<AgentInfo>> = {
     implemented: true,
     status: 'disabled',
     description:
-      'Schedules organic posts for Instagram and the Facebook Page at the times the Weekly content calendar set (the approved weekly plan, else the calendar\'s slots): reuses the top Instagram reel or post as a Facebook post, fills the planned times with drafts from the caption templates, and schedules the approved ones.',
+      'Schedules organic posts for Instagram and the Facebook Page at the times the Weekly content calendar set (the approved weekly plan, else the calendar\'s slots): reuses the top Instagram reel or post as a Facebook post and fills the planned times with captions a person approved in the Creative studio; without one, the slot waits for a caption.',
     tools: ['schedule_instagram_post', 'schedule_facebook_post', 'create_task'],
     triggerLabel: 'Daily 07:00 IST + manual',
     requiredSources: [],
@@ -126,11 +126,11 @@ export const contentDemoActions: AgentAction[] = [
     permission: 'instagram:publish',
     fingerprint: 'ig_slot:igc_demo_ekoindia:sample',
     rationale:
-      'Instagram has 2 posts scheduled for the next 7 days against a target of 4 a week. Tuesday 19:00 IST is one of the best slots from past engagement. The caption is a draft from the template library; edit it before approving.',
+      'Instagram has 2 posts scheduled for the next 7 days against a target of 4 a week. Tuesday 19:00 IST is one of the best slots from past engagement. The caption is the one approved in the Creative studio.',
     evidence: [
       { label: 'Slot (IST)', value: 'Tuesday 19:00', source: 'instagram_media + instagram_media_insights' },
       { label: 'Avg engagement rate in this slot', value: '8.1%', source: 'instagram_media + instagram_media_insights' },
-      { label: 'Caption template', value: 'csp_invite_hi', source: 'content_scheduler settings' },
+      { label: 'Approved caption', value: 'csp_invite_hi (Creative studio)', source: 'creative_studio write_post_caption' },
     ],
     payload: {
       platform: 'instagram',

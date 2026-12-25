@@ -44,7 +44,7 @@ export const ADS_DEMO_AGENTS: Record<string, Partial<AgentInfo>> = {
     status: 'active',
     enabled: true,
     description:
-      'Ad copy variants per angle and language from an editable template library, inside the Ad Studio guardrails. Learns from past results which angle wins and proposes A/B variants for live and planned campaigns.',
+      'Ad copy variants per angle and language from an editable template library, inside the Ad Studio guardrails. Learns from past results which angle wins and proposes A/B variants for live and planned campaigns. Also writes the caption for every post the Content scheduler waits on (templates first, AI only when none fits); every caption waits for approval.',
     limits: { max_actions_per_run: 20, daily_action_cap: 100, monthly_action_cap: 2000, dedupe_hours: 168, action_ttl_hours: 72, quiet_hours: null },
     settings: { variantsPerDraft: 2, minResultsForAngle: 10 },
     requiredSources: [],

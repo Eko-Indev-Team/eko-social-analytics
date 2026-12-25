@@ -23,7 +23,7 @@ import secrets
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -49,7 +49,11 @@ STALE_RUN_MINUTES = 30
 SUPPRESSING_STATUSES = ("proposed", "approved", "modified", "executing", "done", "rejected", "undone")
 # One owner per target (docs/AGENTS_PLAN.md §2b): a comment or a lead that one agent already has a live or done action on
 # is not touched by another agent for CLAIM_DAYS (the comment agents' own dedupe window).
-CLAIMED_TARGET_TYPES = frozenset({"instagram_comment", "facebook_comment", "comment", "lead"})
+CLAIMED_TARGET_TYPES = frozenset({"instagram_comment", "facebook_comment", "comment", "lead", "dm_thread"})
+# A DM conversation ("<platform>:<other person's scoped id>"). Besides actions targeting the thread itself, an action of
+# another agent claims it when its payload or result names it as ``threadKey``: Lead follow-up's DM to its lead, and
+# Lead catcher's private reply (the reply that opened the conversation).
+THREAD_TARGET = "dm_thread"
 CLAIMING_STATUSES = ("proposed", "approved", "modified", "executing", "done")
 CLAIM_DAYS = 30
 
@@ -125,9 +129,12 @@ def claimed_by(db: Session, workspace_id: str, key: str, target_type: str | None
     """The other agent that already owns this comment / lead, or None."""
     if target_type not in CLAIMED_TARGET_TYPES or not target_id:
         return None
+    same_target = and_(AgentAction.target_type == target_type, AgentAction.target_id == target_id)
+    if target_type == THREAD_TARGET:
+        same_target = or_(same_target, AgentAction.payload["threadKey"].astext == target_id,
+                          AgentAction.result["threadKey"].astext == target_id)
     return db.scalar(select(AgentAction.agent_key).where(
-        AgentAction.workspace_id == workspace_id, AgentAction.agent_key != key, AgentAction.target_type == target_type,
-        AgentAction.target_id == target_id, AgentAction.status.in_(CLAIMING_STATUSES),
+        AgentAction.workspace_id == workspace_id, AgentAction.agent_key != key, same_target, AgentAction.status.in_(CLAIMING_STATUSES),
         AgentAction.created_at >= now - timedelta(days=CLAIM_DAYS)).order_by(AgentAction.created_at).limit(1))
 
 
@@ -247,6 +254,10 @@ def _process(db: Session, settings: Settings, run: AgentRun, now: datetime) -> N
     run.counts = counts
     row.last_run_at = now
     _finish(run, "succeeded", now=now)
+    for event in agent.after_run_events(run.context_snapshot):
+        from . import events as agent_events
+
+        agent_events.emit(event, run.id, workspace_id=run.workspace_id, db=db)
     if counts.get("proposed") or counts.get("autoExecuted") or counts.get("failed") or run.trigger == "manual":
         audit(db, run.workspace_id, actor_id=ensure_actor(db, agent), title=f"{agent.title} ran",
               summary=(f"{agent.title}: {counts.get('proposed', 0)} new action(s), {counts.get('autoExecuted', 0)} done automatically, "
@@ -437,6 +448,17 @@ def prune_runs(db: Session, now: datetime | None = None) -> int:
     return result.rowcount or 0
 
 
+DM_KEEP_DAYS = 30
+
+
+def prune_direct_messages(db: Session, now: datetime | None = None) -> int:
+    """DMs saved for the DM Responder are kept 30 days (its replies only ever look at the last 24 hours)."""
+    from app.models import DirectMessage
+
+    now = now or utcnow()
+    return db.execute(delete(DirectMessage).where(DirectMessage.sent_at < now - timedelta(days=DM_KEEP_DAYS))).rowcount or 0
+
+
 def due_runs(db: Session, now: datetime | None = None) -> list[AgentRun]:
     """Queue a scheduled run for every enabled, implemented, unpaused agent whose schedule is due (all workspaces)."""
     now = now or utcnow()
@@ -463,7 +485,7 @@ def tick(session_factory, settings: Settings, dispatcher=None, *, now: datetime 
     with session_factory() as db:
         reaped = reap_stale_runs(db, now)
         expired = expire_actions(db, now)
-        pruned = prune_runs(db, now)
+        pruned = prune_runs(db, now) + prune_direct_messages(db, now)
         runs = due_runs(db, now)
         run_ids = [r.id for r in runs]
         # Event runs queued by ``events.emit`` (a webhook's new comment or lead) wait here for the next tick.

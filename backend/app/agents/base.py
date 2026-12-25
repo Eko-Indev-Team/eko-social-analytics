@@ -106,6 +106,9 @@ class Agent:
     # Settings keys whose content moved to the agent's knowledge base (phase 2): hidden from the settings API and refused
     # on save; the seed still reads them once from the saved row so day one behaves as before.
     knowledge_settings_keys: ClassVar[tuple[str, ...]] = ()
+    # Settings keys whose job moved to ANOTHER agent (phase 3): {key: new owner agent key}. Hidden from the settings API
+    # and refused on save; the agent may still read its old saved value as a fallback while the new owner is off.
+    moved_settings_keys: ClassVar[dict[str, str]] = {}
 
     def limits(self) -> dict[str, Any]:
         return {**BASE_LIMITS, **(AI_LIMITS if self.ai_capable else {}), **self.default_limits}
@@ -119,6 +122,16 @@ class Agent:
 
         ``saved_settings`` is the agent's saved settings row, so an entry that used to be edited in settings starts from
         the value the agent used until now (the saved override, else the code default)."""
+        return []
+
+    def seed_inputs(self, db: Session, workspace_id: str, saved_settings: dict[str, Any]) -> dict[str, Any]:
+        """The settings ``knowledge_seed`` starts from (default: the agent's own saved row). An agent that took over a
+        job from another agent overrides this to copy that agent's saved values ONCE, when its knowledge is first seeded
+        (``ensure_seeded`` adds only keys the workspace never had), so nothing the owner saved is lost."""
+        return saved_settings
+
+    def after_run_events(self, snapshot: dict[str, Any]) -> list[str]:
+        """Events (``app.agents.events``) to emit after a successful run, from the published snapshot. Default: none."""
         return []
 
     def collect(self, ctx: AgentContext) -> dict[str, Any]:
