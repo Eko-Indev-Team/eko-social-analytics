@@ -384,7 +384,7 @@ def test_link_keeper_makes_no_request_in_tests_without_a_transport(ws, settings,
 def test_ops_watchdog_flags_creative_studio_off_while_posts_wait_for_captions(ws, settings):
     _published(ws, "content_scheduler", {"waitingForCaption": [{"platform": "instagram", "slotKey": "ig:x:1"}]}, "agr_cs_wait2")
     runner.ensure_agents(ws, DEV_WORKSPACE)
-    ops = _enable(ws, "ops_watchdog")
+    _enable(ws, "ops_watchdog")
     run, actions = _run(ws, settings, "ops_watchdog")
     titles = [a.payload["title"] for a in actions]
     assert "Creative studio off while posts wait for captions" in titles

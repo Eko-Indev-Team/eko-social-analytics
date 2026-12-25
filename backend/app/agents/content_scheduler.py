@@ -171,7 +171,6 @@ class ContentScheduler(Agent):
     # --------------------------------------------------------------------------------------------------- plan
     def plan(self, ctx: AgentContext | None, snapshot: dict[str, Any]) -> list[ProposedAction]:
         now = _dt(snapshot.get("observedAt")) or datetime.now(IST)
-        cfg = {**DEFAULT_SETTINGS, **(snapshot.get("settings") or {})}
         horizon = int(snapshot.get("horizonDays") or 7)
         # When to post is the content calendar's decision (its settings; older values saved here are a fallback).
         slots_cfg = slot_settings(snapshot.get("slotSettings"), snapshot.get("settings"))
