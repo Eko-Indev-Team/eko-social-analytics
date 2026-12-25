@@ -87,9 +87,9 @@ describe('settings panels', () => {
     const onChange = vi.fn();
     renderAt('/', <Harness Panel={ContentSchedulerSettings} initial={{}} onChange={onChange} />);
     expect(screen.queryByLabelText('Instagram: posts per week')).toBeNull();
-    // Phase 2: caption and repost templates moved to the agent's own knowledge base (KnowledgeSection).
+    // Phase 3: captions moved to the Creative studio; the scheduler waits for an approved caption.
     expect(screen.queryByRole('button', { name: /Add template/ })).toBeNull();
-    expect(screen.getByText(/Knowledge base below/)).toBeInTheDocument();
+    expect(screen.getByText(/Captions are written by the Creative studio/)).toBeInTheDocument();
   });
 
   it('reporter toggles sections and previews the report without sending', async () => {

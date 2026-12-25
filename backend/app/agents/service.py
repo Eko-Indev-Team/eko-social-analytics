@@ -156,6 +156,10 @@ def list_agents(db: Session, settings: Settings, workspace_id: str) -> list[dict
     all_sources = {k for a in AGENTS.values() for k in (*a.required_sources, *a.optional_sources)}
     sources = check_sources(db, settings, sorted(all_sources))
     ai_today = _ai_calls_today(db, utcnow())
+    # "Waiting for Meta permission …" (DM Responder, Ad Launcher): published in the agent's latest succeeded run.
+    waiting = {k: v for k, v in db.execute(
+        select(AgentRun.agent_key, AgentRun.context_snapshot["waitingForPermission"]).distinct(AgentRun.agent_key)
+        .where(AgentRun.status == "succeeded").order_by(AgentRun.agent_key, AgentRun.finished_at.desc().nulls_last())).all() if v}
     out = []
     for key, agent in AGENTS.items():
         row = rows[key]
@@ -181,6 +185,7 @@ def list_agents(db: Session, settings: Settings, workspace_id: str) -> list[dict
             "lastRun": _run_out(last) if last else None,
             "metrics7d": {"runs": runs7.get(key, 0), **{k: v for k, v in (week.get(key) or {}).items() if k != "byStatus"}},
             "ai": ai_info(agent, row, settings, ai_today),
+            "waitingFor": waiting.get(key) if row.enabled else None,
         })
     return out
 
@@ -215,7 +220,7 @@ def list_actions(db: Session, *, status: str | None = "proposed", agent: str | N
 # -------------------------------------------------------------------------------------------- settings
 def visible_settings(agent: Agent, saved: dict[str, Any] | None) -> dict[str, Any]:
     """Settings as the panel shows them: text knowledge (templates, rules) lives in the knowledge base, not here."""
-    moved = set(agent.knowledge_settings_keys)
+    moved = set(agent.knowledge_settings_keys) | set(agent.moved_settings_keys)
     return {k: v for k, v in {**dict(agent.default_settings), **(saved or {})}.items() if k not in moved}
 
 
@@ -266,6 +271,11 @@ def update_agent(db: Session, settings: Settings, ctx: AuthContext, key: str, pa
         if moved:
             raise UnprocessableError(f"{', '.join(moved)} now lives in the {agent.title} agent's knowledge base: edit it there.",
                                      details={"fields": moved})
+        handed_over = sorted(set(patch["settings"]) & set(agent.moved_settings_keys))
+        if handed_over:
+            owners = sorted({AGENTS[agent.moved_settings_keys[k]].title for k in handed_over if agent.moved_settings_keys[k] in AGENTS})
+            raise UnprocessableError(f"{', '.join(handed_over)} now belongs to the {' / '.join(owners)} agent: change it there.",
+                                     details={"fields": handed_over, "owner": [agent.moved_settings_keys[k] for k in handed_over]})
         if "ai" in patch["settings"]:
             if not agent.ai_capable:
                 raise UnprocessableError(f"{agent.title} does not use AI.")

@@ -31,6 +31,10 @@ export const AGENT_LOOK: Record<string, AgentLook> = {
   lead_catcher: look('person_add', 'bg-emerald-900/40 text-emerald-300', 'bg-gold', 'bg-gold'),
   content_calendar: look('event_note', 'bg-sky-900/40 text-sky-300', 'bg-gold', 'bg-gold'),
   follow_through: look('task_alt', 'bg-purple-900/40 text-purple-300', 'bg-gold', 'bg-gold'),
+  goal_keeper: look('flag', 'bg-amber-900/40 text-amber-300', 'bg-amber-500', 'bg-amber-500'),
+  link_keeper: look('link', 'bg-sky-900/40 text-sky-300', 'bg-cyan-400', 'bg-cyan-400'),
+  ad_launcher: look('rocket_launch', 'bg-purple-900/40 text-purple-300', 'bg-fuchsia-400', 'bg-fuchsia-400'),
+  dm_responder: look('chat', 'bg-emerald-900/40 text-emerald-300', 'bg-teal-400', 'bg-teal-400'),
 };
 export const DEFAULT_LOOK = look('smart_toy', 'bg-slate-800 text-slate-300', 'bg-slate-500', 'bg-slate-500');
 export const lookOf = (agentKey: string): AgentLook => AGENT_LOOK[agentKey] ?? DEFAULT_LOOK;
@@ -62,6 +66,9 @@ export const KIND_INFO: Record<string, { label: string; group: KindGroup; icon: 
   flag_content: { label: msg('Compliance flag'), group: 'alerts', icon: 'flag' },
   block_action: { label: msg('Compliance block'), group: 'alerts', icon: 'block' },
   propose_kb_change: { label: msg('Knowledge change'), group: 'knowledge', icon: 'menu_book' },
+  write_post_caption: { label: msg('Post caption'), group: 'posts', icon: 'edit_note' },
+  send_dm_reply: { label: msg('DM reply'), group: 'messages', icon: 'chat' },
+  launch_campaign_draft: { label: msg('Launch (paused)'), group: 'ads', icon: 'rocket_launch' },
 };
 
 export type KindGroup = 'alerts' | 'replies' | 'messages' | 'posts' | 'ads' | 'reports' | 'tasks' | 'knowledge' | 'other';

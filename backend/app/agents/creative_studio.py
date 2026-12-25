@@ -18,6 +18,14 @@ AI (exception only, ``ai`` setting): only when *every* template for a draft's la
 ``compliance_guard`` rule. Then AI writes 2–3 variants; each must pass the same guardrails and compliance rules (failures
 are dropped). The first passing variant is proposed (the others are attached as alternatives); when none passes, or AI is
 off / limited / failing, a task asks the team to fix the template library.
+
+Post captions (since 2026-12-25, docs/AGENTS_PLAN.md §2b phase 3 — moved here from the Content scheduler): the Content
+scheduler publishes the posts that wait for a caption (``waitingForCaption`` in its latest run). For each, this agent
+proposes ``write_post_caption`` (always needs approval; nothing is posted): an Instagram caption from its ``caption.*``
+templates (rotated, only templates that pass the blocking compliance rules), or, for a Facebook repost of an Instagram
+item, the ``repost.template`` wording around the original caption. When no template fits, AI (``ai`` setting) drafts the
+caption, checked by the same compliance rules; otherwise a task asks the team to fix the caption library. The caption
+templates and the repost wording are this agent's own knowledge, seeded once from what the Content scheduler had saved.
 """
 
 from __future__ import annotations
@@ -33,8 +41,10 @@ from app.models import AdsStudioDraft, AgentAction, Campaign
 from app.services.ads import records
 from app.services.ads.reports import experiments, performance
 from app.services.ads.studio import rules
+from app.services.common import IST
 
 from . import tools_ads  # noqa: F401  (registers add_draft_variant)
+from . import tools_content  # noqa: F401  (registers write_post_caption)
 from .base import Agent, AgentContext, ProposedAction
 from .knowledge import for_agent
 
@@ -78,6 +88,24 @@ DEFAULT_TEMPLATES: list[dict[str, Any]] = [
 ]
 DEFAULT_SETTINGS: dict[str, Any] = {"variantsPerDraft": 2, "minResultsForAngle": 10, "maxDrafts": 10, "templates": DEFAULT_TEMPLATES}
 PLACEHOLDERS = ("district", "state")
+# Post captions (moved from the Content scheduler). Defaults = the scheduler's former defaults.
+from .content_scheduler import DEFAULT_SETTINGS as _SCHEDULER_DEFAULTS  # noqa: E402
+
+DEFAULT_REPOST_TEMPLATE: str = _SCHEDULER_DEFAULTS["repostTemplate"]
+DEFAULT_CAPTION_TEMPLATES: list[dict[str, Any]] = [dict(t) for t in _SCHEDULER_DEFAULTS["captionTemplates"]]
+CAPTION_OPEN = ("proposed", "approved", "modified", "executing", "done")
+_CAPTION_PLACEHOLDER_RE = re.compile(r"\{(\w+)\}")
+
+
+def fill_caption(template: str, values: dict[str, Any]) -> str:
+    """``{placeholder}`` substitution that leaves unknown placeholders as they are."""
+    return _CAPTION_PLACEHOLDER_RE.sub(lambda m: str(values[m.group(1)]) if m.group(1) in values else m.group(0), template or "").strip()
+
+
+def caption_blocks(text: str, rules: list[dict[str, Any]] | None) -> list[str]:
+    from .compliance_rules import check_content, effective_rules
+
+    return [f["label"] for f in check_content(text, {"channel": "post"}, effective_rules(rules)) if f["severity"] == "block"]
 
 _WOMEN_RE = re.compile(r"महिला|women|woman|पहचान|community|समुदाय|सम्मान", re.I)
 _ESAF_RE = re.compile(r"esaf|बिना निवेश|zero investment|no investment|निवेश के बिना", re.I)
@@ -156,31 +184,59 @@ def _ev(label: str, value: Any, source: str) -> dict[str, Any]:
 class CreativeStudio(Agent):
     key = "creative_studio"
     title = "Creative studio"
-    description = ("Ad copy variants per angle and language from an editable template library, inside the Ad Studio guardrails. "
-                   "Learns from past results which angle wins and proposes A/B variants for live and planned campaigns.")
+    description = ("Ad copy variants per angle and language from an editable template library, inside the Ad Studio guardrails, "
+                   "and the captions of organic posts (Instagram, Facebook reposts) for the Content scheduler. Learns from past "
+                   "results which angle wins and proposes A/B variants for live and planned campaigns.")
     required_sources = ()
     optional_sources = ("meta_ads",)
-    tools = ("add_draft_variant", "create_task")  # create_task: a team task when no draft can take a variant
+    # create_task: a team task when no draft can take a variant, or no caption template fits a waiting post.
+    tools = ("add_draft_variant", "write_post_caption", "create_task")
     default_schedule = "weekly thu 10:00"
     default_limits = {"max_actions_per_run": 20, "dedupe_hours": 24 * 7}
     default_settings = {**{k: v for k, v in DEFAULT_SETTINGS.items() if k != "templates"}, "ai": True}
     knowledge_settings_keys = ("templates",)
     implemented = True
     ai_capable = True
-    trigger_label = "Weekly + on ad fatigue"
+    trigger_label = "Weekly + on ad fatigue + when posts wait for captions"
     minutes_saved_per_action = 10.0
 
     # ------------------------------------------------------------------------------------------------ collect
+    def seed_inputs(self, db: Any, workspace_id: str, saved_settings: dict[str, Any]) -> dict[str, Any]:
+        """One-time copy of the Content scheduler's saved caption settings (the captions moved here on 2026-12-25). When
+        the workspace already has caption entries (moved by the migration), the caption defaults are not added again."""
+        from app.models import Agent as AgentRow, AgentKnowledge
+
+        scheduler = db.scalar(select(AgentRow.settings).where(AgentRow.workspace_id == workspace_id, AgentRow.key == "content_scheduler"))
+        scheduler = scheduler if isinstance(scheduler, dict) else {}
+        has_captions = db.scalar(select(AgentKnowledge.id).where(
+            AgentKnowledge.workspace_id == workspace_id, AgentKnowledge.owner_agent_key.in_((self.key, "content_scheduler")),
+            AgentKnowledge.key.like("caption.%")).limit(1)) is not None
+        return {**saved_settings, "repostTemplate": scheduler.get("repostTemplate"), "captionTemplates": scheduler.get("captionTemplates"),
+                "captionsSeeded": has_captions}
+
     def knowledge_seed(self, saved_settings: dict[str, Any]) -> list[dict[str, Any]]:
-        """One ``template.<id>`` entry per copy template (angle, language, headline, text, description, CTA), in order."""
-        return [{"kind": "template", "key": f"template.{t.get('id') or f'tpl-{i + 1}'}", "body": dict(t)}
-                for i, t in enumerate(effective_settings(saved_settings)["templates"]) if isinstance(t, dict)]
+        """One ``template.<id>`` entry per ad copy template (angle, language, headline, text, description, CTA), in order;
+        then the post captions: ``repost.template`` and one ``caption.<key>`` per caption template."""
+        out = [{"kind": "template", "key": f"template.{t.get('id') or f'tpl-{i + 1}'}", "body": dict(t)}
+               for i, t in enumerate(effective_settings(saved_settings)["templates"]) if isinstance(t, dict)]
+        out.append({"kind": "template", "key": "repost.template",
+                    "body": {"text": str(saved_settings.get("repostTemplate") or DEFAULT_REPOST_TEMPLATE)}})
+        if not saved_settings.get("captionsSeeded"):
+            library = saved_settings.get("captionTemplates") if isinstance(saved_settings.get("captionTemplates"), list) else DEFAULT_CAPTION_TEMPLATES
+            for i, t in enumerate(library):
+                if isinstance(t, dict) and str(t.get("text") or "").strip():
+                    out.append({"kind": "template", "key": f"caption.{t.get('key') or f'caption_{i + 1}'}",
+                                "body": {"language": t.get("language") or "en", "text": str(t["text"])}})
+        return out
 
     def collect(self, ctx: AgentContext) -> dict[str, Any]:
         db, now = ctx.db, ctx.now
         cfg = effective_settings(ctx.agent.settings if ctx.agent is not None else None)
-        cfg["templates"] = list(for_agent(ctx, self).bodies("template.").values()) or [dict(t) for t in DEFAULT_TEMPLATES]
+        kb = for_agent(ctx, self)
+        cfg["templates"] = list(kb.bodies("template.").values()) or [dict(t) for t in DEFAULT_TEMPLATES]
         notes: list[str] = []
+        captions = self._collect_captions(ctx, kb)
+        notes += captions.pop("captionNotes", [])
 
         drafts = []
         campaigns = list(db.scalars(select(Campaign).where(Campaign.status.in_(("active", "scheduled", "draft")), Campaign.studio_draft_id.is_not(None))
@@ -229,7 +285,21 @@ class CreativeStudio(Agent):
         saved_rules = guard_rules(db)
         return {"observedAt": now.isoformat(), "settings": cfg, "drafts": drafts, "complianceRules": saved_rules if isinstance(saved_rules, list) else [],
                 "angleStats": {k: {**v, "spend": round(v["spend"], 2)} for k, v in angle_stats.items()}, "fatiguedCampaigns": fatigued,
-                "notes": notes}
+                **captions, "notes": notes}
+
+    def _collect_captions(self, ctx: AgentContext, kb: Any) -> dict[str, Any]:
+        """The posts waiting for a caption (the Content scheduler's published output) and this agent's caption library."""
+        from .outputs import latest_output
+
+        published, _ = latest_output(ctx.db, "content_scheduler")
+        waiting = [w for w in published.get("waitingForCaption") or [] if isinstance(w, dict) and w.get("slotKey")]
+        mine = {str((a.payload or {}).get("slotKey")) for a in ctx.db.scalars(select(AgentAction).where(
+            AgentAction.agent_key == self.key, AgentAction.kind == "write_post_caption", AgentAction.status.in_(CAPTION_OPEN),
+            AgentAction.created_at >= ctx.now - timedelta(days=30)))}
+        library = [{"key": k, **b} for k, b in kb.bodies("caption.").items()] or [dict(t) for t in DEFAULT_CAPTION_TEMPLATES]
+        return {"waitingForCaption": [w for w in waiting if str(w["slotKey"]) not in mine],
+                "captionTemplates": library, "repostTemplate": str(kb.body("repost.template", {}).get("text") or DEFAULT_REPOST_TEMPLATE),
+                "captionNotes": [f"{len(waiting)} post(s) wait for a caption (Content scheduler)."] if waiting else []}
 
     # --------------------------------------------------------------------------------------------------- plan
     @staticmethod
@@ -310,6 +380,69 @@ class CreativeStudio(Agent):
                              "campaignId": d.get("campaignId"), "campaignName": d.get("campaignName"), "angle": t["angle"], "language": t["language"],
                              "templateId": t["id"], "headline": headline, "primaryText": primary, "description": desc, "ctaText": t["ctaText"]},
                 ))
+        out.extend(self.plan_captions(snapshot, rules))
+        return out
+
+    def plan_captions(self, snapshot: dict[str, Any], rules: list[dict[str, Any]] | None) -> list[ProposedAction]:
+        """One ``write_post_caption`` per post the Content scheduler holds back for want of a caption."""
+        from datetime import datetime
+
+        written = [t for t in snapshot.get("captionTemplates") or [] if isinstance(t, dict) and str(t.get("text") or "").strip()]
+        fitting = [t for t in written if not caption_blocks(str(t["text"]), rules)]
+        repost = str(snapshot.get("repostTemplate") or DEFAULT_REPOST_TEMPLATE)
+        out: list[ProposedAction] = []
+        for n, w in enumerate(snapshot.get("waitingForCaption") or []):
+            slot_key = str(w.get("slotKey"))
+            when = w.get("scheduledAt") or ""
+            try:
+                local = datetime.fromisoformat(str(when).replace("Z", "+00:00"))
+                label = f"{local.astimezone(IST):%a %d %b, %H:%M} IST"
+            except ValueError:
+                label = str(when)
+            values = {"day_name": w.get("dayName") or "", "username": str(w.get("account") or "").lstrip("@")}
+            evidence = [_ev("Post waiting", f"{w.get('platform')} · {label}", "content_scheduler (latest run: waitingForCaption)")]
+            caption, template_key, reason = "", None, None
+            if w.get("platform") == "facebook":
+                caption = fill_caption(repost, {**values, "caption": w.get("sourceCaption") or "", "permalink": w.get("sourcePermalink") or ""})
+                template_key = "repost.template"
+                evidence.append(_ev("Instagram original", w.get("sourcePermalink"), "instagram_media"))
+                if caption_blocks(caption, rules):
+                    reason, caption = "the repost wording around this Instagram caption fails compliance", ""
+            elif fitting:
+                ordinal = sum(ord(ch) for ch in slot_key) + n
+                t = fitting[ordinal % len(fitting)]
+                caption, template_key = fill_caption(str(t["text"]), values), f"caption.{t.get('key')}"
+            else:
+                reason = "the caption library is empty" if not written else "no caption template fits (all fail compliance)"
+            title = f"Caption for the {('Facebook repost' if w.get('platform') == 'facebook' else 'Instagram post')} of {label}"
+            base_payload = {"platform": w.get("platform"), "slotKey": slot_key, "scheduledAt": when, "connectionId": w.get("connectionId"),
+                            "pageId": w.get("pageId"), "sourceMediaId": w.get("sourceMediaId"), "account": w.get("account"),
+                            "theme": w.get("theme"), "agentTitle": self.title}
+            if caption:
+                from .compliance_rules import detect_language
+
+                out.append(ProposedAction(
+                    kind="write_post_caption", fingerprint=f"caption:{slot_key}"[:200], risk="medium", confidence=0.6,
+                    target_type="post_slot", target_id=slot_key[:128],
+                    rationale=(f"The Content scheduler holds back the {w.get('platform')} post of {label}: it has no approved caption. "
+                               f"This caption comes from the template \"{template_key}\" and passed the blocking compliance rules. "
+                               "Edit it if needed; approving it lets the Content scheduler propose the post (which needs its own approval)."),
+                    evidence=[*evidence, _ev("Template", template_key, "creative_studio knowledge")],
+                    payload={**base_payload, "title": title, "caption": caption, "language": detect_language(caption), "templateKey": template_key},
+                ))
+                continue
+            out.append(ProposedAction(
+                kind="create_task", fingerprint=f"caption_task:{slot_key}"[:200], risk="low", confidence=0.6,
+                target_type="post_slot", target_id=slot_key[:128],
+                rationale=f"The {w.get('platform')} post of {label} waits for a caption and {reason}, so no caption can be proposed from the library.",
+                evidence=evidence,
+                payload={"title": f"Caption needed: {w.get('platform')} post of {label}", "href": "/agents?agent=creative_studio",
+                         "agentTitle": self.title, "category": "content",
+                         "body": (f"The Content scheduler is holding back the {w.get('platform')} post of {label} because it has no approved caption, "
+                                  f"and {reason}. Fix the caption library in the Creative studio's knowledge base.")},
+                ai_request={"type": "caption", "reason": reason, "waiting": w, "label": label, "base": base_payload, "title": title,
+                            "evidence": evidence, "rules": rules},
+            ))
         return out
 
     # ------------------------------------------------------------------------------------------ AI fallback
@@ -320,6 +453,9 @@ class CreativeStudio(Agent):
         from app.ai.schemas import CopyVariants
 
         req = p.ai_request or {}
+        if req.get("type") == "caption":
+            self._ai_caption(ai, p, req)
+            return
         d, language = req["draft"], req["language"]
         cta = rules.APPROVED_CTAS[0]
         out, model = ai.ask(system=AGENT_SYSTEMS["ad_copy"], schema=CopyVariants, demo=bool(d.get("isDemo")),
@@ -349,6 +485,30 @@ class CreativeStudio(Agent):
                      "headline": first["headline"], "primaryText": first["primaryText"], "description": first["description"], "ctaText": cta,
                      "aiAlternatives": [{k: t[k] for k in ("headline", "primaryText", "description")} for t in passing[1:]]}
 
+    def _ai_caption(self, ai: Any, p: ProposedAction, req: dict[str, Any]) -> None:
+        """AI fallback for a post caption (moved from the Content scheduler): only when no caption template fits."""
+        from app.ai.prompts import AGENT_SYSTEMS
+        from app.ai.schemas import CaptionDraft
+
+        from .compliance_rules import detect_language
+
+        w = req["waiting"]
+        out, model = ai.ask(system=AGENT_SYSTEMS["caption"], schema=CaptionDraft,
+                            payload={"platform": w.get("platform"), "dayName": w.get("dayName"), "theme": w.get("theme"),
+                                     "language": "English or simple Hinglish"})
+        if out is None:
+            return
+        caption = out.caption.strip()
+        if caption_blocks(caption, req.get("rules")):
+            ai.note("AI caption failed compliance, used template")
+            return
+        p.ai_model = model
+        p.kind, p.fingerprint, p.risk, p.confidence = "write_post_caption", f"caption:{req['base']['slotKey']}"[:200], "medium", 0.5
+        p.rationale = (f"The Content scheduler holds back the {w.get('platform')} post of {req['label']}: it has no approved caption, and "
+                       f"{req['reason']}, so AI drafted one. It passed the blocking compliance rules; edit it before approving.")
+        p.evidence = [*req["evidence"], _ev("Caption", f"AI draft ({model})", "agent ai")]
+        p.payload = {**req["base"], "title": req["title"], "caption": caption, "language": detect_language(caption), "templateKey": None}
+
     # -------------------------------------------------------------------------------------------- golden set
     def golden_cases(self) -> list[dict[str, Any]]:
         empty_stats = {a: {"ads": 0, "spend": 0.0, "results": 0, "quality": 0} for a in ANGLES}
@@ -357,8 +517,13 @@ class CreativeStudio(Agent):
         won = {**empty_stats, "trust_sbi": {"ads": 3, "spend": 1000.0, "results": 20, "quality": 5},
                "earnings": {"ads": 3, "spend": 4000.0, "results": 20, "quality": 5}}
         base = {"observedAt": "2026-12-03T04:30:00+00:00", "settings": DEFAULT_SETTINGS, "fatiguedCampaigns": {}}
+        waiting = [{"platform": "instagram", "slotKey": "ig:igc_eval:2026-12-04T19", "scheduledAt": "2026-12-04T13:30:00+00:00",
+                    "dayName": "Friday", "connectionId": "igc_eval", "account": "@eval"}]
         return [
             {"name": "no drafts raises nothing", "input": {**base, "drafts": [], "angleStats": empty_stats}, "expected": {"maxActions": 0}},
+            {"name": "a post waiting for a caption gets one",
+             "input": {**base, "drafts": [], "angleStats": empty_stats, "waitingForCaption": waiting, "captionTemplates": DEFAULT_CAPTION_TEMPLATES},
+             "expected": {"kinds": ["write_post_caption"], "fingerprints": ["caption:ig:igc_eval:2026-12-04T19"], "maxActions": 1}},
             {"name": "the winning angle comes first", "input": {**base, "drafts": [draft], "angleStats": won},
              "expected": {"kinds": ["add_draft_variant"], "fingerprints": ["variant:ads_eval1:sbi-hi"], "maxActions": 2}},
         ]

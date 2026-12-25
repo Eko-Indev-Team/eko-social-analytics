@@ -27,7 +27,7 @@ PRIVATE_REPLY_MAX = 1000
 
 
 # ------------------------------------------------------------------------------------------ send_private_reply
-def _send_private_reply(ctx: AgentContext, connection: InstagramConnection, ig_comment_id: str, text: str) -> str | None:
+def _send_private_reply(ctx: AgentContext, connection: InstagramConnection, ig_comment_id: str, text: str) -> dict[str, Any] | str | None:
     """The Graph call. Replaced in tests; only ever reached from an approved action."""
     from app.models import InstagramToken
     from app.services.instagram.crypto import TokenCipher
@@ -51,7 +51,8 @@ def _send_private_reply(ctx: AgentContext, connection: InstagramConnection, ig_c
         raise ToolError(f"Instagram refused the private reply: {exc.safe_message}") from None
     finally:
         client.close()
-    return body.get("message_id") if isinstance(body, dict) else None
+    # recipient_id = the commenter's Instagram-scoped id: the DM thread this reply opens (it stays Lead catcher's).
+    return {"message_id": body.get("message_id"), "recipient_id": body.get("recipient_id")} if isinstance(body, dict) else None
 
 
 SENDER = {"send": _send_private_reply}
@@ -97,8 +98,12 @@ def private_dry_run(ctx: AgentContext, payload: dict[str, Any]) -> dict[str, Any
 
 def private_run(ctx: AgentContext, payload: dict[str, Any]) -> dict[str, Any]:
     comment, connection, text = _private_checks(ctx, payload)
-    message_id = SENDER["send"](ctx, connection, comment.ig_comment_id, text)
-    return {"sent": True, "messageId": message_id, "from": f"@{connection.username}", "commentId": comment.id}
+    sent = SENDER["send"](ctx, connection, comment.ig_comment_id, text)
+    message_id, recipient = (sent.get("message_id"), sent.get("recipient_id")) if isinstance(sent, dict) else (sent, None)
+    out = {"sent": True, "messageId": message_id, "from": f"@{connection.username}", "commentId": comment.id}
+    if recipient:  # the DM conversation this reply opened is Lead catcher's (DM Responder leaves it alone)
+        out["threadKey"] = f"instagram:{recipient}"
+    return out
 
 
 # ------------------------------------------------------------------------------------------ share_content_plan

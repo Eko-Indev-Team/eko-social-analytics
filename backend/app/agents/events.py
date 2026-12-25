@@ -15,7 +15,8 @@ import logging
 
 logger = logging.getLogger("nadia.agents.events")
 
-KNOWN_EVENTS = ("lead.created", "ads_lead.created", "instagram_comment.created", "facebook_comment.created", "sync.failed")
+KNOWN_EVENTS = ("lead.created", "ads_lead.created", "instagram_comment.created", "facebook_comment.created", "sync.failed",
+                "direct_message.received", "post.caption_needed")
 
 # event → agents woken by it (the agent's own plan decides whether there is anything to do).
 LISTENERS: dict[str, tuple[str, ...]] = {
@@ -23,6 +24,10 @@ LISTENERS: dict[str, tuple[str, ...]] = {
     "ads_lead.created": ("lead_followup",),
     "instagram_comment.created": ("engagement_responder", "lead_catcher"),
     "facebook_comment.created": ("engagement_responder", "lead_catcher"),
+    # Saved only while the DM Responder is on (webhooks.intake.save_direct_messages).
+    "direct_message.received": ("dm_responder",),
+    # The Content scheduler has posts waiting for a caption (emitted after its run).
+    "post.caption_needed": ("creative_studio",),
 }
 
 

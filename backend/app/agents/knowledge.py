@@ -83,12 +83,17 @@ def seed_order(agent: Agent) -> dict[str, int]:
 def ensure_seeded(db: Session, workspace_id: str, agent: Agent, row_settings: dict[str, Any] | None = None) -> int:
     """Add the agent's seed entries the workspace has never had (any status). Never overwrites manual or learned
     versions, never re-adds a retired key. Idempotent and race-safe. Returns how many entries were added."""
-    entries = seed_for(agent, row_settings)
-    if not entries:
+    if not seed_for(agent, row_settings):
         return 0
     existing = set(db.scalars(select(AgentKnowledge.key).where(AgentKnowledge.workspace_id == workspace_id,
                                                                AgentKnowledge.owner_agent_key == agent.key)))
+    if all(e["key"] in existing for e in seed_for(agent, row_settings)):
+        return 0
+    # Only now (something to add): an agent that took a job over may start from the old owner's saved values (one-time copy).
+    entries = seed_for(agent, agent.seed_inputs(db, workspace_id, dict(row_settings or {})))
     missing = [e for e in entries if e["key"] not in existing]
+    if not missing:
+        return 0
     if not missing:
         return 0
     now = utcnow()

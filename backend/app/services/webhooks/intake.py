@@ -7,6 +7,11 @@ Called by the endpoint *after* the signature check and *before* it answers 200:
   only a sanitized copy of each change — never Facebook / Instagram user ids, never message text.
 * :func:`accept` inserts them with ``ON CONFLICT DO NOTHING`` on ``(source, dedup_key)`` and returns the ids that are
   new, so redeliveries and concurrent duplicate deliveries are no-ops. The caller commits, then dispatches the new ids.
+
+Direct messages (phase 3, docs/AGENTS_PLAN.md §2b): the event row stays sanitized as before. A message's text and the
+other person's scoped id ride along on the draft (``EventDraft.dm``, never in the event payload) and :func:`accept`
+saves them as a ``direct_messages`` row ONLY when the DM Responder agent is switched on in the workspace that owns the
+account; otherwise they are dropped here, exactly as before.
 """
 
 from __future__ import annotations
@@ -14,14 +19,15 @@ from __future__ import annotations
 import hashlib
 import json
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, field as dc_field
 from datetime import datetime
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.models import MetaWebhookEvent
+from app.models import Agent, DirectMessage, FacebookPage, InstagramConnection, MetaWebhookEvent
 
 MAX_EVENTS_PER_REQUEST = 1000  # Meta batches at most 1000 updates per request
 _ID_MAX = 64
@@ -38,6 +44,8 @@ class EventDraft:
     account_id: str | None
     dedup_key: str
     payload: dict[str, Any]
+    # The message itself (text, other person's id), kept out of the payload, of equality and of repr; see the module doc.
+    dm: dict[str, Any] | None = dc_field(default=None, compare=False, repr=False)
 
 
 # ------------------------------------------------------------------------------------ helpers
@@ -132,6 +140,28 @@ def _sanitize_messaging(item: dict) -> tuple[str, dict[str, Any], str | None]:
     return kind, out, mid
 
 
+DM_TEXT_MAX = 2000
+
+
+def _dm(obj: str, account_id: str | None, item: dict) -> dict[str, Any] | None:
+    """The DM a ``messaging`` item carries (a received or echoed text/attachment message), or None."""
+    body = item.get("message")
+    if obj not in ("instagram", "page") or not account_id or not isinstance(body, dict) or not _id(body.get("mid")):
+        return None
+    sender = _id((item.get("sender") or {}).get("id")) if isinstance(item.get("sender"), dict) else None
+    recipient = _id((item.get("recipient") or {}).get("id")) if isinstance(item.get("recipient"), dict) else None
+    echo = bool(body.get("is_echo")) or sender == account_id
+    thread = recipient if echo else sender
+    if not thread or thread == account_id:
+        return None
+    text = body.get("text") if isinstance(body.get("text"), str) else None
+    ts = item.get("timestamp")
+    return {"platform": "instagram" if obj == "instagram" else "facebook", "accountId": account_id, "threadId": thread,
+            "mid": _id(body.get("mid")), "direction": "out" if echo else "in", "text": text[:DM_TEXT_MAX] if text else None,
+            "hasAttachments": bool(body.get("attachments")),
+            "timestamp": ts if isinstance(ts, (int, float)) and not isinstance(ts, bool) else None}
+
+
 # ---------------------------------------------------------------------------------- parse
 def parse_body(body: bytes) -> list[EventDraft]:
     try:
@@ -172,7 +202,8 @@ def parse_body(body: bytes) -> list[EventDraft]:
                 raise InvalidPayload("messaging item is not an object")
             kind, payload, mid = _sanitize_messaging(item)
             key = _canonical(obj, "messaging", kind, mid) if mid else _canonical(obj, account_id, "messaging", item)
-            draft = EventDraft(obj, "messages" if kind == "message" else f"messaging_{kind}", account_id, _digest(key), payload)
+            draft = EventDraft(obj, "messages" if kind == "message" else f"messaging_{kind}", account_id, _digest(key), payload,
+                               dm=_dm(obj, account_id, item) if kind == "message" else None)
             drafts.setdefault(draft.dedup_key, draft)
         if len(drafts) > MAX_EVENTS_PER_REQUEST:
             raise InvalidPayload("too many events in one request")
@@ -188,4 +219,39 @@ def accept(db: Session, *, source: str, app_id: str | None, drafts: list[EventDr
              "field": d.field, "account_id": d.account_id, "dedup_key": d.dedup_key, "payload": d.payload, "status": "queued",
              "attempts": 0, "received_at": now} for d in drafts]
     stmt = insert(MetaWebhookEvent).values(rows).on_conflict_do_nothing(index_elements=["source", "dedup_key"]).returning(MetaWebhookEvent.id)
-    return list(db.execute(stmt).scalars())
+    new_ids = list(db.execute(stmt).scalars())
+    save_direct_messages(db, [d.dm for d in drafts if d.dm], now)
+    return new_ids
+
+
+def dm_workspace(db: Session, platform: str, account_id: str) -> str | None:
+    """The workspace that owns the Instagram account / Facebook Page AND has the DM Responder switched on, else None."""
+    if platform == "instagram":
+        owners = select(InstagramConnection.workspace_id).where(InstagramConnection.ig_user_id == account_id)
+    else:
+        owners = select(FacebookPage.workspace_id).where(FacebookPage.page_id == account_id, FacebookPage.status != "disconnected")
+    return db.scalar(select(Agent.workspace_id).where(Agent.key == "dm_responder", Agent.enabled.is_(True),
+                                                      Agent.workspace_id.in_(owners)).limit(1))
+
+
+def save_direct_messages(db: Session, dms: list[dict[str, Any]], now: datetime) -> int:
+    """Store the DMs whose account belongs to a workspace with the DM Responder on (deduplicated on platform + mid)."""
+    from datetime import timezone
+
+    saved = 0
+    owners: dict[tuple[str, str], str | None] = {}
+    for dm in dms:
+        key = (dm["platform"], dm["accountId"])
+        if key not in owners:
+            owners[key] = dm_workspace(db, *key)
+        workspace_id = owners[key]
+        if not workspace_id:
+            continue
+        sent_at = datetime.fromtimestamp(dm["timestamp"] / 1000, tz=timezone.utc) if dm.get("timestamp") else now
+        result = db.execute(insert(DirectMessage).values(
+            id=f"dm_{secrets.token_hex(10)}", workspace_id=workspace_id, platform=dm["platform"], account_id=dm["accountId"],
+            thread_id=dm["threadId"], mid=dm["mid"], direction=dm["direction"], text=dm.get("text"),
+            has_attachments=bool(dm.get("hasAttachments")), sent_at=sent_at,
+        ).on_conflict_do_nothing(index_elements=["platform", "mid"]))
+        saved += result.rowcount or 0
+    return saved

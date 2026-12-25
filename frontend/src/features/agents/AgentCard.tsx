@@ -54,6 +54,15 @@ export function AgentCard({
           {agent.pausedReason}
         </p>
       )}
+      {agent.waitingFor && agent.waitingFor.length > 0 && (
+        <p
+          className="text-[0.75rem] text-status-paused flex items-center gap-1.5 rounded-lg border border-status-paused/30 bg-status-paused-subtle px-2.5 py-1.5"
+          data-testid={`agent-waiting-${agent.key}`}
+        >
+          <Icon name="hourglass_top" className="text-[0.9rem]" />
+          {t('Waiting for Meta permission')}: <span className="font-semibold">{agent.waitingFor.join(', ')}</span>
+        </p>
+      )}
 
       {sources.length > 0 && (
         <div className="flex flex-wrap gap-1.5" aria-label={t('Data sources')}>

@@ -23,7 +23,7 @@ const str = (v: unknown): string => (v === null || v === undefined ? '' : Array.
 
 const PLATFORM: Record<string, string> = { facebook: msg('Facebook'), instagram: msg('Instagram'), both: msg('Facebook + Instagram') };
 
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
+export function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-wrap items-baseline gap-x-2">
       <span className="text-[0.6875rem] uppercase tracking-wide text-text-tertiary font-semibold min-w-[110px]">{label}</span>
@@ -32,7 +32,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-function Box({ children, testId, title }: { children: React.ReactNode; testId: string; title?: unknown }) {
+export function Box({ children, testId, title }: { children: React.ReactNode; testId: string; title?: unknown }) {
   return (
     <div className="space-y-2">
       {typeof title === 'string' && title && <h3 className="font-heading text-[1.0625rem] leading-6 font-semibold text-text-primary">{title}</h3>}

@@ -77,8 +77,8 @@ export function PostingSlotsFields({ value, onChange, readOnly, idPrefix = 'cc' 
   );
 }
 
-/** Content scheduler: history window and the media library (its caption and repost templates are its own knowledge
- *  base). The times come from the Weekly content calendar (its approved plan, else its slots). */
+/** Content scheduler: history window and the media library. Captions come from the Creative studio (approved
+ *  write_post_caption actions); the times come from the Weekly content calendar (its approved plan, else its slots). */
 export function ContentSchedulerSettings({ value, onChange, readOnly }: AgentSettingsPanelProps) {
   const t = useT();
   const set = (patch: Record<string, unknown>) => onChange({ ...value, ...patch });
@@ -101,7 +101,7 @@ export function ContentSchedulerSettings({ value, onChange, readOnly }: AgentSet
       </SettingsSection>
 
       <p className="text-[0.75rem] text-text-tertiary">
-        {t('The caption templates and the Facebook repost template are in this agent’s Knowledge base below. No AI is used.')}
+        {t('Captions are written by the Creative studio: a post goes out only with a caption a person approved there. Until then the slot waits (the Ops watchdog flags it when the Creative studio is off). No AI is used here.')}
       </p>
 
       <SettingsSection title="Media library">

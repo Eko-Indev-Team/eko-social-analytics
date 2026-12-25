@@ -10,14 +10,16 @@ on Run now) it:
    or by this agent's open proposals are skipped;
 2. proposes, for each open time:
    * reposting the **top Instagram reel or post of the last 30 days** as a Facebook Page post
-     (``schedule_facebook_post``): the caption with the ``repostTemplate`` tweak, the picture when NADIA holds it as an
-     uploaded asset, otherwise a text + link post to the permalink (Facebook needs an uploaded asset, not a URL);
-   * an Instagram draft from the caption template library (``schedule_instagram_post``) using a picture link from
-     ``mediaLibrary``; with no unused picture, or no publishing permission, it becomes a team task (``create_task``).
+     (``schedule_facebook_post``): the picture when NADIA holds it as an uploaded asset, otherwise a text + link post to
+     the permalink (Facebook needs an uploaded asset, not a URL);
+   * an Instagram post (``schedule_instagram_post``) using a picture link from ``mediaLibrary``; with no unused picture,
+     or no publishing permission, it becomes a team task (``create_task``).
 
-Text comes from editable templates in the agent settings; numbers from the tables above. Scheduling tools always need
-approval. AI (exception only, ``ai`` setting) writes an Instagram caption only when no caption template fits: the library
-is empty or every template fails a blocking ``compliance_guard`` rule. The AI caption is checked by the same rules.
+Captions (since 2026-12-25, docs/AGENTS_PLAN.md §2b phase 3): this agent only schedules. It writes no caption; it uses a
+caption the **Creative studio** wrote and a person approved (Creative studio's ``write_post_caption`` actions, status
+done). A post without such a caption **waits**: the slot is published in the run snapshot as ``waitingForCaption`` (the
+Creative studio reads it and drafts the caption, and the Ops watchdog flags it when the Creative studio is off). Each
+approved caption is used once (``captionActionId`` on the scheduling proposal). Scheduling tools always need approval.
 """
 
 from __future__ import annotations
@@ -41,12 +43,17 @@ from .content_slots import (  # noqa: F401
 )
 
 OPEN_STATUSES = ("proposed", "approved", "modified", "executing")
+# A caption counts as used once a scheduling proposal carries it (a rejected post does not give its caption back).
+CAPTION_USED = ("proposed", "approved", "modified", "executing", "done", "rejected")
+CAPTION_WRITER = "creative_studio"
+CAPTION_MAX_AGE_DAYS = 30
 REPOST_BLOCKING = ("proposed", "approved", "modified", "executing", "done", "rejected")
 TOP_WINDOW_DAYS = 30
 
 DEFAULT_SETTINGS: dict[str, Any] = {
     "lookbackDays": 90,
     "horizonDays": 7,
+    # The two caption keys below are kept only as the one-time seed for the Creative studio (they moved there, 2026-12-25).
     "repostTemplate": "{caption}\n\n▶ Watch it on our Instagram: {permalink}",
     "captionTemplates": [
         {"key": "csp_invite_en", "language": "en",
@@ -81,38 +88,33 @@ class ContentScheduler(Agent):
     key = "content_scheduler"
     title = "Content scheduler"
     description = ("Schedules organic posts for Instagram and the Facebook Page at the times the Weekly content calendar set "
-                   "(the approved weekly plan, else the calendar's slots): reuses the top Instagram reel or post as a Facebook post, "
-                   "fills the planned times with drafts from the caption templates, and schedules the approved ones.")
+                   "(the approved weekly plan, else the calendar's slots): reuses the top Instagram reel or post as a Facebook post "
+                   "and fills the planned times, always with a caption the Creative studio wrote and a person approved. "
+                   "A post without one waits.")
     required_sources = ()
     optional_sources = ("instagram", "facebook_page")
     tools = ("schedule_instagram_post", "schedule_facebook_post", "create_task")
     default_schedule = "daily 07:00"
     default_autonomy = 1
     default_limits = {"max_actions_per_run": 12, "dedupe_hours": 168, "action_ttl_hours": 72}
-    default_settings = {**{k: v for k, v in DEFAULT_SETTINGS.items() if k not in ("repostTemplate", "captionTemplates")}, "ai": True}
-    knowledge_settings_keys = ("repostTemplate", "captionTemplates")
+    default_settings = {k: v for k, v in DEFAULT_SETTINGS.items() if k not in ("repostTemplate", "captionTemplates")}
+    # Caption writing (templates, repost wording and the AI fallback) moved to the Creative studio.
+    moved_settings_keys = {k: "creative_studio" for k in ("repostTemplate", "captionTemplates", "ai", "aiModel")}
     implemented = True
-    ai_capable = True
     trigger_label = "Daily 07:00 IST + manual"
     minutes_saved_per_action = 15.0
 
     # ------------------------------------------------------------------------------------------------ collect
     def knowledge_seed(self, saved_settings: dict[str, Any]) -> list[dict[str, Any]]:
-        """The Facebook repost wording and the caption templates (one ``caption.<key>`` entry each)."""
-        cfg = {**DEFAULT_SETTINGS, **saved_settings}
-        out = [{"kind": "template", "key": "template.repost", "body": {"text": str(cfg.get("repostTemplate") or DEFAULT_SETTINGS["repostTemplate"])}}]
-        for i, t in enumerate(cfg.get("captionTemplates") or []):
-            if isinstance(t, dict) and str(t.get("text") or "").strip():
-                out.append({"kind": "template", "key": f"caption.{t.get('key') or f'caption_{i + 1}'}",
-                            "body": {"language": t.get("language") or "en", "text": str(t["text"])}})
-        return out
+        """How approved captions are used. The caption templates moved to the Creative studio's knowledge base."""
+        return [{"kind": "rule", "key": "rule.caption_use",
+                 "body": {"source": CAPTION_WRITER, "maxAgeDays": CAPTION_MAX_AGE_DAYS, "waitWithoutCaption": True}}]
 
     def collect(self, ctx: AgentContext) -> dict[str, Any]:
         db, now = ctx.db, ctx.now
-        cfg = settings_of(ctx.agent)
+        cfg = {k: v for k, v in settings_of(ctx.agent).items() if k not in ("repostTemplate", "captionTemplates")}
         kb = for_agent(ctx, self)
-        cfg["repostTemplate"] = str(kb.body("template.repost", {}).get("text") or DEFAULT_SETTINGS["repostTemplate"])
-        cfg["captionTemplates"] = [{"key": k, **b} for k, b in kb.bodies("caption.").items()] or list(DEFAULT_SETTINGS["captionTemplates"])
+        use = {"maxAgeDays": CAPTION_MAX_AGE_DAYS, **(kb.body("rule.caption_use", {}) or {})}
         lookback = max(14, min(180, int(cfg.get("lookbackDays") or 90)))
         horizon = max(1, min(14, int(cfg.get("horizonDays") or 7)))
         since, until = now - timedelta(days=lookback), now + timedelta(days=horizon)
@@ -128,6 +130,7 @@ class ContentScheduler(Agent):
         mine = list(db.scalars(select(AgentAction).where(AgentAction.agent_key == self.key, AgentAction.created_at >= now - timedelta(days=60))))
         open_actions = []
         reposted: set[str] = set()
+        used_captions: set[str] = set()
         for a in mine:
             payload = a.final_payload if a.final_payload is not None else (a.payload or {})
             if a.status in OPEN_STATUSES and payload.get("scheduledAt"):
@@ -136,18 +139,30 @@ class ContentScheduler(Agent):
                 reposted.add(a.target_id)
             if payload.get("mediaUrl") and a.status in (*OPEN_STATUSES, "done"):
                 used_urls.add(str(payload["mediaUrl"]))
+            if payload.get("captionActionId") and a.status in CAPTION_USED:
+                used_captions.add(str(payload["captionActionId"]))
         for p in ig_posts:  # already on the Page (by link or in the text), whoever posted it
             if p["permalink"] and any(p["permalink"] in text for text in fb_links):
                 reposted.add(p["id"])
 
         library = [{"url": str(i.get("url")), "type": "video" if i.get("type") == "video" else "image"}
                    for i in (cfg.get("mediaLibrary") or []) if isinstance(i, dict) and str(i.get("url") or "").startswith("https://")]
-        from .compliance_rules import saved_rules as guard_rules  # compliance_guard's check, offered as a service
-
-        saved_rules = guard_rules(db)
+        # Captions the Creative studio wrote and a person approved (its published output), not used by a post yet.
+        captions = []
+        max_age = max(1, min(180, int(use.get("maxAgeDays") or CAPTION_MAX_AGE_DAYS)))
+        for a in db.scalars(select(AgentAction).where(AgentAction.agent_key == CAPTION_WRITER, AgentAction.kind == "write_post_caption",
+                                                      AgentAction.status == "done", AgentAction.decided_by.is_not(None),
+                                                      AgentAction.created_at >= now - timedelta(days=max_age))
+                            .order_by(AgentAction.decided_at, AgentAction.id)):
+            payload = a.final_payload if a.final_payload is not None else (a.payload or {})
+            text = str(payload.get("caption") or "").strip()
+            if a.id in used_captions or not text or payload.get("platform") not in ("instagram", "facebook"):
+                continue
+            captions.append({"actionId": a.id, "platform": payload["platform"], "caption": text, "language": payload.get("language"),
+                             "sourceMediaId": payload.get("sourceMediaId"), "connectionId": payload.get("connectionId"),
+                             "pageId": payload.get("pageId")})
         return {"observedAt": now.isoformat(), "settings": cfg, "slotSettings": load_slot_settings(db), "contentPlans": plans,
-                "lookbackDays": lookback, "horizonDays": horizon,
-                "complianceRules": saved_rules if isinstance(saved_rules, list) else [],
+                "lookbackDays": lookback, "horizonDays": horizon, "approvedCaptions": captions,
                 "instagram": history["instagram"], "instagramPosts": ig_posts, "instagramScheduled": history["instagramScheduled"],
                 "facebookPages": history["facebookPages"], "facebookPosts": history["facebookPosts"],
                 "facebookScheduled": history["facebookScheduled"], "openActions": open_actions, "reposted": sorted(reposted),
@@ -164,13 +179,22 @@ class ContentScheduler(Agent):
         per_week = slots_cfg["postsPerWeek"]
         defaults = slots_cfg["defaultSlots"]
         plans = {k: v for k, v in (snapshot.get("contentPlans") or {}).items() if isinstance(v, list)}
-        from .compliance_rules import check_content, effective_rules
+        captions = [c for c in snapshot.get("approvedCaptions") or [] if isinstance(c, dict) and c.get("caption")]
+        taken_captions: set[str] = set()
+        waiting: list[dict[str, Any]] = []
 
-        rules = effective_rules(snapshot.get("complianceRules") or None)
-        written = [t for t in (cfg.get("captionTemplates") or []) if isinstance(t, dict) and str(t.get("text") or "").strip()]
-        # A template "fits" when it passes the blocking compliance rules (a template that would be blocked is never used).
-        templates = [t for t in written if not any(f["severity"] == "block" for f in check_content(str(t["text"]), {"channel": "post"}, rules))]
-        no_fit_reason = None if templates else ("caption templates empty" if not written else "no caption template fits (all fail compliance)")
+        def take_caption(platform: str, *, source_media: str | None = None, connection: str | None = None) -> dict[str, Any] | None:
+            for c in captions:
+                if c["actionId"] in taken_captions or c["platform"] != platform:
+                    continue
+                if platform == "facebook" and c.get("sourceMediaId") != source_media:
+                    continue
+                if platform == "instagram" and c.get("connectionId") not in (None, connection):
+                    continue
+                taken_captions.add(c["actionId"])
+                return c
+            return None
+
         out: list[ProposedAction] = []
         open_by_platform: dict[str, list[datetime]] = {"instagram": [], "facebook": []}
         for a in snapshot.get("openActions") or []:
@@ -217,9 +241,13 @@ class ContentScheduler(Agent):
             for (when, slot), item in zip(times, recent):
                 local = when.astimezone(IST)
                 is_reel = item.get("type") in ("REELS", "VIDEO", "REEL")
-                caption = _fill(str(cfg.get("repostTemplate") or DEFAULT_SETTINGS["repostTemplate"]),
-                                {"caption": (item.get("caption") or "").strip(), "permalink": item["permalink"],
-                                 "day_name": DAY_NAMES[local.weekday()]}).strip()
+                approved = take_caption("facebook", source_media=item["id"])
+                if approved is None:  # no caption from the Creative studio yet: the post waits
+                    waiting.append({"platform": "facebook", "pageId": page["id"], "pageName": page["name"], "scheduledAt": when.isoformat(),
+                                    "dayName": DAY_NAMES[local.weekday()], "sourceMediaId": item["id"], "sourcePermalink": item["permalink"],
+                                    "sourceCaption": (item.get("caption") or "").strip()[:1000], "slotKey": f"fb:{page['id']}:{item['id']}"})
+                    continue
+                caption = approved["caption"]
                 use_asset = bool(item.get("assetId")) and not is_reel
                 src = "instagram_media + instagram_media_insights"
                 rate = engagement_rate(item)
@@ -230,17 +258,18 @@ class ContentScheduler(Agent):
                                f"{per_week.get('facebook')} a week. The best open slot is {DAY_NAMES[local.weekday()]} {local:%H:%M} IST "
                                f"({'from the approved content plan' if slot.get('fromPlan') else 'from past engagement' if best['source'] == 'history' else 'default slot: not enough Facebook history'}). "
                                f"The top Instagram {'reel' if is_reel else 'post'} of the last {TOP_WINDOW_DAYS} days had {item['interactions']} "
-                               "interactions, so it is reused here. "
+                               "interactions, so it is reused here with the caption the Creative studio wrote and a person approved. "
                                + ("Its picture is reused from NADIA's uploads." if use_asset else
                                   "Facebook needs an uploaded file for media, so this is a text post linking to the Instagram original.")),
                     evidence=[*slot_evidence("facebook", best, slot, taken, "facebook_posts"),
                               _ev("Instagram item", item["permalink"], src), _ev("Interactions", item["interactions"], src),
                               _ev("Reach", item.get("reach") if item.get("reach") is not None else "not synced", src),
-                              _ev("Engagement rate", f"{rate}%" if rate is not None else "—", src)],
+                              _ev("Engagement rate", f"{rate}%" if rate is not None else "—", src),
+                              _ev("Caption", f"approved Creative studio caption ({approved['actionId']})", "agent_actions (creative_studio)")],
                     payload={"platform": "facebook", "title": f"Facebook post {local:%a %d %b, %H:%M} IST", "pageId": page["id"],
                              "pageName": page["name"], "caption": caption, "link": None if use_asset else item["permalink"],
                              "imageAssetId": item["assetId"] if use_asset else None, "scheduledAt": when.isoformat(),
-                             "sourceMediaId": item["id"], "sourcePermalink": item["permalink"],
+                             "sourceMediaId": item["id"], "sourcePermalink": item["permalink"], "captionActionId": approved["actionId"],
                              "slotSource": best["source"], "agentTitle": self.title},
                 ))
             for when, slot in times[len(recent):]:  # gaps with nothing left to repost → a task for the team
@@ -264,32 +293,37 @@ class ContentScheduler(Agent):
             best = best_slots(snapshot.get("instagramPosts") or [], defaults.get("instagram") or [], min_posts=min_posts)
             times = times_for("instagram", best, taken)
             library = list(snapshot.get("mediaLibrary") or [])
-            for i, (when, slot) in enumerate(times):
+            media_index = 0
+            for when, slot in times:
                 local = when.astimezone(IST)
-                template = templates[(local.toordinal() + local.hour) % len(templates)] if templates else {"key": "none", "text": ""}
-                caption = _fill(str(template["text"]), {"day_name": DAY_NAMES[local.weekday()], "username": account["username"]}).strip()
                 stamp = local.strftime("%Y-%m-%dT%H")
-                evidence = [*slot_evidence("instagram", best, slot, taken, "instagram_media + instagram_media_insights"),
-                            _ev("Caption template", template.get("key"), "content_scheduler settings")]
+                evidence = slot_evidence("instagram", best, slot, taken, "instagram_media + instagram_media_insights")
                 why = (f"Instagram has {len(taken)} post(s) scheduled for the next {horizon} days against a target of {per_week.get('instagram')} "
                        f"a week. {DAY_NAMES[local.weekday()]} {local:%H:%M} IST is "
                        f"{'in the approved content plan' + (' (' + str(slot.get('theme')) + ')' if slot.get('theme') else '') if slot.get('fromPlan') else 'one of the best slots from past engagement' if best['source'] == 'history' else 'a default slot (not enough Instagram history)'}.")
-                media = library[i] if i < len(library) else None
-                if account.get("canPublish") and media and caption:
+                media = library[media_index] if media_index < len(library) else None
+                if account.get("canPublish") and media:
+                    approved = take_caption("instagram", connection=account["id"])
+                    if approved is None:  # no caption from the Creative studio yet: the post waits (its picture stays free)
+                        waiting.append({"platform": "instagram", "connectionId": account["id"], "account": f"@{account['username']}",
+                                        "scheduledAt": when.isoformat(), "dayName": DAY_NAMES[local.weekday()],
+                                        "theme": slot.get("theme"), "idea": slot.get("idea"), "slotKey": f"ig:{account['id']}:{stamp}"})
+                        continue
+                    media_index += 1
                     out.append(ProposedAction(
                         kind="schedule_instagram_post", fingerprint=f"ig_slot:{account['id']}:{stamp}", risk="medium",
                         confidence=0.65 if best["source"] == "history" else 0.5, target_type="instagram_connection", target_id=account["id"],
-                        rationale=why + " The caption is a draft from the template library; edit it before approving.",
-                        evidence=[*evidence, _ev("Media", media["url"], "content_scheduler settings (mediaLibrary)")],
+                        rationale=why + " The caption is the one the Creative studio wrote and a person approved.",
+                        evidence=[*evidence, _ev("Media", media["url"], "content_scheduler settings (mediaLibrary)"),
+                                  _ev("Caption", f"approved Creative studio caption ({approved['actionId']})", "agent_actions (creative_studio)")],
                         payload={"platform": "instagram", "title": f"Instagram post {local:%a %d %b, %H:%M} IST", "connectionId": account["id"],
-                                 "account": f"@{account['username']}", "caption": caption, "mediaUrl": media["url"], "mediaType": media["type"],
-                                 "scheduledAt": when.isoformat(), "templateKey": template.get("key"), "slotSource": best["source"],
-                                 "agentTitle": self.title},
+                                 "account": f"@{account['username']}", "caption": approved["caption"], "mediaUrl": media["url"],
+                                 "mediaType": media["type"], "scheduledAt": when.isoformat(), "captionActionId": approved["actionId"],
+                                 "slotSource": best["source"], "agentTitle": self.title},
                     ))
                 else:
                     reason = ("the account was connected without the publishing permission" if not account.get("canPublish")
-                              else "there is no unused picture in the media library" if not media
-                              else "no caption template fits" if written else "the caption template library is empty")
+                              else "there is no unused picture in the media library")
                     out.append(ProposedAction(
                         kind="create_task", fingerprint=f"ig_task:{account['id']}:{stamp}", risk="low", confidence=0.6,
                         target_type="instagram_connection", target_id=account["id"],
@@ -297,44 +331,19 @@ class ContentScheduler(Agent):
                         evidence=evidence,
                         payload={"platform": "instagram", "title": f"Instagram post needed for {local:%a %d %b, %H:%M} IST",
                                  "body": (f"Schedule an Instagram post on @{account['username']} for {local:%A %d %B, %H:%M} IST "
-                                          f"({reason}). Draft caption:\n\n{caption}"),
-                                 "href": "/instagram/publish", "scheduledAt": when.isoformat(), "caption": caption, "agentTitle": self.title},
+                                          f"({reason}). Use a caption the Creative studio wrote and a person approved."),
+                                 "href": "/instagram/publish", "scheduledAt": when.isoformat(), "agentTitle": self.title},
                     ))
-                    if no_fit_reason:
-                        out[-1].ai_request = {"reason": no_fit_reason, "dayName": DAY_NAMES[local.weekday()], "account": account, "media": media,
-                                              "stamp": stamp, "when": when.isoformat(), "local": local, "why": why, "evidence": evidence,
-                                              "slotSource": best["source"], "rules": rules}
+        # Published for the Creative studio (it drafts these captions) and the Ops watchdog (it flags them while the studio is off).
+        snapshot["waitingForCaption"] = waiting
+        if waiting:
+            notes = snapshot.setdefault("notes", [])
+            notes.append(f"{len(waiting)} post(s) wait for a caption from the Creative studio (approved by a person) before they can be scheduled.")
         return out
 
-    # ------------------------------------------------------------------------------------------ AI fallback
-    def ai_assist(self, ai: Any, p: ProposedAction, snapshot: dict[str, Any]) -> None:
-        from app.ai.prompts import AGENT_SYSTEMS
-        from app.ai.schemas import CaptionDraft
-
-        from .compliance_rules import check_content
-
-        req = p.ai_request or {}
-        out, model = ai.ask(system=AGENT_SYSTEMS["caption"], schema=CaptionDraft,
-                            payload={"platform": "instagram", "dayName": req["dayName"], "language": "English or simple Hinglish"})
-        if out is None:
-            return
-        caption = out.caption.strip()
-        if any(f["severity"] == "block" for f in check_content(caption, {"channel": "post"}, req["rules"])):
-            ai.note("AI caption failed compliance, used template")
-            return
-        p.ai_model = model
-        account, media, local = req["account"], req["media"], req["local"]
-        if account.get("canPublish") and media:
-            p.kind, p.fingerprint, p.risk = "schedule_instagram_post", f"ig_slot:{account['id']}:{req['stamp']}", "medium"
-            p.confidence = 0.6 if req["slotSource"] == "history" else 0.45
-            p.rationale = req["why"] + f" No caption template fits ({req['reason']}), so AI drafted the caption; edit it before approving."
-            p.evidence = [*req["evidence"], _ev("Media", media["url"], "content_scheduler settings (mediaLibrary)")]
-            p.payload = {"platform": "instagram", "title": f"Instagram post {local:%a %d %b, %H:%M} IST", "connectionId": account["id"],
-                         "account": f"@{account['username']}", "caption": caption, "mediaUrl": media["url"], "mediaType": media["type"],
-                         "scheduledAt": req["when"], "templateKey": None, "slotSource": req["slotSource"], "agentTitle": self.title}
-            return
-        p.payload = {**p.payload, "caption": caption,
-                     "body": f"{p.payload.get('body') or ''}\n\nAI draft caption ({model}):\n\n{caption}".strip()}
+    def after_run_events(self, snapshot: dict[str, Any]) -> list[str]:
+        """Wake the Creative studio when posts wait for captions (it otherwise runs weekly)."""
+        return ["post.caption_needed"] if snapshot.get("waitingForCaption") else []
 
     # ------------------------------------------------------------------------------------------ golden set
     def golden_cases(self) -> list[dict[str, Any]]:
@@ -344,6 +353,9 @@ class ContentScheduler(Agent):
                 "mediaLibrary": []}
         ig = {"id": "igc_eval", "username": "eval", "status": "connected", "followers": 1000, "canPublish": True}
         page = {"id": "fbpg_eval", "name": "Eval Page", "status": "connected", "followers": 500, "canPublish": True}
+        ig_caption = [{"actionId": f"aga_cap_{i}", "platform": "instagram", "caption": f"Approved caption {i}", "connectionId": None}
+                      for i in range(4)]
+        fb_caption = [{"actionId": "aga_cap_fb", "platform": "facebook", "caption": "Top reel, now on Facebook", "sourceMediaId": "igm_eval_top"}]
         top = {"id": "igm_eval_top", "igMediaId": "1", "connectionId": "igc_eval", "type": "REELS", "caption": "Top reel",
                "permalink": "https://www.instagram.com/reel/EVAL/", "postedAt": "2026-11-28T13:30:00+00:00", "reach": 2000, "interactions": 300,
                "followers": 1000, "assetId": None}
@@ -351,10 +363,15 @@ class ContentScheduler(Agent):
             {"name": "nothing connected raises nothing", "input": base, "expected": {"maxActions": 0}},
             {"name": "Instagram without media becomes tasks", "input": {**base, "instagram": [ig]},
              "expected": {"kinds": ["create_task"], "maxActions": 4}},
-            {"name": "Instagram with media library schedules drafts",
-             "input": {**base, "instagram": [ig], "mediaLibrary": [{"url": f"https://cdn.example.com/{i}.jpg", "type": "image"} for i in range(4)]},
+            {"name": "Instagram with media and approved captions schedules posts",
+             "input": {**base, "instagram": [ig], "approvedCaptions": ig_caption,
+                       "mediaLibrary": [{"url": f"https://cdn.example.com/{i}.jpg", "type": "image"} for i in range(4)]},
              "expected": {"kinds": ["schedule_instagram_post"], "maxActions": 4}},
-            {"name": "top reel is reposted to the Facebook Page", "input": {**base, "facebookPages": [page], "instagramPosts": [top]},
+            {"name": "without an approved caption the post waits",
+             "input": {**base, "instagram": [ig], "mediaLibrary": [{"url": "https://cdn.example.com/0.jpg", "type": "image"}]},
+             "expected": {"maxActions": 0}},
+            {"name": "top reel is reposted to the Facebook Page", "input": {**base, "facebookPages": [page], "instagramPosts": [top],
+                                                                             "approvedCaptions": fb_caption},
              "expected": {"kinds": ["schedule_facebook_post", "create_task"], "maxActions": 3}},
             {"name": "approved weekly plan sets the times",
              "input": {**base, "instagram": [ig], "contentPlans": {"2026-11-30": [

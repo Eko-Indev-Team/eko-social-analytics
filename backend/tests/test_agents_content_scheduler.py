@@ -89,6 +89,16 @@ def _enable(ws, **settings):
     return row
 
 
+def _caption(ws, aid, platform, caption, *, source=None, connection=None, decided_by="usr-mansi"):
+    """A caption the Creative studio wrote and a person approved (captions moved there on 2026-12-25)."""
+    action = AgentAction(id=aid, workspace_id=DEV_WORKSPACE, agent_key="creative_studio", kind="write_post_caption",
+                         payload={"platform": platform, "caption": caption, "sourceMediaId": source, "connectionId": connection},
+                         status="done", requires_approval=True, decided_by=decided_by, decided_at=utcnow(), result={"approvedCaption": caption})
+    ws.add(action)
+    ws.flush()
+    return action
+
+
 def _run(ws, settings, **kw):
     run = runner.run_agent(ws, settings, DEV_WORKSPACE, "content_scheduler", **kw)
     assert run.status == "succeeded", run.error
@@ -196,8 +206,12 @@ def test_instagram_without_publish_permission_becomes_team_tasks(ws, settings):
 def test_instagram_drafts_from_library_schedule_and_undo(ws, settings):
     _enable(ws, mediaLibrary=[{"url": f"https://cdn.example.com/csp{i}.jpg", "type": "image"} for i in range(6)], postsPerWeek={"instagram": 2})
     _ig(ws)
+    _caption(ws, "aga_cap1", "instagram", "Open an SBI CSP with Eko. Link in bio. #EkoIndia #SBICSP")
+    _caption(ws, "aga_cap2", "instagram", "Serve your village as an SBI CSP. Link in bio. #EkoIndia", connection="igc_sched1")
+    _caption(ws, "aga_cap_unapproved", "instagram", "Not approved by a person #EkoIndia", decided_by=None)
     run, actions = _run(ws, settings)
     assert [a.kind for a in actions] == ["schedule_instagram_post"] * 2
+    assert sorted(a.payload["captionActionId"] for a in actions) == ["aga_cap1", "aga_cap2"]  # never the unapproved one
     first = actions[0]
     assert first.requires_approval and first.risk == "medium"
     assert first.payload["mediaUrl"].startswith("https://cdn.example.com/") and "#EkoIndia" in first.payload["caption"]
@@ -241,6 +255,7 @@ def test_best_slot_from_history_is_used(ws, settings):
         _media(ws, f"igm_hi{i}", base + timedelta(days=7 * i), reach=1000, interactions=300)
     for i in range(4):  # weak slot: the next weekday 09:00 IST
         _media(ws, f"igm_lo{i}", base + timedelta(days=7 * i + 1, hours=-11), reach=1000, interactions=10)
+    _caption(ws, "aga_cap_slot", "instagram", "Open an SBI CSP with Eko. Link in bio. #EkoIndia")
     run, actions = _run(ws, settings)
     assert len(actions) == 1
     local = datetime.fromisoformat(actions[0].payload["scheduledAt"]).astimezone(IST)
@@ -256,6 +271,8 @@ def test_top_reel_reposted_to_facebook_as_link_post_then_undo(ws, fb_settings, g
     _media(ws, "igm_top", utcnow() - timedelta(days=3), reach=4000, interactions=900, caption="Top reel caption")
     _media(ws, "igm_low", utcnow() - timedelta(days=4), reach=4000, interactions=50)
     _media(ws, "igm_old", utcnow() - timedelta(days=45), reach=4000, interactions=5000)  # older than 30 days → not reused
+    _caption(ws, "aga_cap_fb_other", "facebook", "Caption for another reel", source="igm_low")
+    _caption(ws, "aga_cap_fb", "facebook", "Top reel caption\n\nWatch it on our Instagram: https://www.instagram.com/reel/igm_top/", source="igm_top")
     run, actions = _run(ws, fb_settings)
     assert [a.kind for a in actions] == ["schedule_facebook_post"]
     repost = actions[0]
@@ -305,3 +322,18 @@ def test_other_workspace_accounts_are_invisible(connection, ws, settings):
     _enable(ws)
     run, actions = _run(ws, settings)
     assert actions == [] and run.context_snapshot["instagram"] == []
+
+
+def test_without_an_approved_caption_the_post_waits_for_creative_studio(ws, settings):
+    """Phase 3 (2026-12-25): the Content scheduler only schedules; captions are the Creative studio's and need a person's yes."""
+    from app.agents.registry import AGENTS
+
+    _enable(ws, mediaLibrary=[{"url": "https://cdn.example.com/wait.jpg", "type": "image"}], postsPerWeek={"instagram": 1})
+    _ig(ws)
+    _caption(ws, "aga_cap_pending", "instagram", "Still waiting for a person #EkoIndia", decided_by=None)
+    run, actions = _run(ws, settings)
+    assert actions == []
+    waiting = run.context_snapshot["waitingForCaption"]
+    assert len(waiting) == 1 and waiting[0]["platform"] == "instagram" and waiting[0]["connectionId"] == "igc_sched1"
+    assert AGENTS["content_scheduler"].after_run_events(run.context_snapshot) == ["post.caption_needed"]
+    assert "caption" not in {k.lower() for k in AGENTS["content_scheduler"].default_settings}

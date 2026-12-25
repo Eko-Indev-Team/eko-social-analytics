@@ -1,4 +1,5 @@
-"""The ten agents of docs/AGENTS_PLAN.md section 2, plus three added on 2026-12-24 (lead catcher, content calendar, follow-through). Every agent listed here is implemented (``implemented = True``).
+"""The ten agents of docs/AGENTS_PLAN.md section 2, plus three added on 2026-12-24 (lead catcher, content calendar, follow-through)
+and four on 2026-12-25 (goal keeper, link keeper, ad launcher, DM responder; §2b phase 3). Every agent listed here is implemented (``implemented = True``).
 Only ``ops_watchdog`` is enabled by default; the others are switched on per workspace from the Agents page.
 
 An agent whose class keeps ``implemented = False`` is listed but cannot be enabled; its ``plan`` raises
@@ -24,6 +25,10 @@ from .compliance_guard import ComplianceGuard  # Team B
 from .lead_catcher import LeadCatcher  # added 2026-12-24
 from .content_calendar import ContentCalendar  # added 2026-12-24
 from .follow_through import FollowThrough  # added 2026-12-24
+from .goal_keeper import GoalKeeper  # added 2026-12-25
+from .link_keeper import LinkKeeper  # added 2026-12-25
+from .ad_launcher import AdLauncher  # added 2026-12-25
+from .dm_responder import DmResponder  # added 2026-12-25
 from .knowledge import KB_TOOL  # registers propose_kb_change (every agent's own knowledge base)
 
 
@@ -31,6 +36,7 @@ from .knowledge import KB_TOOL  # registers propose_kb_change (every agent's own
 AGENTS: dict[str, Agent] = {a.key: a for a in (
     LeadFollowup(), EngagementResponder(), AdsWatchdog(), CampaignPlanner(), CreativeStudio(), ComplianceGuard(), ContentScheduler(),
     Reporter(), FunnelRoi(), OpsWatchdog(), LeadCatcher(), ContentCalendar(), FollowThrough(),
+    GoalKeeper(), LinkKeeper(), AdLauncher(), DmResponder(),
 )}
 
 

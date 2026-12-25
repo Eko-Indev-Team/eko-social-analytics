@@ -368,36 +368,36 @@ def test_compliance_uncertain_text_gets_an_ai_second_opinion_but_blocks_stay(ws,
     assert clean == {} and fake_ai.calls == []
 
 
-# ===================================================================================== content scheduler
-CS_BASE = {"observedAt": "2026-12-02T01:30:00+00:00", "lookbackDays": 90, "horizonDays": 7, "instagramPosts": [], "instagramScheduled": [],
-           "facebookPages": [], "facebookPosts": [], "facebookScheduled": [], "openActions": [], "reposted": [],
-           "instagram": [{"id": "igc_ai", "username": "eval", "status": "connected", "followers": 1000, "canPublish": True}],
-           "mediaLibrary": [{"url": f"https://cdn.example.com/{i}.jpg", "type": "image"} for i in range(4)]}
+# ======================================================================== post captions (creative studio)
+# Captions moved from the Content scheduler to the Creative studio on 2026-12-25 (docs/AGENTS_PLAN.md §2b phase 3):
+# the same template-first rule, AI only when no caption template passes compliance.
+CAP_WAITING = [{"platform": "instagram", "slotKey": f"ig:igc_ai:2026-12-0{d}T19", "scheduledAt": f"2026-12-0{d}T13:30:00+00:00",
+                "dayName": day, "connectionId": "igc_ai", "account": "@eval"} for d, day in ((3, "Thursday"), (4, "Friday"), (5, "Saturday"))]
+CAP_BASE = {"observedAt": "2026-12-02T01:30:00+00:00", "drafts": [], "angleStats": {}, "fatiguedCampaigns": [],
+            "waitingForCaption": CAP_WAITING}
 
 
-def test_content_scheduler_uses_templates_and_ai_only_without_a_fitting_template(ws, db_url, cli, fake_ai):
-    from app.agents.content_scheduler import DEFAULT_SETTINGS
+def test_creative_studio_captions_use_templates_and_ai_only_without_a_fitting_template(ws, db_url, cli, fake_ai):
+    from app.agents.creative_studio import DEFAULT_CAPTION_TEMPLATES
 
-    ai = make_ai(ws, ai_settings(db_url, cli), "content_scheduler")
-    out = assist_all(ai, "content_scheduler", {**CS_BASE, "settings": DEFAULT_SETTINGS})
-    assert {p.kind for p in out.values()} == {"schedule_instagram_post"} and fake_ai.calls == []
+    ai = make_ai(ws, ai_settings(db_url, cli), "creative_studio")
+    out = assist_all(ai, "creative_studio", {**CAP_BASE, "captionTemplates": DEFAULT_CAPTION_TEMPLATES})
+    assert {p.kind for p in out.values()} == {"write_post_caption"} and len(out) == 3 and fake_ai.calls == []
     fake_ai.responses["CaptionDraft"] = {"caption": "Open an SBI CSP with Eko in your village and serve your neighbours. Link in bio. #EkoIndia #SBICSP"}
-    bad_only = {**DEFAULT_SETTINGS, "captionTemplates": [{"key": "bad", "text": "Guaranteed income for everyone! Link in bio."}]}
-    out = assist_all(ai, "content_scheduler", {**CS_BASE, "settings": bad_only})
-    posts = [p for p in out.values() if p.kind == "schedule_instagram_post"]
-    assert posts and all(p.payload["caption"].startswith("Open an SBI CSP") for p in posts)
-    assert ev(posts[0], "AI reason") == "no caption template fits (all fail compliance)"
-    assert len(fake_ai.calls) == len(posts)  # one per slot (day)…
-    again = assist_all(make_ai(ws, ai_settings(db_url, cli), "content_scheduler"), "content_scheduler", {**CS_BASE, "settings": bad_only})
-    assert len(again) == len(out) and len(fake_ai.calls) == len(posts)  # …and the next run is answered from the cache
+    bad_only = {**CAP_BASE, "captionTemplates": [{"key": "bad", "text": "Guaranteed income for everyone! Link in bio."}]}
+    out = assist_all(ai, "creative_studio", bad_only)
+    captions = [p for p in out.values() if p.kind == "write_post_caption"]
+    assert len(captions) == 3 and all(p.payload["caption"].startswith("Open an SBI CSP") for p in captions)
+    assert ev(captions[0], "AI reason") == "no caption template fits (all fail compliance)"
+    assert len(fake_ai.calls) == len(captions)  # one per waiting post…
+    again = assist_all(make_ai(ws, ai_settings(db_url, cli), "creative_studio"), "creative_studio", bad_only)
+    assert len(again) == len(out) and len(fake_ai.calls) == len(captions)  # …and the next run is answered from the cache
 
 
-def test_content_scheduler_ai_caption_with_banned_claims_is_dropped(ws, db_url, cli, fake_ai):
-    from app.agents.content_scheduler import DEFAULT_SETTINGS
-
+def test_creative_studio_ai_caption_with_banned_claims_is_dropped(ws, db_url, cli, fake_ai):
     fake_ai.responses["CaptionDraft"] = {"caption": "Pakki kamai, guaranteed income every month with Eko! Link in bio. #EkoIndia"}
-    ai = make_ai(ws, ai_settings(db_url, cli), "content_scheduler")
-    out = assist_all(ai, "content_scheduler", {**CS_BASE, "settings": {**DEFAULT_SETTINGS, "captionTemplates": []}})
+    ai = make_ai(ws, ai_settings(db_url, cli), "creative_studio")
+    out = assist_all(ai, "creative_studio", {**CAP_BASE, "captionTemplates": []})
     assert {p.kind for p in out.values()} == {"create_task"} and "guaranteed" not in str([p.payload for p in out.values()]).lower()
     assert "AI caption failed compliance, used template" in ai.notes
 
@@ -455,9 +455,11 @@ def test_ops_watchdog_explains_only_unknown_codes_and_is_off_by_default(ws, db_u
 
 
 def test_agents_that_never_use_ai():
-    for key in ("reporter", "ads_watchdog", "campaign_planner", "funnel_roi"):
+    # content_scheduler since 2026-12-25: captions (and their AI fallback) moved to creative_studio.
+    for key in ("reporter", "ads_watchdog", "campaign_planner", "funnel_roi", "content_scheduler", "goal_keeper", "link_keeper",
+                "ad_launcher", "dm_responder"):
         assert not AGENTS[key].ai_capable and "aiDailyLimit" not in AGENTS[key].limits()
-    for key in ("engagement_responder", "lead_followup", "compliance_guard", "content_scheduler", "creative_studio", "ops_watchdog"):
+    for key in ("engagement_responder", "lead_followup", "compliance_guard", "creative_studio", "ops_watchdog"):
         assert AGENTS[key].ai_capable and AGENTS[key].limits()["aiDailyLimit"] == 20
 
 

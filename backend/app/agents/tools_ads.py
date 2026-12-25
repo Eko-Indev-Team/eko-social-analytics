@@ -12,6 +12,11 @@
   draft's own copy and payload are unchanged, so a live ad is never edited), checked against the locked creative rules
   (approved CTAs, banned phrases). Undo removes it.
 
+* ``launch_campaign_draft`` (owner: ``ad_launcher``, since 2026-12-25) — publishes an Ad Studio draft a person approved
+  to Meta through the same path as the Ad Studio's own Publish button (``studio.publish_live``), so every object is
+  created PAUSED; nothing spends until someone activates it in the Ad Studio. Always needs approval (it can lead to
+  spend), checks ``ads_management`` live first and has no undo (a published ad is kept as a record; pause it instead).
+
 Tests swap ``META_TRANSPORT`` for an ``httpx.MockTransport`` (the fake Meta of ``tests/test_ads_studio_rules.py``).
 """
 
@@ -381,6 +386,41 @@ def add_draft_variant_undo(ctx: AgentContext, payload: dict[str, Any], undo: dic
     return {"removed": True, "variants": len(variants)}
 
 
+# -------------------------------------------------------------------------------------- launch (ad_launcher)
+def _launch_draft(ctx: AgentContext, payload: dict[str, Any]) -> AdsStudioDraft:
+    draft_id = str(payload.get("draftId") or "")
+    if not draft_id.startswith("ads_"):
+        raise ToolError("The action has no Ad Studio draft id.")
+    draft = ctx.db.get(AdsStudioDraft, draft_id)
+    if draft is None:
+        raise ToolError("The Ad Studio draft no longer exists.")
+    if draft.mode == "live":
+        raise ConflictError("This draft was already published to Meta (paused).")
+    return draft
+
+
+def launch_campaign_draft_dry_run(ctx: AgentContext, payload: dict[str, Any]) -> dict[str, Any]:
+    draft = _launch_draft(ctx, payload)
+    return {"wouldPublish": ["campaign", "ad set", "creative", "ad"], "status": "PAUSED", "draftId": draft.id,
+            "dailyBudget": (draft.targeting or {}).get("daily_budget"), "meta": _missing_meta(ctx) or "ready"}
+
+
+def launch_campaign_draft_run(ctx: AgentContext, payload: dict[str, Any]) -> dict[str, Any]:
+    from app.services.ads.studio import service as studio
+
+    draft = _launch_draft(ctx, payload)
+    with _client(ctx) as client:
+        _require_ads_management(client)
+    try:
+        published = studio.publish_live(ctx.db, ctx.settings, draft.id, transport=META_TRANSPORT)
+    except MetaPublishError as exc:
+        raise ToolError(exc.safe_message) from None
+    except ApiError as exc:
+        raise ToolError(exc.message if hasattr(exc, "message") else str(exc)) from None
+    return {"draftId": published.id, "campaignId": published.campaign_id, "metaIds": dict(published.meta_ids or {}),
+            "status": "PAUSED", "href": f"/campaigns/new?draft={published.id}", "spends": False}
+
+
 # ---------------------------------------------------------------------------------------- register
 register(Tool(
     name="pause_ad", risk="medium", permission="ads:manage", requires_approval=True,
@@ -408,4 +448,10 @@ register(Tool(
     description="Add an ad-copy variant (inside the Ad Studio guardrails) to an Ad Studio draft. Undo removes it.",
     run=add_draft_variant_run, dry_run=add_draft_variant_dry_run, undo=add_draft_variant_undo,
     editable_fields=("headline", "primaryText", "description"),
+))
+register(Tool(
+    name="launch_campaign_draft", risk="high", permission="ads:manage", requires_approval=True,
+    description=("Publish an approved Ad Studio draft to Meta (campaign, ad set, creative, ad), all PAUSED: nothing spends until "
+                 "someone activates it. Needs ads_management. No undo: pause or delete it in Ads Manager."),
+    run=launch_campaign_draft_run, dry_run=launch_campaign_draft_dry_run,
 ))

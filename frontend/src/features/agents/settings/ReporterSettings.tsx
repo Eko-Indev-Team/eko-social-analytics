@@ -20,6 +20,7 @@ const SECTIONS: { key: string; label: string }[] = [
   { key: 'issues', label: 'Issues from the Ops watchdog' },
   { key: 'facebookPage', label: 'Facebook Page growth' },
   { key: 'funnel', label: 'Funnel and goal (weekly, from Funnel ROI)' },
+  { key: 'targets', label: "This week's targets (weekly, from Goal Keeper)" },
 ];
 const DAYS = [
   { key: 'mon', label: 'Monday' },

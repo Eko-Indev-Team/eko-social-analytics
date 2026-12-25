@@ -56,7 +56,7 @@ function FunnelTable({ title, rows, nameLabel }: { title: string; rows: FunnelRo
   );
 }
 
-/** Funnel ROI: goal, Kiosk KAI window, outcome CSV upload (matched / unmatched) and the live funnel summary. */
+/** Funnel ROI: off-track margin, Kiosk KAI window (the goal is Goal Keeper's), outcome CSV upload (matched / unmatched) and the live funnel summary. */
 export function FunnelRoiSettings({ value, onChange, readOnly }: AgentSettingsPanelProps) {
   const t = useT();
   const summary = useQuery('agents:funnel_roi:summary', funnelService.summary);
@@ -69,7 +69,6 @@ export function FunnelRoiSettings({ value, onChange, readOnly }: AgentSettingsPa
     onSuccess: setResult,
   });
   const set = (patch: Record<string, unknown>) => onChange({ ...value, ...patch });
-  const basis = value.goalBasis === 'csp_value' ? 'csp_value' : 'spend';
 
   const onFile = async (file: File | undefined) => {
     setFileError(null);
@@ -87,31 +86,10 @@ export function FunnelRoiSettings({ value, onChange, readOnly }: AgentSettingsPa
   return (
     <fieldset className="space-y-4" data-testid="settings-funnel_roi">
       <legend className="text-label-sm text-text-primary font-semibold mb-1">{t('Funnel ROI')}</legend>
+      <Notice tone="info" title={t('The goal now belongs to Goal Keeper')}>
+        {t('The revenue goal, its period and the weekly targets are set in the Goal Keeper agent’s Knowledge base. Funnel ROI reads them from Goal Keeper’s last run and keeps only the off-track alert here.')}
+      </Notice>
       <div className="grid grid-cols-2 gap-2">
-        <Field label={t('Goal (₹)')} htmlFor="fr-goal" hint={t('₹1 crore = 10000000')}>
-          <TextInput id="fr-goal" type="number" min={0} value={String(value.goalAmount ?? 10000000)} disabled={readOnly}
-            onChange={(e) => set({ goalAmount: Math.max(0, Number(e.target.value) || 0) })} />
-        </Field>
-        <Field label={t('Goal measured as')} htmlFor="fr-basis">
-          <Select id="fr-basis" value={basis} disabled={readOnly} onChange={(e) => set({ goalBasis: e.target.value })}>
-            <option value="spend">{t('Meta ad spend so far')}</option>
-            <option value="csp_value">{t('Onboarded CSPs × value per CSP')}</option>
-          </Select>
-        </Field>
-        {basis === 'csp_value' && (
-          <Field label={t('Value per onboarded CSP (₹)')} htmlFor="fr-value">
-            <TextInput id="fr-value" type="number" min={0} value={value.valuePerCsp == null ? '' : String(value.valuePerCsp)} disabled={readOnly}
-              onChange={(e) => set({ valuePerCsp: e.target.value === '' ? null : Math.max(0, Number(e.target.value) || 0) })} />
-          </Field>
-        )}
-        <Field label={t('Goal starts')} htmlFor="fr-goal-start">
-          <TextInput id="fr-goal-start" type="date" value={String(value.goalStart ?? '2026-10-01')} disabled={readOnly}
-            onChange={(e) => set({ goalStart: e.target.value })} />
-        </Field>
-        <Field label={t('Goal ends')} htmlFor="fr-goal-end">
-          <TextInput id="fr-goal-end" type="date" value={String(value.goalEnd ?? '2026-12-31')} disabled={readOnly}
-            onChange={(e) => set({ goalEnd: e.target.value })} />
-        </Field>
         <Field label={t('Alert when behind pace by (points)')} htmlFor="fr-margin" hint={t('One alert a week, only when the goal is off track.')}>
           <TextInput id="fr-margin" type="number" min={0} max={100} value={String(value.offTrackMarginPct ?? 10)} disabled={readOnly}
             onChange={(e) => set({ offTrackMarginPct: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })} />

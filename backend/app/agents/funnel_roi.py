@@ -19,6 +19,11 @@ Outcome sources:
   else is reported as "not joinable" with Kai's own caveats. Onboarded CSPs from TARA are not attributed to leads by Kai,
   so onboarded counts come from the CSV only.
 
+The goal (amount, basis, period) belongs to the Goal Keeper agent since 2026-12-25 (phase 3, docs/AGENTS_PLAN.md §2b):
+this agent reads it from Goal Keeper's latest published run (``goal`` and ``targets``) and keeps only its own
+``offTrackMarginPct``. While Goal Keeper has not run yet, the goal falls back to this agent's old saved settings, then to
+the default (₹1 crore, 1 Oct–31 Dec 2026); ``settings.goalSource`` says which one was used.
+
 Spend is Meta's lifetime spend per ad (``ads_meta_ads.metrics.spend``); the publisher-platform breakdown splits it into
 Facebook / Instagram. There is no spend by district, so district rows have counts and no cost.
 """
@@ -72,8 +77,34 @@ COLUMN_ALIASES = {
 }
 
 
+GOAL_SOURCE_LABELS = {"goal_keeper": "Goal Keeper goal.revenue (latest run)", "funnel_roi_saved": "agents.settings.goalAmount (old Funnel ROI setting)",
+                      "default": "default goal (₹1 crore)"}
+# The goal moved to Goal Keeper (phase 3): these keys are no longer this agent's settings.
+GOAL_KEYS = ("goalAmount", "goalBasis", "valuePerCsp", "goalStart", "goalEnd")
+
+
 def merged_settings(raw: dict[str, Any] | None) -> dict[str, Any]:
     return {**DEFAULT_SETTINGS, **(raw or {})}
+
+
+def goal_settings(db: Session, raw: dict[str, Any] | None, *, workspace_id: str | None = None) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """(settings with the goal filled in, Goal Keeper's published targets or None).
+
+    The goal comes from Goal Keeper's latest succeeded run; without one, from this agent's old saved goal settings, then
+    the default. ``goalSource`` is "goal_keeper", "funnel_roi_saved" or "default"."""
+    from .outputs import latest_output
+
+    settings = merged_settings(raw)
+    published, _ = latest_output(db, "goal_keeper", workspace_id=workspace_id)
+    goal = published.get("goal") if isinstance(published.get("goal"), dict) else None
+    if goal and goal.get("amount"):
+        settings.update({"goalAmount": goal.get("amount"), "goalBasis": goal.get("basis") or "spend", "valuePerCsp": goal.get("valuePerCsp"),
+                         "goalStart": goal.get("start") or settings["goalStart"], "goalEnd": goal.get("end") or settings["goalEnd"],
+                         "goalSource": "goal_keeper"})
+        targets = published.get("targets") if isinstance(published.get("targets"), dict) else None
+        return settings, targets
+    settings["goalSource"] = "funnel_roi_saved" if any(k in (raw or {}) for k in GOAL_KEYS) else "default"
+    return settings, None
 
 
 def ai_rewrite(text: str) -> str:  # optional, off: owner said no AI for now (never called)
@@ -390,10 +421,13 @@ def kai_section(app_settings: Settings, agent_settings: dict[str, Any], campaign
 
 def summary(db: Session, app_settings: Settings, agent_settings: dict[str, Any] | None) -> dict[str, Any]:
     """``GET /agents/funnel_roi/summary``: live CSV numbers + the Kai section of the latest successful run."""
-    settings = merged_settings(agent_settings)
+    settings, targets = goal_settings(db, agent_settings)
     index = lead_index(db, app_settings)
     store = load_store(db)
     out = compute(index, store.get("rows") or [], settings)
+    out["goal"]["source"] = settings["goalSource"]
+    out["goal"].update({"start": settings["goalStart"], "end": settings["goalEnd"]})
+    out["targets"] = targets
     last = db.scalar(select(AgentRun).where(AgentRun.agent_key == FunnelRoi.key, AgentRun.status == "succeeded")
                      .order_by(AgentRun.finished_at.desc()).limit(1))
     kai = (last.context_snapshot or {}).get("kai") if last else None
@@ -417,17 +451,18 @@ class FunnelRoi(Agent):
     tools = ("notify",)
     default_schedule = "weekly mon 09:00"
     default_limits = {"max_actions_per_run": 2, "daily_action_cap": 5, "dedupe_hours": 168, "action_ttl_hours": 120}
-    default_settings = DEFAULT_SETTINGS
+    default_settings = {k: v for k, v in DEFAULT_SETTINGS.items() if k not in GOAL_KEYS}
+    moved_settings_keys = {k: "goal_keeper" for k in GOAL_KEYS}
     implemented = True
     trigger_label = "Weekly (Mon 09:00 IST) + manual"
     minutes_saved_per_action = 45.0
 
     def knowledge_seed(self, saved_settings: dict[str, Any]) -> list[dict[str, Any]]:
-        """The outcome CSV's accepted column names per field. The goal and its margin stay in settings."""
+        """The outcome CSV's accepted column names per field. The off-track margin stays in settings; the goal is Goal Keeper's."""
         return [{"kind": "rule", "key": "rule.column_aliases", "body": {k: list(v) for k, v in COLUMN_ALIASES.items()}}]
 
     def collect(self, ctx: AgentContext) -> dict[str, Any]:
-        settings = merged_settings(ctx.agent.settings if ctx.agent is not None else None)
+        settings, targets = goal_settings(ctx.db, ctx.agent.settings if ctx.agent is not None else None)
         index = lead_index(ctx.db, ctx.settings)
         store = load_store(ctx.db)
         numbers = compute(index, store.get("rows") or [], settings)
@@ -440,8 +475,12 @@ class FunnelRoi(Agent):
             notes.append("No outcome CSV uploaded yet: applications and onboarded CSPs from the CSV are 0.")
         if kai["status"] != "ok":
             notes.append(f"Kiosk KAI: {kai['status']} ({kai.get('detail')}).")
+        if settings["goalSource"] != "goal_keeper":
+            notes.append("Goal Keeper has not run yet: the goal comes from "
+                         + ("Funnel ROI's old saved settings." if settings["goalSource"] == "funnel_roi_saved" else "the default (₹1 crore, 1 Oct–31 Dec 2026)."))
         return {"observedAt": ctx.now.isoformat(), "settings": {k: settings.get(k) for k in ("goalAmount", "goalBasis", "valuePerCsp", "kaiDays", "goalStart", "goalEnd",
-                                                                              "offTrackMarginPct")},
+                                                                              "offTrackMarginPct", "goalSource")},
+                "targets": targets,
                 "upload": {"uploadedAt": store.get("uploadedAt"), "rows": len(store.get("rows") or [])},
                 **numbers, "kai": kai, "notes": notes}
 
@@ -485,7 +524,7 @@ class FunnelRoi(Agent):
             _ev("Applications", totals.get("applications"), src_csv), _ev("Onboarded CSPs", totals.get("onboarded"), src_csv),
             _ev("Cost per application", totals.get("costPerApplication"), "spend ÷ matched applications"),
             _ev("Cost per onboarded CSP", totals.get("costPerOnboarded"), "spend ÷ matched onboarded"),
-            _ev("Goal progress %", goal.get("progressPct"), f"agents.settings.goalAmount ({goal.get('basis')})"),
+            _ev("Goal progress %", goal.get("progressPct"), f"{GOAL_SOURCE_LABELS.get(str((snapshot.get('settings') or {}).get('goalSource')), GOAL_SOURCE_LABELS['default'])} ({goal.get('basis')})"),
             _ev("Expected by now %", pace["expectedPct"], f"share of {pace['start']} to {pace['end']} passed"),
         ]
         if kai.get("status") == "ok":

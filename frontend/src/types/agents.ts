@@ -183,6 +183,8 @@ export interface AgentInfo {
   metrics7d: AgentMetricsRow & { runs: number };
   /** Missing on older servers. */
   ai?: AgentAiInfo;
+  /** Meta permissions the agent's last run said it is waiting for (enabled agents only); null/missing when none. */
+  waitingFor?: string[] | null;
 }
 
 export interface AgentPatch {

@@ -63,12 +63,15 @@ describe('Lead follow-up settings', () => {
 
 describe('Funnel ROI settings', () => {
   it('shows the sample funnel summary and uploads a CSV with a matched / not matched summary', async () => {
-    renderAt('/', <Harness panel={FunnelRoiSettings} initial={{ goalAmount: 10000000 }} />);
+    renderAt('/', <Harness panel={FunnelRoiSettings} initial={{}} />);
     const summary = await screen.findByTestId('fr-summary');
     expect(await within(summary).findByText('By campaign')).toBeInTheDocument();
     expect(within(summary).getByText(/not configured/)).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Goal (₹)'), { target: { value: '5000000' } });
-    expect(lastValue.goalAmount).toBe(5000000);
+    // Phase 3: the goal belongs to Goal Keeper; Funnel ROI keeps the off-track margin.
+    expect(screen.queryByLabelText('Goal (₹)')).toBeNull();
+    expect(screen.getByText('The goal now belongs to Goal Keeper')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Alert when behind pace by (points)'), { target: { value: '15' } });
+    expect(lastValue.offTrackMarginPct).toBe(15);
     const csv = 'phone,application_date\n9876543210,2026-11-20\n9123456789,2026-11-21\nbad,2026-11-22\n';
     const file = new File([csv], 'outcomes.csv', { type: 'text/csv' });
     fireEvent.change(screen.getByLabelText('Outcome CSV file'), { target: { files: [file] } });

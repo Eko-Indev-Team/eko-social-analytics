@@ -218,3 +218,35 @@ class AgentKnowledge(WorkspaceOwned, TimestampMixin, Base):
     created_by: Mapped[str | None] = mapped_column(ForeignKey("team_members.id", ondelete="SET NULL"))
     approved_by: Mapped[str | None] = mapped_column(ForeignKey("team_members.id", ondelete="SET NULL"))
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+DM_PLATFORMS = ("instagram", "facebook")
+DM_DIRECTIONS = ("in", "out")
+
+
+class DirectMessage(WorkspaceOwned, Base):
+    """One Instagram or Messenger direct message, kept only for the DM Responder agent (docs/AGENTS_PLAN.md §2b, phase 3).
+
+    Stored at webhook intake ONLY while ``dm_responder`` is switched on for the workspace that owns the account, so the
+    agent can answer in the sender's language inside Meta's 24-hour window. ``thread_id`` is the other person's
+    Instagram- or Page-scoped id (the address a reply needs); ``text`` is cut to 2,000 characters. Rows older than
+    ``DM_KEEP_DAYS`` are deleted by the agents' housekeeping (``runner.prune``)."""
+
+    __tablename__ = "direct_messages"
+    __table_args__ = (
+        UniqueConstraint("platform", "mid"),
+        Index("ix_direct_messages_workspace_thread", "workspace_id", "platform", "thread_id", "sent_at"),
+        CheckConstraint(_in("platform", DM_PLATFORMS), name="platform_values"),
+        CheckConstraint(_in("direction", DM_DIRECTIONS), name="direction_values"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    platform: Mapped[str] = mapped_column(String(16))
+    account_id: Mapped[str] = mapped_column(String(64))   # Instagram professional account id / Facebook Page id
+    thread_id: Mapped[str] = mapped_column(String(64))    # the other person's scoped id
+    mid: Mapped[str] = mapped_column(String(128))
+    direction: Mapped[str] = mapped_column(String(8))
+    text: Mapped[str | None] = mapped_column(Text)
+    has_attachments: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

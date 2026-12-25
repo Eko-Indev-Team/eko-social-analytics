@@ -7,7 +7,11 @@ Every 15 minutes it reads NADIA's own tables and raises one ``notify`` action pe
 * permissions missing on a connection;
 * worker or beat heartbeat stale (only when background work is configured);
 * an agent switched off while its data is waiting (for example Meta ads are synced but the Ads watchdog is off), so
-  that data is never acted on (moved here from ``follow_through`` on 2026-12-25).
+  that data is never acted on (moved here from ``follow_through`` on 2026-12-25);
+* a job left without its owner (phase 3, 2026-12-25): DMs arriving while the DM Responder is off, drafts a person
+  approved waiting while the Ad Launcher is off, posts waiting for captions while the Creative studio is off ("Creative
+  studio off while posts wait for captions"), Funnel ROI on while the Goal Keeper (which owns the goal) is off — and
+  the DM Responder or Ad Launcher "waiting for Meta permission" (read from their latest run). Weekly, like the above.
 
 Ad spend is not watched here: the spend spike and the zero-lead check moved to ``ads_watchdog`` on 2026-12-25 (one
 owner per job, docs/AGENTS_PLAN.md §2b ③). While live ads exist and the Ads watchdog is off, the idle-agent check
@@ -27,7 +31,7 @@ import re
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.core.config import FACEBOOK_REQUIRED_SCOPES
 from app.models import Agent as AgentRow, AdsMetaAd, AdsSyncRun, FacebookPage, InstagramConnection, InstagramSyncRun, WorkerHeartbeat
@@ -185,10 +189,33 @@ class OpsWatchdog(Agent):
         if not settings.redis_url:
             notes.append("Background work (REDIS_URL) is not configured: heartbeat checks skipped.")
 
+        handoffs = self._handoffs(ctx, agents)
         return {"observedAt": now.isoformat(), "instagram": instagram, "facebookPages": pages, "instagramSyncRuns": ig_runs,
-                "adsSyncRuns": ads_runs, "metaAds": meta, "heartbeats": heartbeats, "agents": agents,
+                "adsSyncRuns": ads_runs, "metaAds": meta, "heartbeats": heartbeats, "agents": agents, "handoffs": handoffs,
                 "sources": {k: {"ok": bool(v.get("ok"))} for k, v in sources.items() if k in SOURCE_AGENTS}, "notes": notes,
                 "fixLinks": for_agent(ctx, self).bodies("fix_link.")}
+
+    @staticmethod
+    def _handoffs(ctx: AgentContext, agents: dict[str, dict[str, Any]]) -> dict[str, Any]:
+        """The waiting work of the phase-3 owners, read from published outputs and data rows only (never their settings)."""
+        from app.models import AdsStudioDraft, AgentAction, MetaWebhookEvent
+
+        from .outputs import latest_output
+
+        db, now = ctx.db, ctx.now
+        dms = db.scalar(select(func.count()).select_from(MetaWebhookEvent).where(
+            MetaWebhookEvent.field == "messages", MetaWebhookEvent.object.in_(("instagram", "page")),
+            MetaWebhookEvent.received_at >= now - timedelta(days=7))) or 0
+        approved = [str((r or {}).get("draftId")) for r in db.scalars(select(AgentAction.result).where(
+            AgentAction.agent_key == "campaign_planner", AgentAction.kind == "create_campaign_draft", AgentAction.status == "done",
+            AgentAction.decided_by.is_not(None), AgentAction.created_at >= now - timedelta(days=30)))]
+        drafts = db.scalar(select(func.count()).select_from(AdsStudioDraft).where(
+            AdsStudioDraft.id.in_(approved), AdsStudioDraft.mode != "live")) if approved else 0
+        captions = len(latest_output(db, "content_scheduler")[0].get("waitingForCaption") or [])
+        waiting = {key: list(latest_output(db, key)[0].get("waitingForPermission") or [])
+                   for key in ("dm_responder", "ad_launcher") if (agents.get(key) or {}).get("enabled")}
+        return {"dmsLast7Days": int(dms), "approvedDraftsWaiting": int(drafts or 0), "postsWaitingForCaption": captions,
+                "waitingForPermission": {k: v for k, v in waiting.items() if v}}
 
     # --------------------------------------------------------------------------------------------------- plan
     def plan(self, ctx: AgentContext | None, snapshot: dict[str, Any]) -> list[ProposedAction]:
@@ -353,6 +380,47 @@ class OpsWatchdog(Agent):
                   rationale="The data source check passes and the agent that acts on it is disabled.",
                   evidence=[_ev("Agent", title, "agents"), _ev("Data connected", data, "sources"),
                             *([_ev("Live ads", live_ads, "ads_meta_ads")] if key == "ads_watchdog" else [])])
+
+        # 8. Phase 3: a moved job waiting for its new owner, and owners waiting for a Meta permission.
+        handoffs = snapshot.get("handoffs") or {}
+
+        def off(key: str) -> bool:
+            state = agents.get(key)
+            return state is not None and not state.get("enabled")
+
+        gaps = [
+            ("dm_responder", handoffs.get("dmsLast7Days") or 0, "direct messages arrived in the last 7 days",
+             "Nobody answers Instagram and Messenger DMs (NADIA only keeps them while the DM Responder is on)."),
+            ("ad_launcher", handoffs.get("approvedDraftsWaiting") or 0, "campaign draft(s) a person approved wait to be published",
+             "Publishing approved drafts to Meta is the Ad Launcher's job; people can still publish from the Ad Studio."),
+            ("creative_studio", handoffs.get("postsWaitingForCaption") or 0, "post(s) wait for a caption",
+             "The Content scheduler only posts with a caption the Creative studio wrote and a person approved."),
+        ]
+        for key, count, what, why in gaps:
+            if count and off(key):
+                title = AGENTS[key].title if key in AGENTS else key
+                headline = ("Creative studio off while posts wait for captions" if key == "creative_studio"
+                            else f"{title} is off while {count} {what}")
+                alert(f"agent_idle:{key}:{week}", headline, f"{count} {what}, but {title} is switched off. {why} Switch it on in Agents.",
+                      severity="high", fix="agents", target=("agent", key), confidence=0.9,
+                      rationale=f"Since phase 3 (2026-12-25) this job belongs to {title}, which is disabled.",
+                      evidence=[_ev("Agent", title, "agents"), _ev("Waiting", count, "data rows / published outputs")])
+        if off("goal_keeper") and (agents.get("funnel_roi") or {}).get("enabled"):
+            alert(f"agent_idle:goal_keeper:{week}", "Goal Keeper is off while Funnel ROI tracks the goal",
+                  "The revenue goal and the weekly targets belong to the Goal Keeper. While it is off, Funnel ROI uses its old saved "
+                  "goal and the Reporter's email has no weekly targets. Switch the Goal Keeper on in Agents.",
+                  severity="standard", fix="agents", target=("agent", "goal_keeper"), confidence=0.9,
+                  rationale="Funnel ROI is enabled and reads the goal from the Goal Keeper's latest run, which never ran.",
+                  evidence=[_ev("Agent", "Goal Keeper", "agents"), _ev("Funnel ROI", "enabled", "agents")])
+        for key, perms in (handoffs.get("waitingForPermission") or {}).items():
+            title = AGENTS[key].title if key in AGENTS else key
+            names = ", ".join(perms)
+            alert(f"meta_permission:{key}:{week}", f"{title} is waiting for Meta permission {names}",
+                  f"{title} is on but cannot act: Meta has not granted {names}. It proposes nothing and never calls Meta until the "
+                  "permission is granted (app review / reconnect the account with the permission).",
+                  severity="standard", fix="agents", target=("agent", key), confidence=0.9,
+                  rationale=f"{title}'s latest run published waitingForPermission.",
+                  evidence=[_ev("Agent", title, "agents"), _ev("Missing permission", names, f"{key} latest run")])
         return out
 
     # -------------------------------------------------------------------------------------------- golden set
@@ -386,6 +454,12 @@ class OpsWatchdog(Agent):
                 **empty, "metaAds": {**empty["metaAds"], "configured": True, "adCount": 3, "liveAds": 2},
                 "sources": {"meta_ads": {"ok": True}}, "agents": {"ads_watchdog": {"enabled": False}}},
              "expected": {"fingerprints": ["agent_idle:ads_watchdog:2026-W49"], "maxActions": 1}},
+            {"name": "posts wait for captions while Creative studio is off", "input": {
+                **empty, "agents": {"creative_studio": {"enabled": False}}, "handoffs": {"postsWaitingForCaption": 2}},
+             "expected": {"fingerprints": ["agent_idle:creative_studio:2026-W49"], "maxActions": 1}},
+            {"name": "DM Responder waiting for Meta permission", "input": {
+                **empty, "agents": {"dm_responder": {"enabled": True}}, "handoffs": {"waitingForPermission": {"dm_responder": ["pages_messaging"]}}},
+             "expected": {"fingerprints": ["meta_permission:dm_responder:2026-W49"], "maxActions": 1}},
             {"name": "spend is the Ads watchdog's: no spike alert here", "input": {
                 **empty, "metaAds": {**empty["metaAds"], "configured": True, "adCount": 3, "liveAds": 2},
                 "sources": {"meta_ads": {"ok": True}}, "agents": {"ads_watchdog": {"enabled": True}}},

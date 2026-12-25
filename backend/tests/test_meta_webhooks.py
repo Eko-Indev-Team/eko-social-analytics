@@ -756,6 +756,28 @@ def test_instagram_messages_are_recorded_without_text(factory, db_url, ig_accoun
     assert ev.result_code == "messaging_not_enabled" and ev.workspace_id == DEV_WORKSPACE and "secret text" not in json.dumps(ev.payload)
 
 
+def test_instagram_messages_are_stored_for_the_dm_responder_only_when_it_is_on(factory, db_url, ig_account):
+    """Phase 3: with the DM Responder switched on, intake keeps the DM (minimal fields, 30 days) and wakes it."""
+    from app.agents import runner
+    from app.models import DirectMessage
+
+    with factory() as db:
+        bind_workspace(db, DEV_WORKSPACE)
+        runner.ensure_agents(db, DEV_WORKSPACE)["dm_responder"].enabled = True
+        db.commit()
+    body = json.dumps({"object": "instagram", "entry": [{"id": IG_ACCOUNT, "time": 1, "messaging": [
+        {"sender": {"id": "IGSID-2"}, "recipient": {"id": IG_ACCOUNT}, "timestamp": 1766700000000,
+         "message": {"mid": "m_10", "text": "apply kaise karein"}}]}]}).encode()
+    [event_id] = accept(factory, "instagram", body)
+    assert accept(factory, "instagram", body) == []  # a redelivery is not stored twice
+    assert run(factory, db_url, event_id) == "processed"
+    assert event(factory, event_id).result_code == "dm_saved"
+    with factory() as db:
+        bind_workspace(db, DEV_WORKSPACE)
+        rows = list(db.scalars(select(DirectMessage).where(DirectMessage.mid == "m_10")))
+    assert len(rows) == 1 and rows[0].thread_id == "IGSID-2" and rows[0].direction == "in" and rows[0].text == "apply kaise karein"
+
+
 def test_instagram_event_for_an_unknown_account_is_ignored(factory, db_url, ig_account):
     [event_id] = accept(factory, "instagram", ig_comment_body(account="17841499999999999"))
     assert run(factory, db_url, event_id) == "ignored" and event(factory, event_id).result_code == "unknown_account"
