@@ -176,7 +176,24 @@ def save_store(db: Session, workspace_id: str, document: dict[str, Any]) -> None
     db.flush()
 
 
-def parse_csv(text: str, settings: Settings) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+def column_aliases(db: Session, workspace_id: str) -> dict[str, tuple[str, ...]]:
+    """The CSV header names each field accepts, from this agent's OWN knowledge base (code default per missing field)."""
+    from .knowledge import Knowledge, ensure_seeded
+    from .runner import ensure_agents
+
+    agent = FunnelRoi()
+    row = ensure_agents(db, workspace_id)[agent.key]
+    ensure_seeded(db, workspace_id, agent, row.settings)
+    saved = Knowledge.load(db, workspace_id, agent).body("rule.column_aliases", {}) or {}
+    out = {}
+    for field, default in COLUMN_ALIASES.items():
+        names = saved.get(field)
+        cleaned = tuple(re.sub(r"[\s\-]+", "_", str(n).strip().lower()) for n in names if str(n).strip()) if isinstance(names, list) else ()
+        out[field] = cleaned or default
+    return out
+
+
+def parse_csv(text: str, settings: Settings, aliases: dict[str, tuple[str, ...]] | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """CSV text → (clean rows, rejected rows with a reason). Phones are hashed here and never kept in clear."""
     if len(text.encode("utf-8")) > MAX_CSV_BYTES:
         raise ValueError("The file is larger than 2 MB.")
@@ -185,8 +202,8 @@ def parse_csv(text: str, settings: Settings) -> tuple[list[dict[str, Any]], list
         raise ValueError("The file has no header row.")
     header = {name: re.sub(r"[\s\-]+", "_", (name or "").strip().lower()) for name in reader.fieldnames}
     column = {}
-    for field, aliases in COLUMN_ALIASES.items():
-        column[field] = next((orig for orig, norm in header.items() if norm in aliases), None)
+    for field, names in (aliases or COLUMN_ALIASES).items():
+        column[field] = next((orig for orig, norm in header.items() if norm in names), None)
     if not column["phone"] and not column["lead_id"]:
         raise ValueError("The file needs a phone or a lead_id column.")
     rows: list[dict[str, Any]] = []
@@ -219,7 +236,7 @@ def parse_csv(text: str, settings: Settings) -> tuple[list[dict[str, Any]], list
 
 def import_outcomes(db: Session, settings: Settings, workspace_id: str, text: str, *, mode: str = "replace",
                     member_id: str | None = None, now: datetime | None = None) -> dict[str, Any]:
-    rows, rejected = parse_csv(text, settings)
+    rows, rejected = parse_csv(text, settings, column_aliases(db, workspace_id))
     index = lead_index(db, settings)
     for row in rows:
         row["leadKey"] = match_row(row, index)
@@ -404,6 +421,10 @@ class FunnelRoi(Agent):
     implemented = True
     trigger_label = "Weekly (Mon 09:00 IST) + manual"
     minutes_saved_per_action = 45.0
+
+    def knowledge_seed(self, saved_settings: dict[str, Any]) -> list[dict[str, Any]]:
+        """The outcome CSV's accepted column names per field. The goal and its margin stay in settings."""
+        return [{"kind": "rule", "key": "rule.column_aliases", "body": {k: list(v) for k, v in COLUMN_ALIASES.items()}}]
 
     def collect(self, ctx: AgentContext) -> dict[str, Any]:
         settings = merged_settings(ctx.agent.settings if ctx.agent is not None else None)

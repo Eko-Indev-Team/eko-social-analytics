@@ -349,7 +349,13 @@ def test_enable_via_api_and_settings_patch(client_as):
     assert res.status_code == 200, res.text
     body = res.json()
     assert body["enabled"] and body["limits"]["max_leads_per_day"] == 20 and body["settings"]["defaultLanguage"] == "en"
-    assert "ask_missing" in body["settings"]["templates"]
+    # Since phase 2 the message templates live in the agent's own knowledge base, not in settings.
+    assert "templates" not in body["settings"]
+    kb = admin.get(api("/agents/lead_followup/knowledge"))
+    assert kb.status_code == 200, kb.text
+    assert "template.ask_missing" in {e["key"] for e in kb.json()["entries"]}
+    refused = admin.patch(api("/agents/lead_followup"), json={"settings": {"templates": {"ask_missing": "x"}}})
+    assert refused.status_code == 422, refused.text
 
 
 def test_other_workspace_leads_are_not_seen(connection, ws, settings):

@@ -54,6 +54,49 @@ export interface AgentEvidence {
   label: string;
   value: string | number | boolean | null;
   source?: string;
+  /** On the "Knowledge used" row: the agent's own knowledge entries the decision was made from. */
+  kb?: KnowledgeRef[];
+}
+
+/** One knowledge entry an agent read, as recorded on the run (`contextSnapshot.kb`) and on its actions. */
+export interface KnowledgeRef {
+  id: string;
+  key: string;
+  version: number;
+}
+
+export type KnowledgeKind = 'rule' | 'template' | 'faq' | 'playbook' | 'threshold' | 'example';
+export type KnowledgeStatus = 'draft' | 'active' | 'retired';
+export type KnowledgeSource = 'seed' | 'manual' | 'learned';
+
+/** One version of one entry of an agent's own knowledge base (`agent_knowledge`). */
+export interface KnowledgeEntry {
+  id: string;
+  agentKey: string;
+  kind: KnowledgeKind;
+  key: string;
+  body: Record<string, unknown>;
+  version: number;
+  status: KnowledgeStatus;
+  source: KnowledgeSource;
+  note: string | null;
+  actionId: string | null;
+  createdBy: string | null;
+  createdByName: string | null;
+  approvedBy: string | null;
+  approvedByName: string | null;
+  approvedAt: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+/** `GET /agents/{key}/knowledge`. */
+export interface AgentKnowledge {
+  agentKey: string;
+  entries: KnowledgeEntry[];
+  history: KnowledgeEntry[];
+  pending: AgentAction[];
+  canEdit: boolean;
 }
 
 export interface AgentAction {

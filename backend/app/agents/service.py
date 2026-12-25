@@ -174,7 +174,7 @@ def list_agents(db: Session, settings: Settings, workspace_id: str) -> list[dict
         out.append({
             "key": key, "title": agent.title, "description": agent.description, "implemented": agent.implemented, "status": status,
             "enabled": row.enabled, "autonomyLevel": row.autonomy_level, "limits": runner.effective_limits(agent, row),
-            "limitOverrides": row.limits or {}, "schedule": row.schedule, "triggerLabel": agent.trigger_label, "settings": {**dict(agent.default_settings), **(row.settings or {})},
+            "limitOverrides": row.limits or {}, "schedule": row.schedule, "triggerLabel": agent.trigger_label, "settings": visible_settings(agent, row.settings),
             "pausedReason": row.paused_reason, "lastRunAt": _iso(row.last_run_at), "updatedBy": row.updated_by, "tools": list(agent.tools),
             "requiredSources": [{**s, "required": True} for s in required],
             "optionalSources": [{**sources[k], "required": False} for k in agent.optional_sources],
@@ -213,6 +213,12 @@ def list_actions(db: Session, *, status: str | None = "proposed", agent: str | N
 
 
 # -------------------------------------------------------------------------------------------- settings
+def visible_settings(agent: Agent, saved: dict[str, Any] | None) -> dict[str, Any]:
+    """Settings as the panel shows them: text knowledge (templates, rules) lives in the knowledge base, not here."""
+    moved = set(agent.knowledge_settings_keys)
+    return {k: v for k, v in {**dict(agent.default_settings), **(saved or {})}.items() if k not in moved}
+
+
 def _member_name(db: Session, member_id: str | None) -> str:
     member = db.get(TeamMember, member_id) if member_id else None
     return member.name if member else "A team member"
@@ -256,6 +262,10 @@ def update_agent(db: Session, settings: Settings, ctx: AuthContext, key: str, pa
             raise UnprocessableError(str(exc)) from None
         changed["schedule"] = row.schedule
     if patch.get("settings") is not None:
+        moved = sorted(set(patch["settings"]) & set(agent.knowledge_settings_keys))
+        if moved:
+            raise UnprocessableError(f"{', '.join(moved)} now lives in the {agent.title} agent's knowledge base: edit it there.",
+                                     details={"fields": moved})
         if "ai" in patch["settings"]:
             if not agent.ai_capable:
                 raise UnprocessableError(f"{agent.title} does not use AI.")
@@ -552,3 +562,86 @@ def run_eval(db: Session, settings: Settings, ctx: AuthContext, agent_key: str |
                  payload={"type": "AGENT_EVAL_RUN", "eval_run_id": run.id, "passed": run.passed, "total": run.total}, to="/agents/metrics",
                  icon="fact_check", outcome="success" if not run.failed else "warning")
     return _eval_run_out(run)
+
+
+# ------------------------------------------------------------------------------------------ knowledge base
+def _kb_names(db: Session, rows: list[Any]) -> dict[str, str]:
+    ids = {i for r in rows for i in (r.created_by, r.approved_by) if i}
+    return {m.id: m.name for m in db.scalars(select(TeamMember).where(TeamMember.id.in_(ids)))} if ids else {}
+
+
+def knowledge(db: Session, ctx: AuthContext, key: str) -> dict[str, Any]:
+    """``GET /agents/{key}/knowledge``: the agent's active entries, every version, and its pending KB proposals."""
+    from app.models import AgentKnowledge
+
+    from .knowledge import KB_TOOL, ensure_seeded, entry_out
+
+    agent = _agent_or_404(key)
+    row = runner.ensure_agents(db, ctx.workspace_id)[key]
+    ensure_seeded(db, ctx.workspace_id, agent, row.settings)
+    rows = list(db.scalars(select(AgentKnowledge).where(AgentKnowledge.workspace_id == ctx.workspace_id, AgentKnowledge.owner_agent_key == key)
+                           .order_by(AgentKnowledge.key, AgentKnowledge.version.desc())))
+    names = _kb_names(db, rows)
+    order = {e["key"]: i for i, e in enumerate(agent.knowledge_seed(dict(row.settings or {})))}
+    active = sorted((entry_out(r, names) for r in rows if r.status == "active"), key=lambda e: (order.get(e["key"], len(order)), e["key"]))
+    pending = [action_out(a) for a in db.scalars(select(AgentAction).where(AgentAction.agent_key == key, AgentAction.kind == KB_TOOL,
+                                                                           AgentAction.status == "proposed").order_by(AgentAction.created_at.desc()))]
+    return {"agentKey": key, "entries": active, "history": [entry_out(r, names) for r in rows], "pending": pending,
+            "canEdit": ctx.can("settings:manage")}
+
+
+def _kb_audit(db: Session, ctx: AuthContext, agent: Agent, verb: str, row: Any, event: str) -> None:
+    runner.audit(db, ctx.workspace_id, actor_id=ctx.member_id, title=f"{agent.title} knowledge {verb}",
+                 summary=f"{_member_name(db, ctx.member_id)} {verb} {row.key} (v{row.version}) in the {agent.title} agent's knowledge base.",
+                 payload={"type": event, "agent": agent.key, "entry": row.id, "key": row.key, "version": row.version}, to="/agents", icon="menu_book")
+
+
+def edit_knowledge(db: Session, ctx: AuthContext, key: str, entry_key: str, body: dict[str, Any], kind: str | None, note: str | None) -> dict[str, Any]:
+    """A person's edit: a new active version (source manual, approved by that person); the old version is retired."""
+    from .knowledge import new_version
+
+    agent = _agent_or_404(key)
+    try:
+        row, _previous = new_version(db, ctx.workspace_id, key, entry_key, body=body, source="manual", kind=kind,
+                                     created_by=ctx.member_id, approved_by=ctx.member_id, note=note)
+    except ValueError as exc:
+        raise UnprocessableError(str(exc)) from None
+    _kb_audit(db, ctx, agent, "edited", row, "AGENT_KNOWLEDGE_EDITED")
+    return knowledge(db, ctx, key)
+
+
+def _owned_or_404(db: Session, ctx: AuthContext, key: str, entry_id: str) -> Any:
+    from .knowledge import KnowledgeOwnershipError, owned_row
+
+    try:
+        row = owned_row(db, ctx.workspace_id, key, entry_id)
+    except KnowledgeOwnershipError:
+        row = None  # another agent's entry: not visible through this agent
+    if row is None:
+        raise NotFoundError("Knowledge entry", entry_id)
+    return row
+
+
+def retire_knowledge(db: Session, ctx: AuthContext, key: str, entry_id: str) -> dict[str, Any]:
+    """Retire the active entry: the agent falls back to its code default for that key."""
+    agent = _agent_or_404(key)
+    row = _owned_or_404(db, ctx, key, entry_id)
+    if row.status != "active":
+        raise ConflictError("Only the active version can be retired.")
+    row.status = "retired"
+    db.flush()
+    _kb_audit(db, ctx, agent, "retired", row, "AGENT_KNOWLEDGE_RETIRED")
+    return knowledge(db, ctx, key)
+
+
+def restore_knowledge(db: Session, ctx: AuthContext, key: str, entry_id: str) -> dict[str, Any]:
+    """Make an older (or retired) version the active one again; the current active version is retired."""
+    from .knowledge import activate
+
+    agent = _agent_or_404(key)
+    row = _owned_or_404(db, ctx, key, entry_id)
+    if row.status == "active":
+        raise ConflictError("This version is already active.")
+    row, _current = activate(db, ctx.workspace_id, key, entry_id, approved_by=ctx.member_id)
+    _kb_audit(db, ctx, agent, "restored", row, "AGENT_KNOWLEDGE_RESTORED")
+    return knowledge(db, ctx, key)

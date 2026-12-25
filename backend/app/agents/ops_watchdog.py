@@ -35,6 +35,7 @@ from app.models.enums import IgConnectionStatus
 from app.services.common import IST
 
 from .base import Agent, AgentContext, ProposedAction
+from .knowledge import for_agent
 
 TOKEN_WARN_DAYS = 7
 IG_STUCK_QUEUED_MINUTES = 30
@@ -118,6 +119,10 @@ class OpsWatchdog(Agent):
     minutes_saved_per_action = 10.0
 
     # ------------------------------------------------------------------------------------------------ collect
+    def knowledge_seed(self, saved_settings: dict[str, Any]) -> list[dict[str, Any]]:
+        """Where each alert sends people to fix the problem (link + button label)."""
+        return [{"kind": "playbook", "key": f"fix_link.{name}", "body": {"href": href, "label": label}} for name, (href, label) in FIX_LINKS.items()]
+
     def collect(self, ctx: AgentContext) -> dict[str, Any]:
         db, settings, now = ctx.db, ctx.settings, ctx.now
         notes: list[str] = []
@@ -182,12 +187,14 @@ class OpsWatchdog(Agent):
 
         return {"observedAt": now.isoformat(), "instagram": instagram, "facebookPages": pages, "instagramSyncRuns": ig_runs,
                 "adsSyncRuns": ads_runs, "metaAds": meta, "heartbeats": heartbeats, "agents": agents,
-                "sources": {k: {"ok": bool(v.get("ok"))} for k, v in sources.items() if k in SOURCE_AGENTS}, "notes": notes}
+                "sources": {k: {"ok": bool(v.get("ok"))} for k, v in sources.items() if k in SOURCE_AGENTS}, "notes": notes,
+                "fixLinks": for_agent(ctx, self).bodies("fix_link.")}
 
     # --------------------------------------------------------------------------------------------------- plan
     def plan(self, ctx: AgentContext | None, snapshot: dict[str, Any]) -> list[ProposedAction]:
         now = _dt(snapshot.get("observedAt")) or datetime.now(IST)
         out: list[ProposedAction] = []
+        fix_links = snapshot.get("fixLinks") or {}
 
         def explain_unknown(code: Any, detail: Any = None) -> None:
             """The last alert gets an AI request when its error code is not one NADIA knows."""
@@ -197,7 +204,8 @@ class OpsWatchdog(Agent):
 
         def alert(fp: str, title: str, body: str, *, severity: str, fix: str, evidence: list[dict], rationale: str,
                   target: tuple[str, str] | None = None, confidence: float = 0.95, meta: list[dict] | None = None) -> None:
-            href, label = FIX_LINKS[fix]
+            link = fix_links.get(fix) if isinstance(fix_links.get(fix), dict) else {}
+            href, label = str(link.get("href") or FIX_LINKS[fix][0]), str(link.get("label") or FIX_LINKS[fix][1])
             out.append(ProposedAction(
                 kind="notify", fingerprint=fp, rationale=rationale, evidence=evidence, confidence=confidence, risk="low",
                 target_type=target[0] if target else None, target_id=target[1] if target else None,

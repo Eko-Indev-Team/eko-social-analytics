@@ -36,6 +36,7 @@ from app.services.ads.studio import rules
 
 from . import tools_ads  # noqa: F401  (registers add_draft_variant)
 from .base import Agent, AgentContext, ProposedAction
+from .knowledge import for_agent
 
 ANGLES = ("earnings", "trust_sbi", "zero_investment_esaf", "community_women", "local_language")
 ANGLE_LABELS = {"earnings": "Earnings", "trust_sbi": "Trust / SBI brand", "zero_investment_esaf": "Zero-investment ESAF",
@@ -162,16 +163,23 @@ class CreativeStudio(Agent):
     tools = ("add_draft_variant", "create_task")  # create_task: a team task when no draft can take a variant
     default_schedule = "weekly thu 10:00"
     default_limits = {"max_actions_per_run": 20, "dedupe_hours": 24 * 7}
-    default_settings = {**DEFAULT_SETTINGS, "templates": [dict(t) for t in DEFAULT_TEMPLATES], "ai": True}
+    default_settings = {**{k: v for k, v in DEFAULT_SETTINGS.items() if k != "templates"}, "ai": True}
+    knowledge_settings_keys = ("templates",)
     implemented = True
     ai_capable = True
     trigger_label = "Weekly + on ad fatigue"
     minutes_saved_per_action = 10.0
 
     # ------------------------------------------------------------------------------------------------ collect
+    def knowledge_seed(self, saved_settings: dict[str, Any]) -> list[dict[str, Any]]:
+        """One ``template.<id>`` entry per copy template (angle, language, headline, text, description, CTA), in order."""
+        return [{"kind": "template", "key": f"template.{t.get('id') or f'tpl-{i + 1}'}", "body": dict(t)}
+                for i, t in enumerate(effective_settings(saved_settings)["templates"]) if isinstance(t, dict)]
+
     def collect(self, ctx: AgentContext) -> dict[str, Any]:
         db, now = ctx.db, ctx.now
         cfg = effective_settings(ctx.agent.settings if ctx.agent is not None else None)
+        cfg["templates"] = list(for_agent(ctx, self).bodies("template.").values()) or [dict(t) for t in DEFAULT_TEMPLATES]
         notes: list[str] = []
 
         drafts = []
@@ -216,10 +224,9 @@ class CreativeStudio(Agent):
             cid = str((a.payload or {}).get("campaignId") or "")
             if cid:
                 fatigued[cid] = (a.payload or {}).get("title") or "Ad fatigue"
-        from app.models import Agent as AgentRow
+        from .compliance_rules import saved_rules as guard_rules  # compliance_guard's check, offered as a service
 
-        guard = db.scalar(select(AgentRow).where(AgentRow.key == "compliance_guard"))
-        saved_rules = (guard.settings or {}).get("rules") if guard is not None else None
+        saved_rules = guard_rules(db)
         return {"observedAt": now.isoformat(), "settings": cfg, "drafts": drafts, "complianceRules": saved_rules if isinstance(saved_rules, list) else [],
                 "angleStats": {k: {**v, "spend": round(v["spend"], 2)} for k, v in angle_stats.items()}, "fatiguedCampaigns": fatigued,
                 "notes": notes}

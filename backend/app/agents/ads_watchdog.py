@@ -39,6 +39,7 @@ from app.services.common import IST
 
 from . import tools_ads  # noqa: F401  (registers pause_ad / resume_ad / change_budget)
 from .base import Agent, AgentContext, ProposedAction
+from .knowledge import for_agent
 
 logger = logging.getLogger("nadia.agents.ads_watchdog")
 
@@ -95,6 +96,18 @@ def _ev(label: str, value: Any, source: str) -> dict[str, Any]:
     return {"label": label, "value": value, "source": source}
 
 
+# What each alert tells people to do (the agent's playbooks; the thresholds stay in settings).
+PLAYBOOKS = {
+    "fatigue": "Open the Creative studio agent to get new copy variants for this campaign.",
+    "spend_spike": "Check budgets and any ad that was changed recently.",
+    "zero_leads": "Check the lead form, the budget and the audience.",
+}
+
+
+def _playbook(snapshot: dict[str, Any], name: str) -> str:
+    return str((snapshot.get("playbooks") or {}).get(name) or PLAYBOOKS[name])
+
+
 def effective_settings(row_settings: dict[str, Any] | None) -> dict[str, Any]:
     out = dict(DEFAULT_SETTINGS)
     for key, value in (row_settings or {}).items():
@@ -134,6 +147,9 @@ class AdsWatchdog(Agent):
     minutes_saved_per_action = 15.0
 
     # ------------------------------------------------------------------------------------------------ collect
+    def knowledge_seed(self, saved_settings: dict[str, Any]) -> list[dict[str, Any]]:
+        return [{"kind": "playbook", "key": f"playbook.{name}", "body": {"text": text}} for name, text in PLAYBOOKS.items()]
+
     def collect(self, ctx: AgentContext) -> dict[str, Any]:
         db, now = ctx.db, ctx.now
         notes: list[str] = []
@@ -211,7 +227,8 @@ class AdsWatchdog(Agent):
         return {"observedAt": now.isoformat(), "settings": cfg, "maxBudgetChangePct": min(20.0, _f(ctx.limits.get("max_budget_change_pct")) or 20.0),
                 "ads": ads, "budgets": budgets, "platformSplit": account_split, "lastSyncAt": last_sync.isoformat() if last_sync else None,
                 "history": history, "observation": observation, "spendObservation": spend_now, "spendHistory": readings,
-                "raisedByOpsWatchdog": sorted(f for f in recent if f), "notes": notes}
+                "raisedByOpsWatchdog": sorted(f for f in recent if f), "notes": notes,
+                "playbooks": {k: str(b.get("text") or "") for k, b in for_agent(ctx, self).bodies("playbook.").items()}}
 
     # --------------------------------------------------------------------------------------------------- plan
     def plan(self, ctx: AgentContext | None, snapshot: dict[str, Any]) -> list[ProposedAction]:
@@ -303,7 +320,7 @@ class AdsWatchdog(Agent):
                           _ev("Lifetime CTR", f"{a['clicks'] / a['impressions'] * 100:.2f}%", src), _ev("Spend", a["spend"], src)],
                 payload={"title": f"Refresh the creative of \"{a['adName']}\"",
                          "body": (f"\"{a['adName']}\" ({a.get('campaignName') or 'campaign not named'}) shows ad fatigue: {'; '.join(reasons)}. "
-                                  "Open the Creative studio agent to get new copy variants for this campaign."),
+                                  + _playbook(snapshot, "fatigue")),
                          "severity": "standard", "category": "campaigns", "href": "/agents?agent=creative_studio", "fixLabel": "Open Creative studio",
                          "agentTitle": self.title, "adId": a["adId"], "campaignId": a["campaignId"], "fatigue": True,
                          "meta": [{"label": "Frequency", "value": f"{frequency:.1f}" if frequency else "—"}, {"label": "CTR trend", "value": ctr_trend}]},
@@ -405,7 +422,7 @@ class AdsWatchdog(Agent):
                     src = "ads_meta_ads (lifetime spend read by ads_watchdog runs)"
                     alert(f"ads_spend_spike:{now.astimezone(IST).date().isoformat()}", "Meta ads spend is running hot",
                           f"Spend in the last 24 h is {_money(last24)}, {last24 / avg:.1f}× the 7-day daily average of {_money(avg)}. "
-                          "Check budgets and any ad that was changed recently.",
+                          + _playbook(snapshot, "spend_spike"),
                           severity="high", confidence=0.8, rationale=f"Last-24 h spend is above {factor:g}× the 7-day average.",
                           evidence=[_ev("Spend, last 24 h", round(last24, 2), src), _ev("7-day daily average", round(avg, 2), src),
                                     _ev("Lifetime spend now", total, src), _ev("Observed since", base_at.isoformat(), src)])
@@ -421,7 +438,7 @@ class AdsWatchdog(Agent):
                     src = "ads_meta_ads + ads_leads"
                     alert(f"ads_zero_leads:{a['adId']}", f"No leads in 24 h from live ad \"{a['adName']}\"",
                           f"\"{a['adName']}\" ({a.get('campaignName') or 'campaign not named'}) is ACTIVE but brought no leads in the last "
-                          "24 hours. Check the lead form, the budget and the audience.",
+                          "24 hours. " + _playbook(snapshot, "zero_leads"),
                           severity="standard", target=("meta_ad", a["adId"]), confidence=0.75,
                           rationale="Ad status ACTIVE, objective lead form, first impression before yesterday, 0 leads with created_time in the last 24 h.",
                           evidence=[_ev("Ad", a["adName"], src), _ev("Leads, last 24 h", 0, src), _ev("Leads, lifetime", a.get("leads", 0), src),

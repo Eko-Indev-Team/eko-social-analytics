@@ -1,16 +1,20 @@
 import { fromSource, mutateSource, NotFoundError } from '@/lib/api/source';
 import { msg } from '@/i18n/I18nContext';
 import { demoAgentActions, demoAgentRuns, demoAgents } from '@/data/agents';
+import { demoKnowledge, demoKnowledgeProposals } from '@/data/agentsKnowledge';
 import type {
   AgentAction,
   AgentEvalRun,
   AgentInfo,
   AgentKillResult,
+  AgentKnowledge,
   AgentMetrics,
   AgentMetricsRow,
   AgentPatch,
   AgentRunDetail,
   AgentRunSummary,
+  KnowledgeEntry,
+  KnowledgeKind,
 } from '@/types/agents';
 
 /**
@@ -22,7 +26,10 @@ import type {
 const agents: AgentInfo[] = structuredClone(demoAgents);
 const actions: AgentAction[] = structuredClone(demoAgentActions);
 const runs: AgentRunDetail[] = structuredClone(demoAgentRuns);
+const knowledge: KnowledgeEntry[] = structuredClone(demoKnowledge);
+const kbProposals: AgentAction[] = structuredClone(demoKnowledgeProposals);
 const DEMO_MEMBER = 'usr-mansi';
+const DEMO_MEMBER_NAME = 'Mansi Kanchan';
 let nextId = 100;
 
 const summary = ({ contextSnapshot: _s, actions: _a, ...rest }: AgentRunDetail): AgentRunSummary => rest;
@@ -31,6 +38,23 @@ function findAgent(key: string) {
   const agent = agents.find((a) => a.key === key);
   if (!agent) throw new NotFoundError('Agent', key);
   return agent;
+}
+
+/** The agent's knowledge as `GET /agents/{key}/knowledge` returns it (active entries in seed order, every version). */
+function demoKnowledgeOf(key: string): AgentKnowledge {
+  findAgent(key);
+  const own = knowledge.filter((e) => e.agentKey === key);
+  const order = new Map<string, number>();
+  own.forEach((e) => !order.has(e.key) && order.set(e.key, order.size));
+  const history = [...own].sort((a, b) => a.key.localeCompare(b.key) || b.version - a.version);
+  const entries = own.filter((e) => e.status === 'active').sort((a, b) => (order.get(a.key) ?? 0) - (order.get(b.key) ?? 0));
+  return { agentKey: key, entries, history, pending: kbProposals.filter((a) => a.agentKey === key && a.status === 'proposed'), canEdit: true };
+}
+
+function ownEntry(key: string, id: string) {
+  const found = knowledge.find((e) => e.id === id && e.agentKey === key); // another agent's entry is not reachable
+  if (!found) throw new NotFoundError('Knowledge entry', id);
+  return found;
 }
 
 function findAction(id: string) {
@@ -314,6 +338,57 @@ export const agentsService = {
         return { agent, cancelledRuns: 0, cancelledActions };
       },
       { method: 'post', path: `/agents/${encodeURIComponent(key)}/kill` },
+    ),
+
+  /** The agent's own knowledge base: active entries, version history and its pending proposals. */
+  knowledge: (key: string) => fromSource<AgentKnowledge>(() => demoKnowledgeOf(key), `/agents/${encodeURIComponent(key)}/knowledge`),
+
+  /** A person's edit: a new active version (source manual, approved by them); the old version is kept as history. */
+  editKnowledge: (key: string, entry: { key: string; body: Record<string, unknown>; kind?: KnowledgeKind; note?: string }) =>
+    mutateSource<AgentKnowledge>(
+      () => {
+        const versions = knowledge.filter((e) => e.agentKey === key && e.key === entry.key);
+        const current = versions.find((e) => e.status === 'active');
+        const kind = entry.kind ?? current?.kind ?? versions[0]?.kind;
+        if (!kind) throw new Error(msg('A new entry needs a kind.'));
+        if (current) current.status = 'retired';
+        const at = new Date().toISOString();
+        knowledge.push({
+          id: `akb_demo_${nextId++}`, agentKey: key, kind, key: entry.key, body: entry.body, status: 'active', source: 'manual',
+          version: Math.max(0, ...versions.map((e) => e.version)) + 1, note: entry.note || null, actionId: null,
+          createdBy: DEMO_MEMBER, createdByName: DEMO_MEMBER_NAME, approvedBy: DEMO_MEMBER, approvedByName: DEMO_MEMBER_NAME,
+          approvedAt: at, createdAt: at, updatedAt: at,
+        });
+        return demoKnowledgeOf(key);
+      },
+      { method: 'post', path: `/agents/${encodeURIComponent(key)}/knowledge`, body: entry },
+    ),
+
+  /** Retire the active version: the agent falls back to its built-in default for that key. */
+  retireKnowledge: (key: string, id: string) =>
+    mutateSource<AgentKnowledge>(
+      () => {
+        const entry = ownEntry(key, id);
+        if (entry.status !== 'active') throw new Error(msg('Only the active version can be retired.'));
+        entry.status = 'retired';
+        entry.updatedAt = new Date().toISOString();
+        return demoKnowledgeOf(key);
+      },
+      { method: 'post', path: `/agents/${encodeURIComponent(key)}/knowledge/${encodeURIComponent(id)}/retire` },
+    ),
+
+  /** Make an earlier version the active one again. */
+  restoreKnowledge: (key: string, id: string) =>
+    mutateSource<AgentKnowledge>(
+      () => {
+        const entry = ownEntry(key, id);
+        if (entry.status === 'active') throw new Error(msg('This version is already active.'));
+        const at = new Date().toISOString();
+        for (const e of knowledge) if (e.agentKey === key && e.key === entry.key && e.status === 'active') Object.assign(e, { status: 'retired', updatedAt: at });
+        Object.assign(entry, { status: 'active', approvedBy: DEMO_MEMBER, approvedByName: DEMO_MEMBER_NAME, approvedAt: at, updatedAt: at });
+        return demoKnowledgeOf(key);
+      },
+      { method: 'post', path: `/agents/${encodeURIComponent(key)}/knowledge/${encodeURIComponent(id)}/restore` },
     ),
 
   runEval: (agentKey?: string) =>

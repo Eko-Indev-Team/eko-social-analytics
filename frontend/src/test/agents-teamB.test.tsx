@@ -9,7 +9,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { withProviders } from '@/App';
 import { AGENT_SETTINGS_PANELS } from '@/features/agents/settings';
 import { ComplianceGuardSettings } from '@/features/agents/settings/ComplianceGuardSettings';
-import { EngagementResponderSettings, mergeResponderTemplates } from '@/features/agents/settings/EngagementResponderSettings';
+import { EngagementResponderSettings } from '@/features/agents/settings/EngagementResponderSettings';
 import { ComplianceNotice, useComplianceCheck } from '@/features/compliance/ComplianceFindings';
 import { checkContent, detectLanguage, effectiveRules, summarize } from '@/features/compliance/complianceRules';
 import { clearQueryCache } from '@/hooks/useQuery';
@@ -113,29 +113,23 @@ describe('demo agents and inbox', () => {
 });
 
 describe('settings panels', () => {
-  it('engagement responder edits templates per intent and language, and the cap', () => {
+  it('engagement responder edits the cap; its FAQ templates are in the knowledge base, not settings', () => {
     const onChange = vi.fn();
     renderAt('/', <Harness Panel={EngagementResponderSettings} initial={{}} onChange={onChange} />);
     fireEvent.change(screen.getByLabelText('Replies per day (max)'), { target: { value: '12' } });
     expect(last(onChange).daily_reply_cap).toBe(12);
-    fireEvent.change(screen.getByLabelText('FAQ templates for'), { target: { value: 'location' } });
-    fireEvent.change(screen.getByLabelText('Template Location question (Hindi)'), { target: { value: 'नमस्ते {name}' } });
-    const templates = mergeResponderTemplates(last(onChange).templates);
-    expect(templates.location.hi).toBe('नमस्ते {name}');
-    expect(templates.application.en).toContain('SBI CSP');
+    // Phase 2: the templates moved to the agent's own knowledge base (KnowledgeSection).
+    expect(screen.queryByLabelText('FAQ templates for')).toBeNull();
+    expect(last(onChange).templates).toBeUndefined();
   });
 
-  it('compliance guard toggles rules, adds a phrase rule and tests a text', () => {
+  it('compliance guard tests a text against the rules in its knowledge base', async () => {
     const onChange = vi.fn();
-    renderAt('/', <Harness Panel={ComplianceGuardSettings} initial={{ rules: [] }} onChange={onChange} />);
-    fireEvent.change(screen.getByLabelText('Severity of Fake urgency'), { target: { value: 'block' } });
-    expect(last(onChange).rules).toEqual([{ id: 'fake_urgency', severity: 'block' }]);
-    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Laptop promise' } });
-    fireEvent.change(screen.getByLabelText('Phrases'), { target: { value: 'free laptop' } });
-    fireEvent.click(screen.getByRole('button', { name: /Add rule/ }));
-    expect((last(onChange).rules as { label?: string }[]).some((r) => r.label === 'Laptop promise')).toBe(true);
-    fireEvent.change(screen.getByLabelText('Text to test'), { target: { value: 'Free laptop! Last chance' } });
-    expect(screen.getByRole('list', { name: 'Compliance findings' }).textContent).toContain('Laptop promise');
+    renderAt('/', <Harness Panel={ComplianceGuardSettings} initial={{}} onChange={onChange} />);
+    // Phase 2: the rules list moved to the agent's own knowledge base; the panel keeps only the test box.
+    expect(screen.queryByLabelText('Severity of Fake urgency')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Text to test'), { target: { value: 'Last chance! Apply today' } });
+    expect((await screen.findByRole('list', { name: 'Compliance findings' })).textContent).toContain('urgency');
     fireEvent.change(screen.getByLabelText('Text to test'), { target: { value: 'Become an SBI CSP with Eko.' } });
     expect(screen.getByTestId('compliance-clean')).toBeInTheDocument();
   });

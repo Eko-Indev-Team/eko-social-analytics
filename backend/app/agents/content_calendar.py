@@ -19,6 +19,7 @@ from app.services.common import IST
 
 from . import tools_growth  # noqa: F401  (registers the tools)
 from .base import Agent, AgentContext, ProposedAction
+from .knowledge import for_agent
 from .content_slots import DAY_NAMES, DEFAULT_SLOT_SETTINGS, _dt, _ev, best_slots, engagement_rate, load_slot_settings, read_post_history, slot_settings
 
 PILLARS = (
@@ -71,12 +72,18 @@ class ContentCalendar(Agent):
     trigger_label = "Mondays 08:00"
     minutes_saved_per_action = 45.0
 
+    def knowledge_seed(self, saved_settings: dict[str, Any]) -> list[dict[str, Any]]:
+        """The content pillars the week rotates through (theme + idea). Slot settings stay in settings."""
+        return [{"kind": "playbook", "key": f"pillar.{p['key']}", "body": {"theme": p["theme"], "idea": p["idea"]}} for p in PILLARS]
+
     def collect(self, ctx: AgentContext) -> dict[str, Any]:
         now = ctx.now
         history = read_post_history(ctx, now - timedelta(days=LOOKBACK_DAYS), now + timedelta(days=7))
         keep = ("instagram", "instagramPosts", "instagramScheduled", "facebookPages", "facebookPosts", "facebookScheduled", "notes")
         out: dict[str, Any] = {"observedAt": now.isoformat(), **{k: history.get(k) for k in keep}}
         out["settings"] = load_slot_settings(ctx.db)
+        out["pillars"] = [{"key": k, "theme": str(b.get("theme") or k), "idea": str(b.get("idea") or "")}
+                          for k, b in for_agent(ctx, self).bodies("pillar.").items()]
         for p in out.get("instagramPosts") or []:
             p["caption"] = (p.get("caption") or "")[:160]
         return out
@@ -95,6 +102,7 @@ class ContentCalendar(Agent):
         formats = top_formats(ig_posts)
         top = sorted((p for p in ig_posts if engagement_rate(p) is not None), key=lambda p: -(engagement_rate(p) or 0))[:3]
 
+        pillars = [p for p in snapshot.get("pillars") or [] if isinstance(p, dict) and p.get("key")] or list(PILLARS)
         monday = week_start(now)
         earliest = now + timedelta(hours=1)
         days: list[dict[str, Any]] = []
@@ -111,7 +119,7 @@ class ContentCalendar(Agent):
                 if s["weekday"] in used_days or when < earliest:
                     continue
                 used_days.add(s["weekday"])
-                pillar = PILLARS[pillar_i % len(PILLARS)]
+                pillar = pillars[pillar_i % len(pillars)]
                 pillar_i += 1
                 fmt = (formats[0]["format"] if formats and platform == "instagram" else ("IMAGE" if platform == "facebook" else "REELS"))
                 reuse = top[(pillar_i - 1) % len(top)] if top and pillar["key"] == "proof" else None

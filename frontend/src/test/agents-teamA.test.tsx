@@ -48,12 +48,12 @@ describe('template rendering', () => {
 });
 
 describe('Lead follow-up settings', () => {
-  it('edits a template, updates the preview and picks callers', async () => {
+  it('picks callers; the message templates are in the knowledge base, not settings', async () => {
     renderAt('/', <Harness panel={LeadFollowupSettings} initial={{ defaultLanguage: 'en', callers: [] }} />);
     const panel = await screen.findByTestId('settings-lead_followup');
-    fireEvent.change(within(panel).getByLabelText('ESAF pitch (en)'), { target: { value: 'Hello {name}, try ESAF.' } });
-    expect(within(screen.getByTestId('lf-preview')).getByText('Hello there, try ESAF.')).toBeInTheDocument();
-    expect((lastValue.templates as { esaf_pitch: { en: string } }).esaf_pitch.en).toBe('Hello {name}, try ESAF.');
+    // Phase 2: the templates moved to the agent's own knowledge base (KnowledgeSection), so no editor here.
+    expect(within(panel).queryByLabelText('ESAF pitch (en)')).toBeNull();
+    expect(within(panel).getByText(/Knowledge base below/)).toBeInTheDocument();
     const callers = await within(panel).findByRole('group', { name: 'Callers' });
     const boxes = await within(callers).findAllByRole('checkbox');
     fireEvent.click(boxes[0]);

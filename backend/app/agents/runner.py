@@ -37,6 +37,7 @@ from app.services.common import IST, utcnow
 
 from . import schedule as schedules
 from .base import Agent, AgentContext, NotImplementedYet, ProposedAction
+from .knowledge import KB_TOOL, Knowledge, ensure_seeded, used_evidence
 from .registry import AGENTS, get_agent, owner_check
 from .sources import check_sources
 from .tools import Tool, ToolError, get_tool, has_tool
@@ -219,11 +220,14 @@ def _process(db: Session, settings: Settings, run: AgentRun, now: datetime) -> N
         _finish(run, "skipped_not_configured", error="missing_sources: " + ", ".join(missing), now=now)
         return
 
+    # The agent's OWN knowledge base (seeded lazily from its code defaults); every entry it reads is recorded.
+    ensure_seeded(db, run.workspace_id, agent, row.settings)
+    ctx.knowledge = Knowledge.load(db, run.workspace_id, agent)
     snapshot = agent.collect(ctx)
     try:
         proposals = agent.plan(ctx, snapshot)
     except NotImplementedYet:
-        run.context_snapshot = {**snapshot, "harness": harness}
+        run.context_snapshot = {**snapshot, "kb": list(ctx.knowledge.used), "harness": harness}
         _finish(run, "skipped_not_configured", error="not_implemented_yet", now=now)
         return
 
@@ -238,7 +242,8 @@ def _process(db: Session, settings: Settings, run: AgentRun, now: datetime) -> N
         harness["ai"] = ai.summary()
         notes += [n for n in ai.notes if n not in notes]
         counts.update({k: v for k, v in ai.stats.items() if v})
-    run.context_snapshot = {**snapshot, **({"notes": notes} if notes else {}), "harness": {**harness, "decisions": decisions}}
+    run.context_snapshot = {**snapshot, **({"notes": notes} if notes else {}), "kb": list(ctx.knowledge.used),
+                            "harness": {**harness, "decisions": decisions}}
     run.counts = counts
     row.last_run_at = now
     _finish(run, "succeeded", now=now)
@@ -290,6 +295,8 @@ def apply_proposals(db: Session, settings: Settings, ctx: AgentContext, agent: A
                 decisions.append({**entry, "outcome": refused})
                 counts["refused"] += 1
                 continue
+        if (kb_row := used_evidence(ctx.knowledge)) is not None:  # which of its own entries the agent decided from
+            p.evidence = [*(p.evidence or []), kb_row]
         tool = get_tool(p.kind)
         if tool.content_fields:  # compliance_guard inline check: findings show as evidence on the Inbox card
             from .compliance_rules import proposal_evidence
@@ -326,6 +333,8 @@ def _refusal(db: Session, row: AgentRow, agent: Agent, p: ProposedAction, now: d
     """``not_owner`` (the tool is not this agent's) or ``claimed_by:<agent>`` (another agent owns the target), else None."""
     if (reason := owner_check(agent, p.kind)) is not None:
         return reason
+    if p.kind == KB_TOOL and (p.payload or {}).get("owner") not in (None, agent.key):
+        return "not_owner"  # an agent proposes changes to its own knowledge base only
     if (other := claimed_by(db, row.workspace_id, agent.key, p.target_type, p.target_id, now)) is not None:
         return f"claimed_by:{other}"
     return None
@@ -354,7 +363,8 @@ def tool_context(db: Session, settings: Settings, action: AgentAction, *, member
     agent = get_agent(action.agent_key)
     row = db.scalar(select(AgentRow).where(AgentRow.workspace_id == action.workspace_id, AgentRow.key == action.agent_key))
     limits = effective_limits(agent, row) if agent else {}
-    return AgentContext(db=db, settings=settings, workspace_id=action.workspace_id, now=now, agent=row, member_id=member_id, limits=limits)
+    return AgentContext(db=db, settings=settings, workspace_id=action.workspace_id, now=now, agent=row, member_id=member_id, limits=limits,
+                        action_id=action.id)
 
 
 def execute_action(db: Session, settings: Settings, action_id: str, *, member_id: str | None = None, now: datetime | None = None) -> AgentAction | None:

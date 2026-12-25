@@ -324,7 +324,17 @@ export function InboxCard({
                         <dt className="text-[0.75rem] text-text-secondary" title={e.source ? `${t('Source')}: ${e.source}` : undefined}>
                           {e.label}
                         </dt>
-                        <dd className="text-[0.8125rem] font-semibold text-text-primary tnum text-right break-words min-w-0">{text(e.value)}</dd>
+                        {e.kb?.length ? (
+                          <dd className="flex flex-wrap justify-end gap-1 min-w-0" data-testid="action-knowledge-used">
+                            {e.kb.map((k) => (
+                              <Badge key={k.id} tone="ai" className="font-mono-code">
+                                {k.key} v{k.version}
+                              </Badge>
+                            ))}
+                          </dd>
+                        ) : (
+                          <dd className="text-[0.8125rem] font-semibold text-text-primary tnum text-right break-words min-w-0">{text(e.value)}</dd>
+                        )}
                       </div>
                     ))}
                   </dl>

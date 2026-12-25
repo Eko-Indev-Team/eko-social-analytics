@@ -6,7 +6,7 @@ import { useQuery } from '@/hooks/useQuery';
 import { msg, useT, type Translate } from '@/i18n/I18nContext';
 import { cn } from '@/lib/format';
 import { agentsService } from '@/services/agents';
-import type { AgentRunDetail, AgentRunSummary } from '@/types/agents';
+import type { AgentRunDetail, AgentRunSummary, KnowledgeRef } from '@/types/agents';
 import { ACTION_STATUS, formatDateTime, relativeTime, RUN_STATUS, StatusBadge, TRIGGER_LABEL } from './agentMeta';
 
 const OUTCOME: Record<string, string> = {
@@ -35,6 +35,30 @@ function describe(value: unknown): string {
   return String(value);
 }
 
+/** The agent's own knowledge entries (key and version) a run or an action was decided from. */
+export function KnowledgeUsed({ refs }: { refs: KnowledgeRef[] }) {
+  const t = useT();
+  return (
+    <section data-testid="knowledge-used">
+      <h4 className="flex items-center gap-1 font-semibold text-text-primary mb-1">
+        <Icon name="menu_book" className="text-[1rem] text-ai-accent" />
+        {t('Knowledge used')}
+      </h4>
+      {refs.length === 0 ? (
+        <p className="text-text-tertiary">{t('No knowledge entries were read on this run.')}</p>
+      ) : (
+        <div className="flex flex-wrap gap-1.5">
+          {refs.map((r) => (
+            <Badge key={r.id} tone="ai" className="font-mono-code">
+              {r.key} v{r.version}
+            </Badge>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
 /** The context snapshot as a readable list: what the agent saw, what it proposed and what happened. */
 function ThinkingTrace({ run, t }: { run: AgentRunDetail; t: Translate }) {
   const snap = run.contextSnapshot ?? {};
@@ -42,7 +66,8 @@ function ThinkingTrace({ run, t }: { run: AgentRunDetail; t: Translate }) {
   const notes = Array.isArray(snap.notes) ? (snap.notes as string[]) : [];
   const decisions = Array.isArray(harness.decisions) ? (harness.decisions as Record<string, unknown>[]) : [];
   const sources = (harness.sources ?? {}) as Record<string, { ok: boolean; detail: string }>;
-  const seen = Object.entries(snap).filter(([k]) => !['harness', 'notes'].includes(k));
+  const kb = Array.isArray(snap.kb) ? (snap.kb as KnowledgeRef[]) : [];
+  const seen = Object.entries(snap).filter(([k]) => !['harness', 'notes', 'kb'].includes(k));
   return (
     <div className="space-y-3 text-[0.8125rem]">
       <section>
@@ -82,6 +107,7 @@ function ThinkingTrace({ run, t }: { run: AgentRunDetail; t: Translate }) {
           </p>
         )}
       </section>
+      <KnowledgeUsed refs={kb} />
       <section>
         <h4 className="font-semibold text-text-primary mb-1">{t('2. What it proposed and what happened')}</h4>
         {decisions.length === 0 ? (

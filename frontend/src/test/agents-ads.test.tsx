@@ -52,15 +52,11 @@ describe('ads agents settings panels', () => {
     expect(latest).toEqual({ weeklyLeadGoal: 120, excludeDistricts: ['Kheri', 'Thane'] });
   });
 
-  it('creative template library is grouped by angle and flags guardrail breaks', async () => {
+  it('creative studio keeps its numbers; the template library is in the knowledge base', async () => {
     renderEl(<PanelHost agentKey="creative_studio" />);
-    const tpl = await screen.findByTestId('template-earn-hi');
-    expect(within(tpl).getByText('Guardrails OK')).toBeInTheDocument();
-    fireEvent.change(within(tpl).getByLabelText('Primary text'), { target: { value: 'Check Eligibility today' } });
-    expect(within(screen.getByTestId('template-earn-hi')).getByText('Breaks the guardrails')).toBeInTheDocument();
-    const saved = latest.templates as { id: string; primaryText: string }[];
-    expect(saved.find((t) => t.id === 'earn-hi')?.primaryText).toBe('Check Eligibility today');
-    expect(saved).toHaveLength(DEFAULT_CREATIVE_TEMPLATES.length);
+    expect(await screen.findByText(/Knowledge base below/)).toBeInTheDocument();
+    // Phase 2: the template library moved to the agent's own knowledge base (KnowledgeSection).
+    expect(screen.queryByTestId('template-earn-hi')).toBeNull();
   });
 
   it('default templates pass the client-side guardrails', () => {

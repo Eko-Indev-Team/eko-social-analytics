@@ -6,6 +6,8 @@ Deciding (Editors, ``write`` — or the tool's own permission when it is higher)
                                 POST /agents/actions/{id}/approve | /modify | /reject | /undo | /copy
 Settings (Admins, ``settings:manage``): PATCH /agents/{key}, POST /agents/{key}/run, POST /agents/{key}/kill,
                                 POST /agents/eval/run
+Knowledge base (phase 2): GET /agents/{key}/knowledge (``read``); POST /agents/{key}/knowledge (a new version),
+                                POST /agents/{key}/knowledge/{entry_id}/retire | /restore (``settings:manage``)
 """
 
 from __future__ import annotations
@@ -38,6 +40,13 @@ class ModifyIn(StrictInput):
 
 class RejectIn(StrictInput):
     reason: str | None = Field(default=None, max_length=1000)
+
+
+class KnowledgeEditIn(StrictInput):
+    key: str = Field(min_length=1, max_length=120, pattern=r"^[a-z0-9_.\-]+$")
+    kind: str | None = Field(default=None, pattern="^(rule|template|faq|playbook|threshold|example)$")
+    body: dict[str, Any]
+    note: str | None = Field(default=None, max_length=1000)
 
 
 class EvalRunIn(StrictInput):
@@ -115,6 +124,11 @@ def agent_runs(key: str, db: DB, _perm=require("read"), limit: int = Query(50, g
     return svc.list_runs(db, key, limit=limit)
 
 
+@router.get("/{key}/knowledge", summary="The agent's own knowledge base: active entries, version history, pending proposals")
+def agent_knowledge(key: str, db: DB, ctx: Ctx, _perm=require("read")):
+    return commit(db, svc.knowledge(db, ctx, key))
+
+
 # ------------------------------------------------------------------------------------------- decisions
 @router.post("/actions/{action_id}/approve", summary="Approve a proposed action (it is executed once)")
 def approve(action_id: str, request: Request, db: DB, ctx: Ctx, _perm=require("write")):
@@ -158,6 +172,21 @@ def update_agent(key: str, body: AgentPatchIn, request: Request, db: DB, ctx: Ct
 @router.post("/{key}/run", summary="Run now (Admins)")
 def run_now(key: str, request: Request, db: DB, ctx: Ctx, _perm=require("settings:manage")):
     return commit(db, svc.run_now(db, request.app.state.settings, ctx, key, dispatcher=_dispatcher(request)))
+
+
+@router.post("/{key}/knowledge", summary="Edit one knowledge entry: a new active version approved by you (Admins)")
+def edit_knowledge(key: str, body: KnowledgeEditIn, db: DB, ctx: Ctx, _perm=require("settings:manage")):
+    return commit(db, svc.edit_knowledge(db, ctx, key, body.key, body.body, body.kind, body.note))
+
+
+@router.post("/{key}/knowledge/{entry_id}/retire", summary="Retire the active version: the agent uses its built-in default (Admins)")
+def retire_knowledge(key: str, entry_id: str, db: DB, ctx: Ctx, _perm=require("settings:manage")):
+    return commit(db, svc.retire_knowledge(db, ctx, key, entry_id))
+
+
+@router.post("/{key}/knowledge/{entry_id}/restore", summary="Make an earlier version the active one again (Admins)")
+def restore_knowledge(key: str, entry_id: str, db: DB, ctx: Ctx, _perm=require("settings:manage")):
+    return commit(db, svc.restore_knowledge(db, ctx, key, entry_id))
 
 
 @router.post("/{key}/kill", summary="Kill switch: disable and cancel queued runs and open actions (Admins)")

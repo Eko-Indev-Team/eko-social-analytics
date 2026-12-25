@@ -24,6 +24,7 @@ from .compliance_guard import ComplianceGuard  # Team B
 from .lead_catcher import LeadCatcher  # added 2026-12-24
 from .content_calendar import ContentCalendar  # added 2026-12-24
 from .follow_through import FollowThrough  # added 2026-12-24
+from .knowledge import KB_TOOL  # registers propose_kb_change (every agent's own knowledge base)
 
 
 # Order = the plan's table order.
@@ -34,9 +35,13 @@ AGENTS: dict[str, Agent] = {a.key: a for a in (
 
 
 # One owner per job (docs/AGENTS_PLAN.md §2b): every tool kind belongs to exactly one agent, read from each agent's
-# ``tools``. Only these generic team-message tools are shared: ``notify`` (an in-app alert + email to admins) and
-# ``create_task`` (an in-app task for a person). Neither acts on Meta, a lead or a post; they only tell people.
-SHARED_TOOLS = frozenset({"notify", "create_task"})
+# ``tools``. Only these generic tools are shared: ``notify`` (an in-app alert + email to admins) and ``create_task``
+# (an in-app task for a person) only tell people, and ``propose_kb_change`` changes the proposing agent's OWN
+# knowledge base (entry-level ownership is checked by the tool, and it always waits for a person). None of them acts
+# on Meta, a lead or a post.
+SHARED_TOOLS = frozenset({"notify", "create_task", KB_TOOL})
+# Every agent may propose changes to its own knowledge base without listing the tool in ``tools``.
+EVERY_AGENT_TOOLS = frozenset({KB_TOOL})
 
 
 class ToolOwnershipError(ValueError):
@@ -58,7 +63,7 @@ def tool_owners(agents: dict[str, Agent] | None = None) -> dict[str, str]:
 
 def owner_check(agent: Agent, kind: str) -> str | None:
     """None when ``agent`` may propose ``kind``; else the reason it may not (``not_owner``)."""
-    if kind not in agent.tools:
+    if kind not in agent.tools and kind not in EVERY_AGENT_TOOLS:
         return "not_owner"
     if kind not in SHARED_TOOLS and any(k != agent.key and kind in other.tools for k, other in AGENTS.items()):
         return "not_owner"  # another agent declares it too: neither may use it until the overlap is fixed

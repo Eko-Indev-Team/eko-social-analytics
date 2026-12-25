@@ -47,6 +47,7 @@ from app.services.qualification import QUALIFIED_STATUSES, STATUS_LABELS
 
 from . import tools_leads  # noqa: F401 — registers the lead tools
 from .base import Agent, AgentContext, ProposedAction
+from .knowledge import for_agent
 from .tools import in_quiet_hours
 from .tools_leads import dm_connection, lead_href
 
@@ -162,16 +163,24 @@ class LeadFollowup(Agent):
     default_schedule = "every 1h"
     default_limits = {"max_actions_per_run": 40, "daily_action_cap": 200, "max_leads_per_day": 50, "dedupe_hours": 168,
                       "action_ttl_hours": 48, "quiet_hours": {"start": "21:00", "end": "09:00"}}
-    default_settings = {**DEFAULT_SETTINGS, "ai": True}
+    default_settings = {**{k: v for k, v in DEFAULT_SETTINGS.items() if k != "templates"}, "ai": True}
+    knowledge_settings_keys = ("templates",)
     implemented = True
     ai_capable = True
     trigger_label = "New lead + hourly"
     minutes_saved_per_action = 4.0
 
     # ------------------------------------------------------------------------------------------------ collect
+    def knowledge_seed(self, saved_settings: dict[str, Any]) -> list[dict[str, Any]]:
+        """The message wording ({en, hi} per template). Qualification rules stay in their service
+        (docs/LEAD_QUALIFICATION.md); callers, language and look-back stay in settings."""
+        templates = merged_settings(saved_settings)["templates"]
+        return [{"kind": "template", "key": f"template.{name}", "body": templates[name]} for name in DEFAULT_TEMPLATES]
+
     def collect(self, ctx: AgentContext) -> dict[str, Any]:
         db, now = ctx.db, ctx.now
         settings = merged_settings(ctx.agent.settings if ctx.agent is not None else None)
+        settings["templates"] = merged_settings({"templates": for_agent(ctx, self).bodies("template.")})["templates"]
         notes: list[str] = []
         since = now - timedelta(days=float(settings.get("lookbackDays") or 30))
         default_lang = settings.get("defaultLanguage") or "hi"

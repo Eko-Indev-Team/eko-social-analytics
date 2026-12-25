@@ -103,17 +103,13 @@ export function ReportPreviewPanel() {
   );
 }
 
-/** Reporter: recipients, schedule, sections on/off, templates, tracker sheet, and the report preview. */
+/** Reporter: recipients, schedule, sections on/off, Friday win language, tracker sheet, and the report preview (its
+ *  wording is its own knowledge base). */
 export function ReporterSettings({ value, onChange, readOnly }: AgentSettingsPanelProps) {
   const t = useT();
   const set = (patch: Record<string, unknown>) => onChange({ ...value, ...patch });
   const sections = { ...Object.fromEntries(SECTIONS.map((s) => [s.key, true])), ...((value.sections as Record<string, boolean>) ?? {}) };
   const recipients = Array.isArray(value.recipients) ? (value.recipients as string[]) : [];
-  const area = (key: string, label: string, hint: string, fallback: string, rows = 3) => (
-    <Field label={t(label)} htmlFor={`rep-${key}`} hint={t(hint)}>
-      <textarea id={`rep-${key}`} value={String(value[key] ?? fallback)} disabled={readOnly} rows={rows} onChange={(e) => set({ [key]: e.target.value })} className={AREA} />
-    </Field>
-  );
 
   return (
     <div className="space-y-3" data-testid="settings-reporter">
@@ -166,12 +162,9 @@ export function ReporterSettings({ value, onChange, readOnly }: AgentSettingsPan
       </SettingsSection>
 
       <SettingsSection title="Template">
-        <Field label={t('Subject')} htmlFor="rep-subject" hint={t('Placeholders: {report}, {period}, {date}.')}>
-          <TextInput id="rep-subject" value={String(value.subjectTemplate ?? 'NADIA {report} report: {period}')} disabled={readOnly} onChange={(e) => set({ subjectTemplate: e.target.value })} />
-        </Field>
-        {area('template', 'Email body', 'Placeholders: {sections} (the numbers), {report}, {period}, {friday_win}, {meta_synced}, {leads}, {qualified}.', '', 6)}
-        {area('fridayWinTemplate', 'Friday win line (English)', 'Placeholders: {leads}, {leads_delta}, {qualified}, {top_ad}, {spend}.', '', 2)}
-        {area('fridayWinTemplateHi', 'Friday win line (Hindi)', 'Same placeholders as the English line.', '', 2)}
+        <p className="text-[0.75rem] text-text-tertiary">
+          {t('The subject, email body and Friday win lines are in this agent’s Knowledge base below.')}
+        </p>
         <Field label={t('Friday win language')} htmlFor="rep-language">
           <Select id="rep-language" value={String(value.language ?? 'en')} disabled={readOnly} onChange={(e) => set({ language: e.target.value })}>
             <option value="en">{t('English')}</option>

@@ -157,16 +157,51 @@ is end-to-end autonomy. For now the agents must at least run automatically.
 6. **Lead follow-up waits 24 h** after the lead catcher's private reply to the same Instagram handle before it messages
    that person. Assigning and hand-over still happen. Ad-form leads have no handle and cannot be linked.
 
-**(d) Phase 2: each agent's own knowledge base.** A table `agent_knowledge` (`workspace_id`, `owner_agent_key`,
+**(d) Phase 2: each agent's own knowledge base (built).** A table `agent_knowledge` (`workspace_id`, `owner_agent_key`,
 `kind` rule|template|faq|playbook|threshold|example, `key`, `body` jsonb, `version`, `status` draft|active|retired,
 `source` seed|manual|learned, `created_by`, `approved_by`, timestamps). One active version per key. Only the owner agent
 reads and changes its own entries. Each run records the `{id, version}` it used in `agent_runs.context_snapshot.kb`, so
 a decision can be traced to the knowledge behind it. A tool `propose_kb_change` (always needs approval, own entries
-only) closes the learning loop of §3 inside each agent; there is no central "learner" agent. Later, leads and posts
-record the action that created them.
+only) closes the learning loop of §3 inside each agent; there is no central "learner" agent. Later (not built), leads
+and posts record the action that created them.
+
+How it is built:
+- Migration `a6c2e8f4b1d9` (after `f3b9d1e5a7c4`): table `agent_knowledge`, unique `(workspace, owner, key, version)` and
+  a partial unique index that allows one `active` row per `(workspace, owner, key)`.
+- `app/agents/knowledge.py`: `ctx.knowledge` is owner-only. Every read is recorded as `{id, key, version}`, a foreign
+  entry raises `KnowledgeOwnershipError`, and without a database it falls back to the agent's in-memory seed.
+- Seeds: each agent's `knowledge_seed(saved_settings)`, added lazily (first run or first panel view) and idempotently
+  (`source=seed`, `active`, v1; only keys never seen are added, manual and learned rows are never overwritten). The
+  seed takes the workspace's current effective values, so day one behaves exactly as before. 65 entries over 13 agents:
+  compliance_guard 16 rules, creative_studio 10 templates, engagement_responder 6, lead_followup 6, content_calendar 6
+  pillars, ops_watchdog 5 fix links, content_scheduler 4, reporter 4, ads_watchdog 3 playbooks, follow_through 2,
+  lead_catcher 1, campaign_planner 1, funnel_roi 1 (CSV column aliases).
+- Settings keep switches, autonomy, schedule, limits, recipients and numeric thresholds (one place each). Text that
+  was editable in settings moved to the KB: templates (engagement_responder, lead_followup, lead_catcher,
+  creative_studio, content_scheduler, reporter) and the compliance rules. Those settings keys are hidden from the
+  agent list and a PATCH that carries them gets 422.
+- Runs store `context_snapshot.kb`; their actions get a "Knowledge used" evidence row. The AI path sees only the
+  agent's own entries.
+- `propose_kb_change` is in `SHARED_TOOLS` (each agent may change only its own entries; the runner refuses a foreign
+  owner with `not_owner`). It always waits for approval, even at L2/L3, and needs `settings:manage` to approve.
+  Execute activates the new version (`source=learned`) and retires the old one; undo re-activates the previous one.
+- API `/agents/{key}/knowledge`: GET (read) lists active entries, history and pending proposals; POST (a person's edit,
+  a new `manual` version approved by them), `/{id}/retire` and `/{id}/restore` need `settings:manage` and are audited
+  (`AGENT_KNOWLEDGE_EDITED|RETIRED|RESTORED`). Another agent's entry answers 404.
+- UI: a "Knowledge base" section in the agent's settings drawer, "Knowledge used" on run traces and action evidence,
+  and a before/after card for `propose_kb_change` in the inbox.
+
+Deviations from the plan above:
+- Retiring an entry without an older version means the agent's code default applies for that key.
+- The compliance rules are compliance_guard's KB; the other screens (New campaign, the Facebook composer) get them
+  through the same `saved_rules` / `workspace_rules` service, which now reads that KB.
+- The engagement responder's intent keywords stay in code (classifier, not editable knowledge).
+- Existing production settings rows keep the old template keys; they are read once as the seed and then ignored and
+  hidden.
+- The new UI strings are not added to the i18n `keys.json` (as with the other agent screens); they show in English.
 
 **(e) Enforcement (built).**
-- `registry.SHARED_TOOLS = {notify, create_task}`. These only message the team. Every other tool kind is declared by
+- `registry.SHARED_TOOLS = {notify, create_task, propose_kb_change}` (the last one since phase 2, own entries only). The first two only message the team; the third only proposes a change to the calling agent's own knowledge. Every other tool kind is declared by
   exactly one agent; `tool_owners()` raises `ToolOwnershipError` on an overlap, and `tests/test_agents_ownership.py`
   checks the real registry.
 - The runner refuses a proposal whose tool is not the agent's (`not_owner`). It also refuses one that touches a
@@ -186,7 +221,8 @@ needs `ads_management` (status not checked). Lead-form leads return 0 rows until
 **(h) Left out on purpose.** A competitor watcher, a crisis agent, and lead-form intake as its own agent (it is a
 sync, not a decision).
 
-**(i) Phases.** Phase 1 (built): the boundaries in (c) and the enforcement in (e). Phase 2: the knowledge bases in (d).
+**(i) Phases.** Phase 1 (built): the boundaries in (c) and the enforcement in (e). Phase 2 (built): the knowledge
+bases in (d).
 Phase 3: the planned agents in (b), and caption writing moves from the Content scheduler to the Creative studio.
 
 ## 3. Learning loop and evaluation

@@ -46,6 +46,7 @@ from app.services.unified import AD_SOURCE_LABELS, IG_SOURCE_LABELS, _parse_meta
 
 from . import tools_reporting
 from .base import Agent, AgentContext, ProposedAction
+from .knowledge import Knowledge, ensure_seeded, for_agent
 
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 KINDS = ("daily", "weekly")
@@ -127,6 +128,19 @@ def settings_of(agent_row: Any) -> dict[str, Any]:
     merged = {**DEFAULT_SETTINGS, **stored}
     merged["sections"] = {**DEFAULT_SETTINGS["sections"], **(stored.get("sections") or {})}
     return merged
+
+
+# The report wording lives in the reporter's OWN knowledge base (settings key → entry key, body {"text"}).
+KNOWLEDGE_KEYS = {"subjectTemplate": "template.subject", "template": "template.body", "fridayWinTemplate": "template.friday_win",
+                  "fridayWinTemplateHi": "template.friday_win_hi"}
+
+
+def with_knowledge(cfg: dict[str, Any], kb: Knowledge) -> dict[str, Any]:
+    """``cfg`` with the wording read from the knowledge base (the code default when an entry is missing)."""
+    out = dict(cfg)
+    for setting, key in KNOWLEDGE_KEYS.items():
+        out[setting] = str((kb.body(key, {}) or {}).get("text") or DEFAULT_SETTINGS[setting])
+    return out
 
 
 def period_of(kind: str, now: datetime, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -554,7 +568,8 @@ def preview(db: Session, settings: Settings, workspace_id: str, kind: str, now: 
     kind = kind if kind in KINDS else "daily"
     agent = Reporter()
     row = ensure_agents(db, workspace_id)[agent.key]
-    cfg = settings_of(row)
+    ensure_seeded(db, workspace_id, agent, row.settings)
+    cfg = with_knowledge(settings_of(row), Knowledge.load(db, workspace_id, agent))
     history = observations(db, now=now)
     report = build_report(db, settings, kind, now, history, spend_observation(db, now))
     rendered = render(report, cfg)
@@ -577,14 +592,21 @@ class Reporter(Agent):
     default_schedule = "every 30m"
     default_autonomy = 2
     default_limits = {"max_actions_per_run": 4, "daily_action_cap": 12, "dedupe_hours": 24, "action_ttl_hours": 24}
-    default_settings = DEFAULT_SETTINGS
+    default_settings = {k: v for k, v in DEFAULT_SETTINGS.items() if k not in KNOWLEDGE_KEYS}
+    knowledge_settings_keys = tuple(KNOWLEDGE_KEYS)
     implemented = True
     trigger_label = "Daily 19:00 IST, weekly Fri 17:00 IST"
     minutes_saved_per_action = 30.0
 
+    def knowledge_seed(self, saved_settings: dict[str, Any]) -> list[dict[str, Any]]:
+        """The report wording: subject, body (with ``{sections}``) and the Friday win line in English and Hindi."""
+        cfg = {**DEFAULT_SETTINGS, **saved_settings}
+        return [{"kind": "template", "key": key, "body": {"text": str(cfg.get(setting) or DEFAULT_SETTINGS[setting])}}
+                for setting, key in KNOWLEDGE_KEYS.items()]
+
     def collect(self, ctx: AgentContext) -> dict[str, Any]:
         db, now = ctx.db, ctx.now
-        cfg = settings_of(ctx.agent)
+        cfg = with_knowledge(settings_of(ctx.agent), for_agent(ctx, self))
         notes: list[str] = []
         current = spend_observation(db, now)
         sent = set(db.scalars(select(AgentAction.fingerprint).where(AgentAction.agent_key == self.key, AgentAction.created_at >= now - timedelta(days=8),
