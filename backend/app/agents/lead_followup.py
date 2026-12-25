@@ -14,6 +14,10 @@ unchanged) and this agent's own history (``agent_actions`` for the lead), and pl
 * **reminders**: the same request again after 24 h and after 72 h without a reply, then it stops. A "reply" is the
   lead's missing details or qualification status changing (staff recorded an answer): that starts a new sequence for
   what is still missing (NADIA has no DM inbox, so a reply cannot be read directly);
+* **waits 24 h after the Comment lead catcher's private reply** (one owner per contact, docs/AGENTS_PLAN.md §2b ⑥):
+  an Instagram lead whose handle got a ``send_private_reply`` from ``lead_catcher`` in the last 24 h gets no message or
+  call task from this agent until 24 h after that reply (hand-overs still go ahead). The link is the comment author's
+  handle; Meta lead-form leads have no handle, so they cannot be linked and are not held;
 * **stops for good** on ``not_qualified``, Instagram status ``lost``, or a rejected proposal whose reason says the lead
   is not interested.
 
@@ -80,6 +84,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "defaultLanguage": "hi",  # "hi" | "en" when the lead's own text gives no hint
     "lookbackDays": 30,       # leads created in this window are followed up
 }
+
+PRIVATE_REPLY_WAIT = timedelta(hours=24)
 
 FIELD_LABELS_EN = {"pincode": "PIN code", "education": "education", "investment": "investment"}
 
@@ -208,7 +214,18 @@ class LeadFollowup(Agent):
                 "unreadable": _unreadable(lead.education_answer, lead.education_ok, _pin_answer(lead.answers), lead.submitted_pincode),
             })
 
+        # Private replies the Comment lead catcher sent in the last 24 h, by the comment author's handle (lowercase, no @).
+        replied: dict[str, str] = {}
+        for executed, payload in db.execute(select(AgentAction.executed_at, AgentAction.payload).where(
+                AgentAction.agent_key == "lead_catcher", AgentAction.kind == "send_private_reply", AgentAction.status == "done",
+                AgentAction.executed_at >= now - PRIVATE_REPLY_WAIT)):
+            author = str(((payload or {}).get("originalComment") or {}).get("author") or "").strip().lstrip("@").lower()
+            if author and executed is not None and (author not in replied or replied[author] < executed.isoformat()):
+                replied[author] = executed.isoformat()
+
         for item in leads:
+            handle = str(item.get("handle") or "").strip().lstrip("@").lower()
+            item["privateReplyAt"] = replied.get(handle) if item["key"].startswith("ig:") and handle else None
             acts = history.get(item["key"], [])
             item["history"] = [{
                 "kind": a.kind, "status": a.status, "seq": (a.payload or {}).get("seq"), "stage": (a.payload or {}).get("stage"),
@@ -263,6 +280,10 @@ class LeadFollowup(Agent):
                 continue
             open_kinds = {h["kind"] for h in hist if h["status"] in OPEN_STATUSES}
             proposals = self._plan_lead(lead, hist, open_kinds, templates, callers, rr, now, quiet, bool(snapshot.get("dmReady")))
+            replied_at = _dt(lead.get("privateReplyAt"))
+            if replied_at is not None and now - replied_at < PRIVATE_REPLY_WAIT:
+                # The Comment lead catcher just wrote to this person: no second message from us within 24 h.
+                proposals = [p for p in proposals if p.kind not in CONTACT_KINDS]
             if proposals:
                 if any(p.kind == "assign_lead" for p in proposals):
                     rr += 1
@@ -447,4 +468,12 @@ class LeadFollowup(Agent):
              "expected": {"fingerprints": ["lf:ad:eval1:assign", "lf:ad:eval1:handover"]}},
             {"name": "not qualified stops", "input": {**base, "leads": [{**lead, "qualification": "not_qualified"}]}, "expected": {"maxActions": 0}},
             {"name": "quiet hours hold messages", "input": {**base, "quietNow": True, "leads": [lead]}, "expected": {"maxActions": 0}},
+            {"name": "waits 24 h after the lead catcher's private reply",
+             "input": {**base, "leads": [{**lead, "key": "ig:eval2", "platform": "instagram", "handle": "eval",
+                                          "privateReplyAt": "2026-12-02T01:00:00+00:00"}]},
+             "expected": {"maxActions": 0}},
+            {"name": "after 24 h the follow-up goes ahead",
+             "input": {**base, "leads": [{**lead, "key": "ig:eval2", "platform": "instagram", "handle": "eval",
+                                          "privateReplyAt": "2026-12-01T05:00:00+00:00"}]},
+             "expected": {"fingerprints": ["lf:ig:eval2:ask:education:first"]}},
         ]

@@ -86,6 +86,12 @@ def _minutes(hhmm: str) -> int:
     return int(hour) * 60 + int(minute or 0)
 
 
+def agent_key_of(ctx: AgentContext) -> str | None:
+    """The key of the agent whose action is running (stored on the notifications its tools create)."""
+    key = getattr(ctx.agent, "key", None)
+    return str(key) if key else None
+
+
 def in_quiet_hours(limits: dict[str, Any] | None, now: datetime) -> bool:
     """``limits["quiet_hours"] = {"start": "22:00", "end": "07:00"}`` in IST; the window may wrap midnight."""
     quiet = (limits or {}).get("quiet_hours")
@@ -149,7 +155,7 @@ def notify_run(ctx: AgentContext, payload: dict[str, Any]) -> dict[str, Any]:
         secondary_action={"label": "Dismiss", "kind": "dismiss"},
         meta=[{"label": str(m["label"]), "value": str(m.get("value", ""))} for m in fields["meta"]],
         # Newest first among notifications ordered by position.
-        position=-(int(ctx.now.timestamp()) % 2_000_000_000),
+        position=-(int(ctx.now.timestamp()) % 2_000_000_000), agent_key=agent_key_of(ctx),
     )
     ctx.db.add(notification)
     ctx.db.flush()

@@ -117,6 +117,23 @@ def test_missing_info_becomes_a_call_task_in_the_leads_language_with_evidence(ws
     assert "98765" not in str(action.payload) and "98765" not in str(action.evidence)  # no phone in clear
 
 
+def test_waits_24h_after_the_lead_catchers_private_reply(ws, settings):
+    """One contact owner at a time: the Comment lead catcher just wrote to this person, so no call task for 24 h."""
+    _configure(ws)
+    _ig_lead(ws, pincode_match=True, can_invest=None, education_ok=None)  # handle "lead_lf_1_h"
+    now = _noon()
+    ws.add(AgentAction(id="aga_lc_pr1", workspace_id=DEV_WORKSPACE, agent_key="lead_catcher", kind="send_private_reply",
+                       payload={"commentId": "igcm_x", "originalComment": {"platform": "instagram", "author": "@Lead_LF_1_h"}},
+                       rationale="t", evidence=[], risk="medium", status="done", requires_approval=True, autonomy_level=1,
+                       target_type="instagram_comment", target_id="igcm_x", executed_at=now - timedelta(hours=3)))
+    ws.flush()
+    run, actions = _run(ws, settings, now)
+    assert actions == {}
+    assert run.context_snapshot["leads"][0]["privateReplyAt"] is not None
+    _later, later = _run(ws, settings, now + timedelta(hours=22))  # 25 h after the private reply
+    assert "lf:ig:lead_lf_1:ask:education+investment:first" in later
+
+
 def test_esaf_pitch_and_english_default_for_ad_leads(ws, settings):
     _configure(ws, settings={"defaultLanguage": "en"})
     _ad(ws)

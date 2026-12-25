@@ -113,19 +113,29 @@ def test_no_data_no_report(ws, settings):
     assert any("No outcome CSV" in n for n in run.context_snapshot["notes"])
 
 
-def test_weekly_report_once_per_week(ws, settings):
+def test_off_track_alert_once_per_week(ws, settings):
+    """Since 2026-12-25 Funnel ROI sends no weekly report (the Reporter does); it alerts only when the goal is off track."""
     _data(ws)
     import_outcomes(ws, settings, DEV_WORKSPACE, CSV)
     _configure(ws)
-    now = datetime(2026, 12, 7, 4, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 7, 4, 0, tzinfo=timezone.utc)  # 74% of 1 Oct – 31 Dec has passed; progress is 0.1%
     run = runner.run_agent(ws, settings, DEV_WORKSPACE, FunnelRoi.key, now=now)
     action = ws.scalars(select(AgentAction).where(AgentAction.run_id == run.id)).one()
-    assert action.kind == "notify" and action.fingerprint == "funnel_report:2026-W50" and action.status == "proposed"
-    assert "Applications: 2" in action.payload["body"] and "Kiosk KAI: not_configured" in action.payload["body"]
+    assert action.kind == "notify" and action.fingerprint == "funnel_off_track:2026-W50" and action.status == "proposed"
+    assert action.payload["body"].startswith("Off track:") and "Applications: 2" in action.payload["body"]
+    assert "Kiosk KAI: not_configured" in action.payload["body"]
     labels = {e["label"]: e["value"] for e in action.evidence}
     assert labels["Onboarded CSPs"] == 1 and labels["Cost per onboarded CSP"] == 10000.0
     again = runner.run_agent(ws, settings, DEV_WORKSPACE, FunnelRoi.key, now=now + timedelta(days=1))
     assert again.counts["deduplicated"] == 1
+
+
+def test_on_track_sends_nothing(ws, settings):
+    _data(ws)
+    import_outcomes(ws, settings, DEV_WORKSPACE, CSV)
+    _configure(ws, settings={"goalAmount": 10_000})  # spend 10,000 of 10,000 → 100 %
+    run = runner.run_agent(ws, settings, DEV_WORKSPACE, FunnelRoi.key, now=datetime(2026, 12, 7, 4, 0, tzinfo=timezone.utc))
+    assert run.status == "succeeded" and run.counts["proposed"] == 0
 
 
 def test_golden_cases_pass():

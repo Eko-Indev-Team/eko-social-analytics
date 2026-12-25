@@ -172,9 +172,10 @@ def test_lead_catcher_proposes_private_reply_and_sends_once_after_approval(ws, s
 def test_lead_catcher_without_messaging_permission_or_on_facebook_makes_tasks(ws, settings):
     _enable(ws, "lead_catcher")
     _ig(ws, scopes=["instagram_business_basic"])
-    _ig_comment(ws, "igcm_l4", "How can I apply? What documents are needed?")
+    _ig_comment(ws, "igcm_l4", "I want to apply, how to join?")
     _fb(ws)
-    _fb_comment(ws, "fbcm_l1", "Is this available in my village?")
+    _fb_comment(ws, "fbcm_l1", "Mujhe CSP chahiye, apply kaise karein?")
+    _fb_comment(ws, "fbcm_l2", "Is this available in my village?")  # a question: the Engagement responder's
     _run1, actions = _run(ws, settings, "lead_catcher")
     assert set(actions) == {"leadtask:instagram:igcm_l4", "leadtask:facebook:fbcm_l1"}
     assert all(a.kind == "create_task" and a.payload["draftReply"] for a in actions.values())
@@ -209,16 +210,24 @@ def test_content_calendar_proposes_one_plan_and_shares_it_as_a_task(ws, settings
 
 
 # ------------------------------------------------------------------------------------------- follow_through
-def test_follow_through_digest_for_unanswered_comments_and_idle_agents(ws, settings):
+def test_follow_through_digest_names_the_agent_of_each_expiring_approval(ws, settings):
+    """Since 2026-12-25 follow_through watches only deadlines; unanswered comments are the engagement responder's and an
+    agent left off is the ops watchdog's alert."""
     _enable(ws, "follow_through")
     _ig(ws)
-    _ig_comment(ws, "igcm_f1", "When will you reply?", age=timedelta(hours=30))
-    _ig_comment(ws, "igcm_f2", "fresh one", age=timedelta(hours=1))
+    _ig_comment(ws, "igcm_f1", "When will you reply?", age=timedelta(hours=30))  # old and unanswered: not this agent's job any more
+    _run0, none = _run(ws, settings, "follow_through")
+    assert none == {}
+    ws.add(AgentAction(id="aga_ft_1", workspace_id=DEV_WORKSPACE, agent_key="lead_catcher", kind="send_private_reply", payload={},
+                       rationale="t", evidence=[], risk="medium", status="proposed", requires_approval=True, autonomy_level=1,
+                       expires_at=utcnow() + timedelta(hours=3)))
+    ws.flush()
     _run1, actions = _run(ws, settings, "follow_through")
     assert len(actions) == 1
     action = next(iter(actions.values()))
-    assert action.kind == "notify" and "1 comment(s)" in action.payload["body"]
-    assert "switched off" in action.payload["body"]  # Instagram is connected but its agents are off
+    body = action.payload["body"]
+    assert action.kind == "notify" and "1 approval(s)" in body and "Comment lead catcher: 1" in body
+    assert "comment" not in body and "switched off" not in body
 
 
 def test_new_agents_are_registered_off_with_golden_cases():

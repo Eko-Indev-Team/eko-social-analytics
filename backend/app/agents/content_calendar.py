@@ -3,8 +3,11 @@
 Every Monday morning it drafts the week's posting plan from what worked: the best IST slots per platform (from the
 engagement of past Instagram and Facebook posts, or default slots while there is too little history), the formats that
 earned the most engagement, the content pillars rotated through the week, and the top posts worth re-using. It proposes
-ONE plan; on approval the plan is shared with the team as an in-app task. Nothing is published or scheduled — the
-Content scheduler (or a person) does that, post by post, each with its own approval.
+ONE plan; on approval the plan is shared with the team as an in-app task. Nothing is published or scheduled here.
+
+This agent is the only one that decides what is posted and when (docs/AGENTS_PLAN.md §2b ②). Its slot knowledge lives
+in ``content_slots`` (its own module): the Content scheduler schedules at the times of the approved plan, and in a week
+without one at this agent's slots, and never picks a time itself.
 """
 
 from __future__ import annotations
@@ -16,7 +19,7 @@ from app.services.common import IST
 
 from . import tools_growth  # noqa: F401  (registers the tools)
 from .base import Agent, AgentContext, ProposedAction
-from .content_scheduler import DAY_NAMES, ContentScheduler, _dt, _ev, best_slots, engagement_rate
+from .content_slots import DAY_NAMES, DEFAULT_SLOT_SETTINGS, _dt, _ev, best_slots, engagement_rate, load_slot_settings, read_post_history, slot_settings
 
 PILLARS = (
     {"key": "opportunity", "theme": "Business opportunity", "idea": "Why open an SBI CSP with Eko: daily footfall, serving the village, a respected role."},
@@ -26,7 +29,9 @@ PILLARS = (
     {"key": "faq", "theme": "Answering comments", "idea": "Answer the most asked question from this week's comments."},
     {"key": "trust", "theme": "Trust & safety", "idea": "Eko is an authorised SBI business correspondent: how to spot fake offers."},
 )
-DEFAULT_SETTINGS: dict[str, Any] = {"postsPerWeek": {"instagram": 4, "facebook": 3}, "minPostsForSlots": 8}
+# Slot settings (postsPerWeek, defaultSlots, minPostsForSlots) are this agent's; the Content scheduler reads them.
+DEFAULT_SETTINGS: dict[str, Any] = {**DEFAULT_SLOT_SETTINGS}
+LOOKBACK_DAYS = 90
 
 
 def week_start(now: datetime) -> datetime:
@@ -53,8 +58,9 @@ def top_formats(posts: list[dict[str, Any]]) -> list[dict[str, Any]]:
 class ContentCalendar(Agent):
     key = "content_calendar"
     title = "Weekly content calendar"
-    description = ("Every Monday drafts next week's posting plan: best times per platform, the format that works, a content pillar "
-                   "per day and the top posts worth re-using. You approve it and the team gets it as a task. Nothing is posted.")
+    description = ("Decides what to post and when. Every Monday drafts the week's posting plan: best times per platform, the format "
+                   "that works, a content pillar per day and the top posts worth re-using. You approve it, the team gets it as a task "
+                   "and the Content scheduler schedules at those times. Nothing is posted here.")
     required_sources = ()
     optional_sources = ("instagram", "facebook_page")
     tools = ("share_content_plan",)
@@ -66,27 +72,26 @@ class ContentCalendar(Agent):
     minutes_saved_per_action = 45.0
 
     def collect(self, ctx: AgentContext) -> dict[str, Any]:
-        snap = ContentScheduler().collect(ctx)
-        keep = ("observedAt", "instagram", "instagramPosts", "instagramScheduled", "facebookPages", "facebookPosts", "facebookScheduled", "notes")
-        out = {k: snap.get(k) for k in keep}
-        out["settings"] = {**DEFAULT_SETTINGS, **(getattr(ctx.agent, "settings", None) or {})}
+        now = ctx.now
+        history = read_post_history(ctx, now - timedelta(days=LOOKBACK_DAYS), now + timedelta(days=7))
+        keep = ("instagram", "instagramPosts", "instagramScheduled", "facebookPages", "facebookPosts", "facebookScheduled", "notes")
+        out: dict[str, Any] = {"observedAt": now.isoformat(), **{k: history.get(k) for k in keep}}
+        out["settings"] = load_slot_settings(ctx.db)
         for p in out.get("instagramPosts") or []:
             p["caption"] = (p.get("caption") or "")[:160]
         return out
 
     def plan(self, ctx: AgentContext | None, snapshot: dict[str, Any]) -> list[ProposedAction]:
         now = _dt(snapshot.get("observedAt")) or datetime.now(IST)
-        cfg = {**DEFAULT_SETTINGS, **(snapshot.get("settings") or {})}
-        per_week = {**DEFAULT_SETTINGS["postsPerWeek"], **(cfg.get("postsPerWeek") or {})}
-        min_posts = int(cfg.get("minPostsForSlots") or 8)
+        cfg = slot_settings(snapshot.get("settings"))
+        per_week = cfg["postsPerWeek"]
+        min_posts = int(cfg["minPostsForSlots"])
         has_ig, has_fb = bool(snapshot.get("instagram")), bool(snapshot.get("facebookPages"))
         if not has_ig and not has_fb:
             return []
         ig_posts, fb_posts = snapshot.get("instagramPosts") or [], snapshot.get("facebookPosts") or []
-        from .content_scheduler import DEFAULT_SETTINGS as SCHED
-
-        slots = {"instagram": best_slots(ig_posts, SCHED["defaultSlots"]["instagram"], min_posts=min_posts),
-                 "facebook": best_slots(fb_posts, SCHED["defaultSlots"]["facebook"], min_posts=min_posts)}
+        slots = {"instagram": best_slots(ig_posts, cfg["defaultSlots"]["instagram"], min_posts=min_posts),
+                 "facebook": best_slots(fb_posts, cfg["defaultSlots"]["facebook"], min_posts=min_posts)}
         formats = top_formats(ig_posts)
         top = sorted((p for p in ig_posts if engagement_rate(p) is not None), key=lambda p: -(engagement_rate(p) or 0))[:3]
 

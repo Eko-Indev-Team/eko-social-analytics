@@ -158,6 +158,8 @@ class Notification(WorkspaceOwned, TimestampMixin, DemoMixin, Base):
     meta: Mapped[list[Any]] = mapped_column()
     report_id: Mapped[str | None] = mapped_column(ForeignKey("reports.id", ondelete="SET NULL"))
     position: Mapped[int] = mapped_column(Integer, server_default="0")
+    # The agent whose tool created this notification (null for everything else), so every alert has one owner.
+    agent_key: Mapped[str | None] = mapped_column(String(48))
 
 
 class ActivityActor(DemoMixin, Base):

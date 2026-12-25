@@ -180,6 +180,31 @@ def test_instagram_comments_get_reply_hide_and_task(ws, settings):
     assert not any(a.target_id == "igcm_own" for a in actions.values())
 
 
+def test_applicant_comments_belong_to_the_lead_catcher_only(ws, settings):
+    """§2b ①: exactly one agent acts on a comment; the routing is the keyword triage, not a stored classification."""
+    from app.agents.engagement_responder import comment_owner
+    from app.models import CommentClassification
+
+    assert comment_owner("instagram", "Mujhe CSP chahiye, apply kaise karein?") == "lead_catcher"
+    assert comment_owner("facebook", "I want to apply, how to join?") == "lead_catcher"
+    assert comment_owner("nadia", "Mujhe CSP chahiye, apply kaise karein?") == "engagement_responder"
+    assert comment_owner("instagram", "Commission kitna milega?") == "engagement_responder"
+    assert comment_owner("instagram", "Yeh fraud hai, apply kiya tha, paisa nahi mila") == "engagement_responder"
+    _enable(ws)
+    _ig(ws)
+    _ig_comment(ws, "igcm_ap1", "Mujhe CSP chahiye, apply kaise karein?")
+    _ig_comment(ws, "igcm_ap2", "What is the commission?")
+    # A stored AI label does not move a comment between agents.
+    ws.add(CommentClassification(id="cc_ap2", workspace_id=DEV_WORKSPACE, source="instagram", comment_id="igcm_ap2", text_hash="x" * 64,
+                                 classifier_version="test", sentiment="positive", intent="interest", lead_signal=True, priority="high",
+                                 uncertainty="low", explanation="test", review_status="unreviewed"))
+    ws.flush()
+    _run_, actions = _run(ws, settings)
+    assert not any(a.target_id == "igcm_ap1" for a in actions.values())
+    assert not any(fp.startswith("task_lead:") for fp in actions)
+    assert "reply:instagram:igcm_ap2" in actions
+
+
 def test_approve_reply_posts_once_and_never_twice(ws, settings):
     _enable(ws, autonomy=3)  # even at L3 a public reply waits for approval
     _ig(ws)

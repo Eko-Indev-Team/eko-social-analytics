@@ -4,8 +4,8 @@ import { useT } from '@/i18n/I18nContext';
 import { NumberSettings, SettingsSection } from './NumberSettings';
 import type { AgentSettingsPanelProps } from './types';
 
-/** Defaults mirror `backend/app/agents/content_scheduler.py` (the server fills in any key that is missing). */
-const NUMBER_DEFAULTS = { lookbackDays: 90, minPostsForSlots: 8 };
+/** Defaults mirror `backend/app/agents/content_scheduler.py` and `content_slots.py` (the server fills in any key that is missing). */
+const NUMBER_DEFAULTS = { lookbackDays: 90 };
 const PER_WEEK_DEFAULTS: Record<string, number> = { instagram: 4, facebook: 3 };
 const SLOT_DEFAULTS: Record<string, string[]> = {
   instagram: ['tue 19:00', 'thu 19:00', 'sat 11:00', 'sun 18:00'],
@@ -30,12 +30,65 @@ export function parseSlots(text: string): { slots: string[]; invalid: string[] }
   return { slots: parts.filter((p) => SLOT_RE.test(p)), invalid: parts.filter((p) => !SLOT_RE.test(p)) };
 }
 
-/** Content scheduler: posts per week, default slots, caption templates, repost template and the media library. */
-export function ContentSchedulerSettings({ value, onChange, readOnly }: AgentSettingsPanelProps) {
+/** Posts per week, default slots and the history rule: the Weekly content calendar's settings (it decides when to post). */
+export function PostingSlotsFields({ value, onChange, readOnly, idPrefix = 'cc' }: AgentSettingsPanelProps & { idPrefix?: string }) {
   const t = useT();
   const set = (patch: Record<string, unknown>) => onChange({ ...value, ...patch });
   const perWeek = { ...PER_WEEK_DEFAULTS, ...(record(value.postsPerWeek) as Record<string, number>) };
   const slots = { ...SLOT_DEFAULTS, ...(record(value.defaultSlots) as Record<string, string[]>) };
+  return (
+    <>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {PLATFORMS.map((p) => (
+          <Field key={p.key} label={t('{platform}: posts per week', { platform: t(p.label) })} htmlFor={`${idPrefix}-per-week-${p.key}`}>
+            <TextInput
+              id={`${idPrefix}-per-week-${p.key}`}
+              type="number"
+              min={0}
+              max={21}
+              value={String(perWeek[p.key] ?? 0)}
+              disabled={readOnly}
+              onChange={(e) => set({ postsPerWeek: { ...perWeek, [p.key]: Math.min(21, Math.max(0, Number(e.target.value) || 0)) } })}
+            />
+          </Field>
+        ))}
+      </div>
+      {PLATFORMS.map((p) => {
+        const parsed = parseSlots((slots[p.key] ?? []).join(', '));
+        return (
+          <Field
+            key={p.key}
+            label={t('{platform}: default slots (IST)', { platform: t(p.label) })}
+            htmlFor={`${idPrefix}-slots-${p.key}`}
+            hint={t('Used when there is not enough past engagement. For example "tue 19:00, sat 11:00".')}
+            error={parsed.invalid.length ? t('Not a slot: {value}', { value: parsed.invalid.join(', ') }) : undefined}
+          >
+            <TextInput
+              id={`${idPrefix}-slots-${p.key}`}
+              defaultValue={(slots[p.key] ?? []).join(', ')}
+              disabled={readOnly}
+              onBlur={(e) => set({ defaultSlots: { ...slots, [p.key]: parseSlots(e.target.value).slots } })}
+            />
+          </Field>
+        );
+      })}
+      <NumberSettings
+        idPrefix={idPrefix}
+        value={value}
+        onChange={onChange}
+        readOnly={readOnly}
+        defaults={{ minPostsForSlots: 8 }}
+        specs={[{ key: 'minPostsForSlots', label: 'Posts needed before using history', min: 1, max: 100 }]}
+      />
+    </>
+  );
+}
+
+/** Content scheduler: history window, caption templates, repost template and the media library. The times come from the
+ *  Weekly content calendar (its approved plan, else its slots). */
+export function ContentSchedulerSettings({ value, onChange, readOnly }: AgentSettingsPanelProps) {
+  const t = useT();
+  const set = (patch: Record<string, unknown>) => onChange({ ...value, ...patch });
   const templates: CaptionTemplate[] = Array.isArray(value.captionTemplates) ? (value.captionTemplates as CaptionTemplate[]) : [];
   const library = Array.isArray(value.mediaLibrary) ? (value.mediaLibrary as { url: string; type?: string }[]) : [];
   const setTemplate = (i: number, patch: Partial<CaptionTemplate>) => set({ captionTemplates: templates.map((tpl, j) => (j === i ? { ...tpl, ...patch } : tpl)) });
@@ -43,50 +96,16 @@ export function ContentSchedulerSettings({ value, onChange, readOnly }: AgentSet
   return (
     <div className="space-y-3" data-testid="settings-content_scheduler">
       <SettingsSection title="Posting calendar">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {PLATFORMS.map((p) => (
-            <Field key={p.key} label={t('{platform}: posts per week', { platform: t(p.label) })} htmlFor={`cs-per-week-${p.key}`}>
-              <TextInput
-                id={`cs-per-week-${p.key}`}
-                type="number"
-                min={0}
-                max={21}
-                value={String(perWeek[p.key] ?? 0)}
-                disabled={readOnly}
-                onChange={(e) => set({ postsPerWeek: { ...perWeek, [p.key]: Math.min(21, Math.max(0, Number(e.target.value) || 0)) } })}
-              />
-            </Field>
-          ))}
-        </div>
-        {PLATFORMS.map((p) => {
-          const parsed = parseSlots((slots[p.key] ?? []).join(', '));
-          return (
-            <Field
-              key={p.key}
-              label={t('{platform}: default slots (IST)', { platform: t(p.label) })}
-              htmlFor={`cs-slots-${p.key}`}
-              hint={t('Used when there is not enough past engagement. For example "tue 19:00, sat 11:00".')}
-              error={parsed.invalid.length ? t('Not a slot: {value}', { value: parsed.invalid.join(', ') }) : undefined}
-            >
-              <TextInput
-                id={`cs-slots-${p.key}`}
-                defaultValue={(slots[p.key] ?? []).join(', ')}
-                disabled={readOnly}
-                onBlur={(e) => set({ defaultSlots: { ...slots, [p.key]: parseSlots(e.target.value).slots } })}
-              />
-            </Field>
-          );
-        })}
+        <p className="text-[0.75rem] text-text-tertiary">
+          {t('Posting times come from the Weekly content calendar: its approved plan, else its slots. Change posts per week and slots there.')}
+        </p>
         <NumberSettings
           idPrefix="cs"
           value={value}
           onChange={onChange}
           readOnly={readOnly}
           defaults={NUMBER_DEFAULTS}
-          specs={[
-            { key: 'lookbackDays', label: 'Engagement history (days)', min: 14, max: 180, hint: 'Posts from this many days decide the best slots.' },
-            { key: 'minPostsForSlots', label: 'Posts needed before using history', min: 1, max: 100 },
-          ]}
+          specs={[{ key: 'lookbackDays', label: 'Engagement history (days)', min: 14, max: 180, hint: 'Posts from this many days rank the best times and the post to reuse.' }]}
         />
       </SettingsSection>
 

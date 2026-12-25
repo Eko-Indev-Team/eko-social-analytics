@@ -34,7 +34,7 @@ from app.services.instagram.crypto import TokenCipher, TokenDecryptError
 from app.services.instagram.provider import ProviderError
 
 from .base import AgentContext
-from .tools import Tool, ToolError, has_tool, register
+from .tools import Tool, ToolError, agent_key_of, has_tool, register
 
 IG_COMMENT_SCOPES = frozenset({"instagram_business_manage_comments", "instagram_manage_comments"})
 FB_ENGAGEMENT_SCOPE = "pages_manage_engagement"
@@ -364,7 +364,7 @@ def task_run(ctx: AgentContext, payload: dict[str, Any]) -> dict[str, Any]:
         badge={"label": agent_title, "tone": "slate", "dot": False}, tags=[{"label": "Team task"}, {"label": f"Agent: {agent_title}"}],
         primary_action={"label": "Open", "href": fields["href"]}, secondary_action={"label": "Dismiss", "kind": "dismiss"},
         meta=[{"label": str(m.get("label")), "value": str(m.get("value", ""))} for m in payload.get("meta") or [] if isinstance(m, dict)][:8],
-        position=-(int(ctx.now.timestamp()) % 2_000_000_000),
+        position=-(int(ctx.now.timestamp()) % 2_000_000_000), agent_key=agent_key_of(ctx),
     )
     ctx.db.add(note)
     ctx.db.flush()

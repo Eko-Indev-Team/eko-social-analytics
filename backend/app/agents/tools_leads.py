@@ -29,7 +29,7 @@ from app.services.common import IST
 
 from .base import AgentContext
 from .sources import IG_DM_SCOPES
-from .tools import Tool, ToolError, in_quiet_hours, register
+from .tools import Tool, ToolError, agent_key_of, in_quiet_hours, register
 
 logger = logging.getLogger("nadia.agents.tools_leads")
 
@@ -97,7 +97,7 @@ def _notify(ctx: AgentContext, *, title: str, body: str, href: str, assignee: Te
         badge={"label": "Lead follow-up", "tone": "slate", "dot": False}, tags=[{"label": "Agent: Lead follow-up"}],
         primary_action={"label": label, "href": href}, secondary_action={"label": "Dismiss", "kind": "dismiss"},
         meta=[{"label": "Assigned to", "value": assignee.name}] if assignee else [],
-        position=-(int(ctx.now.timestamp()) % 2_000_000_000),
+        position=-(int(ctx.now.timestamp()) % 2_000_000_000), agent_key=agent_key_of(ctx),
     )
     ctx.db.add(notification)
     ctx.db.flush()

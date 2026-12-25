@@ -18,7 +18,9 @@ Per comment it plans:
 * **language** — Devanagari script → Hindi; Latin with Hinglish words → Hinglish; else English;
 * **reply** from the template for (intent, language) → ``reply_instagram_comment`` / ``reply_facebook_comment``
   (always approval; ``not_configured`` without the comments permission — then the draft goes into a task instead);
-* spam → ``hide_comment``; applicants → ``convert_to_lead`` (Comments Intelligence rows with a campaign) or a task;
+* spam → ``hide_comment``; applicants in Comments Intelligence → ``convert_to_lead`` (rows with a campaign) or a task;
+* Instagram / Facebook applicants (keyword intent "application") are not this agent's: ``comment_owner`` hands them to
+  the Comment lead catcher, which follows up in private. One agent per comment (docs/AGENTS_PLAN.md §2b ①);
 * complaints, unknown intent and low confidence → ``create_task`` for a person (with the draft, never a public reply).
 
 Never twice: a comment that already has a reply from the account/Page, or any open/done action of this agent, is skipped;
@@ -167,6 +169,21 @@ def classify_keywords(text: str | None) -> tuple[str, float, list[str]]:
     return best, round(min(0.9, 0.55 + 0.15 * len(matches[best])), 2), matches[best]
 
 
+# Who owns a comment (docs/AGENTS_PLAN.md §2b ①). Exactly one agent acts on each comment, decided here and only from the
+# keyword triage above (never from AI or a stored classification, so the answer cannot change between runs):
+# an Instagram / Facebook comment whose intent is to apply goes to the Comment lead catcher (private follow-up);
+# everything else (questions, praise, spam, complaints, unclear, Comments Intelligence rows) stays with this agent.
+APPLICANT_INTENTS = ("application",)
+LEAD_CATCHER_PLATFORMS = ("instagram", "facebook")
+
+
+def comment_owner(platform: str | None, text: str | None) -> str:
+    """``"lead_catcher"`` or ``"engagement_responder"`` for one comment."""
+    if platform in LEAD_CATCHER_PLATFORMS and classify_keywords(text)[0] in APPLICANT_INTENTS:
+        return "lead_catcher"
+    return "engagement_responder"
+
+
 def merged_settings(raw: dict[str, Any] | None) -> dict[str, Any]:
     raw = raw or {}
     out = {**DEFAULT_SETTINGS, **{k: v for k, v in raw.items() if k != "templates"}}
@@ -189,7 +206,8 @@ class EngagementResponder(Agent):
     key = "engagement_responder"
     title = "Engagement responder"
     description = ("Comments on Instagram and the Facebook Page: sorts each by intent, drafts a reply in the same language from the "
-                   "FAQ templates, hides spam, turns applicants into leads and hands complaints and unclear cases to a person.")
+                   "FAQ templates, hides spam and hands complaints and unclear cases to a person. People who want to apply go to the "
+                   "Comment lead catcher, which follows up in private.")
     required_sources = ()
     optional_sources = ("instagram", "facebook_page")
     tools = ("reply_instagram_comment", "reply_facebook_comment", "hide_comment", "convert_to_lead", "create_task")
@@ -308,6 +326,8 @@ class EngagementResponder(Agent):
         for item in snapshot.get("items") or []:
             if item["id"] in handled or not (item.get("text") or "").strip():
                 continue
+            if comment_owner(item["platform"], item["text"]) != self.key:
+                continue  # an applicant: the Comment lead catcher follows up in private (§2b ①)
             platform, text, author = item["platform"], item["text"], item.get("author") or ""
             stored = item.get("stored")
             if stored:
@@ -407,11 +427,6 @@ class EngagementResponder(Agent):
                 payload={"title": f"Reply to {who} on {where}", "message": draft, "platform": platform, "commentId": item["id"],
                          "intent": intent, "language": lang, "template": template_key, "audienceLanguage": lang, "originalComment": original},
                 **common))
-            # Instagram / Facebook applicants also need a person to add them as a lead (no campaign attribution here).
-            if intent == "application":
-                task(f"Follow up applicant {who} ({where})", f"{who} wants to apply: \"{text[:400]}\"\n\nAdd them as a lead once they share details.",
-                     "Applicants from Instagram/Facebook comments are not attributed to a campaign, so the lead is added by a person.",
-                     f"task_lead:{platform}:{item['id']}", conf)
         return out
 
     # ------------------------------------------------------------------------------------------ AI fallback
@@ -475,6 +490,12 @@ class EngagementResponder(Agent):
              "expected": {"fingerprints": ["task:instagram:igcm_g3"], "absentFingerprints": ["reply:instagram:igcm_g3"]}},
             {"name": "already handled is skipped", "input": {**base, "handledTargetIds": ["igcm_g4"], "items": [ig("igcm_g4", "commission kitna milega?")]},
              "expected": {"maxActions": 0}},
+            {"name": "applicant is left to the lead catcher", "input": {**base, "items": [ig("igcm_g6", "Mujhe CSP chahiye, apply kaise karein?")]},
+             "expected": {"maxActions": 0}},
+            {"name": "Comments Intelligence applicant stays here", "input": {**base, "items": [
+                {"platform": "nadia", "id": "cmt_g7", "text": "Mujhe CSP chahiye, apply kaise karein?", "author": "asha", "account": "Reel",
+                 "canReply": False, "canConvert": True, "stored": None}]},
+             "expected": {"fingerprints": ["lead:cmt_g7"], "kinds": ["convert_to_lead"]}},
             {"name": "daily cap reached → task instead of reply", "input": {**base, "repliesToday": 40, "items": [ig("igcm_g5", "what is the commission?")]},
              "expected": {"fingerprints": ["task:instagram:igcm_g5"], "absentFingerprints": ["reply:instagram:igcm_g5"]}},
         ]

@@ -1,9 +1,11 @@
 """``reporter`` — the daily end-of-day and weekly report (agent #8 in docs/AGENTS_PLAN.md). L2 by default: it only
 sends to the team.
 
-Every 30 minutes it records the Meta ads lifetime spend (Meta insights are stored as lifetime totals only, so the
-spend *in a period* is the difference between two of the reporter's own observations, like ``ops_watchdog``'s spike
-check). When a report slot has passed and that report was not sent yet (daily at ``dailyAt``, default 19:00 IST;
+Meta insights are stored as lifetime totals only, so the spend *in a period* is the difference between two spend
+readings. Since 2026-12-25 the ``ads_watchdog`` alone records those readings (``spendObservation`` in its runs; one
+owner for ad spend, docs/AGENTS_PLAN.md §2b ③); this agent reads them, plus the ones it recorded itself before. With
+the Ads watchdog off, period spend is not shown and the report says so. Every 30 minutes it checks whether a report is
+due. When a report slot has passed and that report was not sent yet (daily at ``dailyAt``, default 19:00 IST;
 weekly on ``weeklyDay`` at ``weeklyAt``, default Fri 17:00 IST) it builds the report from NADIA's own data only:
 
 * leads by platform (Facebook / Instagram) and by origin (lead form, comment, DM, …) — ``ads_leads`` + real ``leads``;
@@ -11,7 +13,9 @@ weekly on ``weeklyDay`` at ``weeklyAt``, default Fri 17:00 IST) it builds the re
 * Total spent with the Facebook / Instagram split, and cost per ad lead per platform (period and lifetime);
 * top ads (by leads in the period) and top posts (Instagram media + Facebook Page posts by interactions, last 7 days);
 * agent actions approved, done automatically, rejected and pending; issues raised by ``ops_watchdog``;
-* Facebook Page growth when a Page is connected.
+* Facebook Page growth when a Page is connected;
+* weekly only: the funnel and goal numbers of the latest ``funnel_roi`` run, quoted as they are (since 2026-12-25 the
+  Reporter alone sends reports; Funnel ROI only alerts when the goal is off track).
 
 The text comes from editable templates (``template`` with ``{sections}``, ``subjectTemplate``, ``fridayWinTemplate``);
 no AI (owner decision). It proposes ``send_email_report`` (low risk, internal recipients only) and, when a Google Sheets
@@ -45,10 +49,10 @@ from .base import Agent, AgentContext, ProposedAction
 
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 KINDS = ("daily", "weekly")
-SECTION_KEYS = ("leads", "qualified", "spend", "topAds", "topPosts", "agentActions", "issues", "facebookPage")
+SECTION_KEYS = ("leads", "qualified", "spend", "topAds", "topPosts", "agentActions", "issues", "facebookPage", "funnel")
 SECTION_TITLES = {"leads": "Leads", "qualified": "Qualified leads", "spend": "Spend and cost per lead", "topAds": "Top ads",
                   "topPosts": "Top posts (last 7 days)", "agentActions": "Agent actions", "issues": "Issues (Ops watchdog)",
-                  "facebookPage": "Facebook Page growth"}
+                  "facebookPage": "Facebook Page growth", "funnel": "Funnel and goal (from Funnel ROI)"}
 SHEET_HEADER = ["Key", "Report", "Period", "Generated (IST)", "Leads", "Facebook leads", "Instagram leads", "Qualified", "SBI strong",
                 "ESAF strong", "Spent in period (INR)", "Total spent, lifetime (INR)", "CPL Facebook (INR)", "CPL Instagram (INR)",
                 "Agent actions approved", "Agent actions pending", "Ops issues"]
@@ -182,10 +186,16 @@ def spend_observation(db: Session, now: datetime) -> dict[str, Any] | None:
             "instagram": round(split["instagram"]["spend"], 2)}
 
 
-def observations(db: Session, key: str, now: datetime) -> list[dict[str, Any]]:
+# Spend readings: recorded by the ads_watchdog since 2026-12-25; the reporter's own from before are still read.
+SPEND_RECORDERS = ("ads_watchdog", "reporter")
+
+
+def observations(db: Session, keys: tuple[str, ...] = SPEND_RECORDERS, now: datetime | None = None) -> list[dict[str, Any]]:
+    now = now or datetime.now(timezone.utc)
     rows = db.execute(select(AgentRun.started_at, AgentRun.context_snapshot["spendObservation"]).where(
-        AgentRun.agent_key == key, AgentRun.status == "succeeded", AgentRun.started_at >= now - timedelta(days=16)).order_by(AgentRun.started_at))
-    return [obs for _at, obs in rows if isinstance(obs, dict) and obs.get("total") is not None]
+        AgentRun.agent_key.in_(keys), AgentRun.status == "succeeded", AgentRun.started_at >= now - timedelta(days=16)).order_by(AgentRun.started_at))
+    out = [obs for _at, obs in rows if isinstance(obs, dict) and obs.get("total") is not None]
+    return sorted(out, key=lambda o: str(o.get("at") or ""))
 
 
 def _baseline(history: list[dict[str, Any]], at: datetime) -> dict[str, Any] | None:
@@ -215,7 +225,7 @@ def build_report(db: Session, settings: Settings, kind: str, now: datetime, hist
     leads = _lead_summary(rows, start, end)
     previous = _lead_summary(rows, start - timedelta(days=7), start - timedelta(microseconds=1)) if kind == "weekly" else None
 
-    # Spend: lifetime split + spend in the period from the reporter's own observations.
+    # Spend: lifetime split + spend in the period from the ads_watchdog's spend readings.
     meta_synced = db.scalar(select(func.max(AdsSyncRun.finished_at)).where(AdsSyncRun.kind == "meta", AdsSyncRun.status == "succeeded"))
     lifetime_leads = {"facebook": 0, "instagram": 0}
     for platform, count in db.execute(select(AdsLead.platform, func.count()).where(AdsLead.platform.in_(("facebook", "instagram")))
@@ -231,8 +241,8 @@ def build_report(db: Session, settings: Settings, kind: str, now: datetime, hist
         spend["period"] = _diff(current, base)
         spend["baselineAt"] = base.get("at") if base else None
         if spend["period"] is None:
-            notes.append("Spend for this period needs an earlier reporter observation at the period start (Meta gives lifetime totals only); "
-                         "lifetime totals are shown instead.")
+            notes.append("Spend for this period needs a spend reading from the Ads watchdog at the period start (Meta gives lifetime "
+                         "totals only; switch the Ads watchdog on if it is off); lifetime totals are shown instead.")
         else:
             spend["periodCpl"] = {p: _ratio(spend["period"][p], leads["adLeads"][p]) for p in ("facebook", "instagram")}
         if kind == "weekly":
@@ -316,8 +326,18 @@ def build_report(db: Session, settings: Settings, kind: str, now: datetime, hist
     else:
         notes.append("No Facebook Page connected: Page growth is not shown.")
 
+    # Funnel and goal: quoted from the latest funnel_roi run (weekly report only; Funnel ROI owns these numbers).
+    funnel = None
+    if kind == "weekly":
+        last = db.execute(select(AgentRun.finished_at, AgentRun.context_snapshot["totals"], AgentRun.context_snapshot["goal"]).where(
+            AgentRun.agent_key == "funnel_roi", AgentRun.status == "succeeded").order_by(AgentRun.finished_at.desc().nulls_last()).limit(1)).first()
+        if last is not None and isinstance(last[1], dict):
+            funnel = {"at": _iso(last[0]), "totals": last[1], "goal": last[2] if isinstance(last[2], dict) else {}}
+        else:
+            notes.append("Funnel ROI has not run yet: the funnel and goal section is not shown.")
+
     return {"kind": kind, "period": period, "generatedAt": now.isoformat(), "leads": leads, "previousLeads": previous, "spend": spend,
-            "topAds": top_ads, "topPosts": posts[:5], "agentActions": actions, "issues": issues, "facebookPage": facebook_page, "notes": notes}
+            "funnel": funnel, "topAds": top_ads, "topPosts": posts[:5], "agentActions": actions, "issues": issues, "facebookPage": facebook_page, "notes": notes}
 
 
 # =========================================================================================== render
@@ -369,7 +389,7 @@ def _sections(report: dict[str, Any], enabled: dict[str, bool]) -> list[dict[str
                  ["Ad leads (lifetime)", _num(ll["facebook"] + ll["instagram"]), _num(ll["facebook"]), _num(ll["instagram"])],
                  ["Cost per ad lead (lifetime)", money(_ratio(life["facebook"] + life["instagram"], ll["facebook"] + ll["instagram"])),
                   money(s["lifetimeCpl"]["facebook"]), money(s["lifetimeCpl"]["instagram"])]]
-        note = None if period else "Spend for this period is not available yet (it needs an earlier reporter observation); lifetime totals shown."
+        note = None if period else "Spend for this period is not available yet (it needs a spend reading from the Ads watchdog); lifetime totals shown."
         add("spend", ["", "Total", "Facebook", "Instagram"], rows, note)
     else:
         add("spend", ["", "Total"], [], "No Meta ads data in NADIA.")
@@ -389,6 +409,15 @@ def _sections(report: dict[str, Any], enabled: dict[str, bool]) -> list[dict[str
     add("facebookPage", ["Page", "Followers", "Change", "New follows", "Unfollows"],
         [[p["page"], _num(p["followers"]), _num(p["change"]), _num(p["newFollowers"]), _num(p["unfollows"])] for p in fb or []],
         None if fb else "No Facebook Page connected.")
+    funnel = report.get("funnel")
+    if weekly and funnel:
+        t, g = funnel.get("totals") or {}, funnel.get("goal") or {}
+        rows = [["Applications (matched)", _num(t.get("applications"))], ["Onboarded CSPs (matched)", _num(t.get("onboarded"))],
+                ["Cost per application", money(t.get("costPerApplication"))], ["Cost per onboarded CSP", money(t.get("costPerOnboarded"))]]
+        if g.get("amount"):
+            rows.append(["Goal progress", f"{money(g.get('achieved'))} of {money(g.get('amount'))} ({g.get('progressPct')}%)"
+                         if g.get("achieved") is not None else "not computable yet"])
+        add("funnel", ["", "Value"], rows, f"As computed by Funnel ROI at {funnel.get('at') or 'its last run'}.")
     return out
 
 
@@ -526,7 +555,7 @@ def preview(db: Session, settings: Settings, workspace_id: str, kind: str, now: 
     agent = Reporter()
     row = ensure_agents(db, workspace_id)[agent.key]
     cfg = settings_of(row)
-    history = observations(db, agent.key, now)
+    history = observations(db, now=now)
     report = build_report(db, settings, kind, now, history, spend_observation(db, now))
     rendered = render(report, cfg)
     recipients, refused = recipients_for(db, settings, cfg)
@@ -562,12 +591,12 @@ class Reporter(Agent):
                                                                      AgentAction.fingerprint.is_not(None))))
         trigger = ctx.run.trigger if ctx.run else None
         due = due_kinds(cfg, now, trigger, sent)
-        snapshot: dict[str, Any] = {"observedAt": now.isoformat(), "trigger": trigger, "spendObservation": current,
+        snapshot: dict[str, Any] = {"observedAt": now.isoformat(), "trigger": trigger,
                                     "due": [{"kind": k, "fingerprint": fp} for k, fp in due], "reports": {}, "notes": notes}
         if not due:
             notes.append("No report is due now.")
             return snapshot
-        history = observations(db, self.key, now)
+        history = observations(db, now=now)
         for kind, _fp in due:
             report = build_report(db, ctx.settings, kind, now, history, current)
             snapshot["reports"][kind] = report
@@ -603,7 +632,7 @@ class Reporter(Agent):
             if spend.get("available"):
                 evidence.append({"label": "Total spent (lifetime)", "value": money(spend["lifetime"]["total"]), "source": "ads_meta_ads"})
                 if spend.get("period"):
-                    evidence.append({"label": "Spent in this period", "value": money(spend["period"]["total"]), "source": "ads_meta_ads (reporter observations)"})
+                    evidence.append({"label": "Spent in this period", "value": money(spend["period"]["total"]), "source": "ads_meta_ads (ads_watchdog spend readings)"})
             evidence.append({"label": "Open Ops issues in period", "value": len(report["issues"]), "source": "agent_actions (ops_watchdog)"})
             if recipients:
                 out.append(ProposedAction(
