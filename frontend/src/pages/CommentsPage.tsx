@@ -1,4 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
+import { SeededView } from '@/features/live/SeededView';
+import { useWorkspaceMode } from '@/features/live/workspaceMode';
+import { LiveComments } from '@/features/synced/LiveComments';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { isDemoMode } from '@/lib/config';
 import { Drawer } from '@/components/ui/Overlay';
@@ -11,6 +14,8 @@ import { campaignService } from '@/services/campaigns';
 import { commentsService } from '@/services/comments';
 import { contentService } from '@/services/content';
 import { leadService } from '@/services/leads';
+import { instagramService } from '@/services/instagram';
+import type { InstagramMention } from '@/types/instagram';
 import type { CommentIntent, CommentStatus, InstagramComment } from '@/types/comments';
 import type { Lead } from '@/types/domain';
 import { CommentAiRow } from '@/features/comments/CommentAiRow';
@@ -26,7 +31,6 @@ import { SentimentPanel } from '@/features/comments/SentimentPanel';
 import { defaultFilters, filterComments, sortComments, type CommentFilters, type CommentSort } from '@/features/comments/commentMeta';
 import { useCommentActions } from '@/features/comments/useCommentActions';
 import { FacebookCommentsTab } from '@/features/facebook/FacebookCommentsTab';
-import { LiveInstagramComments } from '@/features/comments/LiveInstagramComments';
 import { FacebookMark } from '@/features/facebook/facebookMeta';
 import { Tabs } from '@/components/ui/Controls';
 
@@ -66,7 +70,7 @@ function downloadCsv(rows: InstagramComment[], contentTitle: (id: string) => str
   URL.revokeObjectURL(url);
 }
 
-/** Instagram tab, demo build: the comment triage screen over the sample comments (the live build uses LiveInstagramComments). */
+/** Instagram tab, demo build and demo workspace: the comment triage screen over the sample comments (a live workspace uses LiveCommentsPage). */
 function InstagramComments() {
   const t = useT();
   useDocumentTitle(t('Comments'));
@@ -299,8 +303,80 @@ function InstagramComments() {
 
 type CommentsPlatform = 'instagram' | 'facebook';
 
-/** Comments: Instagram / Facebook tabs (remembered in the URL as `?platform=facebook`). */
+function LiveMentionsTab() {
+  const t = useT();
+  const query = useQuery('instagram:mentions', instagramService.mentions);
+  const rows = query.data ?? [];
+  if (query.status === 'loading') return <div className="rounded-xl border border-border-subtle p-6 text-text-secondary">{t('Loading mentions')}</div>;
+  if (query.error) return <div role="alert" className="rounded-xl border border-border-subtle p-6 text-text-secondary">{query.error.message}</div>;
+  if (!rows.length) return <div className="rounded-xl border border-border-subtle p-6 text-text-secondary">{t('No Instagram mentions or tagged media have synced yet.')}</div>;
+  return <ul className="divide-y divide-border-subtle rounded-xl border border-border-subtle bg-surface-1">
+    {rows.map((row: InstagramMention) => <li key={row.id} className="flex flex-wrap items-start justify-between gap-3 p-4">
+      <div className="min-w-0">
+        <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-text-secondary">{t(row.kind === 'tag' ? 'Tagged media' : row.kind === 'comment' ? 'Comment mention' : 'Caption mention')}</div>
+        <p className="whitespace-pre-wrap break-words text-sm text-text-primary">{row.commentText ?? row.caption ?? t('No text')}</p>
+        <p className="mt-1 text-xs text-text-secondary">{t('Media ID')}: {row.igMediaId}{row.igCommentId ? ` · ${t('Comment ID')}: ${row.igCommentId}` : ''}</p>
+      </div>
+      {row.permalink && <a className="text-sm text-brand-primary hover:underline" href={row.permalink} target="_blank" rel="noreferrer">{t('Open on Instagram')}</a>}
+    </li>)}
+  </ul>;
+}
+
+/**
+ * Live workspace (Unit 10): "All comments" is one read-only list of the synced Instagram and Facebook comments; the
+ * Facebook tab keeps its reply / hide / delete screen. Demo build and demo workspace: the sample screens, unchanged.
+ */
+function LiveCommentsPage() {
+  const t = useT();
+  const [params, setParams] = useSearchParams();
+  const tab: 'all' | 'facebook' | 'mentions' = params.get('tab') === 'facebook' || params.get('tab') === 'mentions' ? params.get('tab') as 'facebook' | 'mentions' : 'all';
+  const filter = params.get('platform');
+  const platform: 'all' | 'instagram' | 'facebook' = filter === 'instagram' || filter === 'facebook' ? filter : 'all';
+  const postId = params.get('postId') ?? undefined;
+  const update = (patch: Record<string, string | null>) => {
+    const p = new URLSearchParams(params);
+    for (const [k, v] of Object.entries(patch)) {
+      if (v === null) p.delete(k);
+      else p.set(k, v);
+    }
+    setParams(p, { replace: true });
+  };
+  return (
+    <div>
+      <Tabs<'all' | 'facebook' | 'mentions'>
+        ariaLabel={t('Comments by platform')}
+        value={tab}
+        onChange={(next) => update({ tab: next === 'all' ? null : next })}
+        className="mb-5"
+        tabs={[
+          { value: 'all', label: <span className="inline-flex items-center gap-1.5">{t('All comments')}</span> },
+          { value: 'facebook', label: <span className="inline-flex items-center gap-1.5"><FacebookMark size={14} />{t('Facebook replies')}</span> },
+          { value: 'mentions', label: t('Mentions') },
+        ]}
+      />
+      {tab === 'facebook' ? (
+        <FacebookCommentsTab />
+      ) : tab === 'mentions' ? (
+        <LiveMentionsTab />
+      ) : (
+        <LiveComments
+          platform={platform}
+          onPlatform={(next) => update({ platform: next === 'all' ? null : next })}
+          postId={postId}
+          onClearPost={postId ? () => update({ postId: null }) : undefined}
+        />
+      )}
+    </div>
+  );
+}
+
 export default function CommentsPage() {
+  const mode = useWorkspaceMode();
+  return mode === 'live' ? <LiveCommentsPage /> : <SampleCommentsPage />;
+}
+
+/** Comments: Instagram / Facebook tabs (remembered in the URL as `?platform=facebook`). */
+function SampleCommentsPage() {
   const t = useT();
   const [params, setParams] = useSearchParams();
   const platform: CommentsPlatform = params.get('platform') === 'facebook' ? 'facebook' : 'instagram';
@@ -322,7 +398,14 @@ export default function CommentsPage() {
           { value: 'facebook', label: <span className="inline-flex items-center gap-1.5"><FacebookMark size={14} />{t('Facebook')}</span> },
         ]}
       />
-      {platform === 'facebook' ? <FacebookCommentsTab /> : isDemoMode ? <InstagramComments /> : <LiveInstagramComments />}
+      {platform === 'facebook' ? (
+        <FacebookCommentsTab />
+      ) : (
+        // Instagram comments here are sample data; synced Instagram comments are on each live account's page.
+        <SeededView view="Comments">
+          <InstagramComments />
+        </SeededView>
+      )}
     </div>
   );
 }

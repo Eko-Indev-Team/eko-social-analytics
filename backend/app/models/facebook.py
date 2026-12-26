@@ -58,6 +58,11 @@ class FacebookPage(WorkspaceOwned, TimestampMixin, Base):
     last_error: Mapped[str | None] = mapped_column(Text)
     # Legacy User flow: the app-scoped ID of the person whose login produced the Page token (signed callbacks match it).
     provider_user_id: Mapped[str | None] = mapped_column(String(64), index=True)
+    # X-5: bumped whenever the stored Page token is replaced, revoked or removed. Jobs and checks capture it and may
+    # only change this Page while it is unchanged (a stale worker cannot touch a newer credential).
+    credential_generation: Mapped[int] = mapped_column(Integer, server_default="0")
+    # When the OAuth attempt that produced the stored token *started*: an older attempt finishing later is ignored.
+    credential_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Webhook subscription lifecycle (subscribed / resubscribe_required / unsubscribed / failed).
     webhook_status: Mapped[str | None] = mapped_column(String(24))
     webhook_fields: Mapped[list[Any] | None] = mapped_column()
@@ -134,3 +139,46 @@ class FacebookPageDaily(WorkspaceOwned, Base):
     engagements: Mapped[int | None] = mapped_column(BigInteger)
     page_views: Mapped[int | None] = mapped_column(BigInteger)
     captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+FACEBOOK_SYNC_ACTIVE = ("queued", "running", "retrying")
+
+
+class FacebookSyncJob(WorkspaceOwned, Base):
+    """Durable Facebook Page sync job (SYNC-1), modelled on ``instagram_sync_runs``.
+
+    At most one *active* job (queued / running / retrying) per Page is enforced by a partial unique index, so the
+    per-Page route, sync-all, the scheduler and agents can never queue duplicates. The job captures the Page's
+    ``credential_generation``: a job whose credential was replaced or revoked ends ``stale`` without calling Meta.
+    ``claim_token`` is a fencing token: every claim (first run, retry, recovery after a lost worker) increments it, and
+    a worker may only write results while its token is still the job's current one."""
+
+    __tablename__ = "facebook_sync_jobs"
+    __table_args__ = (
+        Index("uq_facebook_sync_jobs_one_active", "page_id", unique=True, postgresql_where=text("status IN ('queued', 'running', 'retrying')")),
+        Index("ix_facebook_sync_jobs_status_due", "status", "next_retry_at"),
+        Index("ix_facebook_sync_jobs_page_queued", "page_id", "queued_at"),
+        CheckConstraint("status IN ('queued', 'running', 'retrying', 'succeeded', 'failed', 'cancelled', 'stale')", name="status_values"),
+        CheckConstraint("trigger IN ('manual', 'sync_all', 'scheduled', 'agent', 'connect', 'webhook')", name="trigger_values"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    page_id: Mapped[str] = mapped_column(ForeignKey("facebook_pages.id", ondelete="CASCADE"))
+    credential_generation: Mapped[int] = mapped_column(Integer)
+    trigger: Mapped[str] = mapped_column(String(16))
+    triggered_by_member_id: Mapped[str | None] = mapped_column(ForeignKey("team_members.id", ondelete="SET NULL"))
+    include_insights: Mapped[bool | None] = mapped_column(Boolean)
+    status: Mapped[str] = mapped_column(String(16))
+    queued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("now()"))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    retry_count: Mapped[int] = mapped_column(Integer, server_default="0")
+    max_retries: Mapped[int] = mapped_column(Integer, server_default="3")
+    next_retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    claim_token: Mapped[int] = mapped_column(Integer, server_default="0")
+    dispatch_attempts: Mapped[int] = mapped_column(Integer, server_default="0")
+    last_dispatched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error_category: Mapped[str | None] = mapped_column(String(64))
+    error_message: Mapped[str | None] = mapped_column(Text)
+    counts: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))

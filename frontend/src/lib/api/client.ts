@@ -1,5 +1,6 @@
 import { config } from '@/lib/config';
 import { ApiNotFoundError } from './errors';
+import { translateOutsideReact } from '@/i18n/I18nContext';
 
 /**
  * HTTP client for the NADIA FastAPI backend (used when VITE_DATA_SOURCE=api).
@@ -69,7 +70,8 @@ async function request<T>(method: Method, path: string, body?: unknown, init?: R
 
   if (!res.ok) {
     const envelope = (data as ApiErrorBody | undefined)?.error;
-    const message = envelope?.message ?? `Request failed: ${method} ${path} (${res.status})`;
+    // I18N-SRV-1: a fixed server refusal (exact English text, listed in i18n/serverMessages.ts) is shown translated.
+    const message = envelope?.message ? translateOutsideReact(envelope.message) : `Request failed: ${method} ${path} (${res.status})`;
     if (res.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/auth/invitations')) {
       window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT, { detail: { code: envelope?.code, message } }));
     }
@@ -82,9 +84,9 @@ async function request<T>(method: Method, path: string, body?: unknown, init?: R
 
 export const apiClient = {
   get: <T>(path: string, init?: RequestInit) => request<T>('GET', path, undefined, init),
-  post: <T>(path: string, body?: unknown) => request<T>('POST', path, body),
-  put: <T>(path: string, body?: unknown) => request<T>('PUT', path, body),
-  patch: <T>(path: string, body?: unknown) => request<T>('PATCH', path, body),
+  post: <T>(path: string, body?: unknown, init?: RequestInit) => request<T>('POST', path, body, init),
+  put: <T>(path: string, body?: unknown, init?: RequestInit) => request<T>('PUT', path, body, init),
+  patch: <T>(path: string, body?: unknown, init?: RequestInit) => request<T>('PATCH', path, body, init),
   delete: <T>(path: string) => request<T>('DELETE', path),
   /** Raw bytes upload (e.g. an Ad Studio picture): the body is sent as-is with its own Content-Type. */
   putBinary: <T>(path: string, file: Blob, contentType: string) => request<T>('PUT', path, file, { headers: { 'Content-Type': contentType } }),

@@ -23,6 +23,14 @@ TASK_AGENTS_TICK = "nadia.agents.tick"
 TASK_AGENTS_RUN = "nadia.agents.run"
 TASK_AGENTS_EXECUTE = "nadia.agents.execute_action"
 TASK_WEBHOOK_EVENT = "nadia.meta.webhook_event"
+TASK_NOTIFY_EMAIL = "nadia.notifications.deliver_email"
+TASK_CREDENTIALS_CHECK = "nadia.credentials.check"
+TASK_REPORT_NOTIFICATIONS = "nadia.notifications.report_periods"
+TASK_LIVE_REPORTS = "nadia.reports.live_tick"  # P2-3: generate and deliver scheduled saved live reports
+TASK_ADS_OPERATIONS = "nadia.ads.operations.maintain"
+TASK_PRIVACY = "nadia.privacy.maintain"
+PRIVACY_SECONDS = 3600.0
+ADS_OPERATIONS_SECONDS = 120.0
 AGENTS_TICK_SECONDS = 300.0
 
 
@@ -34,7 +42,7 @@ def task_for_job(job_id: str) -> str:
         return TASK_ADS_JOB
     if job_id.startswith("igp_"):
         return TASK_PUBLISH
-    if job_id.startswith("fbpg_"):  # a Facebook Page id: sync that Page
+    if job_id.startswith(("fbj_", "fbpg_")):  # a durable Facebook Page sync job (fbpg_: a message from before SYNC-1)
         return TASK_FB_SYNC_PAGE
     if job_id.startswith("agr_"):  # an agent run
         return TASK_AGENTS_RUN
@@ -46,7 +54,7 @@ def task_for_job(job_id: str) -> str:
 
 
 def build_celery(redis_url: str | None, *, tick_seconds: int = 300, concurrency: int = 2, ads_interval_minutes: int = 60,
-                 facebook_interval_minutes: int = 60) -> Celery:
+                 facebook_interval_minutes: int = 60, credential_check_minutes: int = 15) -> Celery:
     app = Celery("nadia", broker=redis_url or "memory://", include=["app.worker.tasks"])
     app.conf.update(
         task_ignore_result=True,          # results live in PostgreSQL job rows
@@ -73,6 +81,17 @@ def build_celery(redis_url: str | None, *, tick_seconds: int = 300, concurrency:
             "facebook-schedule-sync": {"task": TASK_FB_SCHEDULE, "schedule": float(facebook_interval_minutes * 60)},
             # Agents: queue every agent whose schedule is due, expire old proposals, reap stale runs.
             "agents-tick": {"task": TASK_AGENTS_TICK, "schedule": AGENTS_TICK_SECONDS},
+            # Notification e-mail: send due deliveries (closes them as failed with the reason while e-mail is off).
+            "notifications-deliver-email": {"task": TASK_NOTIFY_EMAIL, "schedule": 60.0},
+            # P2-2: one notification per scheduled report and ended period (idempotent; a failed workspace retries next tick).
+            "notifications-report-periods": {"task": TASK_REPORT_NOTIFICATIONS, "schedule": 3600.0},
+            "reports-live-tick": {"task": TASK_LIVE_REPORTS, "schedule": 900.0},
+            # P1-20: revalidate a bounded batch of stored Meta credentials whose check is due (CREDENTIAL_CHECK_*).
+            "credentials-check": {"task": TASK_CREDENTIALS_CHECK, "schedule": float(credential_check_minutes * 60)},
+            # P0-2: expired operation leases → unknown (never a retry); read-only reconciliation of due unknown operations.
+            "ads-operations-maintain": {"task": TASK_ADS_OPERATIONS, "schedule": ADS_OPERATIONS_SECONDS},
+            # P0-5 / P0-6: re-apply pending deletion receipts; retention purges only when PRIVACY_PURGE_ENABLED=true.
+            "privacy-maintain": {"task": TASK_PRIVACY, "schedule": PRIVACY_SECONDS},
         },
     )
     return app

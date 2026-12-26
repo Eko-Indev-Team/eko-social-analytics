@@ -56,6 +56,21 @@ def current_workspace(db: Session) -> Workspace:
     return workspace
 
 
+def bound_workspace(db: Session) -> Workspace:
+    """The request's workspace, or in a worker the one the session was bound to with ``bind_workspace`` (P2-3
+    scheduled reports). Fails closed when neither is set."""
+    from app.core.tenancy import active_workspace
+
+    ctx = db.info.get(AUTH_KEY)
+    workspace_id = ctx.workspace_id if ctx is not None else active_workspace(db)
+    if workspace_id is None:
+        raise RuntimeError("No workspace bound to this database session")
+    workspace = db.get(Workspace, workspace_id)
+    if workspace is None:
+        raise NotFoundError("Workspace", workspace_id)
+    return workspace
+
+
 def session_member(db: Session) -> TeamMember:
     """The authenticated user's membership in the active workspace."""
     member = db.get(TeamMember, auth_context(db).member_id)
@@ -69,6 +84,16 @@ def get_account(db: Session, account_id: str) -> InstagramAccount:
     if account is None:
         raise NotFoundError("Instagram account", account_id)
     return account
+
+
+def require_demo_view(db: Session, view: str) -> None:
+    """Views backed only by the demonstration dataset (until their real-data version, P1-2, ships). A live workspace gets
+    ``DataUnavailableError`` instead of an empty or sample document. The mode is the server's, never the client's."""
+    from app.core.errors import DataUnavailableError
+    from app.core.tenancy import workspace_is_demo
+
+    if not workspace_is_demo(db):
+        raise DataUnavailableError(view)
 
 
 def reference(db: Session, key: str):

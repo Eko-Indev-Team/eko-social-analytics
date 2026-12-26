@@ -8,6 +8,9 @@ from __future__ import annotations
 
 from typing import Literal
 
+from pydantic import Field
+
+from app.schemas.ads import MissingInsightsOut
 from app.schemas.base import ApiModel
 
 Channel = Literal["Lead Form", "Website"]
@@ -224,6 +227,8 @@ class PerformanceOut(ApiModel):
     min_results: int
     thresholds: ThresholdsOut
     status_labels: StatusLabelsOut
+    # M-18: ads left out because the sync could not read their insights (their zeros are not Meta's numbers).
+    insights_missing: list[MissingInsightsOut] = Field(default_factory=list)
 
 
 # ------------------------------------------------------------------------------------ experiments
@@ -326,6 +331,8 @@ class CompetitorOut(ApiModel):
 
 class ExperimentsOut(ApiModel):
     configured: bool
+    # M-18: ads whose insights the sync could not read; their figures are left out (never counted as 0)
+    insights_missing: list[MissingInsightsOut] = Field(default_factory=list)
     signups_configured: bool
     has_data: bool
     experiments: list[ExperimentOut]
@@ -370,6 +377,8 @@ class SignupTotalsOut(ApiModel):
     facebook_attributed: int
     strong_qualify: int
     facebook_lead_form_leads: int
+    # M-18: lead-form ads whose insights could not be read (their leads are not in facebook_lead_form_leads)
+    facebook_lead_form_insights_missing: int = 0
 
 
 class SignupsOut(ApiModel):
@@ -386,6 +395,8 @@ class SignupsOut(ApiModel):
 # ------------------------------------------------------------------------------------ overview
 class OverviewOut(ApiModel):
     configured: bool
+    # M-18: ads whose insights the sync could not read; their figures are left out (never counted as 0)
+    insights_missing: list[MissingInsightsOut] = Field(default_factory=list)
     signups_configured: bool
     has_ad_data: bool
     form_leads: int

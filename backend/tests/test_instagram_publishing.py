@@ -24,12 +24,15 @@ from app.services.instagram.crypto import TokenCipher
 from app.services.instagram.provider import InstagramClient
 
 from .conftest import api, sign_in
-from .test_ads_studio_api import make_draft
+from .test_ads_studio_api import declare, make_draft, set_limit
 from .test_ads_studio_rules import PNG, FakeMeta as FakeAdsMeta
 from .test_instagram import IG_ID, callback, ig_settings
 from .test_instagram_unified import SUAT, UNIFIED, FakeUnifiedMeta, start_unified
 
-pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
+# Publishing to Instagram (and Ad Studio) changes Meta: it runs in a live workspace (a demonstration workspace never
+# changes Meta, DEMO-2 — tested in tests/test_ads_safety.py).
+
+pytestmark = [pytest.mark.filterwarnings("ignore::DeprecationWarning"), pytest.mark.usefixtures("live_dev_workspace")]
 
 PUBLISH_SCOPES = ["instagram_basic", "instagram_manage_insights", "instagram_content_publish", "instagram_manage_messages",
                   "ads_management", "ads_read"]
@@ -77,8 +80,15 @@ class FakePublishMeta(FakeUnifiedMeta):
             return httpx.Response(200, json={"permalink": "https://www.instagram.com/p/TEST123/", "id": "17900000000000001"})
         if path == f"/v26.0/{IG_ID}/content_publishing_limit":
             self.calls.append(request)
-            return httpx.Response(200, json={"data": [{"quota_usage": 3, "config": {"quota_total": 50, "quota_duration": 86400}}]})
+            return httpx.Response(200, json={"data": [{"quota_usage": getattr(self, "quota_usage", 3), "config": {"quota_total": 50, "quota_duration": 86400}}]})
         return super().handle(request)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_quota_cache():
+    publishing._quota_cache.clear()  # the cache is per process; never carry one test's quota into another
+    yield
+    publishing._quota_cache.clear()
 
 
 @pytest.fixture
@@ -208,6 +218,47 @@ def test_photo_post_is_published_in_the_background(owner, account, meta, connect
     assert all("graph.facebook.com" == c.url.host for c in meta.calls)
 
 
+def test_over_quota_posts_are_deferred_never_sent(owner, account, meta, connection):
+    """P1-22 (AC-P1-22a): a full 24-hour quota defers the post with a reason; nothing reaches Meta until it frees up."""
+    meta.quota_usage = 50
+    p = post(owner, accountId=account, kind="image", items=[{"type": "image", "url": "https://cdn.example.com/a.jpg"}]).json()
+    assert step(owner.app, p["id"]) == "scheduled"
+    assert meta.created == [] and meta.published == []
+    got = owner.get(api(f"/integrations/instagram/publications/{p['id']}")).json()
+    assert got["status"] == "scheduled" and got["errorCode"] == "publishing_quota" and "50 posts in 24 hours" in got["errorMessage"]
+    assert got["scheduledAt"] and got["canCancel"]
+    limit_reads = sum(1 for c in meta.calls if c.url.path.endswith("/content_publishing_limit"))
+
+    # Still full when due again: deferred again from the cached limit (no new read inside five minutes), still nothing sent.
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        s.execute(update(InstagramPublication).where(InstagramPublication.id == p["id"]).values(scheduled_at=utcnow() - timedelta(seconds=1)))
+        s.commit()
+    publishing.dispatch_due(owner.app.state.session_factory(), lambda *_a: None)
+    make_due(connection, p["id"])
+    assert step(owner.app, p["id"]) == "scheduled" and meta.created == []
+    assert sum(1 for c in meta.calls if c.url.path.endswith("/content_publishing_limit")) == limit_reads
+
+    # Quota frees up (cache expired): the post is sent once and the deferral reason is cleared.
+    meta.quota_usage = 10
+    publishing._quota_cache.clear()
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        s.execute(update(InstagramPublication).where(InstagramPublication.id == p["id"]).values(status="queued"))
+        s.commit()
+    done = run_until_done(owner, connection, p["id"])
+    assert done["status"] == "published" and done["errorCode"] is None and meta.published == ["c1"]
+
+
+def test_an_unreadable_quota_does_not_block_publishing(owner, account, meta, connection, monkeypatch):
+    from app.services.instagram.provider import ProviderError
+
+    def broken(*_a, **_k):
+        raise ProviderError("unavailable")
+
+    monkeypatch.setattr(InstagramClient, "publishing_limit", broken)
+    p = post(owner, accountId=account, kind="image", items=[{"type": "image", "url": "https://cdn.example.com/a.jpg"}]).json()
+    assert run_until_done(owner, connection, p["id"])["status"] == "published"
+
+
 def test_carousel_and_reel_containers(owner, account, meta, connection):
     c = post(owner, accountId=account, kind="carousel", caption="Steps",
              items=[{"type": "image", "url": "https://cdn.example.com/1.jpg"}, {"type": "video", "url": "https://cdn.example.com/2.mp4"}]).json()
@@ -238,6 +289,10 @@ def test_story_and_validation_errors(owner, account):
         (dict(kind="story", caption="hi", items=[{"type": "image", "url": "https://cdn.example.com/1.jpg"}]), "Stories cannot have a caption"),
         (dict(kind="image", items=[{"type": "image", "url": "http://cdn.example.com/1.jpg"}]), "https://"),
         (dict(kind="image", items=[{"type": "image", "url": "https://localhost/1.jpg"}]), "this computer"),
+        (dict(kind="image", items=[{"type": "image", "url": "https://192.168.1.20/1.jpg"}]), "this computer"),
+        (dict(kind="image", items=[{"type": "image", "url": "https://[::1]/1.jpg"}]), "this computer"),
+        (dict(kind="image", items=[{"type": "image", "url": "https://[fd00::20]/1.jpg"}]), "this computer"),
+        (dict(kind="image", items=[{"type": "image", "url": "https://user@cdn.example.com/1.jpg"}]), "public https://"),
         (dict(kind="reel", items=[{"type": "image", "url": "https://cdn.example.com/1.jpg"}]), "exactly one video"),
         (dict(kind="image", caption=" ".join(f"#t{i}" for i in range(31)), items=[{"type": "image", "url": "https://cdn.example.com/1.jpg"}]), "30 hashtags"),
         (dict(kind="image", scheduledAt=(utcnow() + timedelta(days=80)).isoformat(), items=[{"type": "image", "url": "https://cdn.example.com/1.jpg"}]), "75 days"),
@@ -346,11 +401,13 @@ def test_ad_studio_can_publish_with_an_instagram_account(owner, account, ads_met
     ads_meta.transport = httpx.MockTransport(handle)
     owner.app.state.ads_studio_meta_transport = ads_meta.transport
     # A Facebook-only ad cannot be published with an Instagram account's token.
-    fb = make_draft(owner, platform="facebook")
+    fb = make_draft(owner, platform="facebook", brief={"objective": "traffic"})
     owner.put(api(f"/ads/studio/drafts/{fb['id']}/image"), content=PNG, headers={"content-type": "image/png"})
+    declare(owner, fb["id"])
     assert owner.post(api(f"/ads/studio/drafts/{fb['id']}/publish"), json={"instagramAccountId": account}).status_code == 422
     ads_meta.requests.clear()
-    d = make_draft(owner, platform="instagram")  # Instagram-only: the existing Instagram-account path
+    d = make_draft(owner, platform="instagram", brief={"objective": "traffic"})  # Instagram-only: the existing Instagram-account path
+    declare(owner, d["id"])
     assert owner.put(api(f"/ads/studio/drafts/{d['id']}/image"), content=PNG, headers={"content-type": "image/png"}).json()["canPublish"]
     r = owner.post(api(f"/ads/studio/drafts/{d['id']}/publish"), json={"instagramAccountId": account})
     assert r.status_code == 200, r.text
@@ -358,7 +415,7 @@ def test_ad_studio_can_publish_with_an_instagram_account(owner, account, ads_met
     assert out["mode"] == "live" and out["status"] == "built" and out["publishedWith"] == "@eko_live_test"
     paths = [x[1] for x in ads_meta.requests]
     assert paths[0] == "me/adaccounts" and "act_777/campaigns" in paths and "act_777/ads" in paths
-    bodies = {x[1]: x[2] for x in ads_meta.requests}
+    bodies = {x[1]: x[2] for x in ads_meta.requests if x[0] == "POST"}
     spec = bodies["act_777/adcreatives"]["object_story_spec"]
     assert spec["instagram_user_id"] == IG_ID and "page_id" not in spec  # no META_ADS_PAGE_ID configured
     assert bodies["act_777/adsets"]["targeting"]["publisher_platforms"] == ["instagram"]
@@ -369,9 +426,48 @@ def test_ad_studio_can_publish_with_an_instagram_account(owner, account, ads_met
         assert row.result["publish_via"] == {"instagram_account_id": account, "username": "eko_live_test", "ad_account_id": "act_777"}
 
     ads_meta.requests.clear()
+    set_limit(owner, 400)
     act = owner.post(api(f"/ads/studio/drafts/{d['id']}/activate"), json={"confirmDailyBudget": 400})
     assert act.status_code == 200 and act.json()["status"] == "active"
     assert "me/adaccounts" not in [x[1] for x in ads_meta.requests]  # the stored ad account is reused
+
+
+def test_instagram_token_with_several_ad_accounts_uses_the_workspace_selection(owner, account, ads_meta, connection):
+    """B7: never asks for META_ADS_PUBLISH_ACCOUNT_ID; the ad account selected in Facebook settings is used when the token may."""
+    from app.core.tenancy import bind_workspace
+    from app.models.facebook_business import FacebookBusinessConnection
+
+    from .conftest import DEV_WORKSPACE
+
+    original = ads_meta.handle
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/me/adaccounts"):
+            ads_meta.requests.append((request.method, "me/adaccounts", None, request))
+            return httpx.Response(200, json={"data": [{"account_id": "777", "name": "A", "account_status": 1},
+                                                      {"account_id": "888", "name": "B", "account_status": 1}]})
+        return original(request)
+
+    ads_meta.transport = httpx.MockTransport(handle)
+    owner.app.state.ads_studio_meta_transport = ads_meta.transport
+    d = make_draft(owner, platform="instagram", brief={"objective": "traffic"})
+    declare(owner, d["id"])
+    owner.put(api(f"/ads/studio/drafts/{d['id']}/image"), content=PNG, headers={"content-type": "image/png"})
+    refused = owner.post(api(f"/ads/studio/drafts/{d['id']}/publish"), json={"instagramAccountId": account})
+    assert refused.status_code in (409, 422) and "Facebook settings" in refused.text and "META_ADS_PUBLISH_ACCOUNT_ID" not in refused.text
+
+    with Session(bind=connection) as s:
+        bind_workspace(s, DEV_WORKSPACE)
+        s.add(FacebookBusinessConnection(workspace_id=DEV_WORKSPACE, business_id="88002", token_type="system_user", status="connected",
+                                         scopes=[], granular_scopes={}, pages=[{"id": "5550000000000041", "name": "P", "tasks": []}],
+                                         ad_accounts=[{"id": "888", "tasks": ["ANALYZE"]}], page_id="5550000000000041",
+                                         ad_account_id="888", forms=[], forms_sync={}, instagram_actors=[]))
+        s.commit()
+    ads_meta.requests.clear()
+    r = owner.post(api(f"/ads/studio/drafts/{d['id']}/publish"), json={"instagramAccountId": account})
+    assert r.status_code == 200, r.text
+    paths = [x[1] for x in ads_meta.requests]
+    assert "act_888/campaigns" in paths and not any(p.startswith("act_777/") for p in paths)
 
 
 def test_ad_studio_rejects_accounts_without_ads_management(client_as, meta):
@@ -379,8 +475,9 @@ def test_ad_studio_rejects_accounts_without_ads_management(client_as, meta):
     owner = client_as()
     account = callback(owner, code="good-code", state=start_unified(owner))["account"]
     assert owner.get(api("/ads/studio/options")).json()["capabilities"]["instagramPublishAccounts"] == []
-    d = make_draft(owner)
+    d = make_draft(owner, platform="instagram", brief={"objective": "traffic"})
     owner.put(api(f"/ads/studio/drafts/{d['id']}/image"), content=PNG, headers={"content-type": "image/png"})
+    declare(owner, d["id"])
     r = owner.post(api(f"/ads/studio/drafts/{d['id']}/publish"), json={"instagramAccountId": account})
     assert r.status_code == 409 and "ads_management" in r.json()["error"]["message"]
     assert json.dumps(r.json()).count(SUAT) == 0

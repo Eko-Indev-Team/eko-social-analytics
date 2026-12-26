@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from typing import Literal
 
 from pydantic import Field
 
 from .base import ApiModel
+from .credentials import RevocationOut, CredentialHealthOut, PageSyncOut
+from .dashboard import DashboardMetricOut, DashboardPeriodOut
 
 
 class FacebookPageOut(ApiModel):
@@ -24,12 +27,43 @@ class FacebookPageOut(ApiModel):
     last_synced_at: datetime | None
     last_error_code: str | None
     last_error: str | None
+    credential_health: CredentialHealthOut | None = None
+    sync: PageSyncOut | None = None
+    revocation: RevocationOut | None = None  # P1-19: set on the disconnect response only
 
 
 class FacebookBusinessAssetOut(ApiModel):
     id: str
     name: str
     tasks: list[str]
+
+
+class FacebookLeadFormOut(FacebookBusinessAssetOut):
+    status: str | None = None          # Meta's form status (ACTIVE, ARCHIVED, …) as last read
+    discovered_at: str | None = None   # set for forms found after the Page was selected (ADS-OAUTH-3)
+    source: str | None = None          # sync | webhook | manual: what found it
+    missing_since: str | None = None   # Meta stopped listing it; kept, never removed
+
+
+class LeadFormsStatusOut(ApiModel):
+    """ADS-OAUTH-3: the selected Page's lead forms and their leads, as counts (no lead content)."""
+    total: int
+    missing: int
+    last_refreshed_at: datetime | None
+    last_attempted_at: datetime | None
+    last_error: str | None             # permission_missing | page_token_unavailable | token_expired | meta_error | pagination_incomplete
+    partial: bool
+    last_trigger: str | None
+    stored_leads: int                  # every stored lead of these forms (one row per Meta lead id)
+    unattributed_leads: int            # of which assigned to no stored ad: outside every ad-lead KPI
+    pending_lead_events: int           # lead notifications waiting for their form to be confirmed
+    # ADS-LEADS-CAP: five numbers that are never mixed. Meta's insights count (lags; not capped against), the stored leads
+    # whose own Meta lead object names an ad or campaign, and people = distinct valid Indian mobiles (leads without one
+    # cannot be de-duplicated and are counted separately).
+    insights_leads: int = 0
+    verified_attributed_leads: int = 0
+    unique_people: int = 0
+    leads_without_mobile: int = 0
 
 
 class FacebookBusinessAssetsIn(ApiModel):
@@ -43,9 +77,31 @@ class InstagramIdentityOut(ApiModel):
     username: str | None = None
 
 
+class PixelOut(ApiModel):
+    id: str
+    name: str
+
+
+class PixelIn(ApiModel):
+    # null clears the selection (website-conversion objectives then become unavailable; lead-form ads are unaffected).
+    pixel_id: str | None = Field(default=None, pattern=r"^[0-9]{1,32}$")
+
+
 class InstagramIdentityIn(ApiModel):
     # null clears the identity (ads then name only the Page).
     instagram_actor_id: str | None = Field(default=None, pattern=r"^[0-9]{1,32}$")
+
+
+class SelectedAdAccountIn(ApiModel):
+    # P1-24: the Admin's own label; Meta's sandbox flag is not read.
+    environment: Literal["production", "sandbox"]
+
+
+class SelectedAdAccountOut(ApiModel):
+    id: str
+    name: str
+    environment: Literal["production", "sandbox", "unlabelled"]
+    is_default: bool
 
 
 class FacebookBusinessOut(ApiModel):
@@ -58,13 +114,20 @@ class FacebookBusinessOut(ApiModel):
     missing_scopes: list[str]
     pages: list[FacebookBusinessAssetOut]
     ad_accounts: list[FacebookBusinessAssetOut]
-    forms: list[FacebookBusinessAssetOut]
+    forms: list[FacebookLeadFormOut]
+    forms_status: LeadFormsStatusOut | None = None
     page_id: str | None
     ad_account_id: str | None
     ads_available: bool = False  # a Page and an ad account are selected and ads_read is granted
+    selected_ad_accounts: list[SelectedAdAccountOut] = []  # P1-24: the default first
+    selected_pages: list[SelectedAdAccountOut] = []  # P1-24: Pages selected for workspace sync and publishing
     instagram_identities: list[InstagramIdentityOut] = []
     instagram_actor_id: str | None = None
+    pixels: list[PixelOut] = []
+    pixel_id: str | None = None
+    pixel_verified_at: datetime | None = None
     page_webhook_status: str | None = None
+    credential_health: CredentialHealthOut | None = None
 
 
 class FacebookStatusOut(ApiModel):
@@ -86,21 +149,37 @@ class ConnectUrlOut(ApiModel):
 
 
 class DailyPointOut(ApiModel):
-    date: date
+    date: date  # the day the value covers, in the workspace timezone (M-13); one point per period day, null when not reported
     followers: int | None
-    reach: int | None
+    reach: int | None  # that day's unique reach: shown per day, never added up (M-2)
     engagements: int | None
+
+
+class FacebookSummaryMetricsOut(ApiModel):
+    """Each Page KPI over ``period`` with its status (docs/METRICS.md §3.1 rules, shared with the live dashboard)."""
+    followers: DashboardMetricOut
+    new_followers: DashboardMetricOut
+    unfollows: DashboardMetricOut
+    net_followers: DashboardMetricOut  # new − unfollows, only when every day of both is reported (M-5)
+    reach: DashboardMetricOut  # always unavailable/not_additive: daily unique counts are never summed (M-2)
+    views: DashboardMetricOut  # Page media views (page_media_view): views, not impressions (M-1)
+    engagements: DashboardMetricOut
+    engagement_rate: DashboardMetricOut  # unavailable/not_additive: needs a deduplicated period reach (M-3)
+    page_views: DashboardMetricOut
 
 
 class SummaryOut(ApiModel):
     page_id: str
     days: int
+    period: DashboardPeriodOut  # complete days ending yesterday, workspace timezone (M-9)
+    metrics: FacebookSummaryMetricsOut
+    # Flat values kept for older clients: the metric's value when reported or partial, else null.
     followers: int | None
-    followers_delta: int | None
-    reach: int | None
-    impressions: int | None
+    followers_delta: int | None  # = metrics.netFollowers
+    reach: int | None  # always null (M-2)
+    impressions: int | None  # always null: the stored daily value is media views (metrics.views, M-1)
     engagements: int | None
-    engagement_rate: float | None  # engagements / reach × 100
+    engagement_rate: float | None  # always null (M-3)
     page_views: int | None
     last_synced_at: datetime | None
     daily: list[DailyPointOut]
@@ -125,6 +204,8 @@ class FacebookPostOut(ApiModel):
     status: str  # published | scheduled | deleted
     scheduled_publish_time: datetime | None
     last_synced_at: datetime | None
+    # B6: a post NADIA did not create needs the Owner setting and a typed confirmation before it can be deleted.
+    created_in_nadia: bool = False
 
 
 class PostsPageOut(ApiModel):
@@ -166,6 +247,10 @@ class CommentsPageOut(ApiModel):
     page_size: int
 
 
+class EditPostIn(ApiModel):
+    message: str = Field(min_length=1, max_length=63_206)
+
+
 class ReplyIn(ApiModel):
     message: str = Field(min_length=1, max_length=8000)
 
@@ -180,8 +265,12 @@ class OkOut(ApiModel):
 
 
 class SyncQueuedOut(ApiModel):
+    """``queued`` means a job exists (queued or running): it never means the sync completed."""
     queued: bool
     page_id: str
+    job_id: str | None = None
+    status: str | None = None  # queued / running / retrying
+    deduplicated: bool = False  # the Page already had an active job; that job is returned
 
 
 class AssetOut(ApiModel):

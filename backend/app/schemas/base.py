@@ -9,7 +9,9 @@ from __future__ import annotations
 
 from typing import Any, ClassVar
 
-from pydantic import BaseModel, ConfigDict, model_serializer
+from pydantic import BaseModel, ConfigDict, GetJsonSchemaHandler, model_serializer
+from pydantic.json_schema import JsonSchemaValue
+from pydantic_core import CoreSchema
 from pydantic.alias_generators import to_camel
 
 
@@ -29,6 +31,26 @@ class ApiModel(BaseModel):
             if key in data and data[key] is None:
                 del data[key]
         return data
+
+    @classmethod
+    def __get_pydantic_json_schema__(cls, core_schema: CoreSchema, handler: GetJsonSchemaHandler) -> JsonSchemaValue:
+        """API-DOC-1: document the fields, not the serializer.
+
+        The wrap serializer above is typed ``Any`` (it only drops listed ``None`` keys), and response schemas are built in
+        serialization mode from the serializer's return type, so every response model was published as ``{}``. Build the
+        schema from the model's fields instead (camelCase aliases); keys in ``__omit_if_none__`` are not required.
+        """
+        if core_schema.get("serialization") is not None:
+            core_schema = {key: value for key, value in core_schema.items() if key != "serialization"}  # type: ignore[assignment]
+        schema = handler(core_schema)
+        if cls.__omit_if_none__:
+            target = handler.resolve_ref_schema(schema)
+            omitted = {cls.model_fields[name].alias or name for name in cls.__omit_if_none__ if name in cls.model_fields}
+            if "required" in target:
+                target["required"] = [key for key in target["required"] if key not in omitted]
+                if not target["required"]:
+                    del target["required"]
+        return schema
 
 
 def optional(*names: str) -> frozenset[str]:

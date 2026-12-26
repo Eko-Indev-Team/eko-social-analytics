@@ -330,3 +330,61 @@ ad placement or the Facebook Page is a **Facebook lead**.
 - Lead rows and drawers: a platform chip "Facebook lead" / "Instagram lead". When Meta did not say the platform, say
   "Platform not known" (never guess).
 - The Facebook vs Instagram cost comparison uses the same words ("Facebook leads", "Instagram leads").
+
+## Organic Facebook and Instagram, Batch 5 (2026-12-19)
+
+- **Instagram publishing quota (P1-22).** Before creating containers, the worker reads `/content_publishing_limit` (cached for
+  5 minutes per account). A full 24-hour quota puts the post back on the schedule (`status=scheduled`,
+  `errorCode=publishing_quota`) at the time the oldest post NADIA published in the window leaves it (or one hour later when
+  none is known). Nothing is sent to Meta while deferred. An unreadable limit does not block: Meta refuses over-quota posts itself.
+- **Facebook posts (P1-21a, P1-21c).** The posts sync follows the paging cursor up to `FACEBOOK_SYNC_MAX_POSTS`.
+  `PATCH /facebook/posts/{id}` (`facebook:publish`) edits a published post's text; the stored text changes only after Meta
+  answers `success: true`. A post made outside NADIA needs the Owner's external-content setting `full`.
+- **Instagram comments (P1-4).** `POST /integrations/instagram/comments/{id}/reply`, `POST …/hide` and
+  `DELETE /integrations/instagram/comments/{id}` (permission `write`: Editor and above). Each checks read-only and demo
+  mode, the connection and the comments permission, then calls Meta; the row changes only after Meta confirms. A rejected token
+  marks the account for reconnection. The live Comments page shows the actions on Instagram comments.
+- **Not done in this batch:** P1-3 (demographics, Reels and Stories insights: metric names must be verified for v26 first),
+  P1-5 (mentions and tags), P1-21b (Facebook video upload), P2-13 (Instagram resumable video upload).
+
+
+## Ad Studio delivery settings, Batch 6 (2026-12-19)
+
+- **Schedule (P1-7).** `start_time` and `end_time` must carry a timezone offset; an end before the start or in the past is a
+  422. At publish, both are converted to the ad account's `timezone_name` (same instant; an unreadable timezone keeps the stored
+  offset). Draft review and the start confirmation show the window.
+- **Lifetime budget and bid strategy (P1-8, partial).** `budget_type=lifetime` needs an end time and an amount; the ad set
+  is sent with `lifetime_budget` instead of `daily_budget`. The draft's `daily_budget` becomes the lifetime amount divided by
+  the run's days (rounded up), so the spending limit, eligibility and spend checks apply to that daily rate. The start
+  confirmation states the most the ad can spend in total. A lifetime-budget ad's budget is not edited from NADIA (409).
+  Bid strategies: `LOWEST_COST_WITHOUT_CAP`, `LOWEST_COST_WITH_BID_CAP` and `COST_CAP` (the last two need `bid_amount`).
+  `MIN_ROAS` is not offered (no value-optimised goal). Campaign budget optimisation (CBO) is not done.
+- **Placements (P1-9).** Advantage+ sends no positions. Manual placements send `facebook_positions` and
+  `instagram_positions`, only for the platforms the ad runs on (an Instagram-only ad sends no Facebook positions). The
+  position names must be checked against the pinned Graph API version before live use.
+- **Currency (P2-11).** Budgets and bids are converted to minor units for INR only; any other account currency is refused
+  before anything is sent.
+- **Account and permission webhooks (X-10).** An `ad_account` event makes that workspace's Facebook credential check due now;
+  a `permissions` event does so for every connected business, because NADIA does not store the Meta user id.
+- **Not done in this batch:** P1-6 (live-control screens beyond the existing pause, resume and budget controls), P1-8 CBO,
+  P1-10 (interests and delivery estimate), P1-11 (audiences), P1-12 (Meta previews), P1-13 (editing live objects, copies).
+
+## Several ad accounts per workspace, Batch 7 (2026-12-19)
+
+- **What changed (P1-24, ad accounts only).** A workspace's Facebook business connection keeps one default ad account and
+  may select more of the accounts that connection grants (`facebook_business_assets`, migration `f2c4a6b8d0e1`; the existing
+  default is copied in as `unlabelled`). Owners and Admins add one with `PUT /facebook/business/ad-accounts/{id}` (it must be
+  granted by the connection and still listed by Meta, read with a GET) and stop using one with `DELETE` (the default is
+  refused: choose another default first).
+- **One workspace per account (D-3).** The `(asset_type, asset_id)` unique constraint refuses an account another workspace
+  selected, as a 409 that names no workspace. No cross-workspace read was added.
+- **Production and sandbox.** Each account carries the Admin's label (`production`, `sandbox`, or `unlabelled` for the
+  copied default). The label is shown on the Facebook settings card and the ad wizard; it changes no check, and NADIA does not
+  read Meta's own sandbox flag.
+- **Reads and writes.** Reads without a named account cover every selected account the credential may read (an account
+  missing the read task is skipped). Every write uses exactly one selected account: the draft's chosen account, else the
+  account a live draft was published with, else the default. The task and permission checks run for that account; an
+  unselected or no-longer-granted account is refused (`ad_account_mismatch`) before anything is sent. A Pixel is used with the
+  default account only, so a website-conversion ad on another account is not available.
+- **Not done:** several Pages per workspace (the second half of AC-P1-24b). Lead forms, the Instagram identity, the Pixel and
+  Page webhooks still follow the one selected Page. Not verified against Meta.

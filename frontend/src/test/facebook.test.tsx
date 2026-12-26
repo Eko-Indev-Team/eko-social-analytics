@@ -36,8 +36,15 @@ describe('facebookService (demo mode)', () => {
     expect(s.followers).toBe(demoFacebookPage.followersCount);
     expect(s.followersDelta).toBeGreaterThan(0);
     expect(s.followers!).toBeLessThan(100_000); // thousands, not millions
-    expect(s.reach).toBe(s.daily.reduce((a, d) => a + (d.reach ?? 0), 0));
-    expect(s.engagementRate).toBeCloseTo((s.engagements! / s.reach!) * 100, 1);
+    // M-2/M-3: daily unique reach is never added up, so there is no summed reach and no period rate.
+    expect(s.reach).toBeNull();
+    expect(s.engagementRate).toBeNull();
+    expect(s.metrics.reach).toMatchObject({ value: null, status: 'unavailable', reason: 'not_additive' });
+    expect(s.metrics.engagementRate).toMatchObject({ value: null, status: 'unavailable', reason: 'not_additive' });
+    expect(s.metrics.engagements.value).toBe(s.daily.reduce((a, d) => a + (d.engagements ?? 0), 0));
+    expect(s.metrics.followers.value).toBe(s.followers);
+    expect(s.period.days).toBe(30);
+    expect(s.period.dateTo).toBe(s.daily[s.daily.length - 1].date);
   });
 
   it('lists, creates and deletes posts and filters them by status', async () => {
@@ -82,21 +89,27 @@ describe('facebookService (demo mode)', () => {
 });
 
 describe('Facebook screens (demo mode)', () => {
-  it('dashboard card shows followers, 30-day reach and engagement rate with an Open link', async () => {
+  it('dashboard card shows followers, 30-day engagements and media views (no summed reach, no rate) with an Open link', async () => {
     renderAt('/dashboard', <FacebookPageCard />);
-    expect(await screen.findByText('Reach, 30 days')).toBeInTheDocument();
+    expect(await screen.findByText('Engagements, 30 days')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: demoFacebookPage.name })).toBeInTheDocument();
-    expect(screen.getByText('Engagement rate')).toBeInTheDocument();
-    expect(await screen.findByText(/\d\.\d\d%/)).toBeInTheDocument();
+    expect(screen.getByText('Media views, 30 days')).toBeInTheDocument();
+    expect(screen.queryByText('Reach, 30 days')).not.toBeInTheDocument();
+    expect(screen.queryByText('Engagement rate')).not.toBeInTheDocument();
+    expect(screen.queryByText(/\d\.\d\d%/)).not.toBeInTheDocument();
     expect(screen.getByText('Sample data')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Open/ })).toHaveAttribute('href', '/facebook');
   });
 
-  it('Facebook Page shows the header, the five KPIs, the growth chart and top posts', async () => {
+  it('Facebook Page shows the header, the period, the status-aware KPIs, the growth chart and top posts', async () => {
     renderAt('/facebook', <FacebookPage />);
-    expect(await screen.findByRole('heading', { name: 'Growth, last 30 days' })).toBeInTheDocument();
-    for (const label of ['Followers', 'People reached', 'Engagements', 'Engagement rate', 'Page views'])
-      expect(screen.getAllByText(label).length).toBeGreaterThan(0);
+    expect(await screen.findByRole('heading', { name: 'Growth, day by day' })).toBeInTheDocument();
+    for (const id of ['followers', 'net-followers', 'reach', 'views', 'engagements', 'page-views'])
+      expect(screen.getByTestId(`fb-kpi-${id}`)).toBeInTheDocument();
+    // Reach is unavailable with its reason, never a sum of daily uniques; there is no period engagement rate.
+    expect(within(screen.getByTestId('fb-kpi-reach')).queryByText(/^\d/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Engagement rate')).not.toBeInTheDocument();
+    expect(screen.getByText('Media views')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: demoFacebookPage.name })).toBeInTheDocument();
     expect(screen.getByText('Connected')).toBeInTheDocument();
     expect(await screen.findByText('Top posts')).toBeInTheDocument();

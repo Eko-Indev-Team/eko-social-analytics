@@ -1,3 +1,4 @@
+import { isDemoMode } from '@/lib/config';
 import { useMemo, useState } from 'react';
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { chartTooltipStyle } from '@/components/charts/chartTheme';
@@ -47,7 +48,8 @@ export function SentimentPanel({ summary, trend, onDeepDive }: { summary: Commen
   const rangeOptions: Array<{ value: Range | '90d'; label: string }> = [
     { value: '7d', label: t('7 days') },
     { value: '30d', label: t('30 days') },
-    { value: '90d', label: t('90 days') },
+    // P2-5: the 90-day option only exists in the demo build, where it explains the 30-day sample; never a toast-only control in API mode.
+    ...(isDemoMode ? [{ value: '90d' as const, label: t('90 days') }] : []),
   ];
 
   return (

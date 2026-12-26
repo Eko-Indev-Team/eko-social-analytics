@@ -1,4 +1,5 @@
 /** Live Instagram integration (backend /integrations/instagram/*). Never contains tokens or secrets. */
+import type { CredentialHealth } from './credentials';
 
 export interface IntegrationStatus {
   provider: 'instagram_login';
@@ -34,6 +35,19 @@ export interface InstagramConnection {
   lastErrorMessage: string | null;
   insightsAvailable: boolean;
   commentsAvailable: boolean;
+  /** Last scheduled check of the stored token (P1-20). */
+  credentialHealth?: CredentialHealth | null;
+  /** "unified" / "instagram_login"; null for connections made before the flow was recorded. */
+  authMode?: 'unified' | 'instagram_login' | null;
+  /** subscribed / resubscribe_required / unsubscribed / failed; null = never subscribed from NADIA (P1-23). */
+  webhookStatus?: 'subscribed' | 'resubscribe_required' | 'unsubscribed' | 'failed' | null;
+  webhookFields?: string[];
+}
+
+/** Meta's answer to a webhook subscribe / unsubscribe, as the server recorded it. */
+export interface InstagramWebhookChange {
+  subscribedFields: string[];
+  webhookStatus: 'subscribed' | 'unsubscribed';
 }
 
 export interface MetricValue {
@@ -89,6 +103,20 @@ export interface InstagramComment {
   likeCount: number | null;
   hidden: boolean | null;
   commentedAt: string | null;
+}
+
+export interface InstagramMention {
+  id: string;
+  connectionId: string;
+  kind: 'comment' | 'caption' | 'tag';
+  igMediaId: string;
+  igCommentId: string | null;
+  mediaType: string | null;
+  caption: string | null;
+  commentText: string | null;
+  permalink: string | null;
+  mentionedAt: string | null;
+  source: string;
 }
 
 export type SyncJobStatus = 'queued' | 'running' | 'succeeded' | 'partially_succeeded' | 'retrying' | 'failed' | 'cancelled';

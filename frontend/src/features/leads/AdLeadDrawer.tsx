@@ -6,11 +6,13 @@ import { EmptyState, ErrorState, QueryState, Skeleton } from '@/components/ui/St
 import { EsafPitchControl } from '@/features/ads/EsafPitch';
 import { QualificationBadge, ReasonList } from '@/features/ads/QualificationBadge';
 import { formatDateTime } from '@/features/ads/adsFormat';
+import { AdLeadWorkflow, useAttribution } from './AdLeadWorkflow';
 import { LeadOriginChip } from './UnifiedLeadsTable';
 import { useQuery } from '@/hooks/useQuery';
 import { useT } from '@/i18n/I18nContext';
 import { cn } from '@/lib/format';
 import { adsService } from '@/services/ads';
+import type { AdLead } from '@/types/ads';
 
 const yesNo = (v: boolean | null, yes: string, no: string, unknown: string) => (v === null ? unknown : v ? yes : no);
 
@@ -23,9 +25,21 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+function Attribution({ lead }: { lead: AdLead }) {
+  const t = useT();
+  const ids = useAttribution(lead);
+  return (
+    <>
+      <Row label={t('Meta campaign ID')}>{ids.campaign}</Row>
+      <Row label={t('Meta ad set ID')}>{ids.adset}</Row>
+    </>
+  );
+}
+
 /**
- * Details of one Meta lead-form lead (the expanded row of the old Ad leads page, as a drawer): form answers,
- * SBI / ESAF fit with reasons, and the ESAF pitch answer. Names and answers are hidden without `ads:leads`.
+ * Details of one Meta lead-form lead (the expanded row of the old Ad leads page, as a drawer): follow-up (status,
+ * assignee, notes), form answers, SBI / ESAF fit with reasons, the ESAF pitch answer and the campaign / ad set it is
+ * attributed to. Names, answers and notes are hidden without `ads:leads`.
  */
 export function AdLeadDrawer({ open, leadId, onClose }: { open: boolean; leadId: string | null; onClose: () => void }) {
   const t = useT();
@@ -83,9 +97,11 @@ export function AdLeadDrawer({ open, leadId, onClose }: { open: boolean; leadId:
                 <ReasonList status={lead.qualificationStatus} reasons={lead.sbiReasons} className="block" />
                 <EsafPitchControl lead={lead} />
               </section>
+              <AdLeadWorkflow lead={lead} />
               <dl>
                 <Row label={t('Ad')}>{lead.adName ?? '—'}</Row>
                 <Row label={t('Campaign')}>{lead.campaignName ?? '—'}</Row>
+                <Attribution lead={lead} />
                 <Row label={t('Date')}>{formatDateTime(lead.createdTime)}</Row>
                 <Row label={t('Pincode')}>
                   {lead.submittedPincode ?? '—'}

@@ -8,7 +8,8 @@ import type { Platform } from './platform';
 export type StudioAngle = 'general_opportunity' | 'women_first' | 'shop_owner';
 export type StudioObjective = 'leads' | 'sales' | 'traffic' | 'awareness' | 'engagement';
 export type CopySource = 'locked_caption' | 'ai' | 'locked_caption_fallback' | 'custom';
-export type DraftStatus = 'draft' | 'built' | 'active' | 'failed';
+/** unresolved: Meta never confirmed a write (it may or may not have been applied); never resent automatically. */
+export type DraftStatus = 'draft' | 'built' | 'active' | 'failed' | 'unresolved';
 export type DraftMode = 'dry_run' | 'live';
 export type StudioGender = 'all' | 'male' | 'female';
 export type StudioPlacements = 'advantage' | 'manual';
@@ -100,6 +101,7 @@ export interface StudioTargeting {
   placements: StudioPlacements | string;
   metaTargeting: Record<string, unknown>;
   notes: string[];
+  detailedTargeting?: DetailedTargeting[];
 }
 
 export interface MetaIds {
@@ -157,6 +159,18 @@ export interface DraftPayload {
     schedule_days: number;
     schedule_note: string;
     call_whatsapp_number: string | null;
+    /** Batch 6 (P1-7, P1-8): the run window and budget as sent; `max_total_spend` null = open-ended (daily, no end). */
+    start_time?: string | null;
+    end_time?: string | null;
+    budget_type?: StudioBudgetType;
+    lifetime_budget?: number | null;
+    daily_equivalent?: number | null;
+    max_total_spend?: number | null;
+    bid_strategy?: StudioBidStrategy;
+    /** Batch 17 (P1-8): where the budget is sent: the ad set, or the campaign (campaign budget optimisation). */
+    budget_level?: StudioBudgetLevel;
+    /** Unit 5: the server's restriction check for the declared special ad category (authoritative). */
+    special_ad_category_violations?: { rule: string; message: string }[];
   };
 }
 
@@ -177,6 +191,107 @@ export interface Draft extends DraftSummary {
   /** "@username", "server" (the server's Meta token), or null for a dry run. */
   publishedWith: string | null;
   notes: string[];
+  /** Unit 5: the latest journalled Meta operation; null when none was ever sent. */
+  operation?: AdsOperation | null;
+  /** Meta's statuses as last read (never assumed); null when unknown. */
+  providerState?: ProviderState | null;
+  specialAdCategory?: SpecialAdCategory;
+  compatibility?: Compatibility;
+  canPause?: boolean;
+  canResume?: boolean;
+  canDeclareCategory?: boolean;
+  canResolve?: boolean;
+  /** The demonstration workspace: nothing is ever sent to Meta from it. */
+  workspaceDemo?: boolean;
+  /** P1-13: the edits the server offers now (empty = none), why none, and what is never offered. */
+  editOptions?: EditOptions | null;
+  /** P1-13: a PAUSED deep copy on Meta may be requested now; `copyBlocked` says why not. */
+  canCopy?: boolean;
+  copyBlocked?: string | null;
+  /** P1-24: the ad account this draft publishes to; null = the workspace default. */
+  adAccountId?: string | null;
+}
+
+/** Operation states (journal). `unknown` / `reconciliation_required`: Meta did not confirm; never resent. */
+export type AdsOperationState = 'pending' | 'in_progress' | 'confirmed' | 'rejected' | 'unknown' | 'reconciliation_required' | 'manually_resolved';
+
+export interface AdsOperationEvidence {
+  at: string;
+  source: string;
+  result: string;
+  detail?: unknown;
+}
+
+export interface AdsOperation {
+  id: string;
+  draftId: string | null;
+  operation: 'publish' | 'activate' | 'pause' | 'resume' | 'budget' | 'rename' | string;
+  state: AdsOperationState;
+  initiatedBy: string;
+  initiatedByName: string | null;
+  errorClass: string | null;
+  errorMessage: string | null;
+  providerIds: Record<string, string>;
+  evidence: AdsOperationEvidence[];
+  reconcileAttempts: number;
+  lastReconciledAt: string | null;
+  nextReconcileAt: string | null;
+  attemptStartedAt: string | null;
+  resolution: { kind: 'human'; outcome: string; statement: string; by: string; at: string } | null;
+  /** provider = Meta confirmed (answer or read-back); human = recorded by a person. */
+  evidenceKind: 'provider' | 'human' | null;
+  allowedOutcomes: string[];
+}
+
+export interface ProviderObjectState {
+  id: string;
+  status: string | null;
+  effective_status: string | null;
+  read_at?: string;
+  read_error?: boolean;
+}
+
+export interface ProviderState {
+  objects: Partial<Record<'campaign' | 'ad_set' | 'ad', ProviderObjectState>>;
+  source: 'read_back' | 'reconciliation' | 'person' | string;
+  read_at: string;
+}
+
+export interface SpecialAdCategory {
+  status: 'declared' | 'undeclared';
+  categories?: string[];
+  declared_by?: string;
+  declared_at?: string;
+  statement?: string;
+  note?: string;
+}
+
+export interface Compatibility {
+  objective: string;
+  destination: string;
+  status: 'supported' | 'unsupported' | 'not_implemented';
+  reason: string | null;
+}
+
+export type EligibilityCheckStatus = 'ok' | 'blocked' | 'unknown' | 'not_applicable';
+
+export interface Eligibility {
+  action: string;
+  eligible: boolean;
+  checks: { key: string; status: EligibilityCheckStatus; message: string; required: boolean }[];
+  account: { accountStatusLabel: string | null; currency: string | null; disableReason: string | null; readAt: string } | null;
+  evaluatedAt: string;
+  blocking: string[];
+}
+
+export interface SpendingPolicy {
+  maxDailyBudget: number | null;
+  currency: string;
+  configured: boolean;
+  note: string | null;
+  updatedAt: string | null;
+  updatedBy: string | null;
+  message: string | null;
 }
 
 export interface InsightAdvice {
@@ -184,6 +299,12 @@ export interface InsightAdvice {
   reason: string;
   tone: 'good' | 'warn' | string;
   text: string;
+}
+
+/** Wave 0 B3: whether NADIA may change campaigns created outside NADIA (Ads Manager). Only the Owner changes it. */
+export interface ExternalControl {
+  externalAdsControl: 'off' | 'pause_only' | 'full';
+  canChange: boolean;
 }
 
 export interface DraftInsights {
@@ -207,6 +328,19 @@ export interface DraftInsights {
   guardrails: { maxDailySpend: number | null; targetCpa: number | null };
   fetchedAt: string | null;
   note: string;
+  /** M-19: 'unavailable' = Meta sent no row (never shown as zeros, no advice). */
+  metricsStatus?: 'ok' | 'unavailable' | 'none';
+  metricsWindow?: 'maximum' | null;
+  capturedAt?: string | null;
+  /** M-27: today's spend in the ad account's timezone against the max daily spend. */
+  dailyCheck?: {
+    status: 'within' | 'over' | 'unavailable' | 'not_set';
+    window: 'today';
+    timezone: string | null;
+    date: string | null;
+    spend: number | null;
+    reason: string | null;
+  } | null;
 }
 
 export interface StudioOptionItem {
@@ -235,6 +369,16 @@ export interface LockedCaption {
 }
 
 export interface StudioOptions {
+  /** Unit 5: supported objective / destination combinations (the server decides; P0-9). */
+  compatibility?: Compatibility[];
+  specialAdCategories?: string[];
+  specialAdCategoryNote?: string;
+  /** Restrictions Meta enforces for restricted special ad categories (served by the backend, which stays authoritative). */
+  specialAdCategoryRules?: SpecialCategoryRules;
+  spendingPolicy?: SpendingPolicy;
+  workspaceDemo?: boolean;
+  /** P1-24: the workspace's selected ad accounts (default first); a draft may name one. */
+  adAccounts?: { id: string; name: string; environment: 'production' | 'sandbox' | 'unlabelled'; isDefault: boolean }[];
   angles: StudioOptionItem[];
   ctas: { text: string; metaType: string }[];
   bannedPhrases: string[];
@@ -263,6 +407,10 @@ export interface StudioOptions {
     livePublishMissing: string[];
     /** The Facebook Page ads are sent from (META_ADS_PAGE_ID), when the server reports it. */
     facebookPage?: { id: string; name: string | null } | null;
+    /** ADS-OAUTH-4: the Instagram account the workspace's ads run as (linked to the selected Page). */
+    instagramIdentity?: { id: string; username: string | null } | null;
+    /** ADS-OAUTH-4: the ad account this workspace publishes to (`act_…`); null when publishing is not authorized. */
+    adAccountId?: string | null;
     /** META_ADS_LEAD_FORM_PRIVACY_URL is set: a lead form may leave its own privacy link empty. */
     leadFormPrivacyUrlConfigured?: boolean;
     /** Lead forms can be published (needs the Page). */
@@ -293,7 +441,53 @@ export interface CopyRequest {
   brief: BriefInput;
 }
 
-export interface TargetingInput {
+export type StudioBudgetType = 'daily' | 'lifetime';
+export type StudioBudgetLevel = 'ad_set' | 'campaign';
+export type StudioBidStrategy = 'LOWEST_COST_WITHOUT_CAP' | 'LOWEST_COST_WITH_BID_CAP' | 'COST_CAP';
+export const FACEBOOK_POSITIONS = ['feed', 'story', 'facebook_reels', 'marketplace', 'video_feeds', 'search', 'right_hand_column', 'instream_video'] as const;
+export const INSTAGRAM_POSITIONS = ['stream', 'story', 'reels', 'explore', 'explore_home', 'profile_feed'] as const;
+
+/** Batch 6 delivery settings (validated again by the server). Times are ISO 8601 with an offset. */
+export interface DeliveryInput {
+  facebookPositions?: string[] | null;
+  instagramPositions?: string[] | null;
+  startTime?: string | null;
+  endTime?: string | null;
+  budgetType?: StudioBudgetType;
+  lifetimeBudget?: number | null;
+  budgetLevel?: StudioBudgetLevel;
+  bidStrategy?: StudioBidStrategy;
+  bidAmount?: number | null;
+  /** P1-10: interests/behaviours from Meta's search (flexible_spec ids). */
+  detailedTargeting?: DetailedTargeting[];
+}
+
+export interface DetailedTargeting {
+  kind: 'interests' | 'behaviors';
+  id: string;
+  name: string;
+}
+
+export interface InterestSearch {
+  q: string;
+  kind: DetailedTargeting['kind'];
+  results: (DetailedTargeting & { path: string[]; audienceLower: number | null; audienceUpper: number | null })[];
+  available: boolean;
+  reason: string | null;
+  note: string;
+}
+
+/** P1-10: Meta's delivery estimate, or unavailable (never a guessed number). */
+export interface AudienceEstimate {
+  lower: number | null;
+  upper: number | null;
+  ready: boolean | null;
+  available: boolean;
+  reason: string | null;
+  note: string;
+}
+
+export interface TargetingInput extends DeliveryInput {
   districts: string[];
   villageCodes: string[];
   ageMin: number;
@@ -316,4 +510,46 @@ export interface DraftCreateInput {
   campaignId?: string | null;
   /** Required when `brief.destination` is `lead_form`. */
   leadForm?: LeadFormSpec | null;
+  /** P1-24: one of the workspace's selected ad accounts; omitted = the default account. */
+  adAccountId?: string | null;
+}
+
+export interface SpecialCategoryRules {
+  restricted: string[];
+  notSupported: string[];
+  ageMin: number;
+  ageMax: number;
+  gender: 'all';
+  postalCodes: boolean;
+  minRadiusKm: number;
+  docs: string;
+  verifiedLive: boolean;
+}
+
+/** P1-13 (AC-P1-13c): server-computed; the client never offers an edit that is not listed here. */
+export interface EditOptions {
+  adSet: Array<'targeting' | 'bid_amount' | 'end_time'>;
+  ad: Array<'name'>;
+  reason: string | null;
+  notOffered: Record<string, string>;
+}
+
+export type LiveEdit =
+  | { object: 'ad_set'; field: 'targeting'; value: { ageMin: number; ageMax: number; gender: string } }
+  | { object: 'ad_set'; field: 'bid_amount'; value: number }
+  | { object: 'ad_set'; field: 'end_time'; value: string }
+  | { object: 'ad'; field: 'name'; value: string };
+
+/** P1-12: Meta's preview of a published ad (`src` = Meta's iframe URL), or NADIA's mock-up ("Not a Meta preview"). */
+export interface AdPreview {
+  platform: 'facebook' | 'instagram';
+  format: 'feed' | 'story' | 'reels';
+  adFormat: string;
+  source: 'meta' | 'mockup' | 'unavailable';
+  label: string;
+  src: string | null;
+  sandbox: string;
+  origins: string[];
+  reason: string | null;
+  note: string;
 }

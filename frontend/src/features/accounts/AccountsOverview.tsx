@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useWorkspaceMode } from '@/features/live/workspaceMode';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Button, LinkButton } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
@@ -55,14 +56,14 @@ function CardsSkeleton() {
 }
 
 /**
- * Accounts page body. The live build shows only the real connections (Instagram and Facebook); the sample
- * accounts below exist only in the demo build.
+ * Accounts page body. A live workspace shows only the real connections (Instagram and Facebook); the sample
+ * accounts exist only in the demo build and in a demo workspace (next to its live connections).
  */
 export function AccountsOverview({ background = false }: { background?: boolean }) {
-  return isDemoMode ? <SampleAccountsOverview background={background} /> : <LiveAccountsOverview />;
+  return useWorkspaceMode() !== 'live' ? <SampleAccountsOverview background={background} /> : <LiveAccountsOverview />;
 }
 
-/** Live build: the Instagram and Facebook accounts actually connected, nothing else. */
+/** Live workspace: the Instagram and Facebook accounts actually connected, nothing else. */
 function LiveAccountsOverview() {
   const t = useT();
   return (
@@ -75,13 +76,15 @@ function LiveAccountsOverview() {
 }
 
 /**
- * Demo build: full Accounts Overview over the sample accounts. Also rendered blurred & inert underneath the connect
+ * Demo build / demo workspace: full Accounts Overview over the sample accounts. Also rendered blurred & inert underneath the connect
  * flow (`background`), in which case overlays are not mounted.
  */
 function SampleAccountsOverview({ background = false }: { background?: boolean }) {
   const t = useT();
-  const accounts = useQuery('accounts:list', accountService.list);
-  const summary = useQuery('accounts:summary', accountDetailService.summary);
+  // Live workspace: no sample accounts exist, so the sample section (and its sample summary) is not shown at all.
+  const sampleViews = useWorkspaceMode() !== 'live';
+  const accounts = useQuery('accounts:list', accountService.list, { enabled: sampleViews });
+  const summary = useQuery('accounts:summary', accountDetailService.summary, { enabled: sampleViews });
   const [filters, setFilters] = useState<AccountFilters>(defaultAccountFilters);
   const [logsOpen, setLogsOpen] = useState(false);
   const actions = useAccountActions();
@@ -91,6 +94,10 @@ function SampleAccountsOverview({ background = false }: { background?: boolean }
 
   return (
     <div className="space-y-6">
+      {!isDemoMode && !background && <LiveConnectionsSection />}
+      {!isDemoMode && !background && <FacebookConnectSection />}
+      {sampleViews && (
+        <>
       <PageHeader
         title={t('Instagram accounts')}
         description={<MetaIntegrationBanner version={summary.data?.meta.graphApiVersion} />}
@@ -106,7 +113,7 @@ function SampleAccountsOverview({ background = false }: { background?: boolean }
         }
       />
 
-      {!background && <FacebookConnectSection />}
+      {isDemoMode && !background && <FacebookConnectSection />}
 
       <QueryState
         query={accounts}
@@ -160,6 +167,8 @@ function SampleAccountsOverview({ background = false }: { background?: boolean }
       </QueryState>
 
       {summary.data && <ScopesPolicySection scopes={grantedScopes} rateLimitNotes={summary.data.rateLimitNotes} retention={summary.data.retentionPolicy} />}
+        </>
+      )}
 
       {!background && (
         <>

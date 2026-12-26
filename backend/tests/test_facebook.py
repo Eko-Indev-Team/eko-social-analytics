@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 from datetime import timedelta
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, parse_qsl, urlparse
 
 import httpx
 import pytest
@@ -29,7 +29,8 @@ from app.services.instagram.crypto import TokenCipher
 
 from .conftest import DEV_WORKSPACE, TEST_PASSWORD, UNREACHABLE_DB, alembic_config, api, make_settings, sign_in
 
-pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
+# Real Meta synchronization only happens in live workspaces (demo_policy): these tests run in a live dev workspace.
+pytestmark = [pytest.mark.filterwarnings("ignore::DeprecationWarning"), pytest.mark.usefixtures("live_dev_workspace")]
 
 APP_ID = "5550001"
 APP_SECRET = "test-facebook-app-secret-0001"
@@ -97,6 +98,7 @@ class FakeGraph:
                 {"id": "c2", "message": "Is there a fee?", "created_time": graph_time(1, 13), "from": {"name": "Ravi"}, "like_count": 0},
             ],
         }
+        self.posts_page_size: int | None = None  # P1-21a: when set, /posts answers in pages with an ``after`` cursor
         self.transport = httpx.MockTransport(self.handle)
 
     def count(self, suffix: str, method: str | None = None) -> int:
@@ -170,11 +172,12 @@ class FakeGraph:
                 post = {"id": node, "permalink_url": f"https://facebook.com/{node}", "created_time": graph_time(0), "is_published": True}
             return httpx.Response(200, json=post) if post else self.error(100, subcode=33)
         edge = parts[1]
-        if edge == "posts":  # pages like Meta: ``limit`` rows, then a cursor while more remain
-            size, start = int(params.get("limit") or 25), int(params.get("after") or 0)
+        if edge == "posts":  # pages like Meta: ``limit`` rows (or ``posts_page_size``), then a cursor while more remain
+            size, start = self.posts_page_size or int(params.get("limit") or 25), int(params.get("after") or 0)
             paging: dict = {"cursors": {"before": "x"}}
             if start + size < len(self.posts):
-                paging = {"cursors": {"before": "x", "after": str(start + size)}, "next": "https://graph.example/next"}
+                paging = {"cursors": {"before": "x", "after": str(start + size)},
+                          "next": f"https://graph.facebook.com/v26.0/{node}/posts?after={start + size}"}
             return httpx.Response(200, json={"data": self.posts[start:start + size], "paging": paging})
         if edge == "scheduled_posts":
             return httpx.Response(200, json={"data": self.scheduled})
@@ -354,7 +357,7 @@ def test_system_user_callback_selects_assets_and_rotates_without_user_exchange(o
         if path == "me/accounts":
             return httpx.Response(200, json={"data": [{"id": PAGE_ID, "name": "Shared Page", "access_token": PAGE_TOKEN}]})
         if path == "me/adaccounts":
-            return httpx.Response(200, json={"data": [{"id": "act_42", "name": "Shared ad account"}]})
+            return httpx.Response(200, json={"data": [{"id": "act_42", "name": "Shared ad account", "user_tasks": ["ADVERTISE", "ANALYZE"]}]})
         if path == f"{PAGE_ID}/leadgen_forms":
             assert params["access_token"] == PAGE_TOKEN
             return httpx.Response(200, json={"data": [{"id": "123", "name": "Instant Form"}]})
@@ -416,7 +419,10 @@ def test_not_configured_reports_no_pages_and_refuses_connect(client):
 def test_connect_stores_encrypted_page_tokens_and_never_the_user_token(owner, graph, connection):
     ids = connect(owner)
     assert len(ids) == 2 and all(i.startswith("fbpg_") for i in ids)
-    assert sorted(job for job, _ in owner.app.state.dispatched) == sorted(ids)  # first sync queued per Page
+    # First sync queued per Page as a durable job (SYNC-1): one job row per Page, and exactly those jobs dispatched.
+    jobs = dict(connection.execute(text("SELECT id, page_id FROM facebook_sync_jobs WHERE trigger = 'connect' AND status = 'queued'")).all())
+    assert sorted(jobs.values()) == sorted(ids)
+    assert sorted(job for job, _ in owner.app.state.dispatched) == sorted(jobs)
     query = parse_qs(urlparse(graph.last("oauth/access_token", "GET").url.__str__()).query)
     assert query["grant_type"] == ["fb_exchange_token"]
 
@@ -540,10 +546,23 @@ def test_sync_stores_posts_comments_and_daily_insights(synced, connection):
     assert "fb-user-id-not-stored" not in str(comments)
 
     summary = owner.get(api(f"/facebook/pages/{page_id}/summary?days=30")).json()
-    assert summary["followers"] == 5100 and summary["followersDelta"] == (20 + 60 + 55) - (5 + 10 + 5)
-    assert summary["reach"] == 1200 and summary["impressions"] == 3000 and summary["engagements"] == 120 and summary["pageViews"] == 24
-    assert summary["engagementRate"] == 10.0
-    assert len(summary["daily"]) >= 3 and {"date", "followers", "reach", "engagements"} <= set(summary["daily"][0])
+    m = summary["metrics"]
+    # 3 synced days of a 30-day period: sums are partial (never zero-filled), the net change needs every day (M-5).
+    assert summary["followers"] == 5100 and m["followers"]["status"] == "reported"
+    assert m["newFollowers"] == {**m["newFollowers"], "value": 135, "status": "partial"} and m["unfollows"]["value"] == 20
+    assert summary["followersDelta"] is None and m["netFollowers"]["status"] == "unavailable"
+    assert m["views"]["value"] == 3000 and m["views"]["status"] == "partial"  # page_media_view: views, not impressions (M-1)
+    assert m["engagements"]["value"] == 120 and m["pageViews"]["value"] == 24
+    # Daily unique reach is never added up, so no period rate is derived from it (M-2, M-3).
+    assert m["reach"] == {**m["reach"], "value": None, "status": "unavailable", "reason": "not_additive"}
+    assert m["engagementRate"]["reason"] == "not_additive"
+    assert summary["reach"] is None and summary["impressions"] is None and summary["engagementRate"] is None
+    # One explicit period ending yesterday in the workspace timezone; one daily point per day (M-9, M-13).
+    period = summary["period"]
+    assert period["days"] == 30 and period["timezone"] and len(summary["daily"]) == 30
+    assert summary["daily"][0]["date"] == period["dateFrom"] and summary["daily"][-1]["date"] == period["dateTo"]
+    reported = [d for d in summary["daily"] if d["reach"] is not None]
+    assert sorted(d["reach"] for d in reported) == [300, 400, 500]  # the rest are null, not 0
 
 
 def test_sync_is_idempotent(synced, connection, graph):
@@ -631,15 +650,22 @@ def test_rate_limit_raises_retry_later_and_keeps_the_page_connected(synced, grap
 def test_scheduler_dispatches_only_due_connected_pages(synced, fb_app, connection):
     owner, page_id = synced
     sent: list[str] = []
+    # The post-connect jobs ran (``synced`` runs the sync directly): close them so the Pages have no active job.
+    connection.execute(text("UPDATE facebook_sync_jobs SET status = 'succeeded', finished_at = now() WHERE status = 'queued'"))
+
+    def page_of(job_id: str) -> str:
+        return connection.execute(text("SELECT page_id FROM facebook_sync_jobs WHERE id = :id"), {"id": job_id}).scalar_one()
+
     with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
         assert fb_sync.schedule_due(s, owner.app.state.settings, lambda job, _c=0.0: sent.append(job)) == 1
-        assert page_id not in sent  # just synced; the second (never synced) Page is due
+        assert [page_of(j) for j in sent] != [page_id]  # just synced; the second (never synced) Page is due
+        assert fb_sync.schedule_due(s, owner.app.state.settings, lambda job, _c=0.0: sent.append(job)) == 0  # its job is active
         s.execute(text("UPDATE facebook_pages SET posts_synced_at = now() - interval '2 hours'"))
         sent.clear()
-        fb_sync.schedule_due(s, owner.app.state.settings, lambda job, _c=0.0: sent.append(job))
-        assert page_id in sent
+        assert fb_sync.schedule_due(s, owner.app.state.settings, lambda job, _c=0.0: sent.append(job)) == 1
+        assert [page_of(j) for j in sent] == [page_id]  # the other Page still has its queued job: never a duplicate
     from app.worker.queue import TASK_FB_SYNC_PAGE, task_for_job
-    assert task_for_job(page_id) == TASK_FB_SYNC_PAGE
+    assert all(j.startswith("fbj_") and task_for_job(j) == TASK_FB_SYNC_PAGE for j in sent)
 
 
 # --------------------------------------------------------------------------------------- posting
@@ -709,12 +735,45 @@ def test_delete_and_resync_a_post(synced, graph, connection):
     graph.posts[0]["likes"] = {"summary": {"total_count": 99}}
     refreshed = owner.post(api(f"/facebook/posts/{post['id']}/sync"))
     assert refreshed.status_code == 200 and refreshed.json()["likes"] == 99
-    deleted = owner.delete(api(f"/facebook/posts/{post['id']}"))
+    # B6: this post came from the Page (not created in NADIA): the Owner setting "full" and a typed DELETE are both needed.
+    assert post["createdInNadia"] is False
+    refused = owner.delete(api(f"/facebook/posts/{post['id']}"))
+    assert refused.status_code == 409 and refused.json()["error"]["details"]["reason"] == "external_not_allowed", refused.text
+    set_external_control(connection, "full")
+    assert owner.delete(api(f"/facebook/posts/{post['id']}")).status_code == 422
+    assert owner.delete(api(f"/facebook/posts/{post['id']}?confirm=delete")).status_code == 422
+    assert graph.count(f"/{PAGE_ID}_1", "DELETE") == 0
+    deleted = owner.delete(api(f"/facebook/posts/{post['id']}?confirm=DELETE"))
     assert deleted.status_code == 200 and deleted.json() == {"ok": True, "id": post["id"]}
     assert graph.count(f"/{PAGE_ID}_1", "DELETE") == 1
     assert count(connection, FacebookComment, FacebookComment.post_id == post["id"]) == 0
     remaining = owner.get(api(f"/facebook/pages/{page_id}/posts")).json()["items"]
     assert post["id"] not in [p["id"] for p in remaining]
+
+
+def set_external_control(connection, mode: str) -> None:
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        s.get(Workspace, DEV_WORKSPACE).external_ads_control = mode
+        s.commit()
+
+
+def test_a_post_used_by_an_ad_is_never_deleted(synced, graph, connection):
+    """B6: deleting a post an ad runs would break the ad: refused even with "full" and DELETE, nothing sent to Facebook."""
+    from app.core.tenancy import bind_workspace
+    from app.models import AdsMetaAd
+
+    owner, page_id = synced
+    post = next(p for p in owner.get(api(f"/facebook/pages/{page_id}/posts")).json()["items"] if p["fbPostId"] == f"{PAGE_ID}_1")
+    set_external_control(connection, "full")
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        bind_workspace(s, DEV_WORKSPACE)
+        s.add(AdsMetaAd(workspace_id=DEV_WORKSPACE, ad_id="ad_boost_1", campaign_id="90001", campaign_name="Boost", ad_name="Boosted post",
+                        status="ACTIVE", channel="other", metrics={}, breakdowns={}, targeting={},
+                        creative={"effective_object_story_id": f"{PAGE_ID}_1"}, last_seen_at=utcnow()))
+        s.commit()
+    r = owner.delete(api(f"/facebook/posts/{post['id']}?confirm=DELETE"))
+    assert r.status_code == 409 and r.json()["error"]["code"] == "post_used_by_ad" and "Boosted post" in r.text, r.text
+    assert graph.count(f"/{PAGE_ID}_1", "DELETE") == 0
 
 
 def test_expired_token_during_an_action_is_reported_and_recorded(synced, graph):
@@ -845,6 +904,7 @@ class BusinessMeta:
     def __init__(self, scopes) -> None:
         self.scopes = sorted(scopes)
         self.linked_instagram: dict | None = {"id": "17841400000000777", "username": "kiosk_ig"}
+        self.pixels: list[dict] = [{"id": "5550001", "name": "Kiosk site"}, {"id": "bad-id", "name": "ignored"}]
         self.calls: list[httpx.Request] = []
 
     def handle(self, request: httpx.Request) -> httpx.Response:
@@ -871,6 +931,8 @@ class BusinessMeta:
                                                                if self.linked_instagram else {})})
         if path == f"{PAGE_ID}/subscribed_apps":
             return httpx.Response(200, json={"success": True})
+        if path == "act_42/adspixels" and request.method == "GET":
+            return httpx.Response(200, json={"data": self.pixels})
         raise AssertionError(f"{request.method} {path}")
 
 
@@ -983,6 +1045,59 @@ def test_instagram_ad_identity_is_chosen_from_the_page_and_rechecked(owner, conn
     assert cleared.status_code == 200 and cleared.json()["instagramActorId"] is None
 
 
+def test_workspace_pixel_is_discovered_selected_and_rechecked(owner, connection):
+    """ADS-OAUTH-2: Pixels come from the workspace's own ad account (GET only); a selection Meta stops listing is cleared."""
+    from app.models.facebook_business import FacebookBusinessConnection
+    from app.services.facebook import business
+
+    meta = BusinessMeta(business.FEATURE_SCOPES)
+    business_owner(owner, meta)
+    assert owner.get(api("/facebook/business/pixels")).status_code == 409  # no ad account selected yet
+    assert owner.put(api("/facebook/business/assets"), json={"pageId": PAGE_ID, "adAccountId": "42"}).status_code == 200
+    found = owner.get(api("/facebook/business/pixels"))
+    assert found.status_code == 200 and found.json() == [{"id": "5550001", "name": "Kiosk site"}]
+    assert owner.put(api("/facebook/business/pixel"), json={"pixelId": "5550999"}).status_code == 409
+    chosen = owner.put(api("/facebook/business/pixel"), json={"pixelId": "5550001"})
+    assert chosen.status_code == 200 and chosen.json()["pixelId"] == "5550001" and chosen.json()["pixelVerifiedAt"]
+    assert all(r.method == "GET" for r in meta.calls if "adspixels" in r.url.path)
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as db:
+        scoped = business.ads_settings(db, owner.app.state.settings, DEV_WORKSPACE)
+        assert scoped is not None and scoped.meta_ads_pixel_id == "5550001"
+
+    # Reconnecting keeps a still-assigned Pixel.
+    assert callback(owner, code="good-code", state=start(owner))["facebook"] == "connected"
+    assert owner.get(api("/facebook/status")).json()["business"]["pixelId"] == "5550001"
+
+    # Meta no longer lists it: the publish-time check refuses and clears it.
+    meta.pixels = []
+    client = FacebookClient(owner.app.state.settings, transport=owner.app.state.facebook_transport)
+    try:
+        with Session(bind=connection, join_transaction_mode="create_savepoint") as db:
+            with pytest.raises(business.BusinessAccessError, match="no longer available"):
+                business.verified_pixel(db, owner.app.state.settings, client, DEV_WORKSPACE)
+            row = db.get(FacebookBusinessConnection, DEV_WORKSPACE)
+            assert row.pixel_id is None and row.pixels == []
+    finally:
+        client.close()
+    cleared = owner.put(api("/facebook/business/pixel"), json={"pixelId": None})
+    assert cleared.status_code == 200 and cleared.json()["pixelId"] is None
+
+
+def test_pixel_selection_is_dropped_when_the_ad_account_changes(owner, connection):
+    from app.models.facebook_business import FacebookBusinessConnection
+    from app.services.facebook import business
+
+    meta = BusinessMeta(business.FEATURE_SCOPES)
+    business_owner(owner, meta)
+    assert owner.put(api("/facebook/business/assets"), json={"pageId": PAGE_ID, "adAccountId": "42"}).status_code == 200
+    assert owner.put(api("/facebook/business/pixel"), json={"pixelId": "5550001"}).status_code == 200
+    # Page only (no ad account): the Pixel belonged to the old account's assignments.
+    assert owner.put(api("/facebook/business/assets"), json={"pageId": PAGE_ID, "adAccountId": None}).status_code == 200
+    with Session(bind=connection) as db:
+        row = db.get(FacebookBusinessConnection, DEV_WORKSPACE)
+        assert row.pixel_id is None and row.pixels == [] and row.pixel_verified_at is None
+
+
 def test_page_webhook_subscription_lifecycle(owner, connection):
     from app.services.facebook import business
 
@@ -999,17 +1114,56 @@ def test_page_webhook_subscription_lifecycle(owner, connection):
     assert [r.method for r in meta.calls if r.url.path.endswith("/subscribed_apps")] == ["POST", "DELETE"]
 
 
-def test_a_shared_page_keeps_its_webhook_subscription_for_the_other_workspace(owner, other_page, connection):
+def test_a_page_owned_by_another_workspace_is_refused_without_changing_its_owner(owner, other_page, connection):
     from app.services.facebook import business
 
     meta = BusinessMeta(business.FEATURE_SCOPES)
     business_owner(owner, meta)
-    assert owner.put(api("/facebook/business/assets"), json={"pageId": PAGE_ID, "adAccountId": "42"}).status_code == 200
-    assert owner.post(api("/facebook/business/subscribe")).status_code == 200
-    refused = owner.delete(api("/facebook/business/subscribe"))
-    assert refused.status_code == 409 and "Another workspace" in refused.json()["error"]["message"]
-    own_page = next(p["id"] for p in owner.get(api("/facebook/status")).json()["pages"] if p["pageId"] == PAGE_ID)
-    assert owner.delete(api(f"/facebook/pages/{own_page}")).status_code == 200  # disconnecting still works locally
-    assert [r.method for r in meta.calls if r.url.path.endswith("/subscribed_apps")] == ["POST"]
+    refused = owner.put(api("/facebook/business/assets"), json={"pageId": PAGE_ID, "adAccountId": "42"})
+    assert refused.status_code == 409 and "another workspace" in refused.json()["error"]["message"].lower()
+    assert owner.get(api("/facebook/status")).json()["business"]["pageId"] is None
+    assert not [r for r in meta.calls if r.url.path.endswith("/subscribed_apps")]
     with Session(bind=connection) as db:
-        assert db.get(FacebookPage, other_page).status == "connected"
+        page = db.get(FacebookPage, other_page)
+        assert page.status == "connected" and page.token_ciphertext is not None
+
+
+def test_posts_sync_stores_every_page(owner, graph, connection):
+    """P1-21a: the posts sync follows Meta's cursor across pages; nothing past the first page is lost or marked deleted."""
+    graph.posts = [{"id": f"{PAGE_ID}_{100 + i}", "message": f"Post {i}", "created_time": graph_time(i % 20), "is_published": True,
+                    "likes": {"summary": {"total_count": 0}}, "comments": {"summary": {"total_count": 0}}} for i in range(7)]
+    graph.posts_page_size = 3
+    connect(owner)
+    page = page_by_meta_id(connection)
+    assert run_sync(owner.app, page.id) == "ok"
+    stored = owner.get(api(f"/facebook/pages/{page.id}/posts?pageSize=50")).json()["items"]
+    assert sorted(p["fbPostId"] for p in stored if p["status"] == "published") == sorted(p["id"] for p in graph.posts)
+    assert [r.url.params.get("after") for r in graph.calls if r.url.path.endswith(f"/{PAGE_ID}/posts")] == [None, "3", "6"]
+
+
+def test_edit_a_post_only_after_meta_confirms(synced, graph, connection, viewer):
+    """P1-21c: the stored text changes only when Meta answers success; failures leave it as it was; Viewer cannot edit;
+    a post made outside NADIA needs the Owner's "full" setting."""
+    owner, page_id = synced
+    post = next(p for p in owner.get(api(f"/facebook/pages/{page_id}/posts")).json()["items"] if p["fbPostId"] == f"{PAGE_ID}_1")
+    path = api(f"/facebook/posts/{post['id']}")
+    assert viewer.patch(path, json={"message": "x"}).status_code == 403
+    refused = owner.patch(path, json={"message": "New text"})
+    assert refused.status_code == 409 and refused.json()["error"]["details"]["reason"] == "external_not_allowed"
+    set_external_control(connection, "full")
+    assert graph.count(f"/{PAGE_ID}_1", "POST") == 0
+
+    graph.fail[f"/{PAGE_ID}_1"] = [graph.error(200, status=403)]
+    failed = owner.patch(path, json={"message": "New text"})
+    assert failed.status_code >= 400
+    graph.fail[f"/{PAGE_ID}_1"] = [httpx.Response(200, json={"success": False})]
+    assert owner.patch(path, json={"message": "New text"}).status_code >= 400
+    assert next(p for p in owner.get(api(f"/facebook/pages/{page_id}/posts")).json()["items"] if p["id"] == post["id"])["message"] == "First post"
+
+    ok = owner.patch(path, json={"message": "  New text  "})
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["message"] == "New text"
+    sent = graph.last(f"/{PAGE_ID}_1", "POST")
+    assert dict(parse_qsl(sent.content.decode()))["message"] == "New text"
+    assert owner.patch(path, json={"message": ""}).status_code == 422
+

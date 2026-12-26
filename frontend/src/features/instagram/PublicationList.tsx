@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Badge, type Tone } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
@@ -21,6 +21,22 @@ const STATUS: Record<PublicationStatus, { label: string; tone: Tone }> = {
   failed: { label: msg('Failed'), tone: 'error' },
   cancelled: { label: msg('Cancelled'), tone: 'draft' },
 };
+
+/** Wave 0 B5: a post stopped by read-only integration mode is a safety restriction, not a publishing failure. It is never
+ * retried or published later by itself; a person schedules it again once NADIA is live. */
+const READ_ONLY_BLOCKED = { label: msg('Blocked — Read-only mode'), tone: 'paused' as Tone };
+/** P1-22: the worker put the post back on the schedule because the 24-hour quota was used up. */
+export const isQuotaDeferred = (p: Publication) => p.status === 'scheduled' && p.errorCode === 'publishing_quota';
+export const isReadOnlyBlocked = (p: Publication) => p.status === 'failed' && p.errorCode === 'integration_read_only';
+
+/** UX-RO-1: the status a person sees and filters by; a read-only block is its own status, not "Failed". */
+export type DisplayStatus = PublicationStatus | 'read_only_blocked';
+export const displayStatus = (p: Publication): DisplayStatus => (isReadOnlyBlocked(p) ? 'read_only_blocked' : p.status);
+const FILTERS: Array<{ value: 'all' | DisplayStatus; label: string }> = [
+  { value: 'all', label: msg('All statuses') },
+  ...(Object.keys(STATUS) as PublicationStatus[]).map((value) => ({ value, label: STATUS[value].label })),
+  { value: 'read_only_blocked', label: READ_ONLY_BLOCKED.label },
+];
 
 export const POLL_MS = 10_000;
 
@@ -51,7 +67,8 @@ function Thumbs({ p }: { p: Publication }) {
 function Row({ p, usernames }: { p: Publication; usernames: Record<string, string> }) {
   const t = useT();
   const cancel = useMutation(instagramPublishingService.cancel, { invalidate: ['ig:publish:list'] });
-  const s = STATUS[p.status] ?? STATUS.queued;
+  const blocked = isReadOnlyBlocked(p);
+  const s = blocked ? READ_ONLY_BLOCKED : STATUS[p.status] ?? STATUS.queued;
   const username = p.accountUsername ?? usernames[p.accountId];
   const caption = p.caption ? (p.caption.length > 120 ? `${p.caption.slice(0, 120)}…` : p.caption) : null;
   return (
@@ -74,7 +91,17 @@ function Row({ p, usernames }: { p: Publication; usernames: Record<string, strin
               : t('Created {time}', { time: dateTime(p.createdAt) })}
           {p.createdByName && ` · ${p.createdByName}`}
         </p>
-        {p.status === 'failed' && p.errorMessage && <p className="text-[0.75rem] text-error">{p.errorMessage}</p>}
+        {blocked ? (
+          <p className="text-[0.75rem] text-text-secondary" data-testid="publication-read-only">
+            {t('Not sent to Instagram: NADIA was in read-only mode. The caption, media and schedule are kept. It will not be published automatically; schedule it again once NADIA is live.')}
+          </p>
+        ) : isQuotaDeferred(p) ? (
+          <p className="text-[0.75rem] text-text-secondary" data-testid="publication-deferred">
+            {t("Deferred: Instagram's daily publishing limit for this account is reached. Nothing was sent; NADIA will try again at the scheduled time.")}
+          </p>
+        ) : (
+          p.status === 'failed' && p.errorMessage && <p className="text-[0.75rem] text-error">{p.errorMessage}</p>
+        )}
       </div>
       <div className="flex sm:flex-col items-start sm:items-end gap-2 shrink-0">
         {p.permalink && (
@@ -105,22 +132,36 @@ export function PublicationList({ usernames }: { usernames: Record<string, strin
     return () => clearInterval(id);
   }, [poll, refetch]);
 
+  const [filter, setFilter] = useState<'all' | DisplayStatus>('all');
+
   return (
     <Card className="p-5 space-y-2">
       <CardHeader title={t('Recent posts')} subtitle={poll ? t('Updating every 10 seconds…') : undefined} />
+      <label className="text-body-sm text-text-secondary inline-flex items-center gap-2">
+        {t('Status')}
+        <select data-testid="publication-status-filter" className="rounded-md border-border-strong bg-surface-canvas text-body-sm"
+          value={filter} onChange={(e) => setFilter(e.target.value as 'all' | DisplayStatus)}>
+          {FILTERS.map((f) => <option key={f.value} value={f.value}>{t(f.label)}</option>)}
+        </select>
+      </label>
       <QueryState
         query={q}
         loading={<Skeleton className="h-24" />}
         error={(err, retry) => <ErrorState title={t('Could not load posts')} error={err} onRetry={retry} />}
         empty={<p className="text-body-sm text-text-tertiary py-6 text-center">{t('No posts yet.')}</p>}
       >
-        {(list) => (
-          <ul>
-            {list.map((p) => (
-              <Row key={p.id} p={p} usernames={usernames} />
-            ))}
-          </ul>
-        )}
+        {(list) => {
+          const shown = filter === 'all' ? list : list.filter((p) => displayStatus(p) === filter);
+          return shown.length ? (
+            <ul>
+              {shown.map((p) => (
+                <Row key={p.id} p={p} usernames={usernames} />
+              ))}
+            </ul>
+          ) : (
+            <p className="text-body-sm text-text-tertiary py-6 text-center" data-testid="publication-filter-empty">{t('No posts with this status.')}</p>
+          );
+        }}
       </QueryState>
     </Card>
   );

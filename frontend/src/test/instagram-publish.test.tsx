@@ -93,6 +93,13 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Instagram publishing page (api mode)', () => {
+  it('P2-5: a campaign\'s "New content" opens the composer with its caption prefilled (nothing is posted)', async () => {
+    const calls = mockFetch(publishingApi([]));
+    renderAt(`/instagram/publish?caption=${encodeURIComponent('Monsoon savings\n\n#eko #savings')}`, <PublishPage />);
+    expect(await screen.findByLabelText('Caption')).toHaveValue('Monsoon savings\n\n#eko #savings');
+    expect(calls.some((c) => c.init?.method === 'POST' && c.url.includes('/instagram/'))).toBe(false);
+  });
+
   it('shows notes, the quota, disabled accounts with their reason, and recent posts', async () => {
     mockFetch(publishingApi([pub(), pub({ id: 'igp_2', status: 'failed', permalink: null, publishedAt: null, errorMessage: 'The picture link could not be downloaded.' })]));
     renderAt('/instagram/publish', <PublishPage />);
@@ -102,7 +109,7 @@ describe('Instagram publishing page (api mode)', () => {
     expect(option.disabled).toBe(true);
     expect(await screen.findByRole('link', { name: /View on Instagram/ })).toHaveAttribute('href', 'https://www.instagram.com/p/abc/');
     expect(screen.getByText('The picture link could not be downloaded.')).toBeInTheDocument();
-    expect(screen.getByText('Failed')).toBeInTheDocument();
+    expect(screen.getAllByText('Failed').filter((el) => el.tagName !== 'OPTION')).toHaveLength(1); // the badge, not the status filter's option
   });
 
   it('refuses a carousel with too few items without calling the API', async () => {

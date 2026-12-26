@@ -14,12 +14,21 @@ Processing happens on the worker. Responses and logs never contain tokens, signa
 from __future__ import annotations
 
 import logging
+from typing import Literal
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
+from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 
+from app.api.deps import DB, Ctx, require
+from app.models import FacebookPage, InstagramConnection, MetaWebhookEvent
+from app.models.enums import IgConnectionStatus
+from app.models.webhooks import WEBHOOK_STATUSES
+from app.schemas import messaging as ms
+from app.services.demo_policy import integration_read_only, is_demo_workspace
+from app.services.facebook import connections as fb_conn
 from app.services.common import utcnow
 from app.services.webhooks import intake
 from app.services.webhooks.security import signature_valid, verified_challenge
@@ -120,3 +129,84 @@ def verify_instagram(request: Request) -> Response:
 @public.post("/instagram", summary="Instagram app event notifications (comments, live comments, messaging)")
 async def receive_instagram(request: Request) -> Response:
     return await _receive(request, "instagram")
+
+
+# ================================================================== P1-23: webhook operations (authenticated)
+# Mounted with ``require_auth``. Admin / Owner only (``webhooks:read``). ``meta_webhook_events`` is not a tenant-filtered
+# model (its workspace is only known after matching), so every query below filters on the caller's workspace explicitly:
+# events never matched to a workspace are not shown to anyone here.
+#
+#     GET /webhooks/events?source=&field=&status=&page=&pageSize=   rows of this workspace, newest first, sanitized payloads omitted
+#     GET /webhooks/status                                           subscription state per connected Page / Instagram account
+
+
+
+router = APIRouter(prefix="/webhooks", tags=["meta webhooks"])
+EventStatus = Literal["queued", "processing", "retrying", "processed", "ignored", "failed"]
+
+
+@router.get("/events", response_model=ms.WebhookEventPageOut, summary="This workspace's webhook event log (Admin)")
+def list_events(request: Request, db: DB, ctx: Ctx, source: Literal["facebook", "instagram"] | None = None,
+                field: str | None = Query(None, max_length=64, pattern=r"^[a-z_]+$"), status: EventStatus | None = None,
+                page: int = Query(1, ge=1, le=10_000), page_size: int = Query(50, alias="pageSize", ge=1, le=200),
+                _perm=require("webhooks:read")):
+    mine = MetaWebhookEvent.workspace_id == ctx.workspace_id
+    where = [mine]
+    if source:
+        where.append(MetaWebhookEvent.source == source)
+    if field:
+        where.append(MetaWebhookEvent.field == field)
+    if status:
+        where.append(MetaWebhookEvent.status == status)
+    total = db.scalar(select(func.count()).select_from(MetaWebhookEvent).where(*where)) or 0
+    counts = {k: 0 for k in WEBHOOK_STATUSES}
+    counts.update(dict(db.execute(select(MetaWebhookEvent.status, func.count()).where(mine).group_by(MetaWebhookEvent.status)).all()))
+    rows = db.scalars(select(MetaWebhookEvent).where(*where).order_by(MetaWebhookEvent.received_at.desc(), MetaWebhookEvent.id)
+                      .offset((page - 1) * page_size).limit(page_size))
+    items = [ms.WebhookEventOut(id=e.id, source=e.source, object=e.object, field=e.field, status=e.status, attempts=e.attempts,
+                                result_code=e.result_code, error_message=e.error_message, received_at=e.received_at,
+                                processed_at=e.processed_at, next_attempt_at=e.next_attempt_at) for e in rows]
+    return ms.WebhookEventPageOut(items=items, total=total, page=page, page_size=page_size, counts=counts,
+                                  retention_days=request.app.state.settings.meta_webhook_retention_days)
+
+
+def _refusal(db, ctx, *, configured: bool, connected: bool, extra: tuple[str, str] | None = None) -> tuple[str | None, str | None]:
+    if not configured:
+        return "endpoint_not_configured", "This server has no verify token / app secret for this Meta app, so Meta cannot deliver events."
+    if is_demo_workspace(db, ctx.workspace_id):
+        return "demo_workspace", "The demonstration workspace never changes subscriptions at Meta."
+    if integration_read_only():
+        return "integration_read_only", "NADIA is in read-only integration mode: subscriptions are not changed from here."
+    if not connected:
+        return "connection_unavailable", "Reconnect the account before changing its subscription."
+    if not ctx.can("accounts:manage"):
+        return "permission", "Only an Owner or Admin can change subscriptions."
+    return extra or (None, None)
+
+
+@router.get("/status", response_model=ms.WebhookStatusOut, summary="Webhook subscription state of this workspace's connections (Admin)")
+def webhook_status(request: Request, db: DB, ctx: Ctx, _perm=require("webhooks:read")):
+    settings = request.app.state.settings
+    out: list[ms.WebhookSubscriptionOut] = []
+    fb_ok = settings.webhook_credentials("facebook") is not None
+    for page in db.scalars(select(FacebookPage).where(FacebookPage.status != "disconnected").order_by(FacebookPage.name)):
+        fields = [str(f) for f in (page.webhook_fields or [])]
+        refusal, text = _refusal(db, ctx, configured=fb_ok, connected=page.status in fb_conn.ACTIVE_STATUSES)
+        out.append(ms.WebhookSubscriptionOut(source="facebook", endpoint_configured=fb_ok, account=page.id, account_label=page.name,
+                                             subscribed_fields=fields if page.webhook_status == "subscribed" else [],
+                                             messaging_field_subscribed=page.webhook_status == "subscribed" and "messages" in fields,
+                                             can_subscribe=refusal is None, refusal=refusal, refusal_message=text))
+    ig_ok = settings.webhook_credentials("instagram") is not None
+    for conn in db.scalars(select(InstagramConnection).where(InstagramConnection.status != IgConnectionStatus.disconnected)
+                           .order_by(InstagramConnection.username)):
+        fields = [str(f) for f in (conn.webhook_fields or [])]
+        unified = (conn.auth_mode or settings.instagram_login_flow) == "unified"
+        extra = None if unified else ("instagram_login_dashboard", "Accounts connected with Instagram Login receive webhooks through "
+                                                                   "the Meta app dashboard's subscription, not from NADIA.")
+        refusal, text = _refusal(db, ctx, configured=ig_ok, connected=conn.status == IgConnectionStatus.connected, extra=extra)
+        out.append(ms.WebhookSubscriptionOut(source="instagram", endpoint_configured=ig_ok, account=conn.id,
+                                             account_label=f"@{conn.username}" if conn.username else conn.ig_user_id,
+                                             subscribed_fields=fields if conn.webhook_status == "subscribed" else [],
+                                             messaging_field_subscribed=conn.webhook_status == "subscribed" and "messages" in fields,
+                                             can_subscribe=refusal is None, refusal=refusal, refusal_message=text))
+    return ms.WebhookStatusOut(subscriptions=out, messaging_enabled=settings.messaging_enabled)

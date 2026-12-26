@@ -11,6 +11,7 @@ import { useT } from '@/i18n/I18nContext';
 import { formatNumber } from '@/lib/format';
 import type { SyncLogEntry, SyncRunStatus } from '@/types/accounts';
 import { RawPayloadModal, SyncStatusBadge, triggerIcon } from '../SyncStatusBadge';
+import { isDemoMode } from '@/lib/config';
 
 function downloadCsv(handle: string, rows: SyncLogEntry[]) {
   const header = ['executed_at', 'trigger', 'duration_sec', 'media', 'comments', 'status', 'note'];
@@ -59,6 +60,9 @@ export function SyncHistoryLog({ entries, handle, totalRuns }: { entries: SyncLo
         <div className="flex items-center gap-2 flex-wrap">
           <Button
             icon="restart_alt"
+            disabled={!isDemoMode}
+            title={isDemoMode ? undefined : t('Retrying is not available in this demo.')}
+            data-testid="retry-failed"
             onClick={() =>
               toast({
                 tone: 'demo',

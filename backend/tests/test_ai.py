@@ -17,12 +17,16 @@ from app.ai.safety import injection_suspected, sanitize_untrusted, unverified_nu
 from app.ai.schemas import InsightBatch
 from app.ai.service import AIGateway
 from app.main import create_app
-from app.models import AIJob, AIUsageRecord, Comment, CommentClassification, ContentItem, Insight, Lead, LeadAISummary
+from app.models import (
+    AIJob, AIUsageRecord, AdsDataSyncState, AdsInsightDaily, AdsStudioDraft, Campaign, Comment, CommentClassification,
+    ContentItem, Insight, Lead, LeadAISummary,
+)
 from app.services.common import utcnow
 from app.services.intelligence import analytics
 from app.services.intelligence.jobs import execute_ai_job
 
 from .conftest import DEV_WORKSPACE, UNREACHABLE_DB, api, make_settings, sign_in
+from .test_isolation import OTHER, other_workspace  # noqa: F401 (shared cross-tenant fixture)
 
 pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
 # Synthetic test data only, so external processing of "customer" text is approved here (AI_CUSTOMER_DATA_APPROVED).
@@ -136,6 +140,108 @@ def test_campaign_report_matches_independent_sql(connection):
     er = facts[("engagement_rate", "workspace")]
     assert er.kind == "calculated" and er.value == round(eng / reach * 100, 2) and er.sample_size == len(items)
     assert er.source == "demo_dataset"  # provenance of the seeded data is explicit
+
+
+@pytest.mark.parametrize(("state", "expected_status"), [("partial", "partial"), ("complete", "reported")])
+def test_campaign_report_includes_linked_stored_ads_with_currency_and_coverage(connection, state, expected_status):
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        from app.core.tenancy import bind_workspace
+
+        bind_workspace(s, DEV_WORKSPACE)
+        campaign = s.scalar(select(Campaign).limit(1))
+        assert campaign is not None
+        campaign.is_demo = False
+        s.add(AdsStudioDraft(id=f"draft-analytics-{state}", campaign_id=campaign.id, mode="live",
+                             meta_ids={"campaign_id": f"meta-campaign-{state}"}))
+        s.add(AdsDataSyncState(account_id=f"account-{state}", currency="USD", state=state,
+                               insights_from=date(2024, 10, 1), insights_through=date(2024, 10, 2), counts={}, problems=[]))
+        s.add(AdsInsightDaily(level="campaign", meta_id=f"meta-campaign-{state}", account_id=f"account-{state}",
+                              campaign_id=f"meta-campaign-{state}", day=date(2024, 10, 1), impressions=120, clicks=8,
+                              link_clicks=5, leads=2, spend="12.34", reach=100, synced_at=utcnow()))
+        s.flush()
+        result = analytics.campaign_report(s, date(2024, 10, 1), date(2024, 10, 2))
+        linked = next(row for row in result.campaigns if row["campaignId"] == campaign.id)
+        paid = linked["paidInsights"][0]
+        assert paid["currency"] == "USD" and paid["status"] == expected_status
+        assert paid["spend"] == 12.34 and paid["impressions"] == 120 and paid["leads"] == 2
+        assert paid["clicks"] == 8 and paid["linkClicks"] == 5
+        assert paid["coverage"] == {"reportedDays": 1, "expectedDays": 2}
+        assert paid["reach"] is None and paid["reachStatus"] == "not_additive"
+        assert paid["source"] == "meta_ads_api" and result.sources.count("meta_ads_api") == 1
+
+
+def test_campaign_report_returns_unavailable_for_missing_paid_sync(connection):
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        from app.core.tenancy import bind_workspace
+
+        bind_workspace(s, DEV_WORKSPACE)
+        campaign = s.scalar(select(Campaign).limit(1))
+        assert campaign is not None
+        s.add(AdsStudioDraft(id="draft-analytics-no-sync", campaign_id=campaign.id, mode="live",
+                             meta_ids={"campaign_id": "meta-campaign-no-sync"}))
+        s.flush()
+        result = analytics.campaign_report(s, date(2024, 10, 1), date(2024, 10, 2))
+        paid = next(row for row in result.campaigns if row["campaignId"] == campaign.id)["paidInsights"][0]
+        assert paid["status"] == "unavailable"
+        assert paid["coverage"] == {"reportedDays": 0, "expectedDays": 2}
+        assert all(paid[key] is None for key in ("impressions", "clicks", "linkClicks", "leads", "spend", "reach"))
+
+
+def test_campaign_paid_metrics_keep_each_account_currency_complete_independently(connection):
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        from app.core.tenancy import bind_workspace
+
+        bind_workspace(s, DEV_WORKSPACE)
+        campaign = s.scalar(select(Campaign).limit(1))
+        assert campaign is not None
+        campaign.is_demo = False
+        for account_id, currency, meta_id, spend in (("acct-usd", "USD", "campaign-usd", "12.00"),
+                                                     ("acct-eur", "EUR", "campaign-eur", "8.00")):
+            s.add(AdsStudioDraft(id=f"draft-{meta_id}", campaign_id=campaign.id, mode="live",
+                                 ad_account_id=account_id, meta_ids={"campaign_id": meta_id}))
+            s.add(AdsDataSyncState(account_id=account_id, currency=currency, state="complete",
+                                   insights_from=date(2024, 10, 1), insights_through=date(2024, 10, 1), counts={}, problems=[]))
+            s.add(AdsInsightDaily(level="campaign", meta_id=meta_id, account_id=account_id, campaign_id=meta_id,
+                                  day=date(2024, 10, 1), impressions=10, clicks=1, link_clicks=1, leads=0,
+                                  spend=spend, reach=8, synced_at=utcnow()))
+        s.flush()
+        result = analytics.campaign_report(s, date(2024, 10, 1), date(2024, 10, 1))
+        paid = next(row for row in result.campaigns if row["campaignId"] == campaign.id)["paidInsights"]
+        assert {row["currency"]: row["status"] for row in paid} == {"USD": "reported", "EUR": "reported"}
+        assert {row["currency"]: row["spend"] for row in paid} == {"USD": 12.0, "EUR": 8.0}
+
+
+def test_campaign_report_does_not_mix_paid_rows_from_another_workspace(connection, other_workspace):
+    from app.core.tenancy import bind_workspace
+    from app.models import AdsInsightDaily
+
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        bind_workspace(s, DEV_WORKSPACE)
+        campaign = s.scalar(select(Campaign).limit(1))
+        assert campaign is not None
+        campaign.is_demo = False
+        campaign_id = campaign.id
+        s.add(AdsStudioDraft(id="draft-analytics-tenant", workspace_id=DEV_WORKSPACE, campaign_id=campaign.id, mode="live",
+                             meta_ids={"campaign_id": "meta-campaign-shared-test"}))
+        s.add(AdsDataSyncState(workspace_id=DEV_WORKSPACE, account_id="account-own-tenant", currency="USD", state="complete",
+                               insights_from=date(2024, 10, 1), insights_through=date(2024, 10, 1), counts={}, problems=[]))
+        s.add(AdsInsightDaily(workspace_id=DEV_WORKSPACE, level="campaign", meta_id="meta-campaign-shared-test", account_id="account-own-tenant",
+                              campaign_id="meta-campaign-shared-test", day=date(2024, 10, 1), impressions=10, clicks=1,
+                              link_clicks=1, leads=0, spend="1.00", reach=8, synced_at=utcnow()))
+        s.commit()
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        s.add(AdsDataSyncState(workspace_id=OTHER, account_id="account-other-tenant", currency="EUR", state="complete",
+                               insights_from=date(2024, 10, 1), insights_through=date(2024, 10, 1), counts={}, problems=[]))
+        s.add(AdsInsightDaily(workspace_id=OTHER, level="campaign", meta_id="meta-campaign-shared-test", account_id="account-other-tenant",
+                              campaign_id="meta-campaign-shared-test", day=date(2024, 10, 1), impressions=999, clicks=99,
+                              link_clicks=99, leads=99, spend="999.00", reach=999, synced_at=utcnow()))
+        s.commit()
+    with Session(bind=connection) as s:
+        bind_workspace(s, DEV_WORKSPACE)
+        result = analytics.campaign_report(s, date(2024, 10, 1), date(2024, 10, 1))
+        paid = next(row for row in result.campaigns if row["campaignId"] == campaign_id)["paidInsights"][0]
+        assert paid["currency"] == "USD" and paid["impressions"] == 10 and paid["spend"] == 1.0
+        assert paid["clicks"] == 1 and paid["linkClicks"] == 1 and paid["leads"] == 0
 
 
 def test_insufficient_data_is_flagged_not_concluded(connection):
@@ -362,7 +468,8 @@ def test_every_gateway_call_states_its_data_class_and_only_aggregates_or_briefs_
                 assert isinstance(kw["data_class"], ast.Constant), f"{rel}:{node.lineno} data_class must be a literal"
                 found.setdefault(kw["data_class"].value, []).append(rel)
     assert sorted(found.get("business", [])) == ["services/ads/studio/adcopy.py", "services/intelligence/insights.py"]
-    assert sorted(found.get("customer", [])) == ["services/intelligence/comments.py", "services/intelligence/leads.py"]
+    assert sorted(found.get("customer", [])) == ["services/intelligence/comments.py", "services/intelligence/leads.py",
+                                                    "services/messaging/drafts.py"]
     assert set(found) <= {"business", "customer"}
 
 

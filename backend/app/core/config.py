@@ -122,6 +122,12 @@ class Settings(BaseSettings):
     smtp_from: str | None = None  # e.g. "NADIA <no-reply@eko.co.in>"; defaults to SMTP_USER
     smtp_starttls: bool | None = None  # unset = STARTTLS on every port except 465 (implicit TLS)
     smtp_timeout_seconds: float = Field(default=15.0, gt=0, le=120)
+    # Notification e-mail (P2-2). Off by default: in-app notifications never depend on it. When on, a member gets an
+    # e-mail only if SMTP is configured AND they switched e-mail on in their own notification preferences.
+    notifications_email_enabled: bool = False
+    notifications_email_max_attempts: int = Field(default=5, ge=1, le=20)
+    # P2-3: largest total size of the files one report e-mail may attach; above it the e-mail goes with the link only
+    report_attachment_max_bytes: int = Field(default=5 * 1024 * 1024, ge=64 * 1024, le=20 * 1024 * 1024)
 
     # --- Reporter agent: team tracker Google Sheet (optional) ---------------------------------
     # Path to a Google service-account key file (JSON) and the tracker sheet id. Both optional; without them the
@@ -175,6 +181,11 @@ class Settings(BaseSettings):
     # Without REDIS_URL manual syncs cannot be queued (the API answers 503) and nothing is scheduled.
     redis_url: str | None = None
     sync_scheduler_enabled: bool = True
+    # Wave 0 B5: server-enforced integration mode. ``read_only`` (the default, and what a missing or unreadable value means)
+    # lets NADIA read from Meta and complete OAuth but refuses every change at Meta: ads, organic posts, comments, messages,
+    # webhook (un)subscription and provider-side credential revocation, from people, agents, workers and schedulers alike
+    # (services/demo_policy.py). ``live`` allows the changes the other safeguards permit.
+    nadia_integration_mode: Literal["read_only", "live"] = "read_only"
     # Conservative default: each connected account is synced at most every 6 hours (see README on Meta limits).
     instagram_sync_interval_minutes: int = Field(default=360, ge=15, le=7 * 24 * 60)
     instagram_scheduler_tick_seconds: int = Field(default=300, ge=30, le=3600)
@@ -213,6 +224,19 @@ class Settings(BaseSettings):
     facebook_sync_max_posts: int = Field(default=1000, ge=1, le=10000)  # read 50 per call, newest first
     facebook_sync_max_post_insights: int = Field(default=25, ge=0, le=100)
     facebook_sync_comment_posts: int = Field(default=15, ge=0, le=100)
+    # SYNC-1: durable Facebook Page sync jobs (one active job per Page, leases, bounded retries).
+    facebook_job_max_retries: int = Field(default=3, ge=0, le=10)
+    facebook_job_lease_seconds: int = Field(default=900, ge=60, le=3600)
+    # P1-20: scheduled revalidation of stored Meta credentials (debug_token / Instagram-Login probe), bounded per tick.
+    credential_check_enabled: bool = True
+    credential_check_interval_hours: int = Field(default=24, ge=1, le=168)
+    credential_check_tick_minutes: int = Field(default=15, ge=5, le=1440)
+    credential_check_batch_size: int = Field(default=25, ge=1, le=200)
+    # P1-19: on disconnect, remove NADIA's Facebook Login grant at Meta (DELETE /{app-scoped-user-id}/permissions with the
+    # app access token) when no other active connection uses it. Off by default: the contract is documented by Meta but
+    # not yet verified live (ADS-L1). When off, disconnect is local and the person gets the manual removal steps.
+    meta_grant_revocation_enabled: bool = False
+    meta_grant_revocation_timeout_seconds: float = Field(default=20.0, gt=0, le=60)
     facebook_insights_days: int = Field(default=30, ge=1, le=90)
 
     # --- Meta webhooks (Facebook Page / Instagram event notifications) ------------------------
@@ -231,6 +255,26 @@ class Settings(BaseSettings):
     meta_webhook_retry_max_seconds: int = Field(default=3600, ge=1, le=24 * 3600)
     # Finished webhook events (processed / ignored / failed) are deleted after this many days (they may hold comment text).
     meta_webhook_retention_days: int = Field(default=30, ge=1, le=365)
+
+    # --- Messaging inbox (P1-1; docs/MESSAGING.md) ----------------------------------------------
+    # Off by default. When off, messaging webhooks are only recorded (no text is fetched or stored) and nothing can be
+    # sent. When on, the worker fetches each new message by its id from Meta (the webhook log never holds message text)
+    # and staff can reply by hand inside Meta's 24-hour window.
+    messaging_enabled: bool = False
+    # Messenger's HUMAN_AGENT tag (replies up to 7 days after the person's last message) needs Meta's Human Agent
+    # permission for the app. Off until Eko confirms that approval; when off the window is 24 hours.
+    messaging_human_agent_approved: bool = False
+
+    # --- Privacy retention (P0-5, P0-6; docs/PRIVACY.md) -----------------------------------------
+    # Global switch for destructive retention purges (time-based delete / anonymise). Off by default: with it off only
+    # previews (dry runs) work, by schedule or by API. Even when on, a purge also needs an Owner-approved workspace policy
+    # with a period; no period is set by the code (D-1, Eko legal).
+    privacy_purge_enabled: bool = False
+    # A planned purge larger than this (rows per workspace and class) is not executed; Owners are notified instead.
+    privacy_purge_max_rows: int = Field(default=1000, ge=1, le=10000)
+    # Who may release a legal hold is an Eko decision (D-1). Until it is made, releasing is switched off: holds can be
+    # placed (protective) but not lifted from the application.
+    privacy_hold_release_enabled: bool = False
 
     # --- AI intelligence (Phase 7) ----------------------------------------------------------
     # Provider-independent: "none" (default — AI features off, deterministic analytics still work),
@@ -299,6 +343,9 @@ class Settings(BaseSettings):
     meta_ads_publish_account_id: str | None = None   # act_… used by Ad Studio for new ads
     meta_ads_page_id: str | None = None              # Page that publishes Ad Studio ads
     meta_ads_pixel_id: str | None = None
+    # P1-12: origins whose ad-preview iframes NADIA shows (comma-separated https origins). Keep the web server's CSP
+    # frame-src (frontend/deploy/security-headers.conf) in step with this list.
+    meta_ads_preview_origins: Annotated[list[str], NoDecode] = Field(default_factory=lambda: ["https://www.facebook.com"])
     # Privacy-policy link shown on Ad Studio lead forms (Instant Forms) when the draft does not give one. Meta requires one.
     meta_ads_lead_form_privacy_url: str | None = None
     # Workspace that owns the ads data. Unset = the only workspace, if exactly one exists (else sync refuses).
@@ -341,6 +388,19 @@ class Settings(BaseSettings):
         if isinstance(value, list):
             ids = [str(v).strip() for v in value if str(v).strip()]
             return [i if i.startswith("act_") else f"act_{i}" for i in ids]
+        return value
+
+    @field_validator("meta_ads_preview_origins", mode="before")
+    @classmethod
+    def _split_preview_origins(cls, value: object) -> object:
+        if isinstance(value, str):
+            value = value.split(",")
+        if isinstance(value, list):
+            out = [str(v).strip().rstrip("/") for v in value if str(v).strip()]
+            bad = [o for o in out if not re.fullmatch(r"https://[a-z0-9.-]+", o.lower())]
+            if bad:
+                raise ValueError(f"META_ADS_PREVIEW_ORIGINS must be https origins without a path: {bad}")
+            return out
         return value
 
     @field_validator("meta_ads_api_version")
@@ -633,6 +693,10 @@ class Settings(BaseSettings):
     @property
     def google_configured(self) -> bool:
         return bool(self.google_client_id and self.google_client_secret)
+
+    @property
+    def notification_email_available(self) -> bool:
+        return self.notifications_email_enabled and self.smtp_configured
 
     @property
     def smtp_use_starttls(self) -> bool:

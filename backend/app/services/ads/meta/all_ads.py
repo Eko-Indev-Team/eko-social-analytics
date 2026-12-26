@@ -27,6 +27,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.services import qualification as q
+from app.services.ads.lead_actions import LEAD_ACTION_TYPES, lead_count
 
 from .client import TOKEN_EXPIRED, MetaAdsClient, MetaApiError, clean_error
 
@@ -39,6 +40,9 @@ WEBSITE_OBJECTIVES = ("LINK_CLICKS", "OUTCOME_TRAFFIC")
 _PINCODE_RE = re.compile(r"\b(\d{6})\b")
 # ``platform`` = where the form was filled in ("fb" / "ig"), mapped by ``lead_platform``.
 LEAD_FIELDS = "id,created_time,field_data,platform"
+# Attribution fields of Meta's Lead object, requested on the business credential path only (P1-17). Documented by Meta;
+# whether every form / token returns adset_id is not verified live (Kind M). The ad set is never derived otherwise.
+LEAD_ATTRIBUTION_FIELDS = "ad_id,campaign_id,adset_id"
 
 CATEGORY_LABELS = {
     "interests": "Interests",
@@ -83,6 +87,8 @@ class PullResult:
     targeting_changed: set[str] = field(default_factory=set)
     # form id → every lead id Meta returned for it this run (lets the caller tell "re-attributed" from "aged out").
     form_lead_ids: dict[str, set[str]] = field(default_factory=dict)
+    # Business path (ADS-OAUTH-3): form id → leads this run assigned to no pulled ad (new ones are stored without one).
+    unattributed_leads: dict[str, list[dict]] = field(default_factory=dict)
 
 
 def channel_for(objective: str | None) -> str:
@@ -99,7 +105,10 @@ def extract_creative(creative: dict | None) -> dict:
     creative = creative or {}
     spec = creative.get("object_story_spec") or {}
     out = {"type": "unknown", "primary_text": "", "headline": "", "description": "", "cta": "",
-           "image_hash": "", "image_url": creative.get("image_url") or "", "thumbnail_url": creative.get("thumbnail_url") or ""}
+           "image_hash": "", "image_url": creative.get("image_url") or "", "thumbnail_url": creative.get("thumbnail_url") or "",
+           # B6: the Page post an ad runs (an existing post used as the ad), so that post is never deleted under it.
+           "effective_object_story_id": str(creative.get("effective_object_story_id") or ""),
+           "object_story_id": str(creative.get("object_story_id") or "")}
     ld = spec.get("link_data")
     vd = spec.get("video_data")
     pd = spec.get("photo_data")
@@ -216,8 +225,8 @@ def extract_lead_form_id(ad: dict) -> str | None:
 
 
 def extract_actions(actions: Iterable[dict] | None) -> dict[str, int]:
-    """``lead`` and ``onsite_conversion.lead_grouped`` are the same conversions: max, never summed."""
-    dedup_groups = {"leads": {"lead", "onsite_conversion.lead_grouped"}}
+    """``lead`` and ``onsite_conversion.lead_grouped`` are the same conversions: the shared ``lead_count`` (max, never
+    summed, M-17), the same function Ad Studio insights use."""
     single_keys = {
         "link_click": "link_clicks",
         "landing_page_view": "landing_page_views",
@@ -225,16 +234,14 @@ def extract_actions(actions: Iterable[dict] | None) -> dict[str, int]:
         "video_view": "video_views",
     }
     out: dict[str, int] = {}
-    for a in actions or []:
+    actions = list(actions or [])
+    for a in actions:
         action_type = a.get("action_type")
-        value = int(float(a.get("value", 0)))
         if action_type in single_keys:
             key = single_keys[action_type]
-            out[key] = out.get(key, 0) + value
-        else:
-            for key, members in dedup_groups.items():
-                if action_type in members:
-                    out[key] = max(out.get(key, 0), value)
+            out[key] = out.get(key, 0) + int(float(a.get("value", 0)))
+    if any(isinstance(a, dict) and a.get("action_type") in LEAD_ACTION_TYPES for a in actions):
+        out["leads"] = lead_count(actions)
     return out
 
 
@@ -467,7 +474,7 @@ class AdsFetcher:
         self.client = client
 
     def list_ad_accounts(self) -> list[dict]:
-        return self.client.get("me/adaccounts", {"fields": "id,name,account_status", "limit": 200}).get("data", [])
+        return self.client.get("me/adaccounts", {"fields": "id,name,account_status,currency", "limit": 200}).get("data", [])
 
     def list_campaigns(self, account_id: str) -> list[dict]:
         return self.client.get(f"{account_id}/campaigns", {
@@ -476,7 +483,7 @@ class AdsFetcher:
 
     def list_ads_for_campaign(self, campaign_id: str) -> list[dict]:
         return self.client.get(f"{campaign_id}/ads", {
-            "fields": "id,name,status,effective_status,creative{thumbnail_url,image_url,object_story_spec}", "limit": 50,
+            "fields": "id,name,status,effective_status,creative{thumbnail_url,image_url,object_story_spec,object_story_id,effective_object_story_id}", "limit": 50,
         }).get("data", [])
 
     def get_adset(self, campaign_id: str) -> dict:
@@ -511,7 +518,7 @@ class AdsFetcher:
     def leads(self, form_id: str, *, include_attribution: bool = False) -> list[dict]:
         """Every lead ever submitted to the form (all pages)."""
         leads: list[dict] = []
-        fields = f"{LEAD_FIELDS},ad_id,campaign_id" if include_attribution else LEAD_FIELDS
+        fields = f"{LEAD_FIELDS},{LEAD_ATTRIBUTION_FIELDS}" if include_attribution else LEAD_FIELDS
         params: dict[str, Any] = {"fields": fields, "limit": 100}
         while True:
             data = self.client.get(f"{form_id}/leads", params)
@@ -538,7 +545,8 @@ class AdsFetcher:
             out.append({"id": lead["id"], "created_time": lead.get("created_time"), "answers": answers_from_field_data(lead.get("field_data"), questions),
                         "_form_id": form_id, "platform": lead_platform(lead.get("platform"))})
             if include_attribution:
-                out[-1].update(meta_ad_id=str(lead.get("ad_id") or ""), meta_campaign_id=str(lead.get("campaign_id") or ""))
+                out[-1].update(meta_ad_id=str(lead.get("ad_id") or ""), meta_campaign_id=str(lead.get("campaign_id") or ""),
+                               meta_adset_id=str(lead.get("adset_id") or ""))
         out.sort(key=lambda lead: lead.get("created_time") or "", reverse=True)
         return out
 
@@ -589,7 +597,11 @@ def process_campaign(fetcher: AdsFetcher, account: dict, campaign: dict) -> dict
             except Exception:  # noqa: BLE001 — AdMarketer: any failed read just leaves that part empty
                 return default
 
-        base = result_or(base_f, {}) or {}
+        base_failed = False
+        try:
+            base = base_f.result() or {}
+        except Exception:  # noqa: BLE001 — recorded (insights_status "failed") so readers never show it as 0 (Unit 11)
+            base, base_failed = {}, True
         age_gender = result_or(age_gender_f, [])
         platform = result_or(platform_f, [])
         region = result_or(region_f, [])
@@ -642,6 +654,10 @@ def process_campaign(fetcher: AdsFetcher, account: dict, campaign: dict) -> dict
             "link_clicks": actions.get("link_clicks", int(float(base.get("inline_link_clicks", 0) or 0))),
             "landing_page_views": actions.get("landing_page_views", 0),
             "leads": campaign_lead_count if lead_form_id else actions.get("leads", 0),
+            # Unit 11 (docs/METRICS.md §3.1): the ad account's currency, and whether the lifetime insights read worked
+            # ("failed" → the numbers above are placeholders, not Meta's; "no_data" → Meta reported no delivery).
+            "account_currency": account.get("currency"),
+            "insights_status": "failed" if base_failed else ("ok" if base else "no_data"),
         },
         "breakdowns": {"age_gender": age_gender, "platform": platform, "region": region},
         "targeting_summary": targeting_summary,
@@ -677,6 +693,45 @@ def assign_leads_across_shared_forms(fetcher: AdsFetcher, results: list[dict], *
             seen[form_id] = {str(lead["id"]) for lead in raw_leads}
             assign_leads(campaigns, raw_leads)
     return failed, seen
+
+
+def fetch_business_form_leads(fetcher: AdsFetcher, results: list[dict], form_ids: set[str]) -> tuple[set[str], dict[str, set[str]], dict[str, list[dict]]]:
+    """Business path (ADS-OAUTH-3): read the leads of EVERY stored form of the selected Page, whatever the campaign
+    insights report (0 or delayed), so no real lead is skipped. Each pulled campaign gets EVERY lead Meta's own lead
+    object attributes to it (``campaign_id``, else ``ad_id``). ADS-LEADS-CAP (owner decision): no longer capped at the
+    campaign's insights lead count, which lags; the insights count stays a separate number. Nothing is inferred from
+    timing, shares or a campaign having one ad. Leads not attributed that way are returned separately; the caller
+    stores the new ones with no pulled ad, outside every ad-lead KPI.
+    Returns (forms that failed, form → the lead ids assigned this run, form → the leads not assigned)."""
+    by_form: dict[str, list[dict]] = {form_id: [] for form_id in form_ids}
+    for r in results:
+        form_id = r.get("_lead_form_id")
+        if form_id in by_form:
+            by_form[form_id].append(r)
+    failed: set[str] = set()
+    seen: dict[str, set[str]] = {}
+    unassigned: dict[str, list[dict]] = {}
+    for form_id, campaigns in sorted(by_form.items()):
+        raw_leads = fetcher.readable_leads(form_id, include_attribution=True)
+        if raw_leads is None:
+            failed.add(form_id)
+            continue
+        for campaign in campaigns:
+            matching = [lead for lead in raw_leads if (lead["meta_campaign_id"] and lead["meta_campaign_id"] == campaign["campaign_id"])
+                        or (not lead["meta_campaign_id"] and lead["meta_ad_id"] and lead["meta_ad_id"] == campaign["ad_id"])]
+            insights_count = campaign.get("_campaign_lead_count", 0)
+            campaign["_campaign_lead_count"] = len(matching)  # every Meta-attributed lead, not min(attributed, insights)
+            try:
+                assign_leads([campaign], matching)
+            finally:
+                campaign["_campaign_lead_count"] = insights_count
+        assigned = {str(lead["id"]) for campaign in campaigns for lead in campaign.get("leads_data", [])}
+        rest = [lead for lead in raw_leads if str(lead["id"]) not in assigned]
+        for lead in rest:
+            lead["submitted_pincode"] = extract_pincode(lead.get("answers", {}))
+        unassigned[form_id] = rest
+        seen[form_id] = assigned
+    return failed, seen, unassigned
 
 
 def get_all_real_ads(client: MetaAdsClient, *, targeting_db: dict[str, dict], markers: Markers,
@@ -715,9 +770,12 @@ def get_all_real_ads(client: MetaAdsClient, *, targeting_db: dict[str, dict], ma
                 results.append(row)
 
     restore_targeting_from_db(results, db)
-    lead_rows = results if allowed_form_ids is None else [r for r in results if r.get("_lead_form_id") in allowed_form_ids]
     lead_fetcher = AdsFetcher(lead_client) if lead_client is not None else fetcher
-    failed_forms, form_lead_ids = assign_leads_across_shared_forms(lead_fetcher, lead_rows, verify_attribution=allowed_form_ids is not None)
+    unattributed: dict[str, list[dict]] = {}
+    if allowed_form_ids is None:  # legacy server credential: unchanged (shared-form assignment by insights count)
+        failed_forms, form_lead_ids = assign_leads_across_shared_forms(lead_fetcher, results)
+    else:
+        failed_forms, form_lead_ids, unattributed = fetch_business_form_leads(lead_fetcher, results, allowed_form_ids)
     changed = update_ad_pincode_db(results, db)
     remark_qualified_with_ad_pincode_db(results, db, markers)
 
@@ -732,4 +790,4 @@ def get_all_real_ads(client: MetaAdsClient, *, targeting_db: dict[str, dict], ma
 
     results.sort(key=lambda r: r.get("created_time") or "", reverse=True)
     return PullResult(error=None, ads=results, failed_forms=failed_forms, optimization=optimization, targeting_db=db,
-                      targeting_changed=changed, form_lead_ids=form_lead_ids)
+                      targeting_changed=changed, form_lead_ids=form_lead_ids, unattributed_leads=unattributed)

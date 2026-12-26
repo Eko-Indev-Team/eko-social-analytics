@@ -22,11 +22,12 @@ export function CopySourceBadge({ source }: { source: CopySource }) {
   );
 }
 
-const STATUS: Record<DraftStatus, { label: string; tone: 'draft' | 'completed' | 'active' | 'error' }> = {
+const STATUS: Record<DraftStatus, { label: string; tone: 'draft' | 'completed' | 'active' | 'error' | 'amber' }> = {
   draft: { label: msg('Draft'), tone: 'draft' },
   built: { label: msg('Built'), tone: 'completed' },
   active: { label: msg('Running'), tone: 'active' },
   failed: { label: msg('Failed'), tone: 'error' },
+  unresolved: { label: msg('Unconfirmed'), tone: 'amber' },
 };
 
 export function DraftStatusBadges({ status, mode }: { status: DraftStatus; mode: DraftMode }) {

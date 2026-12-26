@@ -4,6 +4,8 @@ import { withProviders } from '@/App';
 import { routes } from '@/app/routes';
 import { clearQueryCache } from '@/hooks/useQuery';
 import { adsService } from '@/services/ads';
+import { adsDataService } from '@/services/adsData';
+import { adsReportsService } from '@/services/adsReports';
 import { unifiedLeadsService } from '@/services/unifiedLeads';
 import type { Permission } from '@/types/auth';
 
@@ -78,7 +80,22 @@ describe('Ads dashboard (demo mode)', () => {
     });
     renderAt('/ads');
     expect(await screen.findByText('Meta Ads is not connected yet', undefined, { timeout: 15000 })).toBeInTheDocument();
-    expect(screen.getByText(/META_ADS_ACCESS_TOKEN/)).toBeInTheDocument();
+    expect(screen.getByText(/connects a Facebook business and selects an ad account/)).toBeInTheDocument();
+    expect(screen.queryByText(/META_ADS_ACCESS_TOKEN/)).not.toBeInTheDocument();
+    spy.mockRestore();
+  }, 30000);
+
+  it('never shows a broken workspace connection as healthy, even with stored ads (ADS-OAUTH-1)', async () => {
+    const spy = vi.spyOn(adsService, 'status').mockResolvedValue({
+      configured: false, signupsConfigured: false, studioPublishConfigured: false, lastSyncedAt: '2026-11-10T10:00:00Z', lastSyncStatus: 'succeeded',
+      lastErrorCode: null, lastErrorMessage: null, tokenExpired: false, currentJob: null, adCount: 12, leadCount: 40, canSync: true, canSeeLeads: true,
+      connection: { configured: false, via: 'workspace', status: 'needs_attention', accountId: 'act_5550000000000042', reason: 'Reauthorize the Facebook business connection.' },
+    });
+    renderAt('/ads');
+    expect(await screen.findByText('The Meta Ads connection needs attention', undefined, { timeout: 15000 })).toBeInTheDocument();
+    expect(screen.getByText(/Reauthorize the Facebook business connection\./)).toBeInTheDocument();
+    expect(screen.queryByText(/Last synced/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sync now' })).not.toBeInTheDocument();
     spy.mockRestore();
   }, 30000);
 
@@ -157,5 +174,93 @@ describe('NADIA Leads: SBI / ESAF fit (demo mode)', () => {
     fireEvent.change(selects[1], { target: { value: 'yes' } }); // Said yes to ESAF?
     fireEvent.click(within(section).getByRole('button', { name: 'Save answers' }));
     await waitFor(() => expect(within(section).getByText('Strongly qualified · ESAF')).toBeInTheDocument());
+  }, 30000);
+});
+
+describe('Ads dashboard: unreadable insights (M-18)', () => {
+  beforeEach(() => clearQueryCache());
+
+  it('names ads whose insights could not be read and shows "—", never 0', async () => {
+    const realSummary = await adsService.summary();
+    const realList = await adsService.list();
+    const failed = { ...realList[0], metrics: { ...realList[0].metrics, spend: null, impressions: null, reach: null, clicks: null, ctr: null, cpc: null, cpm: null, leads: null, insightsStatus: 'failed' as const } };
+    const summary = vi.spyOn(adsService, 'summary').mockResolvedValue({ ...realSummary, insightsComplete: false, insightsMissing: [{ adId: failed.id, adName: failed.adName, status: 'failed' }] });
+    const list = vi.spyOn(adsService, 'list').mockResolvedValue([failed]);
+    renderAt('/ads');
+    expect(await screen.findByText('Numbers for 1 ads could not be read from Meta', undefined, { timeout: 15000 })).toBeInTheDocument();
+    expect(screen.getByText((text) => text.includes('left out of the totals below') && text.includes(failed.adName ?? failed.id))).toBeInTheDocument();
+    const row = await screen.findByRole('row', { name: (name) => name.includes(`Open ad ${failed.adName}`) });
+    expect(within(row).getByTitle("Meta did not return this ad's numbers at the last refresh")).toHaveTextContent('—');
+    expect(within(row).queryByText('₹0')).toBeNull();
+    summary.mockRestore();
+    list.mockRestore();
+  }, 30000);
+});
+
+describe('Ads Overview and Experiments: unreadable insights (M-18)', () => {
+  beforeEach(() => clearQueryCache());
+  const missing = [{ adId: '9001', adName: 'Ad that failed', status: 'failed' as const }];
+
+  it('Overview names the ads left out of the Lead Form count', async () => {
+    const real = await adsReportsService.overview();
+    const spy = vi.spyOn(adsReportsService, 'overview').mockResolvedValue({ ...real, insightsMissing: missing });
+    renderAt('/ads/overview');
+    expect(await screen.findByText('Numbers for 1 ads could not be read from Meta', undefined, { timeout: 15000 })).toBeInTheDocument();
+    expect(screen.getByText((text) => text.includes('left out of the comparison') && text.includes('Ad that failed'))).toBeInTheDocument();
+    spy.mockRestore();
+  }, 30000);
+
+  it('Experiments names the ads left out of every experiment', async () => {
+    const real = await adsReportsService.experiments();
+    const spy = vi.spyOn(adsReportsService, 'experiments').mockResolvedValue({ ...real, insightsMissing: missing });
+    renderAt('/ads/experiments');
+    expect(await screen.findByText('Numbers for 1 ads could not be read from Meta', undefined, { timeout: 15000 })).toBeInTheDocument();
+    spy.mockRestore();
+  }, 30000);
+
+  it('Experiments shows no notice when every ad was read', async () => {
+    const real = await adsReportsService.experiments();
+    const spy = vi.spyOn(adsReportsService, 'experiments').mockResolvedValue({ ...real, insightsMissing: [] });
+    renderAt('/ads/experiments');
+    await screen.findByText((text) => text.startsWith('Experiments already run'), undefined, { timeout: 15000 });
+    expect(screen.queryByText(/could not be read from Meta/)).toBeNull();
+    spy.mockRestore();
+  }, 30000);
+});
+
+describe('Ads dashboard: totals for a date range (M-9)', () => {
+  beforeEach(() => clearQueryCache());
+
+  it('shows the default range, refetches for a chosen range and states the day basis', async () => {
+    const spy = vi.spyOn(adsDataService, 'totals');
+    renderAt('/ads');
+    expect(await screen.findByText('Ads in a date range', undefined, { timeout: 15000 })).toBeInTheDocument();
+    expect(await screen.findByTestId('ads-period-label')).toHaveTextContent(/both days included.*own calendar day/);
+    expect(spy).toHaveBeenCalledWith({});
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-01' } });
+    await waitFor(() => expect(spy).toHaveBeenLastCalledWith({ since: '2026-12-01' }));
+    expect(await screen.findByRole('button', { name: 'Last 30 days' })).toBeInTheDocument();
+    spy.mockRestore();
+  }, 30000);
+
+  it('keeps currencies apart and never shows unread days as zero', async () => {
+    const m = { impressions: 1000, clicks: 50, linkClicks: 40, leads: 5, spend: 250, ctr: 5, cpc: 5, cpm: 250, cpl: 50, reach: null, reachStatus: 'not_additive' as const, daysWithData: 7 };
+    const spy = vi.spyOn(adsDataService, 'totals').mockResolvedValue({
+      since: '2026-12-01', until: '2026-12-07', defaultRange: false, timezone: 'Asia/Kolkata', dayBasis: 'ad_account_timezone', complete: false,
+      groups: [
+        { currency: 'INR', accountIds: ['1'], coverage: 'full', metrics: m },
+        { currency: 'USD', accountIds: ['2'], coverage: 'none', metrics: null },
+      ],
+      accounts: [],
+    });
+    renderAt('/ads');
+    const groups = await screen.findAllByTestId('ads-period-group', undefined, { timeout: 15000 });
+    expect(groups).toHaveLength(2);
+    expect(within(groups[0]).getByText('INR')).toBeInTheDocument();
+    expect(within(groups[0]).getByText(/the same person can be counted on several days/)).toBeInTheDocument();
+    expect(within(groups[1]).getByText('No days read yet')).toBeInTheDocument();
+    expect(within(groups[1]).getByText(/No stored days in this range/)).toBeInTheDocument();
+    expect(within(groups[1]).queryByText('$0')).toBeNull();
+    spy.mockRestore();
   }, 30000);
 });

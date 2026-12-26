@@ -34,6 +34,11 @@ export interface Workspace {
   reportingPeriod: { start: ISODate; end: ISODate; label: string };
   baselinePeriod: { start: ISODate; end: ISODate; label: string };
   lastSyncedLabel: string;
+  /**
+   * API mode: set by the server (`workspaces.is_demo`), never by the client. A live workspace (false or missing) never
+   * receives demonstration rows. Absent in the browser-only demo build.
+   */
+  isDemo?: boolean;
 }
 
 /* ------------------------------ Instagram accounts -------------------------- */
@@ -90,6 +95,19 @@ export interface CampaignMetrics {
   conversionRate: number;
 }
 
+export interface CampaignMeta {
+  managedByMeta: true;
+  draftId: ID;
+  desiredStatus: string;
+  configuredStatus: string | null;
+  effectiveStatus: string | null;
+  statusSource: string | null;
+  statusReadAt: string | null;
+  operation: { id: string; operation: string; state: string } | null;
+  dailyBudget: number;
+  draftStatus: string;
+}
+
 export interface Campaign {
   id: ID;
   /** Human readable code, e.g. "#CAM-8802". */
@@ -109,6 +127,9 @@ export interface Campaign {
   adsByPlatform?: PlatformCostSplit | null;
   /** The Ad Studio draft made in the New campaign flow, when there is one. */
   studioDraftId?: ID | null;
+  /** Unit 5: present only when the campaign's ad is on Meta. Its delivery is then changed through Meta, and the
+   *  statuses are the ones Meta confirmed (null = not confirmed yet), never assumed. */
+  meta?: CampaignMeta | null;
   creativesCount: number;
   /** Optional sub-label replacing the creatives count (e.g. "Drafting copy"). */
   creativesNote?: string;

@@ -35,6 +35,21 @@ describe('agentsService in api mode', () => {
     ]);
   });
 
+  it('X-6: records the copy signal and reads the evaluation history from GET /agents/eval', async () => {
+    const fetchMock = vi.fn()
+      .mockImplementationOnce(async () => new Response(null, { status: 204 }))
+      .mockImplementationOnce(async () => new Response(JSON.stringify({ cases: [{ id: 'builtin:x:0', agentKey: 'x', name: 'n', expected: {}, active: true, builtIn: true }], runs: [] }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    await agentsService.copySignal('aga_1');
+    const overview = await agentsService.evalResults();
+    expect(fetchMock.mock.calls.map(([url, init]) => [url, init.method])).toEqual([
+      ['http://api.test/api/v1/agents/actions/aga_1/copy', 'POST'],
+      ['http://api.test/api/v1/agents/eval', 'GET'],
+    ]);
+    expect(overview.cases).toHaveLength(1);
+    expect(overview.runs).toEqual([]);
+  });
+
   it('patches settings, runs now and kills through the agent routes', async () => {
     const fetchMock = mockFetch(200, {});
     await agentsService.update('ops_watchdog', { autonomyLevel: 2 });

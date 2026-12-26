@@ -8,7 +8,9 @@ export interface NavItem {
   iconClassName?: string;
   /** Active only on this exact path (not its sub-pages). */
   end?: boolean;
-  badge?: { kind: 'count'; key: 'comments' | 'leads' } | { kind: 'ai' };
+  badge?: { kind: 'count'; key: 'comments' | 'leads' | 'messages' } | { kind: 'ai' };
+  /** Shown only to members with this permission. */
+  permission?: 'messages:read';
 }
 
 export interface NavSection {
@@ -25,6 +27,8 @@ export const mainNav: NavSection[] = [
       { label: msg('Campaigns'), to: '/campaigns', icon: 'campaign' },
       { label: msg('Leads'), to: '/leads', icon: 'contact_page', badge: { kind: 'count', key: 'leads' } },
       { label: msg('Comments'), to: '/comments', icon: 'chat_bubble', badge: { kind: 'count', key: 'comments' } },
+      // P1-1: Messenger + Instagram Direct conversations (human replies only).
+      { label: msg('Messages'), to: '/messages', icon: 'forum', badge: { kind: 'count', key: 'messages' }, permission: 'messages:read' },
     ],
   },
   {

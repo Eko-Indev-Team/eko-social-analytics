@@ -46,7 +46,7 @@ function summarize(entries: ActivityEntry[]): ActivitySummary {
     issues: issues.length,
     issuesAddressed: issues.filter((e) => e.outcome === 'resolved').length,
     activeOperators: new Set(inPeriod.filter(isOperator).map((e) => e.actorId)).size,
-    pipelineHealth: automated.length ? (automated.filter((e) => e.outcome !== 'failed').length / automated.length) * 100 : 100,
+    pipelineHealth: automated.length ? (automated.filter((e) => e.outcome !== 'failed').length / automated.length) * 100 : null,
   };
 }
 

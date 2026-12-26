@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { isDemoMode } from '@/lib/config';
 import { useNavigate } from 'react-router-dom';
 import { useAppUi } from '@/app/AppUiContext';
 import { useToast } from '@/components/ui/Toast';
@@ -27,7 +28,17 @@ export function useAccountActions(options: { onDisconnected?: (account: Instagra
   const syncMany = useMutation((ids: string[]) => Promise.all(ids.map((id) => accountService.requestSync(id))), { invalidate: ['accounts'] });
   const disconnect = useMutation((id: string) => accountService.disconnect(id), { invalidate: ['accounts'] });
 
+  // api mode (a demo workspace on the server): sample accounts have no Instagram login, so the server refuses to sync
+  // or disconnect them (409 sample_account). Say so here instead of sending a request that can only fail.
+  const sampleOnly = () =>
+    toast({
+      tone: 'demo',
+      title: t('Sample accounts cannot be synced or disconnected'),
+      description: t('They are demonstration data with no Instagram login. Connect a real account to sync it.'),
+    });
+
   const sync = async (account: InstagramAccount) => {
+    if (!isDemoMode) return sampleOnly();
     if (!canSync(account)) {
       toast({ tone: 'warning', title: t('@{handle} cannot sync', { handle: account.handle }), description: t('This account login has expired. Reconnect it to sync again.') });
       return;
@@ -48,6 +59,7 @@ export function useAccountActions(options: { onDisconnected?: (account: Instagra
   };
 
   const syncAll = async (accounts: InstagramAccount[]) => {
+    if (!isDemoMode) return sampleOnly();
     const eligible = accounts.filter(canSync);
     if (eligible.length === 0) {
       toast({ tone: 'warning', title: t('No accounts to sync'), description: t('None of these accounts has a working login.') });
@@ -65,6 +77,10 @@ export function useAccountActions(options: { onDisconnected?: (account: Instagra
 
   const confirmDisconnect = async () => {
     if (!disconnectTarget) return;
+    if (!isDemoMode) {
+      setDisconnectTarget(null);
+      return sampleOnly();
+    }
     const target = disconnectTarget;
     const result = await disconnect.mutate(target.id);
     if (!result) return;

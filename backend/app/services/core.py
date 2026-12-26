@@ -8,7 +8,7 @@ from datetime import date
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.core.errors import ConflictError, NotFoundError, NotImplementedInPhaseError, UnprocessableError
+from app.core.errors import ConflictError, NotFoundError, UnprocessableError
 from app.models import (
     AccountDailyMetric,
     AccountKpi,
@@ -34,7 +34,9 @@ from app.schemas.inputs import CampaignCreateIn, CampaignPatchIn, LeadCreateIn, 
 
 from .audit import diff_rows, record_user_change
 from .qualification import sbi_reasons
-from .common import current_workspace, day_label, get_account, iso_date, iso_ist, next_position_first, reference, session_member, workspace_doc
+from .common import (
+    current_workspace, day_label, get_account, iso_date, iso_ist, next_position_first, reference, require_demo_view, session_member, workspace_doc,
+)
 
 # ===================================================================================== workspace
 
@@ -45,7 +47,7 @@ def workspace_out(db: Session) -> s.WorkspaceOut:
         id=ws.id, name=ws.name, plan=ws.plan, timezone=ws.timezone, currency=ws.currency,
         reporting_period=s.Period(start=ws.reporting_start.isoformat(), end=ws.reporting_end.isoformat(), label=ws.reporting_label),
         baseline_period=s.Period(start=ws.baseline_start.isoformat(), end=ws.baseline_end.isoformat(), label=ws.baseline_label),
-        last_synced_label=ws.last_synced_label,
+        last_synced_label=ws.last_synced_label, is_demo=bool(ws.is_demo),
     )
 
 
@@ -109,27 +111,30 @@ def sync_logs(db: Session, account_id: str | None = None, *, limit: int | None =
 
 
 def accounts_summary(db: Session) -> dict:
+    require_demo_view(db, "The sample-accounts summary")
     return workspace_doc(db, "accounts_summary")
 
 
 def connect_reference(db: Session) -> dict:
+    require_demo_view(db, "The sample connect flow")  # live accounts connect through /integrations/* and /facebook/*
     return {**reference(db, "connect_reference"), "scopes": reference(db, "meta_scope_catalog")}
 
 
 def request_sync(db: Session, account_id: str) -> None:
+    """``/accounts/*`` lists sample accounts, which exist only in a demo workspace (a live workspace gets 404). Live
+    connections sync through ``POST /connections/sync-all`` or their own ``/integrations/instagram`` and ``/facebook``
+    routes."""
     get_account(db, account_id)
-    raise NotImplementedInPhaseError(
-        "Instagram sync is not available: this backend has no Meta / Instagram Graph API integration yet. Data shown is demonstration data.",
-        details={"accountId": account_id},
-    )
+    raise ConflictError("This is a sample account from the demonstration data: there is nothing to sync. Connect a real "
+                        "Instagram or Facebook account to sync live data.", details={"accountId": account_id, "reason": "sample_account"})
 
 
 def disconnect_account(db: Session, account_id: str) -> None:
+    """Sample accounts are demonstration data and are not connected to anything; live connections disconnect through
+    their own routes."""
     get_account(db, account_id)
-    raise NotImplementedInPhaseError(
-        "Disconnecting an Instagram account requires the Meta integration (token revocation), which is not part of this phase.",
-        details={"accountId": account_id},
-    )
+    raise ConflictError("This is a sample account from the demonstration data: it is not connected, so there is nothing to "
+                        "disconnect.", details={"accountId": account_id, "reason": "sample_account"})
 
 
 def _reporting_period(db: Session, account_id: str) -> AccountReportingPeriod:
@@ -216,7 +221,7 @@ def campaign_ad_splits(db: Session, campaign_ids: list[str] | None = None) -> di
     return out
 
 
-def campaign_out(c: Campaign, ads_by_platform: dict | None = None) -> s.CampaignOut:
+def campaign_out(c: Campaign, ads_by_platform: dict | None = None, meta: dict | None = None) -> s.CampaignOut:
     by_period = {m.period: m for m in c.metrics}
     return s.CampaignOut(
         id=c.id, code=c.code, name=c.name, objective=ev(c.objective), focus=c.focus, status=ev(c.status),
@@ -226,8 +231,23 @@ def campaign_out(c: Campaign, ads_by_platform: dict | None = None) -> s.Campaign
         owner=c.owner, budget_inr=c.budget_inr, lead_goal=c.lead_goal, primary_age_group=c.primary_age_group,
         target_regions=c.target_regions, hashtags=c.hashtags, metrics=_metrics_out(by_period.get(MetricPeriod.current)),
         baseline=_metrics_out(by_period.get(MetricPeriod.baseline)), health=ev(c.health) if c.health else None,
-        ads_by_platform=ads_by_platform,
+        ads_by_platform=ads_by_platform, meta=_meta_camel(meta),
     )
+
+
+def _meta_camel(meta: dict | None) -> dict | None:
+    if not meta:
+        return None
+    keys = {"managed_by_meta": "managedByMeta", "draft_id": "draftId", "desired_status": "desiredStatus", "configured_status": "configuredStatus",
+            "effective_status": "effectiveStatus", "status_source": "statusSource", "status_read_at": "statusReadAt", "operation": "operation",
+            "daily_budget": "dailyBudget", "draft_status": "draftStatus"}
+    return {keys.get(k, k): v for k, v in meta.items()}
+
+
+def _meta_info(db: Session, rows: list[Campaign]) -> dict[str, dict]:
+    from app.services.ads.controls import campaign_meta_info
+
+    return campaign_meta_info(db, rows) if rows else {}
 
 
 PLATFORM_FILTERS = {"facebook": ("facebook", "both"), "instagram": ("instagram", "both"), "both": ("both",)}
@@ -250,7 +270,8 @@ def list_campaigns(db: Session, *, status: str | None = None, objective: str | N
         query = query.where(or_(Campaign.name.ilike(like), Campaign.code.ilike(like)))
     rows = list(db.scalars(query))
     splits = campaign_ad_splits(db) if rows else {}
-    return [campaign_out(c, splits.get(c.id)) for c in rows]
+    meta = _meta_info(db, rows)
+    return [campaign_out(c, splits.get(c.id), meta.get(c.id)) for c in rows]
 
 
 def _get_campaign(db: Session, campaign_id: str) -> Campaign:
@@ -261,7 +282,8 @@ def _get_campaign(db: Session, campaign_id: str) -> Campaign:
 
 
 def get_campaign(db: Session, campaign_id: str) -> s.CampaignOut:
-    return campaign_out(_get_campaign(db, campaign_id), campaign_ad_splits(db, [campaign_id]).get(campaign_id))
+    campaign = _get_campaign(db, campaign_id)
+    return campaign_out(campaign, campaign_ad_splits(db, [campaign_id]).get(campaign_id), _meta_info(db, [campaign]).get(campaign_id))
 
 
 def campaign_detail(db: Session, campaign_id: str) -> s.CampaignDetailExtrasOut | None:
@@ -286,7 +308,15 @@ def campaign_funnel(db: Session, campaign_id: str) -> s.LeadFunnelOut | None:
 
 
 def _next_campaign_code(db: Session) -> str:
-    codes = db.scalars(select(Campaign.code)).all()
+    """Codes are unique per workspace across demo and live rows, so every code of the bound workspace is considered
+    (the live view hides demo rows, which made a duplicate code possible in a workspace holding both)."""
+    from sqlalchemy import text as sql_text
+
+    from app.core.tenancy import active_workspace
+
+    workspace_id = active_workspace(db)
+    codes = (db.execute(sql_text("SELECT code FROM campaigns WHERE workspace_id = :w"), {"w": workspace_id}).scalars().all()
+             if workspace_id else db.scalars(select(Campaign.code)).all())
     numbers = [int("".join(ch for ch in code if ch.isdigit()) or 0) for code in codes]
     return f"#CAM-{max(numbers, default=8800) + 1}"
 
@@ -423,6 +453,12 @@ def update_campaign(db: Session, campaign_id: str, body: CampaignPatchIn) -> s.C
             setattr(campaign, key, patch[key])
     if campaign.start_date and campaign.end_date and campaign.end_date < campaign.start_date:
         raise UnprocessableError("endDate must be on or after startDate", details={"field": "endDate"})
+    if "status" in patch and patch["status"] != ev(before.get("status")) and _meta_info(db, [campaign]):
+        # P0-1: a campaign whose ad is on Meta changes delivery only through Meta (POST /campaigns/{id}/meta-status).
+        from app.services.ads.controls import ManagedByMeta
+
+        raise ManagedByMeta("This campaign's ad runs on Meta: pause or resume it through Meta (NADIA changes its status only after "
+                            "Meta confirms).", details={"campaignId": campaign.id, "draftId": campaign.studio_draft_id})
     if "status" in patch:
         _check_transition(campaign, patch["status"])
         campaign.status = patch["status"]
@@ -440,6 +476,48 @@ def update_campaign(db: Session, campaign_id: str, body: CampaignPatchIn) -> s.C
             narrative_suffix="Changed in NADIA only — nothing was changed on Instagram.",
         )
     return campaign_out(campaign)
+
+
+def meta_status(db: Session, settings, campaign_id: str, *, status: str, confirm_daily_budget: float | None, transport,
+                idempotency_key: str | None, member_id: str | None) -> s.CampaignOut:
+    """P0-1: pause / resume the campaign's ad on Meta (provider-backed, journalled). The NADIA status follows Meta."""
+    from app.services.ads import controls
+
+    campaign = _get_campaign(db, campaign_id)
+    info = _meta_info(db, [campaign]).get(campaign.id)
+    if not info:
+        raise ConflictError("This campaign has no ad on Meta; its status is NADIA's own planning state (edit it directly).",
+                            details={"reason": "not_on_meta"})
+    controls.set_delivery(db, settings, info["draft_id"], status=status, confirm_daily_budget=confirm_daily_budget, transport=transport,
+                          idempotency_key=idempotency_key, actor=controls.Actor(member_id))
+    db.refresh(campaign)
+    return get_campaign(db, campaign.id)
+
+
+def duplicate_campaign(db: Session, settings, campaign_id: str, *, member_id: str | None) -> s.CampaignOut:
+    """A local draft copy. Its Ad Studio draft (if any) is copied as a local dry run: no Meta object, no Meta ids."""
+    from app.services.ads import controls
+
+    source = _get_campaign(db, campaign_id)
+    copy = Campaign(
+        id=f"cmp-{secrets.token_hex(4)}", code=_next_campaign_code(db), name=f"{source.name} (Copy)"[:200], objective=source.objective,
+        focus=source.focus, status="draft", start_date=source.start_date, end_date=source.end_date, platform=source.platform,
+        account_id=source.account_id, creatives_count=0, creatives_note="Draft — no creatives yet", owner=session_member(db).name,
+        budget_inr=source.budget_inr, lead_goal=source.lead_goal, primary_age_group=source.primary_age_group,
+        target_regions=list(source.target_regions or []), hashtags=list(source.hashtags or []), health=None,
+        position=next_position_first(db, Campaign.position))
+    db.add(copy)
+    db.flush()
+    if source.studio_draft_id:
+        controls.duplicate_draft(db, settings, source.studio_draft_id, member_id=member_id, campaign_id=copy.id)
+    db.refresh(copy)
+    record_user_change(
+        db, category="campaigns", kind="Campaign Created", icon="campaign", title="Campaign Duplicated",
+        summary=f"Created {copy.code} \"{copy.name}\" as a draft copy of {source.code}.", target_label=copy.code,
+        target_to=f"/campaigns/{copy.id}", module="Campaigns", account_id=copy.account_id,
+        payload={"type": "CAMPAIGN_DUPLICATED", "campaign_id": copy.id, "from": source.id, "studio_draft_id": copy.studio_draft_id},
+        narrative_suffix="Saved in NADIA only — nothing was created on Facebook or Instagram, and no Meta ids were copied.")
+    return get_campaign(db, copy.id)
 
 
 STATUS_VERBS = {"paused": "Paused", "active": "Resumed", "scheduled": "Scheduled", "draft": "Moved to Draft", "completed": "Completed"}
@@ -519,6 +597,7 @@ def list_campaign_leads(db: Session, campaign_id: str) -> list[s.LeadOut]:
 
 
 def lead_summary(db: Session) -> s.LeadPipelineSummaryOut:
+    require_demo_view(db, "The comment-lead pipeline summary")
     account_id = _primary_account_id(db)
     period = _reporting_period(db, account_id)
     leads_kpi = db.get(AccountKpi, (account_id, period.period_start, "leads"))
@@ -655,6 +734,7 @@ def _audience_snapshot(db: Session) -> AudienceSnapshot:
 
 
 def audience_summary(db: Session) -> s.AudienceSummaryOut:
+    require_demo_view(db, "Audience analytics")
     snap = _audience_snapshot(db)
     account = get_account(db, snap.account_id)
     age = [b for b in snap.breakdowns if b.dimension == AudienceDimension.age]
@@ -669,6 +749,7 @@ def audience_summary(db: Session) -> s.AudienceSummaryOut:
 
 
 def audience_intelligence(db: Session) -> dict:
+    require_demo_view(db, "Audience intelligence")
     snap = _audience_snapshot(db)
     if snap.intelligence is None:
         raise NotFoundError("Audience intelligence", snap.account_id)

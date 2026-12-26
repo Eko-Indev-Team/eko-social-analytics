@@ -3,6 +3,8 @@ workspace (tenant filter active); responses are camelCase dicts in the shape of 
 
 from __future__ import annotations
 
+from contextlib import nullcontext
+
 import re
 from datetime import datetime, timedelta
 from statistics import median
@@ -368,9 +370,19 @@ def _execute_after_decision(db: Session, settings: Settings, action: AgentAction
     return runner.execute_action(db, settings, action.id, member_id=ctx.member_id) or action
 
 
+def _refuse_in_read_only(tool) -> None:
+    """Wave 0 B5: approving a Meta-changing action in read-only mode is refused, so the action stays proposed and a person
+    must approve it again once the server is live; an approval is never stored to run later, after a mode switch."""
+    from app.services.demo_policy import IntegrationReadOnlyRefused, integration_read_only
+
+    if tool is not None and tool.provider_mutation and integration_read_only():
+        raise IntegrationReadOnlyRefused(f"agents.approve.{tool.name}")
+
+
 def approve(db: Session, settings: Settings, ctx: AuthContext, action_id: str, dispatcher=None) -> dict[str, Any]:
     action, tool = _action_for_decision(db, ctx, action_id)
     _require_open(db, action)
+    _refuse_in_read_only(tool)
     if action.autonomy_level == 0:
         raise ConflictError("This agent is at L0 (suggestions only): its actions cannot be executed.", details={"reason": "suggestion_only"})
     action.status, action.decided_by, action.decided_at = "approved", ctx.member_id, utcnow()
@@ -384,6 +396,7 @@ def approve(db: Session, settings: Settings, ctx: AuthContext, action_id: str, d
 def modify(db: Session, settings: Settings, ctx: AuthContext, action_id: str, payload: dict[str, Any], dispatcher=None) -> dict[str, Any]:
     action, tool = _action_for_decision(db, ctx, action_id)
     _require_open(db, action)
+    _refuse_in_read_only(tool)
     if action.autonomy_level == 0:
         raise ConflictError("This agent is at L0 (suggestions only): its actions cannot be executed.", details={"reason": "suggestion_only"})
     editable = tool.editable_fields if tool else ()
@@ -421,7 +434,7 @@ def undo(db: Session, settings: Settings, ctx: AuthContext, action_id: str) -> d
     if tool is None or tool.undo is None:
         raise ConflictError(f"{action.kind} actions cannot be undone.", details={"reason": "no_undo"})
     tctx = runner.tool_context(db, settings, action, member_id=ctx.member_id, now=utcnow())
-    with db.begin_nested():
+    with (nullcontext() if tool.manages_transaction else db.begin_nested()), runner._provider_scope(db, action, tool):  # DEMO-2: an undo that changes Meta is guarded too
         outcome = tool.undo(tctx, action.final_payload or action.payload, action.undo or {})
     action.status = "undone"
     action.result = {**(action.result or {}), "undo": outcome}

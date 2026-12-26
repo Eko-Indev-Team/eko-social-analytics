@@ -78,10 +78,12 @@ def list_leads(db: DB, ctx: Ctx, ad_id: str | None = Query(None, alias="adId", p
     return queries.list_leads(db, ctx, ad_id=ad_id, status=status, q=q)
 
 
-@router.patch("/leads/{lead_id}", response_model=s.AdLeadOut, summary="Record the lead's answer to the ESAF pitch (recomputes the status)")
+@router.patch("/leads/{lead_id}", response_model=s.AdLeadOut,
+              summary="Staff edits of an ad lead: ESAF answer, follow-up status, notes, assigned member (Editor or higher; audited)")
 def update_lead(request: Request, db: DB, ctx: Ctx, body: s.AdLeadPatchIn, lead_id: str = Path(pattern=r"^[0-9]{1,32}$"),
                 _perm=require("write")):
-    return commit(db, queries.set_lead_esaf(db, request.app.state.settings, ctx, lead_id, body.esaf_response))
+    return commit(db, queries.update_lead(db, request.app.state.settings, ctx, lead_id, expected_version=body.expected_version,
+                                          **body.changes()))
 
 
 def _xlsx(content: bytes, filename: str) -> Response:

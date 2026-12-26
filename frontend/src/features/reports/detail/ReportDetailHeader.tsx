@@ -110,7 +110,7 @@ export function ReportDetailHeader({ detail, progress, actions }: { detail: Repo
                   {t('Print or save as PDF')}
                 </MenuItem>
                 <MenuItem icon="table_view" onClick={() => (close(), actions.onXlsx())}>
-                  {t('Excel file (not available yet)')}
+                  {t('Excel file')}
                 </MenuItem>
                 <div className="border-t border-border-subtle my-1" />
                 <MenuItem icon="tune" onClick={() => (close(), actions.onExportOptions())}>

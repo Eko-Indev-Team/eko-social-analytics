@@ -2,18 +2,28 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Path, Query, Request, Response, status
+from fastapi import APIRouter, Body, Header, Path, Query, Request, Response, status
+
+from pydantic import Field
 
 from app.api.deps import DB, Ctx, commit, require
 from app.schemas import core as s
-from app.schemas.base import JsonDoc
+from app.schemas.base import ApiModel, JsonDoc
 from app.schemas.inputs import CampaignCreateIn, CampaignPatchIn, LeadCreateIn, LeadPatchIn
 from app.services import core as svc
 from app.services import engagement as eng
 from app.services import unified as uni
 from app.services.ads.signups import signups_configured
+from app.services import content_live
+from app.services import dashboard_live as dash_live
+from app.services.common import require_demo_view
+from app.core.errors import UnprocessableError
+from app.schemas import dashboard as ds
+from app.schemas.audience_live import LiveAudienceOut
+from app.services import audience_live as live_audience_svc
+from app.schemas import synced as ss
 from app.schemas import unified as us
 
 def IdPath():  # noqa: N802 - a fresh Path() per parameter (FastAPI binds a FieldInfo to one parameter)
@@ -55,7 +65,7 @@ def me(db: DB):
 
 
 # --- accounts (static paths before /{account_id}) ----------------------------------------------
-@accounts.get("", response_model=list[s.InstagramAccountOut], summary="Instagram accounts (demo records; nothing is connected)")
+@accounts.get("", response_model=list[s.InstagramAccountOut], summary="Sample Instagram accounts (demo workspace only; empty in a live workspace)")
 def list_accounts(db: DB, status_: AccountStatus | None = Query(default=None, alias="status")):
     return svc.list_accounts(db, status_)
 
@@ -100,20 +110,23 @@ def account_sync_logs(db: DB, account_id: str = IdPath(), limit: int | None = Qu
     return svc.sync_logs(db, account_id, limit=limit, offset=offset)
 
 
-@accounts.post("/{account_id}/sync", status_code=status.HTTP_501_NOT_IMPLEMENTED, summary="Not available: no Meta integration in this phase")
+@accounts.post("/{account_id}/sync", status_code=status.HTTP_409_CONFLICT,
+               summary="Sample accounts cannot sync (409); live connections use POST /connections/sync-all")
 def request_sync(db: DB, account_id: str = IdPath(), _perm=require("accounts:manage")):
     svc.request_sync(db, account_id)
 
 
-@accounts.delete("/{account_id}", status_code=status.HTTP_501_NOT_IMPLEMENTED, summary="Not available: needs Meta token revocation")
+@accounts.delete("/{account_id}", status_code=status.HTTP_409_CONFLICT,
+                 summary="Sample accounts are not connected (409); live connections disconnect through their own routes")
 def disconnect_account(db: DB, account_id: str = IdPath(), _perm=require("accounts:manage")):
     svc.disconnect_account(db, account_id)
 
 
-@meta.get("/scopes", response_model=list[JsonDoc], summary="Instagram Graph API scope descriptions (reference copy)")
+@meta.get("/scopes", response_model=list[JsonDoc], summary="Instagram Graph API scope descriptions (sample connect flow, demo workspace only)")
 def scope_catalog(db: DB):
-    from app.services.common import reference
+    from app.services.common import reference, require_demo_view
 
+    require_demo_view(db, "The sample scope catalog")
     return reference(db, "meta_scope_catalog")
 
 
@@ -141,6 +154,28 @@ def update_campaign(db: DB, body: CampaignPatchIn, campaign_id: str = IdPath(), 
     return commit(db, svc.update_campaign(db, campaign_id, body))
 
 
+class MetaStatusIn(ApiModel):
+    status: Literal["active", "paused"]
+    confirm_daily_budget: float | None = Field(default=None, gt=0)
+
+
+@campaigns.post("/{campaign_id}/meta-status", response_model=s.CampaignOut, dependencies=[require("ads:manage")],
+                summary="Pause / resume the campaign's ad on Meta (provider-backed; resume confirms the daily budget)")
+def campaign_meta_status(request: Request, db: DB, ctx: Ctx, body: MetaStatusIn, campaign_id: str = IdPath(),
+                         idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key", max_length=128)] = None):
+    out = svc.meta_status(db, request.app.state.settings, campaign_id, status=body.status, confirm_daily_budget=body.confirm_daily_budget,
+                          transport=getattr(request.app.state, "ads_studio_meta_transport", None), idempotency_key=idempotency_key,
+                          member_id=ctx.member_id)
+    return commit(db, out)
+
+
+@campaigns.post("/{campaign_id}/duplicate", response_model=s.CampaignOut, status_code=status.HTTP_201_CREATED,
+                summary="Copy a campaign as a local draft (its ad is copied as a dry run: nothing is created on Meta)")
+def duplicate_campaign(request: Request, db: DB, ctx: Ctx, campaign_id: str = IdPath(), _perm=require("write"),
+                       _body: Annotated[dict | None, Body()] = None):
+    return commit(db, svc.duplicate_campaign(db, request.app.state.settings, campaign_id, member_id=ctx.member_id))
+
+
 @campaigns.get("/{campaign_id}/detail", response_model=s.CampaignDetailExtrasOut | None, summary="Detail extras, or null when none exist")
 def campaign_detail(db: DB, campaign_id: str = IdPath()):
     return svc.campaign_detail(db, campaign_id)
@@ -166,6 +201,22 @@ def campaign_funnel(db: DB, campaign_id: str = IdPath()):
 def list_content(db: DB, campaign_id: str | None = Query(default=None, alias="campaignId", max_length=80),
                  type_: ContentType | None = Query(default=None, alias="type"), q: str | None = Search()):
     return svc.list_content(db, campaign_id=campaign_id, type_=type_, q=q)
+
+
+@content.get("/synced", response_model=ss.SyncedContentPageOut,
+             summary="Synced Instagram media and Facebook posts of this workspace (server-side filters, sort and paging)")
+def list_synced_content(db: DB, platform: Literal["all", "instagram", "facebook"] = "all", q: str | None = Search(),
+                        format_: Literal["reel", "image", "video", "carousel", "story", "post"] | None = Query(default=None, alias="format"),
+                        sort: Literal["postedAt", "likes", "comments", "shares", "reach"] = "postedAt",
+                        direction: Literal["asc", "desc"] = "desc", page: int = Query(default=1, ge=1, le=10_000),
+                        page_size: int = Query(default=24, ge=1, le=100, alias="pageSize")):
+    return content_live.list_content(db, platform=platform, q=q, fmt=format_, sort=sort, direction=direction, page=page, page_size=page_size)
+
+
+@content.get("/synced/{item_id}", response_model=ss.SyncedContentDetailOut,
+             summary="One synced Instagram media or Facebook post, with its stored Instagram insight history")
+def get_synced_content(db: DB, item_id: str = IdPath()):
+    return content_live.get_content(db, item_id)
 
 
 @content.get("/{content_id}", response_model=s.ContentItemOut)
@@ -199,9 +250,10 @@ def create_lead(db: DB, body: LeadCreateIn, response: Response, _perm=require("w
 def unified_leads(request: Request, db: DB, ctx: Ctx, platform: Literal["all", "facebook", "instagram", "kiosk"] = "all", q: str | None = Search(),
                   status_: LeadStatus | None = Query(default=None, alias="status"),
                   qualification: Literal["qualified", "sbi_strong", "esaf_strong", "esaf_pitch", "needs_info", "not_qualified", "unchecked"] | None = None,
+                  origin: Literal["ad_form", "website", "comment", "dm", "other"] | None = None,
                   page: int = Query(default=1, ge=1, le=10_000), page_size: int = Query(default=50, alias="pageSize", ge=1, le=200)):
-    return uni.unified_leads(db, ctx, platform=platform, q=q, status=status_, qualification=qualification, page=page, page_size=page_size,
-                             kiosk_configured=signups_configured(request.app.state.settings))
+    return uni.unified_leads(db, ctx, platform=platform, q=q, status=status_, qualification=qualification, origin=origin, page=page,
+                             page_size=page_size, kiosk_configured=signups_configured(request.app.state.settings))
 
 
 @leads.get("/summary", response_model=s.LeadPipelineSummaryOut)
@@ -220,15 +272,51 @@ def audience_summary(db: DB):
     return svc.audience_summary(db)
 
 
+@audience.get("/live", response_model=LiveAudienceOut, summary="Live followers per connected Instagram account (synced data only)")
+def audience_live(db: DB, days: int = Query(28)):
+    return live_audience_svc.live_audience(db, days=_days(days))
+
+
 @audience.get("/intelligence", response_model=JsonDoc)
 def audience_intelligence(db: DB):
     return svc.audience_intelligence(db)
 
 
-@dashboard.get("/summary", response_model=us.DashboardSummaryOut,
-               summary="KPIs for all / Facebook / Instagram from stored data; a missing source is reported and its numbers are null")
+@dashboard.get("/summary", response_model=us.DashboardSummaryOut, deprecated=True,
+               summary="Deprecated (demo dataset only): sample KPIs. A live workspace gets 409 data_unavailable; use /dashboard/metrics")
 def dashboard_summary(db: DB, platform: Literal["all", "facebook", "instagram"] = "all"):
+    # Its live definitions summed reach across sources and days, treated views as impressions and zero-filled ads
+    # (docs/METRICS.md M-1..M-5, M-9): live workspaces read /dashboard/metrics instead (Unit 11).
+    require_demo_view(db, "The legacy dashboard summary")
     return uni.dashboard_summary(db, platform=platform)
+
+
+DashDays = Annotated[int, Query(description="Complete days ending yesterday, in the workspace timezone", ge=1)]
+
+
+def _days(days: int) -> int:
+    if days not in dash_live.PERIOD_DAYS:
+        raise UnprocessableError(f"days must be one of {', '.join(map(str, dash_live.PERIOD_DAYS))}", details={"field": "days"})
+    return days
+
+
+@dashboard.get("/metrics", response_model=ds.DashboardMetricsOut,
+               summary="Live dashboard KPIs per source with status (reported / partial / unavailable / not applicable); reach is never added")
+def dashboard_metrics(request: Request, db: DB, platform: Literal["all", "facebook", "instagram"] = "all", days: DashDays = 28):
+    dash_live.configure(request.app.state.settings)
+    return dash_live.metrics(db, platform=platform, days=_days(days))
+
+
+@dashboard.get("/growth", response_model=ds.DashboardGrowthOut, summary="Daily stored values per source (gaps are null, never 0)")
+def dashboard_growth(db: DB, days: DashDays = 28):
+    return dash_live.growth(db, days=_days(days))
+
+
+@dashboard.get("/best-posts", response_model=ds.DashboardBestPostsOut,
+               summary="Top posts per platform published in the period, ranked by one reported metric")
+def dashboard_best_posts(db: DB, days: DashDays = 28,
+                         metric: Literal["reach", "likes", "comments", "shares", "saves", "views"] = "reach"):
+    return dash_live.best_posts(db, days=_days(days), metric=metric)
 
 
 @dashboard.get("/executive-brief", response_model=JsonDoc, summary="Stored AI executive brief (demo output; no model is called)")

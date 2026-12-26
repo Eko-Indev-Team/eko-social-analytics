@@ -26,7 +26,7 @@ import { clearQueryCache } from '@/hooks/useQuery';
 import { setCsrfToken } from '@/lib/api/client';
 import FacebookPage from '@/pages/facebook/FacebookPage';
 import FacebookPostsPage from '@/pages/facebook/FacebookPostsPage';
-import type { FacebookComment, FacebookPage as FbPage, FacebookPost, FacebookStatus } from '@/types/facebook';
+import type { FacebookBusiness, FacebookComment, FacebookPage as FbPage, FacebookPost, FacebookStatus } from '@/types/facebook';
 
 configure({ asyncUtilTimeout: 8000 });
 
@@ -151,6 +151,54 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Facebook connect section (api mode)', () => {
+  const formsBusiness = (over: Partial<FacebookBusiness> = {}): FacebookBusiness => ({
+    businessId: '80011', tokenType: 'system_user', status: 'connected', expiresAt: null, dataAccessExpiresAt: null,
+    scopes: ['leads_retrieval', 'pages_manage_metadata'], missingScopes: [],
+    pages: [{ id: '1010', name: 'Kiosk Page' }], adAccounts: [], pageId: '1010', adAccountId: null,
+    forms: [
+      { id: 'f1', name: 'Loan enquiry', status: 'ACTIVE' },
+      { id: 'f2', name: 'Made in Ads Manager', status: 'ACTIVE', discoveredAt: '2026-12-17T08:00:00Z', source: 'sync' },
+      { id: 'f3', name: 'Old form', status: 'ARCHIVED', missingSince: '2026-12-16T08:00:00Z' },
+    ],
+    formsStatus: {
+      total: 3, missing: 1, lastRefreshedAt: '2026-12-17T08:00:00Z', lastAttemptedAt: '2026-12-17T08:00:00Z',
+      lastError: 'pagination_incomplete', partial: true, lastTrigger: 'sync',
+      storedLeads: 12, unattributedLeads: 4, pendingLeadEvents: 2,
+      insightsLeads: 6, verifiedAttributedLeads: 9, uniquePeople: 10, leadsWithoutMobile: 1,
+    },
+    ...over,
+  });
+
+  it('shows the Page lead forms with counts and errors, and lets an Admin check for new forms (ADS-OAUTH-3)', async () => {
+    const business = formsBusiness();
+    const calls = mockFetch((url) => {
+      if (url.endsWith('/facebook/status')) return { body: status({ pages: [], business, authTokenType: 'system_user', canManage: true }) };
+      if (url.endsWith('/facebook/business/forms/refresh')) return { body: business };
+    });
+    renderAt('/accounts', <FacebookConnectSection />);
+    const panel = await screen.findByTestId('lead-forms-panel');
+    expect(panel).toHaveTextContent('Instant Forms: 3 (Loan enquiry, Made in Ads Manager)');
+    expect(within(panel).getByTestId('lead-forms-missing')).toHaveTextContent('No longer listed by Meta (kept with their leads): 1');
+    expect(within(panel).getByTestId('lead-forms-error')).toHaveTextContent('more forms than NADIA reads at once');
+    expect(within(panel).getByTestId('lead-forms-leads')).toHaveTextContent('Leads stored from these forms: 12 · not linked to an ad: 4 · waiting for form check: 2');
+    expect(within(panel).getByTestId('lead-forms-counts')).toHaveTextContent(
+      "Meta-attributed: 9 · In Meta ad reports: 6 · People (by mobile): 10 · no mobile, not de-duplicated: 1 · Meta's ad reports have not caught up yet");
+    fireEvent.click(within(panel).getByRole('button', { name: 'Check for new forms' }));
+    await waitFor(() => expect(calls.some(({ url, init }) => url.endsWith('/facebook/business/forms/refresh') && init?.method === 'POST')).toBe(true));
+  });
+
+  it('hides the form check from people who cannot manage accounts', async () => {
+    const business = formsBusiness({ formsStatus: { ...formsBusiness().formsStatus!, lastError: null, partial: false, missing: 0, unattributedLeads: 0, pendingLeadEvents: 0 } });
+    mockFetch((url) => {
+      if (url.endsWith('/facebook/status')) return { body: status({ pages: [], business, authTokenType: 'system_user', canManage: false }) };
+    });
+    renderAt('/accounts', <FacebookConnectSection />);
+    const panel = await screen.findByTestId('lead-forms-panel');
+    expect(within(panel).getByTestId('lead-forms-leads')).toHaveTextContent('Leads stored from these forms: 12');
+    expect(within(panel).queryByTestId('lead-forms-error')).not.toBeInTheDocument();
+    expect(within(panel).queryByRole('button', { name: 'Check for new forms' })).not.toBeInTheDocument();
+  });
+
   it('selects delegated Page and ad account for the workspace', async () => {
     const business = {
       businessId: '80011', tokenType: 'system_user', status: 'connected', expiresAt: null, dataAccessExpiresAt: null,
@@ -194,6 +242,47 @@ describe('Facebook connect section (api mode)', () => {
     });
   });
 
+  it('lists the selected ad accounts with their labels and lets an Admin add, relabel and remove one (P1-24)', async () => {
+    const business = {
+      businessId: '80011', tokenType: 'system_user', status: 'connected', expiresAt: null, dataAccessExpiresAt: null,
+      scopes: ['ads_read'], missingScopes: [], forms: [], pageId: '1010', adAccountId: '42', adsAvailable: true,
+      pages: [{ id: '1010', name: 'Kiosk Page' }],
+      adAccounts: [{ id: '42', name: 'Main account' }, { id: '43', name: 'Test account' }, { id: '44', name: 'Spare account' }],
+      selectedAdAccounts: [
+        { id: '42', name: 'Main account', environment: 'production' as const, isDefault: true },
+        { id: '43', name: 'Test account', environment: 'sandbox' as const, isDefault: false },
+      ],
+    };
+    const calls = mockFetch((url) => {
+      if (url.endsWith('/facebook/status')) return { body: status({ pages: [], business, authTokenType: 'system_user' }) };
+      if (url.includes('/facebook/business/ad-accounts/')) return { body: business };
+    });
+    renderAt('/accounts', <FacebookConnectSection />);
+    const list = await screen.findByTestId('selected-ad-accounts');
+    const main = within(list).getByTestId('ad-account-42');
+    expect(within(main).getByText('Production')).toBeInTheDocument();
+    expect(within(main).getByText('Default')).toBeInTheDocument();
+    expect(within(main).queryByRole('button', { name: 'Stop using' })).toBeNull();
+    expect(within(within(list).getByTestId('ad-account-43')).getByText('Sandbox')).toBeInTheDocument();
+    // Only accounts not yet selected can be added.
+    const add = within(list).getByRole('combobox', { name: 'Add an ad account' });
+    expect(within(add).queryByRole('option', { name: 'Test account' })).toBeNull();
+    fireEvent.change(add, { target: { value: '44' } });
+    fireEvent.change(within(list).getByRole('combobox', { name: 'Label' }), { target: { value: 'production' } });
+    fireEvent.click(within(list).getByRole('button', { name: 'Add ad account' }));
+    await waitFor(() => {
+      const request = calls.find(({ url, init }) => url.endsWith('/facebook/business/ad-accounts/44') && init?.method === 'PUT');
+      expect(JSON.parse(String(request?.init?.body))).toEqual({ environment: 'production' });
+    });
+    fireEvent.click(within(within(list).getByTestId('ad-account-43')).getByRole('button', { name: 'Label as production' }));
+    await waitFor(() => {
+      const request = calls.find(({ url, init }) => url.endsWith('/facebook/business/ad-accounts/43') && init?.method === 'PUT');
+      expect(JSON.parse(String(request?.init?.body))).toEqual({ environment: 'production' });
+    });
+    fireEvent.click(within(within(list).getByTestId('ad-account-43')).getByRole('button', { name: 'Stop using' }));
+    await waitFor(() => expect(calls.some(({ url, init }) => url.endsWith('/facebook/business/ad-accounts/43') && init?.method === 'DELETE')).toBe(true));
+  });
+
   it('chooses the Instagram identity for Kiosk ads and shows the Page webhook state', async () => {
     const business = {
       businessId: '80011', tokenType: 'system_user', status: 'connected', expiresAt: null, dataAccessExpiresAt: null,
@@ -215,6 +304,27 @@ describe('Facebook connect section (api mode)', () => {
     await waitFor(() => {
       const request = calls.find(({ url, init }) => url.endsWith('/facebook/business/instagram-identity') && init?.method === 'PUT');
       expect(JSON.parse(String(request?.init?.body))).toEqual({ instagramActorId: '17841400000000777' });
+    });
+  });
+
+  it('chooses the Pixel of the selected ad account for website-conversion ads (ADS-OAUTH-2)', async () => {
+    const business = {
+      businessId: '80011', tokenType: 'system_user', status: 'connected', expiresAt: null, dataAccessExpiresAt: null,
+      scopes: ['ads_read'], missingScopes: [], pages: [{ id: '1010', name: 'Kiosk Page' }], adAccounts: [{ id: '42', name: 'Kiosk ads' }],
+      forms: [], pageId: '1010', adAccountId: '42', adsAvailable: true, pixels: [{ id: '5550001', name: 'Kiosk site' }], pixelId: null,
+    };
+    const calls = mockFetch((url) => {
+      if (url.endsWith('/facebook/status')) return { body: status({ pages: [], business, authTokenType: 'system_user' }) };
+      if (url.endsWith('/facebook/business/pixel')) return { body: { ...business, pixelId: '5550001' } };
+    });
+    renderAt('/accounts', <FacebookConnectSection />);
+    const select = await screen.findByRole('combobox', { name: 'Pixel for website-conversion ads' });
+    expect(screen.getByRole('button', { name: 'Save Pixel' })).toBeDisabled();
+    fireEvent.change(select, { target: { value: '5550001' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Pixel' }));
+    await waitFor(() => {
+      const request = calls.find(({ url, init }) => url.endsWith('/facebook/business/pixel') && init?.method === 'PUT');
+      expect(JSON.parse(String(request?.init?.body))).toEqual({ pixelId: '5550001' });
     });
   });
 
@@ -288,10 +398,41 @@ describe('Facebook connect section (api mode)', () => {
     expect(screen.getByRole('button', { name: 'Reconnect' })).toBeInTheDocument();
   });
 
+
+  it('requires acknowledgement and binds provider removal to the preview generation', async () => {
+    const calls = mockFetch((url, init) => {
+      if (url.endsWith('/facebook/status')) return { body: status({ pages: [fbPage()] }) };
+      if (url.endsWith('/revocations')) return { body: [] };
+      if (url.endsWith('/revocations/preview/facebook_page/fbp_1')) return { body: {
+        revocation: { canRevoke: true, generation: 4 },
+        ads: { openOperations: [{ id: 'aop_demo' }], adsMayContinue: true, runningAds: 1, runningDailyBudget: 250 },
+      } };
+      if (init?.method === 'DELETE') return { status: 204 };
+      return undefined;
+    });
+    renderAt('/accounts', <FacebookConnectSection />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const submit = await dialog.findByRole('button', { name: 'Yes, disconnect' });
+    expect(submit).toBeDisabled();
+    expect(dialog.getByText(/aop_demo/)).toBeInTheDocument();
+    fireEvent.click(dialog.getByLabelText('Also remove all permissions at Meta'));
+    expect(submit).toBeDisabled();
+    fireEvent.click(dialog.getByLabelText('I understand the risk'));
+    fireEvent.click(submit);
+    expect(await screen.findByText('Facebook Page disconnected')).toBeInTheDocument();
+    expect(calls.some(c => c.init?.method === 'DELETE' &&
+      c.url.endsWith('/facebook/pages/fbp_1?acknowledge_ads=true&revoke=true&generation=4'))).toBe(true);
+  });
+
   it('disconnect asks first and sends DELETE /facebook/pages/{id}', async () => {
     let pages = [fbPage()];
     const calls = mockFetch((url, init) => {
       if (url.endsWith('/facebook/status')) return { body: status({ pages }) };
+      if (url.endsWith('/revocations')) return { body: [] };
+      if (url.endsWith('/revocations/preview/facebook_page/fbp_1')) return {
+        body: { revocation: { shared: true, canRevoke: false }, ads: { openOperations: [], adsMayContinue: false } },
+      };
       if (url.endsWith('/facebook/pages/fbp_1') && init?.method === 'DELETE') {
         pages = [];
         return { status: 204 };
@@ -304,6 +445,7 @@ describe('Facebook connect section (api mode)', () => {
     const dialog = await screen.findByRole('dialog', {
       name: 'Disconnect Eko India?',
     });
+    expect(await within(dialog).findByText('Another connection uses this login')).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, disconnect' }));
     expect(await screen.findByText('Facebook Page disconnected')).toBeInTheDocument();
     expect(calls.some((c) => c.init?.method === 'DELETE' && c.url.endsWith('/facebook/pages/fbp_1'))).toBe(true);
@@ -339,7 +481,7 @@ describe('Facebook screens without a usable Page (api mode)', () => {
     mockFetch((url) => (url.endsWith('/facebook/status') ? { body: status({ pages: [fbPage({ status: 'action_required' })] }) } : undefined));
     renderAt('/dashboard', <FacebookPageCard />);
     expect(await screen.findByText('Waiting for Meta permission')).toBeInTheDocument();
-    expect(screen.queryByText('Reach, 30 days')).not.toBeInTheDocument();
+    expect(screen.queryByText('Engagements, 30 days')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Go to accounts/ })).toHaveAttribute('href', '/accounts');
   });
 
@@ -375,6 +517,64 @@ describe('Facebook posts and comments (api mode)', () => {
     expect(screen.getByLabelText('Text')).toBeDisabled();
     expect(await screen.findByText('Become an SBI CSP')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Delete post' })).not.toBeInTheDocument();
+  });
+
+  it('a post created outside NADIA needs DELETE typed before it is deleted (B6)', async () => {
+    const calls = mockFetch(
+      api([post({ createdInNadia: false })], (url, init) =>
+        init?.method === 'DELETE' && url.includes('/facebook/posts/fbpost_1') ? { body: { ok: true, id: 'fbpost_1' } } : undefined,
+      ),
+      ADMIN,
+    );
+    renderAt('/facebook/posts', <FacebookPostsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete post' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/This post was not created in NADIA/)).toBeInTheDocument();
+    const confirm = within(dialog).getByRole('button', { name: 'Yes, delete' });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText('Type DELETE to confirm'), { target: { value: 'delete' } });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText('Type DELETE to confirm'), { target: { value: 'DELETE' } });
+    expect(confirm).toBeEnabled();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(calls.some((c) => c.init?.method === 'DELETE')).toBe(true));
+    const sent = calls.find((c) => c.init?.method === 'DELETE')!;
+    expect(sent.url).toContain('/facebook/posts/fbpost_1?confirm=DELETE');
+  });
+
+  it('a post created in NADIA is deleted without the typed confirmation', async () => {
+    const calls = mockFetch(
+      api([post({ createdInNadia: true })], (url, init) =>
+        init?.method === 'DELETE' && url.includes('/facebook/posts/fbpost_1') ? { body: { ok: true, id: 'fbpost_1' } } : undefined,
+      ),
+      ADMIN,
+    );
+    renderAt('/facebook/posts', <FacebookPostsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete post' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByLabelText('Type DELETE to confirm')).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, delete' }));
+    await waitFor(() => expect(calls.some((c) => c.init?.method === 'DELETE')).toBe(true));
+    expect(calls.find((c) => c.init?.method === 'DELETE')!.url).not.toContain('confirm=');
+  });
+
+  it('edits a published post with PATCH and shows the new text only after the server confirms (P1-21c)', async () => {
+    const calls = mockFetch(
+      api([post({ createdInNadia: true })], (url, init) =>
+        init?.method === 'PATCH' && url.includes('/facebook/posts/fbpost_1') ? { body: post({ createdInNadia: true, message: 'Changed text' }) } : undefined,
+      ),
+      ADMIN,
+    );
+    renderAt('/facebook/posts', <FacebookPostsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit post' }));
+    const dialog = await screen.findByRole('dialog');
+    const save = within(dialog).getByRole('button', { name: 'Save on Facebook' });
+    expect(save).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText('Post text'), { target: { value: 'Changed text' } });
+    fireEvent.click(save);
+    await waitFor(() => expect(calls.some((c) => c.init?.method === 'PATCH')).toBe(true));
+    const sent = calls.find((c) => c.init?.method === 'PATCH')!;
+    expect(JSON.parse(String(sent.init?.body))).toEqual({ message: 'Changed text' });
   });
 
   it('the server can switch posting off with canPublish: false', async () => {
@@ -519,5 +719,73 @@ describe('Facebook posts and comments (api mode)', () => {
 describe('facebookRoutes', () => {
   it('exports /facebook and /facebook/posts', () => {
     expect(facebookRoutes.map((r) => r.path)).toEqual(['/facebook', '/facebook/posts']);
+  });
+});
+
+describe('Facebook sync controls (P2-7, api mode)', () => {
+  const job = (status: 'queued' | 'running' | 'succeeded' | 'failed', over = {}) => ({
+    id: 'fsj_1', status, trigger: 'manual', queuedAt: '2026-12-18T10:00:00Z', startedAt: null, finishedAt: status === 'failed' ? '2026-12-18T10:01:00Z' : null,
+    retryCount: 0, maxRetries: 3, nextRetryAt: null, errorCategory: null, errorMessage: null, ...over,
+  });
+
+  it('"Sync now" queues the server job, then follows it until it ends', async () => {
+    let polls = 0;
+    const calls = mockFetch((url, init) => {
+      if (url.endsWith('/facebook/pages/fbp_1/sync') && init?.method === 'POST')
+        return { status: 202, body: { queued: true, pageId: 'fbp_1', jobId: 'fsj_1', status: 'queued', deduplicated: false } };
+      if (url.endsWith('/facebook/status')) {
+        polls += 1;
+        const active = calls.some((c) => c.init?.method === 'POST') && polls <= 3 ? job('running') : null;
+        return { body: status({ canPublish: true, pages: [fbPage({ sync: { active, last: null } })] }) };
+      }
+      return undefined;
+    });
+    renderAt('/facebook', <FacebookPage />);
+    fireEvent.click(await screen.findByTestId('fb-sync-now'));
+    expect(await screen.findByText('Sync queued')).toBeInTheDocument();
+    await waitFor(() => expect(calls.filter((c) => c.url.endsWith('/facebook/pages/fbp_1/sync'))).toHaveLength(1));
+    expect(await screen.findByText('Syncing…')).toBeInTheDocument();
+    expect(screen.getByTestId('fb-sync-now')).toBeDisabled();
+    // The status is re-read while the job is active; once it has no active job the button is back.
+    await waitFor(() => expect(screen.getByTestId('fb-sync-now')).toHaveTextContent('Sync now'), { timeout: 15000 });
+    expect(screen.getByTestId('fb-sync-now')).toBeEnabled();
+  }, 25000);
+
+  it('a member without facebook:publish sees "Sync now" disabled with the reason, and nothing is sent', async () => {
+    const calls = mockFetch((url) => (url.endsWith('/facebook/status') ? { body: status({ canPublish: false }) } : undefined), VIEWER);
+    renderAt('/facebook', <FacebookPage />);
+    const btn = await screen.findByTestId('fb-sync-now');
+    expect(btn).toBeDisabled();
+    expect(btn).toHaveAttribute('title', 'You need permission to publish on Facebook to sync the Page.');
+    fireEvent.click(btn);
+    expect(calls.some((c) => c.url.includes('/sync'))).toBe(false);
+  });
+
+  it('explains a server without background jobs (503 sync_unavailable) and shows the last failed sync', async () => {
+    mockFetch((url, init) => {
+      if (url.endsWith('/facebook/pages/fbp_1/sync') && init?.method === 'POST')
+        return { status: 503, body: { error: { code: 'sync_unavailable', message: 'Background jobs are not configured (REDIS_URL).' } } };
+      if (url.endsWith('/facebook/status'))
+        return { body: status({ canPublish: true, pages: [fbPage({ sync: { active: null, last: job('failed', { errorMessage: 'Token expired' }) } })] }) };
+      return undefined;
+    });
+    renderAt('/facebook', <FacebookPage />);
+    expect(await screen.findByTestId('fb-sync-failed')).toHaveTextContent('Token expired');
+    fireEvent.click(screen.getByTestId('fb-sync-now'));
+    expect(await screen.findByText('Could not start a sync')).toBeInTheDocument();
+    expect(screen.getByText('Background jobs are not set up on the server, so a sync cannot be queued.')).toBeInTheDocument();
+  });
+
+  it('refreshes one published post from Facebook', async () => {
+    const calls = mockFetch((url, init) => {
+      if (url.endsWith('/facebook/posts/fbpost_1/sync') && init?.method === 'POST') return { body: post({ likes: 11 }) };
+      if (url.endsWith('/facebook/status')) return { body: status({ canPublish: true }) };
+      if (url.includes('/facebook/pages/fbp_1/posts')) return { body: { items: [post()], total: 1, page: 1, pageSize: 20 } };
+      return undefined;
+    }, EDITOR);
+    renderAt('/facebook/posts', <FacebookPostsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Refresh post from Facebook' }));
+    expect(await screen.findByText('Post refreshed')).toBeInTheDocument();
+    expect(calls.filter((c) => c.url.endsWith('/facebook/posts/fbpost_1/sync') && c.init?.method === 'POST')).toHaveLength(1);
   });
 });

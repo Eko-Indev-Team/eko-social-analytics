@@ -28,14 +28,11 @@ PII_PERMISSION = "ads:leads"
 
 
 def _flags(request: Request, db: DB, ctx: Ctx) -> tuple[bool, bool]:
-    """Meta is "configured" when the workspace can sync: a Facebook business connection with an ad account (made in
-    NADIA) or the server's META_ADS_ACCESS_TOKEN — the same lookup ``/ads/status`` and the sync itself use."""
+    """ADS-OAUTH-1: whether *this workspace* can refresh Ads: a Facebook business connection with an ad account (made in
+    NADIA) or the legacy META_ADS_ACCESS_TOKEN it owns — the same lookup ``/ads/status`` and the sync itself use."""
     st = request.app.state.settings
-    try:
-        ads = sync.credentials(db, st, ctx.workspace_id)
-    except sync.business.BusinessAccessError:
-        ads = None
-    return bool(ads and ads.meta_ads_configured), signups_configured(st)
+    configured = sync.source_state(db, st, ctx.workspace_id)["configured"]
+    return configured, signups_configured(st) and sync.owns_ads(db, st, ctx.workspace_id)
 
 
 def mask_phone(phone: str | None) -> str | None:
@@ -83,6 +80,7 @@ def ads_experiments(request: Request, db: DB, ctx: Ctx):
         report = performance.build(ads, records.load_signups(db))
         data = experiments.build(report, overview.dashboard_totals(ads), records.load_optimization(db),
                                  records.load_creatives(db), records.load_creative_labels(db))
+        data["insights_missing"] = report["insights_missing"]  # M-18: ads left out of every experiment, named
     else:
         data = experiments.empty()
     for g in data["creative"]["groups"]:

@@ -52,6 +52,21 @@ class ConflictError(ApiError):
     code = "conflict"
 
 
+class DataUnavailableError(ApiError):
+    """A view that exists only as demonstration data so far, requested by a live workspace. Never answered with sample
+    numbers (P0-4): the client shows an honest "not available until synced" state. ``details.reason`` says why."""
+
+    status_code = status.HTTP_409_CONFLICT
+    code = "data_unavailable"
+
+    def __init__(self, view: str, *, reason: str = "not_synced_yet") -> None:
+        super().__init__(
+            f"{view} is not available for this workspace yet: it is built from synced Instagram data, which this view does not read "
+            "yet. No sample figures are shown in a live workspace.",
+            details={"reason": reason, "view": view},
+        )
+
+
 class NotImplementedInPhaseError(ApiError):
     """Feature exists in the UI but needs an integration that this phase deliberately does not have."""
 

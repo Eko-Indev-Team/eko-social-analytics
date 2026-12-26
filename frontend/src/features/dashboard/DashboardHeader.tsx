@@ -81,6 +81,7 @@ export function DashboardHeader({ activeCount, healthScore }: { activeCount?: nu
               : t('Here is how your Facebook and Instagram are doing. {count} campaigns are running.', { count: activeCount })}
           </p>
           <div className="mt-3 flex items-center gap-2 flex-wrap text-label-md">
+            {/* Only a real account's handle in a live workspace; the sample handle is for the demo build only (P0-4). */}
             {(primary?.handle || isDemoMode) && (
               <span className="inline-flex items-center gap-1.5 rounded-[9999px] bg-white/15 border border-white/25 backdrop-blur-sm px-3 py-1 font-semibold">
                 <Icon name="photo_camera" className="text-[0.95rem]" />@{primary?.handle ?? 'ekoindia'}

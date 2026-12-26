@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.models import CommentClassification, InstagramAccountInsight, InstagramComment, InstagramConnection, InstagramMedia, InstagramMediaInsight, InstagramSyncRun
+from app.models import CommentClassification, InstagramAccountInsight, InstagramComment, InstagramConnection, InstagramMedia, InstagramMediaInsight, InstagramMention, InstagramSyncRun
 from app.models.enums import TERMINAL_JOB_STATES, IgConnectionStatus
 from app.schemas import instagram as s
 from app.services.auth import AuthContext
@@ -37,7 +37,17 @@ def connection_out(c: InstagramConnection) -> s.InstagramConnectionOut:
         last_sync_status=c.last_sync_status, last_error_code=c.last_error_code, last_error_message=c.last_error_message,
         insights_available=has_insights_scope(scopes), comments_available=has_comments_scope(scopes),
         auth_mode=c.auth_mode, webhook_status=c.webhook_status, webhook_fields=[str(f) for f in (c.webhook_fields or [])],
+        credential_health=_health(c),
     )
+
+
+def _health(c: InstagramConnection):
+    from sqlalchemy.orm import object_session
+
+    from app.services.credentials.health import health_for
+
+    db = object_session(c)
+    return health_for(db, "instagram", {c.id: c.credential_generation or 0})[c.id] if db is not None else None
 
 
 def list_connections(db: Session) -> list[s.InstagramConnectionOut]:
@@ -104,6 +114,20 @@ def comments(db: Session, connection_id: str, *, limit: int, offset: int) -> lis
     rows = db.scalars(select(InstagramComment).where(InstagramComment.connection_id == connection.id)
                       .order_by(InstagramComment.commented_at.desc().nulls_last(), InstagramComment.id).limit(limit).offset(offset))
     return [s.InstagramCommentOut.model_validate(r) for r in rows]
+
+
+def mentions(db: Session, connection_id: str, *, limit: int, offset: int) -> list[s.InstagramMentionOut]:
+    connection = get_connection(db, connection_id)
+    rows = db.scalars(select(InstagramMention).where(InstagramMention.connection_id == connection.id)
+                      .order_by(InstagramMention.mentioned_at.desc().nulls_last(), InstagramMention.id)
+                      .limit(limit).offset(offset))
+    return [s.InstagramMentionOut.model_validate(row) for row in rows]
+
+
+def workspace_mentions(db: Session, *, limit: int, offset: int) -> list[s.InstagramMentionOut]:
+    rows = db.scalars(select(InstagramMention).order_by(InstagramMention.mentioned_at.desc().nulls_last(), InstagramMention.id)
+                      .limit(limit).offset(offset))
+    return [s.InstagramMentionOut.model_validate(row) for row in rows]
 
 
 def job_out(r: InstagramSyncRun) -> s.SyncJobOut:

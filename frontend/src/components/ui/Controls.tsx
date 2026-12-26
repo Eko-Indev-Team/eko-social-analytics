@@ -286,16 +286,19 @@ export function Dropdown({
   );
 }
 
-export function MenuItem({ icon, children, onClick, danger, active }: { icon?: string; children: ReactNode; onClick: () => void; danger?: boolean; active?: boolean }) {
+export function MenuItem({ icon, children, onClick, danger, active, disabled, title }: { icon?: string; children: ReactNode; onClick: () => void; danger?: boolean; active?: boolean; disabled?: boolean; title?: string }) {
   return (
     <button
       type="button"
       role="menuitem"
       onClick={onClick}
+      disabled={disabled}
+      title={title}
       className={cn(
         'w-full flex items-center gap-2 px-3 py-1.5 text-label-md text-left transition-colors',
         danger ? 'text-error hover:bg-rose-900/40' : 'text-text-primary hover:bg-slate-800',
         active && 'bg-surface-container-low font-semibold',
+        disabled && 'opacity-50 cursor-not-allowed hover:bg-transparent',
       )}
     >
       {icon && <Icon name={icon} className="text-[1rem] text-text-secondary" />}

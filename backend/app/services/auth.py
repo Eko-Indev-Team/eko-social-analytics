@@ -213,6 +213,9 @@ def change_password(db: Session, settings: Settings, ctx: AuthContext, *, curren
         raise UnprocessableError(problems[0], details={"field": "newPassword", "problems": problems})
     user.password_hash = hash_password(new_password)
     user.password_changed_at = utcnow()
+    from app.services import notification_events
+
+    notification_events.password_changed(db, member_id=ctx.member_id)
     # Every other session of this user is signed out.
     return revoke_sessions(db, user_id=user.id, reason="password_changed", except_session_id=ctx.session_id)
 

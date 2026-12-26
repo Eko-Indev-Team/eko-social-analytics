@@ -3,6 +3,8 @@
  * Mirrors backend/app/schemas/ads_reports.py. Money is INR as a plain number; percentages are 0–100.
  */
 
+import type { MissingInsights } from './ads';
+
 export type AdsChannel = 'Lead Form' | 'Website';
 
 /** Lead qualification statuses (rule of 2026-11-18). */
@@ -179,6 +181,8 @@ export interface PerformanceOut {
   minResults: number;
   thresholds: { minResultsForCostAward: number; minQualityForBestOverall: number; minImpressionsForCtrAward: number; minLpvForLpvAward: number };
   statusLabels: StatusLabels;
+  /** M-18: ads left out because their insights could not be read (absent on older servers). */
+  insightsMissing?: MissingInsights[];
 }
 
 /* -------------------------------- Experiments ------------------------------- */
@@ -276,6 +280,8 @@ export interface Competitor {
 }
 
 export interface ExperimentsOut {
+  /** M-18: ads left out because their insights could not be read. */
+  insightsMissing?: MissingInsights[];
   configured: boolean;
   signupsConfigured: boolean;
   hasData: boolean;
@@ -321,6 +327,8 @@ export interface SignupTotals {
   facebookAttributed: number;
   strongQualify: number;
   facebookLeadFormLeads: number;
+  /** M-18: lead-form ads whose insights could not be read (not in facebookLeadFormLeads). */
+  facebookLeadFormInsightsMissing?: number;
 }
 
 export interface SignupsOut {
@@ -342,6 +350,8 @@ export interface SignupFilters {
 /* --------------------------------- Overview --------------------------------- */
 
 export interface OverviewOut {
+  /** M-18: lead-form ads whose leads are left out of formLeads because their insights could not be read. */
+  insightsMissing?: MissingInsights[];
   configured: boolean;
   signupsConfigured: boolean;
   hasAdData: boolean;

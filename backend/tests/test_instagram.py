@@ -32,7 +32,9 @@ from app.services.instagram.crypto import TokenCipher, TokenDecryptError
 
 from .conftest import DEV_WORKSPACE, UNREACHABLE_DB, api, make_settings, sign_in
 
-pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
+# Real Meta synchronization only happens in live workspaces (demo_policy): these tests run in a live dev workspace
+# that holds the seeded data as its own (live) data.
+pytestmark = [pytest.mark.filterwarnings("ignore::DeprecationWarning"), pytest.mark.usefixtures("live_dev_workspace_with_data")]
 
 APP_SECRET = "test-instagram-app-secret-0001"
 SHORT = "SHORT-LIVED-TEST-TOKEN-aaaa"
@@ -117,6 +119,8 @@ class FakeMeta:
             if start + size < len(self.media):
                 body["paging"] = {"cursors": {"after": f"c{start + size}"}, "next": "https://graph.instagram.com/next"}
             return httpx.Response(200, json=body)
+        if path == f"/v26.0/{IG_ID}/tags":
+            return httpx.Response(200, json={"data": []})
         if path == f"/v26.0/{IG_ID}/insights":
             if params["metric_type"] == "time_series":
                 return httpx.Response(200, json={"data": [{"name": "reach", "period": "day", "values": [
@@ -577,13 +581,13 @@ def test_workspaces_cannot_see_or_touch_each_others_instagram_accounts(owner, ot
     assert len(meta.calls) == 0
 
 
-def test_same_instagram_account_in_two_workspaces_stays_separate(owner, other_tenant_connection, connection, meta):
+def test_same_instagram_account_cannot_be_claimed_by_two_workspaces(owner, other_tenant_connection, connection, meta):
     meta.profile = {**meta.profile, "user_id": "555"}  # the other tenant's IG account
-    account = connect(owner)
-    assert account != other_tenant_connection
+    response = owner.get(api("/integrations/instagram/callback"), params={"code": "good-code", "state": start(owner)})
+    assert response.status_code == 409 and "another workspace" in response.json()["error"]["message"].lower()
+    assert owner.get(api("/integrations/instagram/accounts")).json() == []
     with Session(bind=connection) as s:
         assert s.get(InstagramConnection, other_tenant_connection).workspace_id == "ws-ig-other"
-        assert s.get(InstagramConnection, account).workspace_id == DEV_WORKSPACE
 
 
 # ------------------------------------------------------------------------------- logs & secrets

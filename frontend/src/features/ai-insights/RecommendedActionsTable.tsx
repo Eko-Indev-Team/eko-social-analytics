@@ -1,4 +1,4 @@
-import { modeText } from '@/lib/config';
+import { isDemoMode, modeText } from '@/lib/config';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { TableShell } from '@/components/tables/DataTable';
@@ -73,6 +73,9 @@ export function RecommendedActionsTable({ actions }: { actions: RecommendedActio
             size="sm"
             variant="ghost"
             icon="tune"
+            disabled={!isDemoMode}
+            title={isDemoMode ? undefined : t('Suggestion rules are not available yet.')}
+            data-testid="ai-rules"
             onClick={() => toast({ tone: 'demo', title: t('Rules need the backend'), description: t('You can set suggestion rules once the server is connected.') })}
           >
             {t('Rules')}

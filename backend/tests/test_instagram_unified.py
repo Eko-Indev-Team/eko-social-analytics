@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from app.models import InstagramConnection, InstagramToken
+from app.models import InstagramConnection, InstagramMention, InstagramToken
 from app.services.common import utcnow
 from app.services.instagram.crypto import TokenCipher
 from app.services.instagram.provider import InstagramClient, ProviderError
@@ -27,7 +27,8 @@ from .test_instagram import (  # noqa: F401 — imported fixtures
     APP_SECRET, FERNET_KEY, IG_ID, LONG, FakeMeta, callback, ig_app, ig_client_as, ig_settings, owner, run_job, signed_request, sync,
 )
 
-pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
+# Real Meta synchronization only happens in live workspaces (demo_policy): these tests run in a live dev workspace.
+pytestmark = [pytest.mark.filterwarnings("ignore::DeprecationWarning"), pytest.mark.usefixtures("live_dev_workspace")]
 
 CONFIG_ID = "987654321012345"
 SUAT = LONG  # the base fake accepts this token on Graph reads
@@ -57,6 +58,15 @@ class FakeUnifiedMeta(FakeMeta):
     def handle(self, request: httpx.Request) -> httpx.Response:
         host, path, params = request.url.host, request.url.path, dict(request.url.params)
         assert host == "graph.facebook.com", f"unexpected host {host}"  # never graph.instagram.com / api.instagram.com
+        if path == f"/v26.0/{IG_ID}/tags":
+            if params.get("after") == "tag-page-2":
+                return httpx.Response(200, json={"data": [
+                    {"id": "tag-media-2", "caption": "Second tag", "media_type": "IMAGE", "permalink": "https://instagram.test/t2"},
+                    {"id": "tag-media-1", "caption": "Updated tag", "media_type": "IMAGE", "permalink": "https://instagram.test/t1"},
+                ]})
+            return httpx.Response(200, json={"data": [
+                {"id": "tag-media-1", "caption": "Updated tag", "media_type": "IMAGE", "permalink": "https://instagram.test/t1"},
+            ], "paging": {"cursors": {"after": "tag-page-2"}, "next": "https://graph.facebook.com/next"}})
         if path == "/v26.0/oauth/access_token":
             self.calls.append(request)
             assert params["client_id"] == "1234567890" and params["client_secret"] == APP_SECRET
@@ -143,7 +153,7 @@ def test_unified_token_inspection_requires_the_configured_app_and_uses_earliest_
 
 
 @pytest.mark.parametrize("live_comments", [False, True])
-def test_unified_subscription_uses_the_professional_account(live_comments):
+def test_unified_subscription_uses_the_professional_account(live_comments, provider_write_scope):
     expected = ["comments", "mentions"] + (["live_comments"] if live_comments else [])
 
     def subscribe(request: httpx.Request) -> httpx.Response:
@@ -223,6 +233,20 @@ def test_unified_sync_reads_from_graph_facebook_and_never_refreshes(unified_owne
     assert meta.count("/refresh_access_token") == 0
     assert meta.count(f"/{IG_ID}/insights") >= 1 and meta.count(f"/{IG_ID}/media") >= 1
     assert not any(w["code"] == "insights_not_granted" for w in run["warnings"])
+
+
+def test_tags_sync_resumes_pagination_and_deduplicates(unified_owner, connection, meta):
+    account = connect_unified(unified_owner)
+    assert sync(unified_owner, account)["status"] in ("succeeded", "partially_succeeded")
+    with Session(bind=connection) as s:
+        rows = list(s.scalars(select(InstagramMention).where(InstagramMention.connection_id == account, InstagramMention.kind == "tag")))
+        assert [(row.ig_media_id, row.caption) for row in rows] == [("tag-media-1", "Updated tag")]
+    assert sync(unified_owner, account)["status"] in ("succeeded", "partially_succeeded")
+    assert sync(unified_owner, account)["status"] in ("succeeded", "partially_succeeded")
+    with Session(bind=connection) as s:
+        rows = list(s.scalars(select(InstagramMention).where(InstagramMention.connection_id == account, InstagramMention.kind == "tag")))
+        assert {(row.ig_media_id, row.caption) for row in rows} == {("tag-media-1", "Updated tag"), ("tag-media-2", "Second tag")}
+        assert len(rows) == 2
 
 
 # ------------------------------------------------------------------ provenance, identity, webhooks, revocation races
@@ -312,6 +336,19 @@ def test_webhook_subscription_lifecycle(unified_owner, connection, meta):
         assert s.get(InstagramConnection, account).webhook_status == "unsubscribed"
 
 
+def test_webhook_subscription_needs_an_admin(unified_owner, ig_client_as, connection, meta):
+    """AC-P1-23c: an Editor can neither subscribe nor unsubscribe, and Meta is never called for them."""
+    account = connect_unified(unified_owner)
+    editor = ig_client_as("usr-ananya", **UNIFIED)
+    before = len(meta.calls)
+    for action in ("subscribe", "unsubscribe"):
+        response = editor.post(api(f"/integrations/instagram/accounts/{account}/webhooks/{action}"))
+        assert response.status_code == 403, response.text
+    assert len(meta.calls) == before
+    admin = ig_client_as("usr-rahul", **UNIFIED)
+    assert admin.post(api(f"/integrations/instagram/accounts/{account}/webhooks/subscribe")).status_code == 200
+
+
 def _queued_job(client, account: str) -> str:
     response = client.post(api(f"/integrations/instagram/accounts/{account}/sync"))
     assert response.status_code == 202, response.text
@@ -388,23 +425,28 @@ def test_a_disconnect_during_a_sync_is_never_undone(unified_owner, connection, m
         assert s.get(InstagramToken, account) is None
 
 
-def test_a_shared_instagram_account_keeps_its_webhook_subscription_for_the_other_workspace(unified_owner, connection, meta):
+def test_an_instagram_account_owned_by_another_workspace_is_refused_without_changing_its_owner(unified_owner, connection, meta):
     from datetime import date
 
     from app.models import Workspace
+    from app.core.errors import ConflictError
+    from app.services.instagram import connections as ig_connections
 
     account = connect_unified(unified_owner)
+    base = api(f"/integrations/instagram/accounts/{account}")
+    assert unified_owner.post(f"{base}/webhooks/subscribe").status_code == 200
     with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
         s.add(Workspace(id="ws-ig-shared", name="Shared IG Co", plan="Starter", timezone="UTC", currency="USD",
                         reporting_start=date(2026, 9, 1), reporting_end=date(2026, 9, 30), reporting_label="Sep",
                         baseline_start=date(2026, 8, 1), baseline_end=date(2026, 8, 31), baseline_label="Aug", last_synced_label="never"))
         s.flush()
-        s.add(InstagramConnection(id="igc_5ba7ed01", workspace_id="ws-ig-shared", ig_user_id=IG_ID, username="eko_live_test",
-                                  status="connected", granted_scopes=list(UNIFIED_SCOPES), connected_at=utcnow()))
-        s.commit()
-    base = api(f"/integrations/instagram/accounts/{account}")
-    assert unified_owner.post(f"{base}/webhooks/subscribe").status_code == 200
-    refused = unified_owner.post(f"{base}/webhooks/unsubscribe")
-    assert refused.status_code == 409 and "Another workspace" in refused.json()["error"]["message"]
-    assert unified_owner.post(f"{base}/disconnect").status_code == 200  # disconnecting still works locally
+        with pytest.raises(ConflictError, match="already connected to another workspace"):
+            ig_connections._save_connection(
+                s, TokenCipher(FERNET_KEY, 1), workspace_id="ws-ig-shared", member_id="usr_test_owner", now=utcnow(),
+                ig_user_id=IG_ID, profile={"id": IG_ID, "username": "eko_live_test"}, scoped_id=None,
+                scopes=list(UNIFIED_SCOPES), token=SUAT, expires=None, via="unified",
+                provenance=ig_connections.Provenance(auth_mode="unified"))
+    with Session(bind=connection) as s:
+        saved = s.get(InstagramConnection, account)
+        assert saved.status.value == "connected" and saved.webhook_status == "subscribed"
     assert not any(r.url.path.endswith("/subscribed_apps") and r.method == "DELETE" for r in meta.calls)

@@ -25,7 +25,9 @@ from .conftest import DEV_WORKSPACE, TEST_PASSWORD, api, make_settings
 from .test_ai import AI, FakeProvider, grounded_insights, label_all, report, run as run_ai
 from .test_instagram import FERNET_KEY, FakeMeta, callback, run_job, start
 
-pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
+# Real Meta synchronization only happens in live workspaces (demo_policy): these tests run in a live dev workspace
+# that holds the seeded data as its own (live) data.
+pytestmark = [pytest.mark.filterwarnings("ignore::DeprecationWarning"), pytest.mark.usefixtures("live_dev_workspace_with_data")]
 ORIGIN = "http://localhost:5173"
 
 

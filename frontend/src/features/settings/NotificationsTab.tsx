@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { Drawer } from '@/components/ui/Overlay';
@@ -9,7 +10,7 @@ import { brandClass } from '@/lib/brandClass';
 import { cn } from '@/lib/format';
 import type { NotificationChannel, NotificationSettings, NotificationTriggerId } from '@/types/settings';
 import type { SectionProps } from './GeneralTab';
-import { FieldError, inputCls, MASKED_SECRET, SectionTitle, SettingsCard, Switch } from './settingsUi';
+import { FieldError, inputCls, MASKED_SECRET, notApplied, SectionTitle, SettingsCard, Switch } from './settingsUi';
 
 const channelNames: Record<NotificationChannel, string> = { email: msg('Email'), app: msg('In the app'), slack: msg('Slack') };
 
@@ -58,6 +59,12 @@ export function NotificationsTab({ s, update, errors }: SectionProps) {
             </Button>
           }
         />
+        {notApplied && (
+          <p className="mb-3 text-[0.75rem] text-amber-300" data-testid="alert-rules-not-applied">
+            {t('These alert rules are saved, but not applied yet. Who gets which notification is set in')}{' '}
+            <Link to="/notifications" className="underline font-semibold">{t('Notifications → Preferences')}</Link>.
+          </p>
+        )}
         {hasErrors && (
           <p className="mb-3 text-[0.75rem] text-error font-medium" role="alert">
             {t('Some rules need a fix. Open Edit rules.')}
@@ -98,6 +105,9 @@ export function NotificationsTab({ s, update, errors }: SectionProps) {
             <Button
               size="xs"
               variant="ghost"
+              disabled={notApplied}
+              title={notApplied ? t('The daily summary is not sent yet, so there is nothing to test.') : undefined}
+              data-testid="digest-test"
               onClick={() => toast({ tone: 'demo', title: t('Test not sent'), description: t('Email is not set up yet, so nothing was sent.') })}
             >
               {t('Send a test')}
@@ -202,10 +212,10 @@ export function NotificationsTab({ s, update, errors }: SectionProps) {
             <legend className="px-1 text-label-md font-bold text-text-primary">{t('Slack link')}</legend>
             <div className="flex items-center gap-2 flex-wrap">
               <code className="font-mono text-[0.75rem] bg-surface-canvas border border-border-strong rounded px-2 py-1 text-text-secondary">https://hooks.slack.com/{MASKED_SECRET}</code>
-              <Button size="xs" variant="ghost" icon="visibility" onClick={demoSecret}>
+              <Button size="xs" variant="ghost" icon="visibility" onClick={demoSecret} disabled={notApplied} title={notApplied ? t('There is no Slack connection yet.') : undefined} data-testid="slack-show">
                 {t('Show')}
               </Button>
-              <Button size="xs" variant="ghost" icon="autorenew" onClick={demoSecret}>
+              <Button size="xs" variant="ghost" icon="autorenew" onClick={demoSecret} disabled={notApplied} title={notApplied ? t('There is no Slack connection yet.') : undefined} data-testid="slack-new">
                 {t('Make new')}
               </Button>
             </div>

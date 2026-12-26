@@ -9,7 +9,9 @@
 
 from __future__ import annotations
 
+import ipaddress
 import os
+import socket
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -45,6 +47,9 @@ TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL") or _dotenv_value("TEST_D
 def make_settings(database_url: str, **overrides) -> Settings:
     # The fixtures use @eko.example / @example.com addresses; the email-domain restriction has its own tests (test_signup.py).
     overrides.setdefault("allowed_email_domains", [])
+    # Wave 0 B5: production defaults to read-only; the suite exercises writes against mocked Meta, so it opts into live.
+    # test_integration_read_only.py covers the default and every read-only refusal.
+    overrides.setdefault("nadia_integration_mode", "live")
     return Settings(_env_file=None, database_url=database_url, app_env="test", **overrides)  # type: ignore[call-arg]
 
 
@@ -91,6 +96,67 @@ def provision_test_accounts(session: Session) -> None:
         member.user_id = user.id
 
 
+def make_workspace_live(connection, workspace_id: str = DEV_WORKSPACE, members: tuple[str, ...] = tuple(TEST_ACCOUNTS)) -> None:
+    """Turn the (seeded, demo) dev workspace into a live workspace for this test's transaction only (rolled back).
+    Tests of real Meta synchronization and credential checks need one: a demonstration workspace never syncs with Meta
+    (``app.services.demo_policy``). The test accounts' member rows become live members; sample rows stay demo rows."""
+    from sqlalchemy import update
+
+    from app.models import TeamMember, Workspace, WorkspaceSettings
+
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        s.execute(update(Workspace).where(Workspace.id == workspace_id).values(is_demo=False))
+        s.execute(update(WorkspaceSettings).where(WorkspaceSettings.workspace_id == workspace_id).values(is_demo=False))
+        s.execute(update(TeamMember).where(TeamMember.id.in_(members)).values(is_demo=False))
+        s.commit()
+
+
+def make_workspace_live_with_data(connection, workspace_id: str = DEV_WORKSPACE) -> None:
+    """Like ``make_workspace_live``, but the workspace's sample rows become its live data too (this test's transaction
+    only): a live workspace that already holds campaigns, leads and posts, for journeys that combine real Meta sync with
+    existing data."""
+    from sqlalchemy import update
+
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:  # unbound: plain Core updates
+        for table in Base.metadata.sorted_tables:
+            if "is_demo" in table.c and "workspace_id" in table.c:
+                s.execute(update(table).where(table.c.workspace_id == workspace_id).values(is_demo=False))
+        s.commit()
+    make_workspace_live(connection, workspace_id)
+
+
+@pytest.fixture
+def live_dev_workspace_with_data(request):
+    """The dev workspace as a live workspace holding the seeded data as live data (``make_workspace_live_with_data``)."""
+    if "connection" not in request.fixturenames:
+        return None
+    make_workspace_live_with_data(request.getfixturevalue("connection"))
+    return DEV_WORKSPACE
+
+
+@pytest.fixture
+def live_dev_workspace(request):
+    """The dev workspace as a live workspace (see ``make_workspace_live``), for tests that run in the rolled-back test
+    transaction (``connection``). Tests that use only ``engine`` (migrations, committed concurrency fixtures) are left
+    alone: changing the workspace inside an open transaction would make their DDL / other sessions wait on its locks."""
+    if "connection" not in request.fixturenames:
+        return None
+    make_workspace_live(request.getfixturevalue("connection"))
+    return DEV_WORKSPACE
+
+
+@pytest.fixture
+def provider_write_scope():
+    """For unit tests that drive a Meta client (mocked transport) directly, outside any service: the provider-write scope a
+    live workspace's service would open (DEMO-2 boundary). Services and routes open their own; this never bypasses
+    the demo-workspace check of a service, which is tested separately (tests/test_ads_safety.py)."""
+    from app.services import demo_policy
+
+    token = demo_policy._scope.set(demo_policy.ProviderWriteScope("ws-test-live", "test"))
+    yield
+    demo_policy._scope.reset(token)
+
+
 # ------------------------------------------------------------------------------- no database
 @pytest.fixture
 def offline_client() -> Iterator[TestClient]:
@@ -98,6 +164,69 @@ def offline_client() -> Iterator[TestClient]:
     app = create_app(make_settings(UNREACHABLE_DB))
     with TestClient(app) as client:
         yield client
+
+
+# ---------------------------------------------------------------------------------- no real network
+class RealNetworkBlocked(RuntimeError):
+    pass
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _no_real_network():
+    """No test may reach a real host (Meta, AI providers, image services): only ``httpx.MockTransport`` and the
+    Starlette test client work. A forgotten mock transport fails loudly instead of calling a real provider (Unit 5)."""
+    import httpx
+
+    original, original_async = httpx.HTTPTransport.handle_request, httpx.AsyncHTTPTransport.handle_async_request
+
+    def refuse(self, request):
+        if _loopback(request.url.host):  # a local test server (e.g. the Claude CLI bridge) is not the network
+            return original(self, request)
+        raise RealNetworkBlocked(f"a test tried to reach the real network ({request.url.host}); use httpx.MockTransport")
+
+    async def refuse_async(self, request):
+        if _loopback(request.url.host):
+            return await original_async(self, request)
+        raise RealNetworkBlocked(f"a test tried to reach the real network ({request.url.host}); use httpx.MockTransport")
+
+    httpx.HTTPTransport.handle_request = refuse
+    httpx.AsyncHTTPTransport.handle_async_request = refuse_async
+    # Second layer for anything that is not httpx (urllib, requests, raw sockets): Python-level name resolution and
+    # socket connects are allowed only for loopback (the disposable test PostgreSQL is reached by libpq, Redis by a local
+    # socket). libpq's own C-level connection is not affected by this layer; it only ever targets TEST_DATABASE_URL.
+    original_getaddrinfo, original_connect, original_connect_ex = socket.getaddrinfo, socket.socket.connect, socket.socket.connect_ex
+
+    def getaddrinfo(host, *args, **kwargs):
+        if not _loopback(host):
+            raise RealNetworkBlocked(f"a test tried to resolve a real host ({host})")
+        return original_getaddrinfo(host, *args, **kwargs)
+
+    def connect(self, address):
+        if self.family in (socket.AF_INET, socket.AF_INET6) and not _loopback(address[0]):
+            raise RealNetworkBlocked(f"a test tried to open a real connection ({address[0]})")
+        return original_connect(self, address)
+
+    def connect_ex(self, address):
+        if self.family in (socket.AF_INET, socket.AF_INET6) and not _loopback(address[0]):
+            raise RealNetworkBlocked(f"a test tried to open a real connection ({address[0]})")
+        return original_connect_ex(self, address)
+
+    socket.getaddrinfo, socket.socket.connect, socket.socket.connect_ex = getaddrinfo, connect, connect_ex
+    yield
+    httpx.HTTPTransport.handle_request, httpx.AsyncHTTPTransport.handle_async_request = original, original_async
+    socket.getaddrinfo, socket.socket.connect, socket.socket.connect_ex = original_getaddrinfo, original_connect, original_connect_ex
+
+
+def _loopback(host) -> bool:
+    if host is None:
+        return True  # passive / wildcard
+    name = host.decode() if isinstance(host, bytes) else str(host)
+    if name in ("localhost", "testserver", "testclient"):
+        return True
+    try:
+        return ipaddress.ip_address(name.split("%")[0]).is_loopback
+    except ValueError:
+        return False
 
 
 # ---------------------------------------------------------------------------------- database
@@ -224,3 +353,14 @@ def viewer_client(connection, client_as):
                          access="Viewer", status="active", last_active_label="Active now", position=99))
         s.commit()
     return client_as("usr-viewer", user_id="usr_test_viewer")
+
+
+@pytest.fixture(autouse=True)
+def _integration_mode_live():
+    """Each test starts in live integration mode (B5 tests switch it explicitly); the process mode is restored after."""
+    from app.services import demo_policy
+
+    previous = demo_policy._mode
+    demo_policy._mode = "live"
+    yield
+    demo_policy._mode = previous
