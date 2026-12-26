@@ -9,7 +9,11 @@ vi.mock('@/lib/config', () => ({
   isDemoMode: false,
   modeText: (_demo: string, api: string) => api,
 }));
-vi.mock('@/app/AuthContext', () => ({ useAuth: () => ({ can: () => true, user: null, member: null, workspaceName: 'Test' }) }));
+vi.mock('@/app/AuthContext', () => ({
+  useAuth: () => ({ can: () => true, user: null, member: null, workspaceName: 'Test' }),
+  // DemoBadge reads the workspace softly (null outside <AuthProvider>): mirror the mode this test sets.
+  useOptionalAuth: () => ({ me: { workspace: { isDemo: workspaceMode !== 'live' } } }),
+}));
 vi.mock('@/features/live/workspaceMode', async (orig) => ({ ...(await orig<typeof import('@/features/live/workspaceMode')>()), useWorkspaceMode: () => workspaceMode }));
 const invalidated: string[] = [];
 vi.mock('@/hooks/useQuery', async (orig) => {

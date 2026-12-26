@@ -103,12 +103,16 @@ def _fb_comment(ws, cid: str, text: str, age=timedelta(hours=2)):
 def test_meta_ads_source_uses_the_facebook_login_ad_account(ws, settings, monkeypatch):
     from app.services.facebook import business
 
+    from .test_ads_oauth_status import add_business
+
     assert not settings.meta_ads_configured
     assert sources.check_sources(ws, settings, ("meta_ads",))["meta_ads"]["ok"] is False
     scoped = make_settings(settings.database_url, meta_ads_access_token="SCOPED-TOKEN", meta_ads_account_ids=["act_1"])
     monkeypatch.setattr(business, "ads_settings", lambda db, s, w, **kw: scoped)
+    # The source check (V1's ADS-OAUTH-1, services/ads/sync.source_state) starts from the workspace's business connection.
+    add_business(ws)
     status = sources.check_sources(ws, settings, ("meta_ads",))["meta_ads"]
-    assert status["ok"] is True and "Facebook login" in status["detail"]
+    assert status["ok"] is True and "Facebook Login for Business" in status["detail"]
     got, _detail = sources.meta_ads_settings(ws, settings, DEV_WORKSPACE, publish=True)
     assert got is scoped
 

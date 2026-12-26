@@ -1,6 +1,4 @@
 import { useParams } from 'react-router-dom';
-import { isDemoMode } from '@/lib/config';
-import { LiveMediaDetail } from '@/features/live/LiveMediaDetail';
 import { LinkButton } from '@/components/ui/Button';
 import { EmptyState, ErrorState, QueryState, Skeleton } from '@/components/ui/States';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
@@ -62,12 +60,7 @@ function AnalyticsView({ data }: { data: AnalyticsPageData }) {
   );
 }
 
-/** Post details: the live build shows a synced Instagram post; the demo build the sample analytics page. */
 export default function ReelAnalyticsPage() {
-  return isDemoMode ? <SampleReelAnalytics /> : <LiveMediaDetail />;
-}
-
-function SampleReelAnalytics() {
   const t = useT();
   const { contentId = '' } = useParams();
   const query = useQuery(`content:analytics-page:${contentId}`, () => loadAnalyticsPage(contentId));

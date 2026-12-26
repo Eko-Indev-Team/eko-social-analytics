@@ -241,7 +241,8 @@ def test_daily_report_numbers_and_email(ws, settings, mails, team):
 def test_weekly_report_day_evening_sends_daily_and_weekly(ws, db_url, mails, team):
     settings = make_settings(db_url, smtp_host="smtp.test", smtp_from="nadia@eko.co.in", notifications_email_enabled=True)
     now = today_at(19, 10)
-    _enable(ws, recipients=["owner@eko.co.in"], weeklyDay=DAYS[now.weekday()], weeklyAt="17:00", dailyAt="19:00")
+    _enable(ws, recipients=["owner@eko.co.in"], weeklyEnabled=True, weeklyDay=DAYS[now.weekday()], weeklyAt="17:00",
+            dailyAt="19:00")  # _enable leaves the weekly report off unless a test turns it on
     run, actions = _run(ws, settings, now)
     assert sorted(a.fingerprint.split(":")[1] for a in actions) == ["daily", "weekly"]
     assert {a.kind for a in actions} == {"send_email_report"}

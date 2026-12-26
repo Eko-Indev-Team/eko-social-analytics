@@ -107,8 +107,13 @@ def test_origin_filter_runs_on_the_server_before_counts_and_paging(client, conne
     beyond = client.get(api(f"/leads/unified?origin={origin}&pageSize=4&page={pages + 1}")).json()
     assert beyond["items"] == [] and beyond["total"] == len(expected)
     items = all_items(client, f"&origin={origin}")
-    assert first["counts"]["facebook"] == sum(1 for i in items if i["platform"] == "facebook")
-    assert first["counts"]["instagram"] == sum(1 for i in items if i["platform"] == "instagram")
+    # The platform tabs count by attribution.countedUnder (main, 24 Dec 2026, services/lead_attribution.py): a Meta
+    # lead-form lead whose platform Meta did not report counts under Facebook, so a tab is not always the item's platform.
+    if origin == "ad_form":
+        assert any(i["platform"] is None for i in items)  # the dataset has such leads
+        assert all(i["attribution"]["countedUnder"] == (i["platform"] or "facebook") for i in items)
+    assert first["counts"]["facebook"] == sum(1 for i in items if i["attribution"]["countedUnder"] == "facebook")
+    assert first["counts"]["instagram"] == sum(1 for i in items if i["attribution"]["countedUnder"] == "instagram")
 
 
 def test_origin_paging_is_deterministic_when_times_are_equal(client, dataset):
@@ -137,10 +142,10 @@ def test_origin_combines_with_platform_search_status_and_qualification(client, d
         body = client.get(api(f"/leads/unified?pageSize=200{query}")).json()
         assert {i["id"] for i in body["items"]} == want and body["total"] == len(want), query
     platform_tab = client.get(api("/leads/unified?origin=ad_form&platform=facebook&pageSize=3")).json()
-    assert platform_tab["total"] == sum(1 for i in everything if i["origin"] == "ad_form" and i["platform"] == "facebook")
+    assert platform_tab["total"] == sum(1 for i in everything if i["origin"] == "ad_form" and i["attribution"]["countedUnder"] == "facebook")
     assert platform_tab["counts"]["all"] == sum(1 for i in everything if i["origin"] == "ad_form")  # tab counts: before the tab
     empty = client.get(api("/leads/unified?origin=ad_form&q=no-such-lead-anywhere")).json()
-    assert empty == {**empty, "items": [], "total": 0, "counts": {"all": 0, "facebook": 0, "instagram": 0}}
+    assert empty == {**empty, "items": [], "total": 0, "counts": {"all": 0, "facebook": 0, "instagram": 0, "kiosk": 0}}
 
 
 @pytest.mark.parametrize("bad", ["Ad_Form", "email", "", "ad_form,dm"])

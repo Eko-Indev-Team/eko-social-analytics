@@ -746,7 +746,8 @@ def test_migration_carries_unit4_evidence_and_refuses_rollback_over_open_operati
         with pytest.raises(Exception, match="Refusing to downgrade below b5d2f8a4c6e1.*aop_u4"):
             command.downgrade(cfg, "a7c3e9d1f5b2")
         with engine.connect() as c:
-            assert c.execute(text("SELECT version_num FROM alembic_version")).scalar() == "b8d2f4a6c0e1"
+            # Rolled back as a whole: still at the head, the merge revision of V1's and main's migration branches.
+            assert set(c.execute(text("SELECT version_num FROM alembic_version")).scalars()) == {"cab2b6bc41aa"}
             assert c.execute(text("SELECT count(*) FROM ads_operations WHERE draft_id IN (:a, :b)"), {"a": unresolved, "b": resolved}).scalar() == 2
 
         # 2. Resolved (as the Owner/Admin workflow records it) → the downgrade runs and holds the journal.
@@ -772,7 +773,7 @@ def test_migration_carries_unit4_evidence_and_refuses_rollback_over_open_operati
             c.execute(text("DELETE FROM ads_studio_drafts WHERE id IN (:a, :b)"), {"a": unresolved, "b": resolved})
     command.check(cfg)
     with engine.connect() as c:
-        assert c.execute(text("SELECT version_num FROM alembic_version")).scalar() == "b8d2f4a6c0e1"
+        assert set(c.execute(text("SELECT version_num FROM alembic_version")).scalars()) == {"cab2b6bc41aa"}
 
 
 # ======================================================================================= safety review (A, B, C)

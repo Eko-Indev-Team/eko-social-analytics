@@ -178,8 +178,10 @@ describe('dashboard', () => {
       if (url.includes('/dashboard/best-posts')) return { body: { period, metric: 'reach', platforms: [] } };
     });
     renderRoute('/dashboard');
-    // AI summary and audience still have no real-data version: each says why it is empty.
-    await waitFor(() => expect(screen.getAllByTestId('live-data-unavailable')).toHaveLength(2));
+    // Audience still has no real-data version: it says why it is empty. The AI summary is the live note that sends
+    // people to AI insights (AI-made insights only), never a sample summary.
+    await waitFor(() => expect(screen.getAllByTestId('live-data-unavailable')).toHaveLength(1));
+    expect(screen.getByRole('link', { name: /open ai insights/i })).toHaveAttribute('href', '/ai-insights');
     expect(screen.getAllByTestId('live-data-unavailable').every((el) => el.dataset.kind === 'no_connection')).toBe(true);
     // Growth and best posts are real now (Unit 11): their honest empty states, read from the live endpoints.
     expect(await screen.findByText('Nothing connected yet')).toBeInTheDocument();

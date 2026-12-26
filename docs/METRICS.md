@@ -110,6 +110,18 @@ Route: `GET /api/v1/comments/synced`. `counts` as above, for comments.
 |---|---|---|---|---|---|---|
 | `SyncedCommentsPageOut.total` | count | Synced comments matching all filters | Count before paging | Current stored rows | Count | Never null |
 
+### LiveCommentsOut, LiveCommentStatsOut, LiveCommentPostOut, LiveCommentOut
+Route: `GET /api/v1/comments/live` (read-only) → `app/services/instagram/queries.py:254-311`. It reads the stored
+`instagram_comments` of every Instagram account that is not disconnected, newest first, at most `LIVE_COMMENTS_CAP`
+(5,000) rows (`queries.py:232,272`). Every count below is over those rows, not over older stored comments beyond the cap.
+
+| Field | Status | Source | Calculation | Period | Aggregation | Null means |
+|---|---|---|---|---|---|---|
+| `LiveCommentsOut.total` | count | The considered comments matching the search, post and sentiment filters | Count before paging (`queries.py:311`) | Current stored rows (newest 5,000) | Count | Never null; 0 when no account is connected |
+| `LiveCommentStatsOut.total` | count | The considered comments; filters ignored | One per row (`queries.py:279`) | Current stored rows (newest 5,000) | Count | Never null; 0 when no account is connected |
+| `LiveCommentPostOut.comments` | count | The considered comments of one post; filters ignored | One per row, grouped by post (`queries.py:293-294`) | Current stored rows (newest 5,000) | Count per post | Never null (only posts with at least one comment are listed) |
+| `LiveCommentOut.likeCount` | actual | `instagram_comments.like_count` ← comment field `like_count` (`app/services/instagram/sync.py:416`) | None | Value at the comment's last sync | Additive per comment; not summed | Null: Meta did not return it, or a reply NADIA posted that has not been synced since (`app/services/instagram/actions.py:92`) |
+
 
 ## 2a. Live dashboard (Unit 11)
 

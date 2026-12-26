@@ -156,6 +156,22 @@ No new environment variable. New beat entry `nadia.ads.operations.maintain` (eve
 | `AI_SCHEDULED_INSIGHTS_ENABLED` | `False` |  |
 | `AI_CUSTOMER_DATA_APPROVED` | `False` | Customer comments, messages and lead data reach an external AI provider only when Eko has approved it. Text is always PII-masked (`app/ai/privacy.py`). No provider is exempt, a localhost endpoint included. |
 
+## Chat with NADIA
+
+The floating chat answers from NADIA's own data at once. A question it cannot answer waits in `chat_questions` for the host
+bridge (`backend/scripts/nadia_chat_bridge.sh`), which runs the owner's Claude CLI once per question. The same Claude login
+serves other apps on that server, so the caps are small and count every question sent to Claude, all workspaces together.
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `CHAT_CLAUDE_ENABLED` | `True` | Off = no question goes to Claude. |
+| `CHAT_CLAUDE_MODEL` | `claude-haiku-5-5` | The model the bridge asks. |
+| `CHAT_CLAUDE_DAILY_CALLS` | `20` | Questions sent to Claude in the last 24 hours (0–1000). 0 = no Claude calls at all. |
+| `CHAT_CLAUDE_5H_CALLS` | `8` | Questions sent to Claude in the last 5 hours (0–1000). 0 = no Claude calls at all. |
+| `CHAT_CLAUDE_DAILY_TOKENS` | `60000` | Claude tokens in the last 24 hours. 0 = no token cap. |
+| `CHAT_CLAUDE_5H_TOKENS` | `25000` | Claude tokens in the last 5 hours. 0 = no token cap. |
+| `CHAT_CLAUDE_WAIT_SECONDS` | `150` | A question still waiting after this long (30–900) is answered "Claude is not reachable": the bridge is not running. |
+
 ## Further settings (ENV-DOC-1, 19 Dec 2026)
 
 These settings existed in `config.py` but were not listed above. Defaults and notes are taken from the code (its comments,

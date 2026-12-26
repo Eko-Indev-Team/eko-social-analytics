@@ -17,7 +17,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.tenancy import bind_workspace
 from app.models import (
-    ActivityEvent, AdsLead, Campaign, CommentClassification, AdsOperation, AdsWebsiteSignup, CredentialRevocation, DataRetentionPolicy, FacebookComment,
+    ActivityEvent, AdsLead, Campaign, CommentClassification, AdsOperation, AdsWebsiteSignup, CredentialRevocation, DataRetentionPolicy,
+    DirectMessage, FacebookComment,
     FacebookPage, FacebookPost, InstagramComment, InstagramConnection, InstagramDataDeletionRequest, InstagramMedia,
     InstagramToken, Lead, LeadAISummary, LegalHold, MetaWebhookEvent, Notification, Workspace,
 )
@@ -261,6 +262,30 @@ def test_only_rows_strictly_older_than_the_cutoff_in_this_workspace_are_purged_a
         s.commit()
     with session(connection) as s:
         assert count(s, AdsLead, AdsLead.meta_lead_id == "other-old") == 1
+
+
+def test_the_messages_policy_also_purges_the_dm_responders_copy_of_old_dms(connection, live, settings):
+    """main's DM Responder keeps its own copy of DMs (direct_messages); a delete policy for customer messages covers it."""
+    on = settings.model_copy(update={"privacy_purge_enabled": True})
+    with session(connection) as s:
+        add_workspace(s)
+        policy(s, DEV_WORKSPACE, "messages", "delete", 30)
+        policy(s, OTHER, "messages", "delete", 30)
+        for workspace_id, mid, age_days in ((DEV_WORKSPACE, "dm-old", 31), (DEV_WORKSPACE, "dm-new", 29), (OTHER, "dm-other-old", 400)):
+            s.add(DirectMessage(id=f"dm_{mid}", workspace_id=workspace_id, platform="instagram", account_id="ig-acct", thread_id="igsid-1",
+                                mid=mid, direction="in", text="private dm text", sent_at=NOW - timedelta(days=age_days)))
+        s.flush()
+        bind_workspace(s, DEV_WORKSPACE)
+        planned = {t.table: t.eligible for t in retention.plan(s, on, "messages", now=NOW).tables}
+        assert planned["direct_messages"] == 1
+        result = retention.execute(s, on, "messages", member_id=OWNER, trigger="manual", now=NOW)
+        assert result.status == "purged" and result.counts["direct_messages"] == 1
+        assert set(s.scalars(select(DirectMessage.mid).where(DirectMessage.workspace_id == DEV_WORKSPACE))) == {"dm-new"}
+        audit = s.scalars(select(ActivityEvent).where(ActivityEvent.payload["type"].astext == "PRIVACY_PURGE")).all()
+        assert audit and "private dm text" not in json.dumps(audit[-1].payload)
+        s.commit()
+    with session(connection) as s:
+        assert count(s, DirectMessage, DirectMessage.mid == "dm-other-old") == 1  # another workspace: never touched from this one
 
 
 def test_a_preview_changes_nothing_and_matches_the_purge_on_the_same_snapshot(connection, live, settings):
@@ -769,7 +794,7 @@ def test_migration_keeps_policies_holds_and_receipt_outcomes_across_a_rollback(e
             command.downgrade(cfg, "c6e301ae482d")
         with engine.connect() as c:
             # The refused downgrade rolls back as a whole (one transaction), so the database stays at the current head.
-            assert c.execute(text("SELECT version_num FROM alembic_version")).scalar() == "b8d2f4a6c0e1"
+            assert set(c.execute(text("SELECT version_num FROM alembic_version")).scalars()) == {"cab2b6bc41aa"}
         with engine.begin() as c:
             c.execute(text("UPDATE legal_holds SET released_at = now() WHERE id = 'hold-u8-mig'"))
         command.downgrade(cfg, "c6e301ae482d")
@@ -785,7 +810,8 @@ def test_migration_keeps_policies_holds_and_receipt_outcomes_across_a_rollback(e
         with pytest.raises(Exception, match="depend"):
             command.downgrade(cfg, "base")
         with engine.connect() as c:
-            assert c.execute(text("SELECT version_num FROM alembic_version")).scalar() == "c6e301ae482d"
+            # c6e301ae482d is on V1's migration branch; main's branch (head d5f1b7c3e9a2) stays applied: one row per branch.
+            assert set(c.execute(text("SELECT version_num FROM alembic_version")).scalars()) == {"c6e301ae482d", "d5f1b7c3e9a2"}
             assert {"_held_data_retention_policies", "_held_legal_holds", "_held_receipt_extensions", "workspaces"} <= set(
                 inspect(c).get_table_names())
             assert c.execute(text("SELECT count(*) FROM _held_data_retention_policies WHERE workspace_id = :w"), {"w": ws}).scalar() == 1

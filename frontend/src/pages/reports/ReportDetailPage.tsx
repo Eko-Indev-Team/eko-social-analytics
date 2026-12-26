@@ -1,4 +1,4 @@
-import { isDemoMode, modeText } from '@/lib/config';
+import { modeText } from '@/lib/config';
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, useParams } from 'react-router-dom';
 import { useAppUi } from '@/app/AppUiContext';
@@ -11,6 +11,7 @@ import { useMutation } from '@/hooks/useMutation';
 import { useQuery } from '@/hooks/useQuery';
 import { msg, useT } from '@/i18n/I18nContext';
 import { NotFoundError } from '@/lib/api/source';
+import { isSampleMode, useWorkspaceMode } from '@/features/live/workspaceMode';
 import { reportService } from '@/services/reports';
 import { ReportDetailHeader } from '@/features/reports/detail/ReportDetailHeader';
 import { ExecutiveSummary } from '@/features/reports/detail/ExecutiveSummary';
@@ -169,7 +170,8 @@ function ReportBody({ detail }: { detail: ReportDetail }) {
 }
 
 export default function ReportDetailPage() {
-  return isDemoMode ? <SampleReportDetailPage /> : <Navigate to="/reports" replace />;
+  // The route already sends a live workspace to LiveReportDetail; a demo workspace keeps the sample report.
+  return isSampleMode(useWorkspaceMode()) ? <SampleReportDetailPage /> : <Navigate to="/reports" replace />;
 }
 
 function SampleReportDetailPage() {

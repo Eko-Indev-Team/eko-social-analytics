@@ -128,6 +128,13 @@ _MESSAGE_ATTACHMENTS = Target(
     table="message_attachments", age_columns=("created_at",),
     pii=(), kept=("id", "message_id", "attachment_type", "created_at", "workspace_id"),
 )
+# The DM Responder's own copy of Instagram / Messenger DMs (main, Dec 2026): stored only while that agent is on, and the
+# agents' runner also prunes it after DM_KEEP_DAYS (30). thread_id is the other person's page- or app-scoped id.
+_DIRECT_MESSAGES = Target(
+    table="direct_messages", age_columns=("sent_at",),
+    pii=("thread_id", "text"),
+    kept=("id", "platform", "account_id", "mid", "direction", "has_attachments", "sent_at", "created_at", "workspace_id"),
+)
 
 CLASSES: tuple[DataClass, ...] = (
     # ---- mandatory (R1.2-7 §7)
@@ -160,10 +167,12 @@ CLASSES: tuple[DataClass, ...] = (
               note="Submitted by prospects, not by the person who connected Meta: a deletion request does not cover them. "
                    "Anonymise keeps qualification and attribution fields. Deleting a lead deletes its AI summary."),
     DataClass("messages", CONFIGURABLE, "Customer messages (Messenger, Instagram Direct)",
-              ("conversations", "messages", "message_attachments"),
-              actions=("retain", "delete"), purgeable=True, targets=(_MESSAGES, _MESSAGE_ATTACHMENTS, _CONVERSATIONS),
+              ("conversations", "messages", "message_attachments", "direct_messages"),
+              actions=("retain", "delete"), purgeable=True,
+              targets=(_MESSAGES, _MESSAGE_ATTACHMENTS, _CONVERSATIONS, _DIRECT_MESSAGES),
               note="Written by customers, not by the person who connected Meta: a deletion request does not cover them. "
-                   "Stored only when MESSAGING_ENABLED is on. Deleting a conversation deletes its messages."),
+                   "Stored only when MESSAGING_ENABLED is on. Deleting a conversation deletes its messages. The DM "
+                   "Responder's copy (direct_messages) is stored only while that agent is on and is also removed after 30 days."),
     # ---- protected
     DataClass("advertising_journal", PROTECTED, "Advertising operations and drafts",
               ("ads_operations", "ads_studio_drafts", "ads_sync_runs", "ads_spending_policies"),
@@ -180,7 +189,7 @@ CLASSES: tuple[DataClass, ...] = (
               note="Member removal is a separate workflow (not in this unit)."),
     DataClass("operational", PROTECTED, "Operational records and fixed windows",
               ("meta_webhook_events", "instagram_oauth_states", "ai_analysis_cache", "ai_response_cache", "sync_logs",
-               "worker_heartbeats", "facebook_sync_jobs", "instagram_sync_runs"),
+               "worker_heartbeats", "facebook_sync_jobs", "instagram_sync_runs", "chat_questions"),
               note="Housekeeping keeps its existing fixed windows; they are not personal-data policy."),
     DataClass("business_records", PROTECTED, "Business analytics and catalogue",
               ("workspaces", "workspace_settings", "workspace_documents", "reference_documents", "campaigns", "campaign_metrics",
@@ -192,7 +201,8 @@ CLASSES: tuple[DataClass, ...] = (
                "ads_entities", "ads_insights_daily", "ads_data_sync_states"),
               note="Aggregates and the workspace's own catalogue; no personal data by design."),
     DataClass("agents_and_ai", PROTECTED, "Agent runs and AI jobs",
-              ("agents", "agent_runs", "agent_actions", "agent_feedback", "agent_eval_cases", "agent_eval_runs", "ai_jobs", "ai_usage_records"),
+              ("agents", "agent_runs", "agent_actions", "agent_feedback", "agent_eval_cases", "agent_eval_runs", "ai_jobs", "ai_usage_records",
+               "agent_knowledge"),
               note="May hold derived text about leads or comments in outputs; not yet classified for purge (open item)."),
     DataClass("publishing", PROTECTED, "Posts NADIA published",
               ("instagram_publications", "instagram_publish_assets"),

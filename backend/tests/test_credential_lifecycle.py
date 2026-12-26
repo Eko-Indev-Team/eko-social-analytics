@@ -965,7 +965,9 @@ def test_migration_keeps_credentials_and_refuses_to_downgrade_over_unresolved_ad
             command.downgrade(cfg, "f3b8d1a6c2e4")
         # 2. Database and evidence intact.
         with engine.connect() as c:
-            assert c.execute(text("SELECT version_num FROM alembic_version")).scalar() == "a7c3e9d1f5b2"
+            # a7c3e9d1f5b2 is on V1's migration branch. Main's branch (head d5f1b7c3e9a2) stays applied below the merge
+            # revision cab2b6bc41aa, so alembic_version holds one row per branch.
+            assert set(c.execute(text("SELECT version_num FROM alembic_version")).scalars()) == {"a7c3e9d1f5b2", "d5f1b7c3e9a2"}
             assert {"facebook_sync_jobs", "credential_health"} <= set(inspect(c).get_table_names())
             row = c.execute(text("SELECT status, error, result, meta_ids FROM ads_studio_drafts WHERE id = :d"), {"d": draft}).one()
             assert (row.status, row.error, row.result["unresolved"]["operation"], row.meta_ids) == \
@@ -981,7 +983,7 @@ def test_migration_keeps_credentials_and_refuses_to_downgrade_over_unresolved_ad
         # 3. Now the downgrade runs.
         command.downgrade(cfg, "f3b8d1a6c2e4")
         with engine.connect() as c:
-            assert c.execute(text("SELECT version_num FROM alembic_version")).scalar() == "f3b8d1a6c2e4"
+            assert set(c.execute(text("SELECT version_num FROM alembic_version")).scalars()) == {"f3b8d1a6c2e4", "d5f1b7c3e9a2"}
             assert {"facebook_sync_jobs", "credential_health"}.isdisjoint(inspect(c).get_table_names())
             row = c.execute(text("SELECT status, result FROM ads_studio_drafts WHERE id = :d"), {"d": draft}).one()
             assert row.status == "active" and "unresolved" in row.result and row.result["manual_resolution"]["verified_by"] == "test operator"
@@ -998,4 +1000,4 @@ def test_migration_keeps_credentials_and_refuses_to_downgrade_over_unresolved_ad
             c.execute(text("DELETE FROM ads_studio_drafts WHERE id = :d"), {"d": draft})
     command.check(cfg)
     with engine.connect() as c:
-        assert c.execute(text("SELECT version_num FROM alembic_version")).scalar() == "b8d2f4a6c0e1"
+        assert set(c.execute(text("SELECT version_num FROM alembic_version")).scalars()) == {"cab2b6bc41aa"}
