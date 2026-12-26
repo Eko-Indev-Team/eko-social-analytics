@@ -93,7 +93,7 @@ class DmResponder(Agent):
                    "24-hour window. Every reply needs approval. Leaves Lead follow-up's and Lead catcher's conversations "
                    "alone. Waits for the Meta messaging permission when it is missing.")
     required_sources = ()
-    optional_sources = ("instagram", "facebook")
+    optional_sources = ("instagram", "facebook_page")
     tools = ("send_dm_reply",)
     default_schedule = "every 30m"
     default_limits = {"max_actions_per_run": 20, "daily_action_cap": 100, "dedupe_hours": 24, "action_ttl_hours": 24}

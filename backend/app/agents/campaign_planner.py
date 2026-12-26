@@ -15,6 +15,11 @@ It proposes 1–``maxProposals`` ``create_campaign_draft`` actions (low risk: a 
 draft, nothing is published), each with the platform (the cheaper of Facebook / Instagram by at least
 ``platformMarginPct`` %, else both), districts, daily budget (from the weekly lead goal, inside the budget limits),
 dates, lead goal and the rationale. Text is templated, no AI (``ai_rewrite`` is an unused hook).
+
+The weekly lead target is Goal Keeper's (phase 3, one owner per job): ``targets.weeklyLeads`` of its latest succeeded
+run, read with ``latest_output`` during collection. Without one, Campaign planner's old saved ``weeklyLeadGoal``, then
+the default (70); ``settings.weeklyLeadGoalSource`` says which one was used ("goal_keeper", "campaign_planner_saved",
+"default").
 """
 
 from __future__ import annotations
@@ -23,6 +28,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 from app.models import AdsLead, AdsMetaAd, AdsStudioDraft, AdsTargetingRecord, Campaign
 from app.services.ads import platform_split, records
@@ -50,6 +56,41 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "excludeDistricts": [],
 }
 NAME_TEMPLATE = "{districts} · leads · from {start}"
+
+LEAD_TARGET_SOURCE_LABELS = {"goal_keeper": "Goal Keeper targets.weeklyLeads (latest run)",
+                             "campaign_planner_saved": "agents.settings.weeklyLeadGoal (old Campaign planner setting)",
+                             "default": "default lead target (70 a week)"}
+# The weekly lead target moved to Goal Keeper (phase 3): this key is no longer this agent's setting.
+LEAD_TARGET_KEYS = ("weeklyLeadGoal",)
+# Goal Keeper's weekly lead target is 0 once the goal is reached: no new draft campaigns then.
+REACHED = "The goal is reached, so no new draft campaigns are proposed."
+
+
+def lead_target(db: Session, raw: dict[str, Any] | None, *, workspace_id: str | None = None) -> dict[str, Any]:
+    """The weekly lead target to plan towards: ``{"weeklyLeads", "source", "asOf", "reason"}``.
+
+    From Goal Keeper's latest succeeded run (``targets.weeklyLeads``; 0 once the goal is reached); without one, this
+    agent's old saved ``weeklyLeadGoal``, then the default. ``source`` is "goal_keeper", "campaign_planner_saved" or
+    "default". ``reason`` says why there is no target to plan towards: Goal Keeper's own reason when its latest run
+    published none (the goal period ended or has not started, too few leads for a cost per lead), or that the goal is
+    reached (target 0); else None."""
+    from .outputs import latest_output
+
+    published, finished = latest_output(db, "goal_keeper", workspace_id=workspace_id)
+    targets = published.get("targets") if isinstance(published.get("targets"), dict) else {}
+    reasons = [str(r) for r in targets.get("reasons") or [] if r] if isinstance(targets.get("reasons"), list) else []
+    weekly = targets.get("weeklyLeads")
+    if isinstance(weekly, (int, float)) and not isinstance(weekly, bool) and weekly >= 0:
+        return {"weeklyLeads": float(weekly), "source": "goal_keeper", "asOf": finished.isoformat() if finished else None,
+                "reason": REACHED if weekly == 0 else None}
+    reason = reasons[0] if finished is not None and reasons else None
+    try:
+        saved = float((raw or {})["weeklyLeadGoal"])
+    except (KeyError, TypeError, ValueError):
+        saved = None
+    if saved is not None and saved > 0:
+        return {"weeklyLeads": saved, "source": "campaign_planner_saved", "asOf": None, "reason": reason}
+    return {"weeklyLeads": float(DEFAULT_SETTINGS["weeklyLeadGoal"]), "source": "default", "asOf": None, "reason": reason}
 
 
 def ai_rewrite(text: str) -> str:  # optional, off: owner said no AI for now (never called)
@@ -94,13 +135,14 @@ class CampaignPlanner(Agent):
     key = "campaign_planner"
     title = "Campaign planner"
     description = ("Weekly: ranks districts with SBI coverage by expected leads per rupee (past cost per lead by district, state and "
-                   "platform, plus a bonus for districts not tried recently) and creates draft campaigns (dry run) towards the lead goal.")
+                   "platform, plus a bonus for districts not tried recently) and creates draft campaigns (dry run) towards Goal Keeper's weekly lead target.")
     required_sources = ()
     optional_sources = ("meta_ads",)
     tools = ("create_campaign_draft",)
     default_schedule = "weekly mon 09:00"
     default_limits = {"max_actions_per_run": 3, "dedupe_hours": 24 * 7}
-    default_settings = {k: (list(v) if isinstance(v, list) else v) for k, v in DEFAULT_SETTINGS.items()}
+    default_settings = {k: (list(v) if isinstance(v, list) else v) for k, v in DEFAULT_SETTINGS.items() if k not in LEAD_TARGET_KEYS}
+    moved_settings_keys = {k: "goal_keeper" for k in LEAD_TARGET_KEYS}
     implemented = True
     trigger_label = "Weekly (Mon) + manual"
     minutes_saved_per_action = 30.0
@@ -114,8 +156,18 @@ class CampaignPlanner(Agent):
         from app.services.ads.studio.service import load_datasets
 
         db, now = ctx.db, ctx.now
-        cfg = effective_settings(ctx.agent.settings if ctx.agent is not None else None)
+        raw = ctx.agent.settings if ctx.agent is not None else None
+        cfg = effective_settings(raw)
+        target = lead_target(db, raw)
+        cfg["weeklyLeadGoal"] = target["weeklyLeads"]
         notes: list[str] = []
+        if target["source"] != "goal_keeper":
+            if target["reason"]:
+                notes.append(f"Goal Keeper: {target['reason']}")
+            notes.append("No weekly lead target from Goal Keeper: the target comes from "
+                         + ("Campaign planner's old saved setting." if target["source"] == "campaign_planner_saved" else "the default (70 leads a week)."))
+        elif target["weeklyLeads"] <= 0:
+            notes.append("Goal Keeper's weekly lead target is 0 (the goal is reached): no new draft campaigns are proposed.")
         datasets = load_datasets(db)
         villages = tg.load_villages(datasets)
         anchors = tg.load_anchors(datasets)
@@ -180,14 +232,17 @@ class CampaignPlanner(Agent):
         split = platform_split.split([(a.ad_id, a.breakdowns) for a in ads], platform_split.lead_counts(db)) if ads else {}
 
         name_template = str((for_agent(ctx, self).body("template.campaign_name", {}) or {}).get("text") or NAME_TEMPLATE)
-        return {"observedAt": now.isoformat(), "settings": cfg, "nameTemplate": name_template, "districts": districts, "history": history, "states": states,
+        return {"observedAt": now.isoformat(), "settings": {**cfg, "weeklyLeadGoalSource": target["source"]}, "leadTarget": target,
+                "nameTemplate": name_template, "districts": districts, "history": history, "states": states,
                 "account": account, "platformSplit": split, "currentCampaigns": current, "plannedDistricts": sorted(planned),
                 "savedExcluded": list(rules.EXCLUDED_DISTRICTS), "notes": notes}
 
     # --------------------------------------------------------------------------------------------------- plan
     def plan(self, ctx: AgentContext | None, snapshot: dict[str, Any]) -> list[ProposedAction]:
         cfg = effective_settings(snapshot.get("settings"))
-        now = datetime.fromisoformat(snapshot.get("observedAt")) if snapshot.get("observedAt") else datetime.now(IST)
+        if cfg["weeklyLeadGoal"] <= 0:  # Goal Keeper: the goal is reached, no more leads needed this week
+            return []
+        now =datetime.fromisoformat(snapshot.get("observedAt")) if snapshot.get("observedAt") else datetime.now(IST)
         today = now.astimezone(IST).date()
         history = snapshot.get("history") or {}
         planned = {_norm(d) for d in snapshot.get("plannedDistricts") or []}
@@ -236,6 +291,8 @@ class CampaignPlanner(Agent):
         start = today + timedelta(days=max(0, int(cfg["startInDays"])))
         end = start + timedelta(days=days - 1)
         leads_per_day = cfg["weeklyLeadGoal"] / 7 / len(groups)
+        source_key = str((snapshot.get("settings") or {}).get("weeklyLeadGoalSource") or "default")
+        lead_source = LEAD_TARGET_SOURCE_LABELS.get(source_key, LEAD_TARGET_SOURCE_LABELS["default"])
         budgets = []
         for g in groups:
             cpl = sum(r["cpl"] for r in g) / len(g)
@@ -259,7 +316,7 @@ class CampaignPlanner(Agent):
                                     f"SBI PIN codes {r.get('sbiPincodes', 0)}, CSP anchors {r.get('anchors', 0)}; "
                                     + ("exploration bonus +" + f"{r['bonus'] * 100:.0f}%" if r["bonus"] else f"last targeted {r['lastTargeted']}"), src))
             evidence += [_ev("Facebook CPL", _money(fb), "ads platform split"), _ev("Instagram CPL", _money(ig), "ads platform split"),
-                         _ev("Weekly lead goal", int(cfg["weeklyLeadGoal"]), "campaign_planner settings"),
+                         _ev("Weekly lead target", int(cfg["weeklyLeadGoal"]), lead_source),
                          _ev("Daily budget limits", f"{_money(cfg['minDailyBudget'])}–{_money(cfg['maxDailyBudget'])}, total ≤ {_money(cfg['maxTotalDailyBudget'])}",
                              "campaign_planner settings"),
                          _ev("Current campaigns (draft / scheduled / active)", len(snapshot.get("currentCampaigns") or []), "campaigns")]
