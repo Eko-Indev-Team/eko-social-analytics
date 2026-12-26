@@ -234,6 +234,13 @@ need approval (`requires_approval`, also at L3).
   succeeded run, then from its own old saved values, then the default (`goalSource`). The Reporter's weekly email has
   a "This week's targets" section. A PATCH of `goalAmount`/`goalBasis`/`goalStart`/`goalEnd`/`valuePerCsp` on Funnel
   ROI gets 422 naming Goal Keeper.
+- **Campaign planner's lead target** (2026-12-26). Campaign planner sizes its draft budgets from Goal Keeper's weekly
+  lead target (`targets.weeklyLeads` of its latest succeeded run), then its own old saved `weeklyLeadGoal`, then the
+  default 70 (`weeklyLeadGoalSource`: `goal_keeper` / `campaign_planner_saved` / `default`, also in the evidence).
+  `weeklyLeadGoal` is hidden from its settings and a PATCH of it gets 422 naming Goal Keeper. Its panel shows the
+  target and its source read-only (`GET /agents/campaign_planner/lead-target`). A target of 0 (the goal is reached)
+  means no new drafts. When Goal Keeper's latest run has no target (the goal period ended or has not started, too few
+  leads), its reason is shown in the panel and the run notes.
 - **Link Keeper** (`link_keeper`, daily 09:00; `notify`, `create_task`). It reads the links in the last 7 days of other
   agents' actions, Ad Studio drafts, scheduled posts and outbound DMs. An apply link without the UTM tags from
   `rule.utm` becomes an alert; one that does not answer (HEAD, then GET) becomes a task. Both name the agent that
@@ -256,8 +263,8 @@ need approval (`requires_approval`, also at L3).
   The scheduler uses only approved captions from the last 30 days. Without one, the slot waits and
   `post.caption_needed` wakes the Creative studio.
 - **Ops watchdog.** It flags, weekly per agent: the DM Responder off while DMs arrive, the Ad Launcher off while
-  approved drafts wait, the Creative studio off while posts wait for captions, Goal Keeper off while Funnel ROI is on,
-  and an enabled agent waiting for a Meta permission. The agent card shows "Waiting for Meta permission: X".
+  approved drafts wait, the Creative studio off while posts wait for captions, Goal Keeper off while Funnel ROI or
+  Campaign planner is on, and an enabled agent waiting for a Meta permission. The agent card shows "Waiting for Meta permission: X".
 - Migrations: `c8e4a2f6b0d3` (table `direct_messages`, after `a6c2e8f4b1d9`) and `d5f1b7c3e9a2` (caption data). One head.
 
 Deviations in phase 3:

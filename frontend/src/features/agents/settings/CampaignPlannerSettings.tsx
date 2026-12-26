@@ -1,12 +1,16 @@
 import { useEffect, useState } from 'react';
+import { DemoBadge } from '@/components/ui/Badge';
 import { Field, TextInput } from '@/components/ui/Controls';
+import { Icon } from '@/components/ui/Icon';
+import { useQuery } from '@/hooks/useQuery';
 import { msg, useT } from '@/i18n/I18nContext';
+import { formatDate, formatNumber } from '@/lib/format';
+import { plannerService, type LeadTargetSource } from '@/services/agentsPlanner';
 import { NumberSettings, SettingsSection, type NumberSpec } from './NumberSettings';
 import type { AgentSettingsPanelProps } from './types';
 
-/** Mirrors `DEFAULT_SETTINGS` in backend/app/agents/campaign_planner.py. */
+/** Mirrors `default_settings` in backend/app/agents/campaign_planner.py (the weekly lead target is Goal Keeper's). */
 export const CAMPAIGN_PLANNER_DEFAULTS: Record<string, number> = {
-  weeklyLeadGoal: 70,
   minDailyBudget: 300,
   maxDailyBudget: 2000,
   maxTotalDailyBudget: 5000,
@@ -21,7 +25,6 @@ export const CAMPAIGN_PLANNER_DEFAULTS: Record<string, number> = {
 };
 
 const GOAL: NumberSpec[] = [
-  { key: 'weeklyLeadGoal', label: msg('Lead goal per week'), min: 1 },
   { key: 'maxProposals', label: msg('Draft campaigns per run (1–3)'), min: 1, max: 3 },
   { key: 'districtsPerCampaign', label: msg('Districts per campaign'), min: 1, max: 10 },
   { key: 'durationDays', label: msg('Campaign length (days)'), min: 1 },
@@ -39,11 +42,75 @@ const RANKING: NumberSpec[] = [
   { key: 'platformMarginPct', label: msg('Pick one platform when it is cheaper by (%)') },
 ];
 
+const SOURCE_TEXT: Record<LeadTargetSource, string> = {
+  goal_keeper: msg('From Goal Keeper’s latest run'),
+  campaign_planner_saved: msg('Campaign planner’s old saved value'),
+  default: msg('Default (70 a week)'),
+};
+
+/** The weekly lead target, read-only: it belongs to Goal Keeper (phase 3), as Funnel ROI's goal does. */
+function LeadTarget() {
+  const t = useT();
+  const target = useQuery('agents:campaign_planner:lead-target', plannerService.leadTarget);
+  const d = target.data;
+  const fromGoalKeeper = d?.source === 'goal_keeper';
+  return (
+    <div
+      data-testid="cp-lead-target"
+      className="flex items-start gap-2.5 rounded-lg border border-border-strong bg-surface-card px-3 py-2"
+    >
+      <span
+        className={
+          fromGoalKeeper || !d
+            ? 'w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 bg-violet-500/10 text-violet-600 dark:text-violet-300 border-violet-500/25'
+            : 'w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 bg-amber-500/10 text-amber-600 dark:text-amber-300 border-amber-500/25'
+        }
+      >
+        <Icon name="flag" className="text-[1.05rem]" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          <p className="text-[0.6875rem] uppercase tracking-wide text-text-tertiary">{t('Lead target per week')}</p>
+          <DemoBadge />
+        </div>
+        {target.status === 'error' ? (
+          <p className="text-body-sm text-error">{target.error?.message}</p>
+        ) : !d ? (
+          <p className="text-body-sm text-text-tertiary">{t('Loading…')}</p>
+        ) : (
+          <>
+            <p className="text-body-sm text-text-primary">
+              <strong className="tnum">{t('{n} leads', { n: formatNumber(Math.round(d.weeklyLeads)) })}</strong>
+              <span className="text-text-secondary">
+                {' · '}
+                {t(SOURCE_TEXT[d.source])}
+                {fromGoalKeeper && d.asOf ? ` (${formatDate(d.asOf)})` : ''}
+              </span>
+            </p>
+            {!fromGoalKeeper || d.reason ? (
+              <p data-testid="cp-lead-target-reason" className="text-[0.75rem] text-text-secondary">
+                {fromGoalKeeper
+                  ? d.reason
+                  : d.reason
+                    ? t('Goal Keeper: {reason}', { reason: d.reason })
+                    : t('Goal Keeper has not published a target yet.')}
+              </p>
+            ) : null}
+            <p className="text-[0.75rem] text-text-tertiary">
+              {t('Set by Goal Keeper from the revenue goal; change the goal in the Goal Keeper agent’s Knowledge base.')}
+            </p>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function districtsOf(value: unknown): string {
   return Array.isArray(value) ? value.join(', ') : typeof value === 'string' ? value : '';
 }
 
-/** Campaign planner: lead goal, budget limits, ranking and districts to leave out. */
+/** Campaign planner: Goal Keeper's weekly lead target (read-only), budget limits, ranking and districts to leave out. */
 export function CampaignPlannerSettings(props: AgentSettingsPanelProps) {
   const t = useT();
   const { value: settings, readOnly, onChange } = props;
@@ -52,6 +119,7 @@ export function CampaignPlannerSettings(props: AgentSettingsPanelProps) {
   return (
     <div className="space-y-3" data-testid="settings-panel-campaign_planner">
       <SettingsSection title={msg('Goal')}>
+        <LeadTarget />
         <NumberSettings {...props} specs={GOAL} defaults={CAMPAIGN_PLANNER_DEFAULTS} idPrefix="cp" />
       </SettingsSection>
       <SettingsSection title={msg('Budget limits')}>

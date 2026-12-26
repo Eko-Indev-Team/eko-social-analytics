@@ -1,7 +1,7 @@
 """``/agents`` — the agents harness API (docs/AGENTS_PLAN.md section 1).
 
 Reading (Members, ``read``):    GET /agents, /agents/metrics, /agents/actions, /agents/runs, /agents/runs/{id},
-                                /agents/{key}/runs, /agents/eval
+                                /agents/{key}/runs, /agents/eval, /agents/campaign_planner/lead-target
 Deciding (Editors, ``write`` — or the tool's own permission when it is higher):
                                 POST /agents/actions/{id}/approve | /modify | /reject | /undo | /copy
 Settings (Admins, ``settings:manage``): PATCH /agents/{key}, POST /agents/{key}/run, POST /agents/{key}/kill,
@@ -96,6 +96,16 @@ def reporter_preview(request: Request, db: DB, ctx: Ctx, _perm=require("read"),
     from app.services.common import utcnow
 
     return commit(db, preview(db, request.app.state.settings, ctx.workspace_id, kind, utcnow()))
+
+
+@router.get("/campaign_planner/lead-target", summary="The weekly lead target Campaign planner plans towards, and where it comes from")
+def campaign_planner_lead_target(db: DB, ctx: Ctx, _perm=require("read")):
+    from app.agents.campaign_planner import LEAD_TARGET_SOURCE_LABELS, lead_target
+    from app.agents import runner
+
+    row = runner.ensure_agents(db, ctx.workspace_id)["campaign_planner"]
+    target = lead_target(db, row.settings, workspace_id=ctx.workspace_id)
+    return commit(db, {**target, "sourceLabel": LEAD_TARGET_SOURCE_LABELS[target["source"]]})
 
 
 class ComplianceCheckIn(StrictInput):  # Team B (compliance_guard)

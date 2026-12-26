@@ -405,13 +405,17 @@ class OpsWatchdog(Agent):
                       severity="high", fix="agents", target=("agent", key), confidence=0.9,
                       rationale=f"Since phase 3 (2026-12-25) this job belongs to {title}, which is disabled.",
                       evidence=[_ev("Agent", title, "agents"), _ev("Waiting", count, "data rows / published outputs")])
-        if off("goal_keeper") and (agents.get("funnel_roi") or {}).get("enabled"):
-            alert(f"agent_idle:goal_keeper:{week}", "Goal Keeper is off while Funnel ROI tracks the goal",
-                  "The revenue goal and the weekly targets belong to the Goal Keeper. While it is off, Funnel ROI uses its old saved "
-                  "goal and the Reporter's email has no weekly targets. Switch the Goal Keeper on in Agents.",
+        goal_readers = [k for k in ("funnel_roi", "campaign_planner") if (agents.get(k) or {}).get("enabled")]
+        if off("goal_keeper") and goal_readers:
+            names = " and ".join(AGENTS[k].title if k in AGENTS else k for k in goal_readers)
+            uses = {"funnel_roi": "Funnel ROI uses its old saved goal", "campaign_planner": "Campaign planner uses its old saved weekly lead target"}
+            alert(f"agent_idle:goal_keeper:{week}", f"Goal Keeper is off while {names} {'reads' if len(goal_readers) == 1 else 'read'} its targets",
+                  "The revenue goal and the weekly targets belong to the Goal Keeper. While it is off, "
+                  + ", ".join(uses[k] for k in goal_readers) + ", and the Reporter's email has no weekly targets. Switch the Goal Keeper on in Agents.",
                   severity="standard", fix="agents", target=("agent", "goal_keeper"), confidence=0.9,
-                  rationale="Funnel ROI is enabled and reads the goal from the Goal Keeper's latest run, which never ran.",
-                  evidence=[_ev("Agent", "Goal Keeper", "agents"), _ev("Funnel ROI", "enabled", "agents")])
+                  rationale=f"{names} {'is' if len(goal_readers) == 1 else 'are'} enabled and read{'s' if len(goal_readers) == 1 else ''} "
+                            "the goal or weekly targets from the Goal Keeper's latest run, which is switched off.",
+                  evidence=[_ev("Agent", "Goal Keeper", "agents"), *(_ev(AGENTS[k].title if k in AGENTS else k, "enabled", "agents") for k in goal_readers)])
         for key, perms in (handoffs.get("waitingForPermission") or {}).items():
             title = AGENTS[key].title if key in AGENTS else key
             names = ", ".join(perms)

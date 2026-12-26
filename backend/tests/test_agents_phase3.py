@@ -419,3 +419,115 @@ def test_link_keeper_never_follows_a_redirect_off_the_apply_hosts(monkeypatch):
     assert ok and detail == "HTTP 302 to 169.254.169.254 (not requested)"
     assert seen == ["https://kiosk.eko.in/apply", "https://kiosk.eko.in/form"]
     assert link_keeper.check_url("https://kiosk.eko.in/ok", 5, ["kiosk.eko.in"]) == (True, "HTTP 200")
+
+
+# ========================================================================= Campaign planner: Goal Keeper's lead target
+def _planner_history(db: Session):
+    from app.services.common import IST
+
+    from .test_agents_ads import _ad
+
+    _reference(db)
+    old = (utcnow().astimezone(IST) - timedelta(days=60)).strftime("%Y-%m-%dT10:00:00+0530")
+    _ad(db, 1, spend=1000, leads=10, pins=["140001"], created=old)
+
+
+def test_planner_plans_towards_goal_keepers_weekly_lead_target(ws, settings):
+    _planner_history(ws)
+    _enable(ws, "campaign_planner", weeklyLeadGoal=5)  # the old saved value: ignored once Goal Keeper published a target
+    _published(ws, "goal_keeper", {"goal": {"amount": 10_000_000}, "targets": {"weeklyLeads": 700, "weeklySpend": 70_000}}, "agr_gk_leads")
+    run, actions = _run(ws, settings, "campaign_planner")
+    snap = run.context_snapshot
+    assert snap["settings"]["weeklyLeadGoal"] == 700 and snap["settings"]["weeklyLeadGoalSource"] == "goal_keeper"
+    assert snap["leadTarget"]["source"] == "goal_keeper" and snap["leadTarget"]["asOf"]
+    assert not any("No weekly lead target from Goal Keeper" in n or n.startswith("Goal Keeper:") for n in snap["notes"])
+    assert snap["leadTarget"]["reason"] is None
+    assert actions, snap["notes"]
+    for a in actions:
+        ev = next(e for e in a.evidence if e["label"] == "Weekly lead target")
+        assert ev["value"] == 700 and ev["source"] == "Goal Keeper targets.weeklyLeads (latest run)"
+    # The target drives the budgets: the same snapshot with a tiny target gives smaller (minimum) daily budgets.
+    planner = AGENTS["campaign_planner"]
+    big = sum(p.payload["dailyBudget"] for p in planner.plan(None, snap))
+    small = sum(p.payload["dailyBudget"] for p in planner.plan(None, {**snap, "settings": {**snap["settings"], "weeklyLeadGoal": 5}}))
+    assert big > small
+
+
+def test_planner_lead_target_falls_back_to_its_saved_value_then_the_default(ws, settings):
+    from app.agents.campaign_planner import lead_target
+
+    assert lead_target(ws, {"weeklyLeadGoal": 120}, workspace_id=DEV_WORKSPACE) == {"weeklyLeads": 120.0, "source": "campaign_planner_saved",
+                                                                                    "asOf": None, "reason": None}
+    assert lead_target(ws, {}, workspace_id=DEV_WORKSPACE) == {"weeklyLeads": 70.0, "source": "default", "asOf": None, "reason": None}
+    assert lead_target(ws, {"weeklyLeadGoal": "not a number"}, workspace_id=DEV_WORKSPACE)["source"] == "default"
+    # Goal Keeper ran but could not compute a lead target (too few leads): still the fallback.
+    _published(ws, "goal_keeper", {"goal": {"amount": 10_000_000}, "targets": {"weeklyLeads": None}}, "agr_gk_none")
+    assert lead_target(ws, {"weeklyLeadGoal": 120}, workspace_id=DEV_WORKSPACE)["source"] == "campaign_planner_saved"
+
+    _planner_history(ws)
+    _enable(ws, "campaign_planner", weeklyLeadGoal=120)
+    run, actions = _run(ws, settings, "campaign_planner")
+    snap = run.context_snapshot
+    assert snap["settings"]["weeklyLeadGoal"] == 120 and snap["settings"]["weeklyLeadGoalSource"] == "campaign_planner_saved"
+    assert any("Campaign planner's old saved setting" in n for n in snap["notes"])
+    assert actions and all(next(e for e in a.evidence if e["label"] == "Weekly lead target")["source"].startswith("agents.settings.weeklyLeadGoal")
+                           for a in actions)
+
+
+def test_planner_proposes_nothing_once_goal_keeper_says_the_goal_is_reached(ws, settings):
+    from app.agents.campaign_planner import REACHED, lead_target
+
+    _planner_history(ws)  # the same history gives drafts towards a weekly target above 0
+    _enable(ws, "campaign_planner", weeklyLeadGoal=120)  # the old saved value: not used once Goal Keeper says 0
+    _published(ws, "goal_keeper", {"goal": {"amount": 10_000_000}, "targets": {
+        "weeklyLeads": 0, "weeklySpend": 0, "reasons": ["The goal is reached: no weekly target is needed."]}}, "agr_gk_reached")
+    target = lead_target(ws, {"weeklyLeadGoal": 120}, workspace_id=DEV_WORKSPACE)
+    assert target["weeklyLeads"] == 0 and target["source"] == "goal_keeper" and target["reason"] == REACHED
+    run, actions = _run(ws, settings, "campaign_planner")
+    snap = run.context_snapshot
+    assert snap["settings"]["weeklyLeadGoal"] == 0 and snap["settings"]["weeklyLeadGoalSource"] == "goal_keeper"
+    assert actions == [] and any("(the goal is reached): no new draft campaigns" in n for n in snap["notes"])
+
+
+def test_planner_says_why_goal_keeper_has_no_lead_target(ws, settings):
+    from app.agents.campaign_planner import lead_target
+
+    _planner_history(ws)
+    _enable(ws, "campaign_planner")
+    _published(ws, "goal_keeper", {"goal": {"amount": 10_000_000}, "targets": {
+        "weeklyLeads": None, "reasons": ["The goal period ended on 2026-12-31."]}}, "agr_gk_ended")
+    assert lead_target(ws, {}, workspace_id=DEV_WORKSPACE) == {"weeklyLeads": 70.0, "source": "default", "asOf": None,
+                                                               "reason": "The goal period ended on 2026-12-31."}
+    run, actions = _run(ws, settings, "campaign_planner")
+    notes = run.context_snapshot["notes"]
+    assert "Goal Keeper: The goal period ended on 2026-12-31." in notes
+    assert any(n.startswith("No weekly lead target from Goal Keeper") and "the default (70 leads a week)" in n for n in notes)
+    assert actions, notes  # it still plans, towards the default
+
+
+def test_planner_without_any_saved_target_uses_the_default(ws, settings):
+    _enable(ws, "campaign_planner")
+    run, _actions = _run(ws, settings, "campaign_planner")
+    snap = run.context_snapshot
+    assert snap["settings"]["weeklyLeadGoal"] == 70 and snap["settings"]["weeklyLeadGoalSource"] == "default"
+    assert any("the default (70 leads a week)" in n for n in snap["notes"])
+
+
+def test_api_refuses_weekly_lead_goal_on_the_planner_and_shows_goal_keepers_target(client):
+    r = client.patch(api("/agents/campaign_planner"), json={"settings": {"weeklyLeadGoal": 120}})
+    assert r.status_code == 422 and "Goal Keeper" in r.text and "weeklyLeadGoal" in r.text
+    agents = {a["key"]: a for a in client.get(api("/agents")).json()}
+    assert "weeklyLeadGoal" not in agents["campaign_planner"]["settings"]
+    assert "weeklyLeadGoal" not in AGENTS["campaign_planner"].default_settings
+    r = client.get(api("/agents/campaign_planner/lead-target"))
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["source"] in ("goal_keeper", "campaign_planner_saved", "default") and body["weeklyLeads"] >= 0 and body["sourceLabel"]
+
+
+def test_ops_watchdog_flags_goal_keeper_off_while_the_planner_reads_its_target(ws, settings):
+    _enable(ws, "campaign_planner")
+    _enable(ws, "ops_watchdog")
+    _run_, actions = _run(ws, settings, "ops_watchdog")
+    idle = [a for a in actions if a.fingerprint.startswith("agent_idle:goal_keeper:")]
+    assert len(idle) == 1 and "Campaign planner" in idle[0].payload["title"]

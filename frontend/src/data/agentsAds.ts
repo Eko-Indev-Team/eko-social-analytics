@@ -31,9 +31,9 @@ export const ADS_DEMO_AGENTS: Record<string, Partial<AgentInfo>> = {
     status: 'active',
     enabled: true,
     description:
-      'Weekly: ranks districts with SBI coverage by expected leads per rupee (past cost per lead by district, state and platform, plus a bonus for districts not tried recently) and creates draft campaigns (dry run) towards the lead goal.',
+      'Weekly: ranks districts with SBI coverage by expected leads per rupee (past cost per lead by district, state and platform, plus a bonus for districts not tried recently) and creates draft campaigns (dry run) towards Goal Keeper’s weekly lead target.',
     limits: { max_actions_per_run: 3, daily_action_cap: 100, monthly_action_cap: 2000, dedupe_hours: 168, action_ttl_hours: 72, quiet_hours: null },
-    settings: { weeklyLeadGoal: 70, minDailyBudget: 300, maxDailyBudget: 2000, maxTotalDailyBudget: 5000, durationDays: 14, excludeDistricts: ['Kheri'] },
+    settings: { minDailyBudget: 300, maxDailyBudget: 2000, maxTotalDailyBudget: 5000, durationDays: 14, excludeDistricts: ['Kheri'] },
     requiredSources: [],
     optionalSources: [metaAdsOptional],
     lastRunAt: ago(60 * 26),

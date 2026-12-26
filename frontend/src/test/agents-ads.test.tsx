@@ -11,6 +11,7 @@ import { ACTION_SUMMARIES } from '@/features/agents/inbox';
 import { AGENT_SETTINGS_PANELS } from '@/features/agents/settings';
 import { DEFAULT_CREATIVE_TEMPLATES, templateProblems } from '@/features/agents/settings/creativeTemplates';
 import { clearQueryCache } from '@/hooks/useQuery';
+import { plannerService } from '@/services/agentsPlanner';
 
 configure({ asyncUtilTimeout: 8000 });
 beforeEach(() => clearQueryCache());
@@ -45,11 +46,53 @@ describe('ads agents settings panels', () => {
     expect(latest).toEqual({ cplThresholdPct: 200 });
   });
 
-  it('planner edits the goal and the districts to exclude', async () => {
+  it('planner shows Goal Keeper’s weekly lead target read-only and edits the districts to exclude', async () => {
     renderEl(<PanelHost agentKey="campaign_planner" />);
-    fireEvent.change(await screen.findByLabelText('Lead goal per week'), { target: { value: '120' } });
+    const target = await screen.findByTestId('cp-lead-target');
+    expect(await within(target).findByText('84 leads')).toBeInTheDocument();
+    expect(within(target).getByText(/From Goal Keeper’s latest run/)).toBeInTheDocument();
+    // The weekly lead target belongs to Goal Keeper: no input for it here.
+    expect(screen.queryByLabelText('Lead goal per week')).toBeNull();
+    expect(within(target).queryByRole('spinbutton')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Max daily budget per campaign (₹)'), { target: { value: '2500' } });
     fireEvent.change(screen.getByLabelText('Districts to exclude'), { target: { value: 'Kheri, Thane' } });
-    expect(latest).toEqual({ weeklyLeadGoal: 120, excludeDistricts: ['Kheri', 'Thane'] });
+    expect(latest).toEqual({ maxDailyBudget: 2500, excludeDistricts: ['Kheri', 'Thane'] });
+  });
+
+  it('planner says why Goal Keeper gives no lead target and that a reached goal means no new drafts', async () => {
+    const spy = vi.spyOn(plannerService, 'leadTarget').mockResolvedValue({
+      weeklyLeads: 70,
+      source: 'default',
+      sourceLabel: 'default lead target (70 a week)',
+      asOf: null,
+      reason: 'The goal period ended on 2026-12-31.',
+    });
+    try {
+      const { unmount } = renderEl(<PanelHost agentKey="campaign_planner" />);
+      const target = await screen.findByTestId('cp-lead-target');
+      expect(await within(target).findByText('70 leads')).toBeInTheDocument();
+      expect(within(target).getByText(/Default \(70 a week\)/)).toBeInTheDocument();
+      expect(within(target).getByTestId('cp-lead-target-reason')).toHaveTextContent(
+        'Goal Keeper: The goal period ended on 2026-12-31.',
+      );
+      unmount();
+      clearQueryCache();
+      spy.mockResolvedValue({
+        weeklyLeads: 0,
+        source: 'goal_keeper',
+        sourceLabel: 'Goal Keeper targets.weeklyLeads (latest run)',
+        asOf: '2026-12-28T03:00:00Z',
+        reason: 'The goal is reached, so no new draft campaigns are proposed.',
+      });
+      renderEl(<PanelHost agentKey="campaign_planner" />);
+      const reached = await screen.findByTestId('cp-lead-target');
+      expect(await within(reached).findByText('0 leads')).toBeInTheDocument();
+      expect(within(reached).getByTestId('cp-lead-target-reason')).toHaveTextContent(
+        'The goal is reached, so no new draft campaigns are proposed.',
+      );
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('creative studio keeps its numbers; the template library is in the knowledge base', async () => {

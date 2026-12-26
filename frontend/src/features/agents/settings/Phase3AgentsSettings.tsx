@@ -65,7 +65,7 @@ export function GoalKeeperSettings(_props: AgentSettingsPanelProps) {
       facts={[
         { icon: 'flag', label: msg('Owns'), value: msg('The revenue goal and its period'), tone: 'violet' },
         { icon: 'event_repeat', label: msg('Publishes'), value: msg('Spend, leads, applications and CSPs needed this week'), tone: 'sky' },
-        { icon: 'mail', label: msg('Read by'), value: msg('Funnel ROI (off-track alert) and the weekly report'), tone: 'emerald' },
+        { icon: 'mail', label: msg('Read by'), value: msg('Funnel ROI (off-track alert), Campaign planner (lead target) and the weekly report'), tone: 'emerald' },
         { icon: 'block', label: msg('Sends'), value: msg('Nothing: numbers only'), tone: 'amber' },
       ]}
       knowledge={msg('Change the goal in this agent’s Knowledge base below (goal.revenue: amount, basis, start, end, value per CSP). It was copied once from Funnel ROI’s old settings.')}
