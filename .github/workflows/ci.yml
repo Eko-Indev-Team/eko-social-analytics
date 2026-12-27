@@ -52,7 +52,8 @@ jobs:
       - name: Models and migrations have not drifted
         run: alembic check
       - name: Downgrade/upgrade round trip of the latest migration
-        run: alembic downgrade -1 && alembic upgrade head
+        # downgrade -1, or each parent in turn when the latest revision is a merge point (-1 is ambiguous there)
+        run: python -m scripts.migration_round_trip
       - name: Tests (Meta and AI providers are mocked)
         run: pytest -q
 
