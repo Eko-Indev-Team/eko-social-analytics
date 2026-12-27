@@ -10,10 +10,11 @@ import { Avatar } from '@/components/ui/Misc';
 import { Modal } from '@/components/ui/Overlay';
 import { useToast } from '@/components/ui/Toast';
 import { useMutation } from '@/hooks/useMutation';
+import { CommentAiRow } from '@/features/comments/CommentAiRow';
 import { ErrorState, Skeleton } from '@/components/ui/States';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useQuery } from '@/hooks/useQuery';
-import { useT } from '@/i18n/I18nContext';
+import { msg, useT } from '@/i18n/I18nContext';
 import { formatNumber } from '@/lib/format';
 import { syncedQueryString, syncedService } from '@/services/synced';
 import type { SyncedComment, SyncedCommentsQuery } from '@/types/synced';
@@ -21,6 +22,41 @@ import { useDebounced } from './LiveContentLibrary';
 import { PlatformChip, SyncedEmpty, SyncStatusLine, formatSyncTime, syncedEmptyKind } from './syncedMeta';
 
 type Platform = 'all' | 'instagram' | 'facebook';
+
+const sentimentMeta: Record<string, { label: string; tone: 'active' | 'neutral' | 'error'; icon: string }> = {
+  positive: { label: msg('Positive'), tone: 'active', icon: 'sentiment_satisfied' },
+  neutral: { label: msg('Neutral'), tone: 'neutral', icon: 'sentiment_neutral' },
+  negative: { label: msg('Negative'), tone: 'error', icon: 'sentiment_dissatisfied' },
+};
+
+/** AI labels of an Instagram comment: sentiment, possible lead and topic, or "Not labelled yet". Facebook comments get none. */
+function AiLabels({ c }: { c: SyncedComment }) {
+  const t = useT();
+  if (c.platform !== 'instagram') return null;
+  if (!c.ai) {
+    return (
+      <Badge tone="neutral" icon="auto_awesome">
+        {t('Not labelled yet')}
+      </Badge>
+    );
+  }
+  const sentiment = sentimentMeta[c.ai.sentiment];
+  return (
+    <>
+      {sentiment && (
+        <Badge tone={sentiment.tone} icon={sentiment.icon}>
+          {t(sentiment.label)}
+        </Badge>
+      )}
+      {c.ai.leadSignal && (
+        <Badge tone="amber" icon="local_fire_department">
+          {t('Possible lead')}
+        </Badge>
+      )}
+      {c.ai.intent && <Badge tone="ai">{c.ai.intent.replace(/_/g, ' ')}</Badge>}
+    </>
+  );
+}
 type Visibility = 'any' | 'hidden' | 'visible';
 type Thread = NonNullable<SyncedCommentsQuery['thread']>;
 
@@ -116,6 +152,7 @@ function CommentItem({ c }: { c: SyncedComment }) {
               {t('Hidden')}
             </Badge>
           )}
+          <AiLabels c={c} />
         </div>
         <p className="text-body-sm text-text-primary whitespace-pre-line break-words">{c.text ?? <span className="text-text-tertiary">{t('No text')}</span>}</p>
         <div className="flex items-center gap-3 flex-wrap text-[0.75rem] text-text-tertiary">
@@ -141,6 +178,7 @@ function CommentItem({ c }: { c: SyncedComment }) {
  */
 export function LiveComments({ platform, onPlatform, postId, onClearPost }: { platform: Platform; onPlatform: (p: Platform) => void; postId?: string; onClearPost?: () => void }) {
   const t = useT();
+  const { can } = useAuth();
   useDocumentTitle(t('Comments'));
   const [visibility, setVisibility] = useState<Visibility>('any');
   const [thread, setThread] = useState<Thread>('all');
@@ -185,6 +223,7 @@ export function LiveComments({ platform, onPlatform, postId, onClearPost }: { pl
           )}
         </div>
       )}
+      {can('write') && platform !== 'facebook' && <CommentAiRow source="instagram" invalidate={['synced:comments']} />}
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-center gap-3 p-4 border-b border-border-strong">
           <SegmentedControl<Platform>
