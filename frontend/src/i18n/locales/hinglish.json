@@ -4357,5 +4357,13 @@
   "No Instagram mentions or tagged media have synced yet.": "Abhi Instagram mentions ya tagged media sync nahi hue hain.",
   "partial": "partial",
   "Selected": "Selected",
-  "Selected Pages": "Selected Pages"
+  "Selected Pages": "Selected Pages",
+  "An admin needs to add the Kiosk Application Form sign-in on the server. Applicants then show up here after each ads sync.": "Server par kisi admin ko Kiosk Application Form ka sign-in add karna hoga. Phir har ads sync ke baad applicants yahan dikhenge.",
+  "Applied": "Apply kiya",
+  "Kiosk form is not connected yet": "Kiosk form abhi connected nahi hai",
+  "NADIA cannot read the form yet, so no applicants are listed.": "NADIA abhi form nahi padh sakta, isliye koi applicant nahi dikh raha.",
+  "No Kiosk form applicants yet": "Abhi Kiosk form par koi applicant nahi",
+  "People who apply on the Kiosk Application Form show up here after the next ads sync.": "Kiosk Application Form par apply karne wale log agle ads sync ke baad yahan dikhenge.",
+  "People who want to become agents, from Facebook, Instagram and the Kiosk Application Form.": "Agent banna chahne wale log, Facebook, Instagram aur Kiosk Application Form se.",
+  "{count} people applied on the form. Open a row to see the matched campaign on Website signups.": "{count} logon ne form par apply kiya. Matching campaign Website signups par dekhne ke liye koi row kholo."
 }
