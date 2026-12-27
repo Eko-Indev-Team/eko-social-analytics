@@ -172,7 +172,8 @@ CLASSES: tuple[DataClass, ...] = (
               targets=(_MESSAGES, _MESSAGE_ATTACHMENTS, _CONVERSATIONS, _DIRECT_MESSAGES),
               note="Written by customers, not by the person who connected Meta: a deletion request does not cover them. "
                    "Stored only when MESSAGING_ENABLED is on. Deleting a conversation deletes its messages. The DM "
-                   "Responder's copy (direct_messages) is stored only while that agent is on and is also removed after 30 days."),
+                   "Responder's copy (direct_messages) is stored only while that agent is on and the inbox is off (with the inbox "
+                   "on it uses the inbox copy), and is also removed after 30 days."),
     # ---- protected
     DataClass("advertising_journal", PROTECTED, "Advertising operations and drafts",
               ("ads_operations", "ads_studio_drafts", "ads_sync_runs", "ads_spending_policies"),

@@ -251,7 +251,9 @@ need approval (`requires_approval`, also at L3).
   `publish_live`, which creates everything PAUSED. A draft that fails becomes a task. Without `ads_management` it
   proposes nothing and publishes `waitingForPermission`.
 - **DM Responder** (`dm_responder`, every 30 min and on a new DM; `send_dm_reply`). Webhook intake now stores DMs in
-  `direct_messages`: minimal fields, deleted after 30 days, and only while the DM Responder is switched on. It answers
+  `direct_messages`: minimal fields, deleted after 30 days, and only while the DM Responder is switched on and the
+  messaging inbox (MESSAGING_ENABLED) is off. With the inbox on, the agent reads and writes the inbox copy instead
+  (`app/agents/dm_store.py`), so each DM is stored once. It answers
   threads whose last message is inbound and within Meta's 24-hour window. Answers come from `faq.*` or
   `template.dm_fallback`, in the sender's language, and expire when the window closes. Threads that Lead follow-up or
   Lead catcher act on are claimed (`dm_thread` target) and skipped. Without the messaging permission it proposes

@@ -12,8 +12,8 @@ causes repeated calls. Nothing is replied to automatically.
 ``messages`` and other messaging events — matched to the account; with MESSAGING_ENABLED off they are only recorded
 (``messaging_not_enabled``) and no text is stored. With it on, ``messages`` are fetched by id and stored in the inbox
 (``messaging_events``); the webhook log itself never holds message text. Separately (phase 3): while the DM Responder
-agent is on, intake saves the DM for it and this answers ``dm_saved`` (unless the inbox stored it) and wakes that agent
-(``processing.saved_direct_message``). Reach, views, impressions, watch time and audience
+agent is on, it is woken (``processing.saved_direct_message``) and reads the one stored copy: the inbox's when
+MESSAGING_ENABLED is on, else the minimal copy intake keeps for it (answered ``dm_saved``). Reach, views, impressions, watch time and audience
 metrics are not delivered by webhooks: the scheduled Insights sync keeps providing them.
 """
 
@@ -103,10 +103,10 @@ def handle_messaging(ctx: Context) -> Outcome:
     from .messaging_events import handle_instagram_message
     from .processing import saved_direct_message
 
-    # DM Responder intake (phase 3) and the messaging inbox (P1-1, off by default) both see the message: the agent is
-    # woken first, then the inbox stores it when MESSAGING_ENABLED is on.
-    saved = saved_direct_message(ctx) if _connections(ctx) and ctx.event.field == "messages" else None
+    # The inbox (P1-1, off by default) stores the message when MESSAGING_ENABLED is on; then the DM Responder is woken
+    # from wherever the one copy is (the inbox, or intake's direct_messages copy when the inbox is off).
     outcome = handle_instagram_message(ctx)
+    saved = saved_direct_message(ctx) if _connections(ctx) and ctx.event.field == "messages" else None
     return saved if saved is not None and outcome.status == "ignored" else outcome
 
 

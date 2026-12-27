@@ -521,3 +521,46 @@ def test_webhook_status_explains_each_refusal(connection, inbox, page, ig):
     demo_policy._mode = "read_only"
     subs = {s["source"]: s for s in client.get(api("/webhooks/status")).json()["subscriptions"]}
     assert subs["facebook"]["refusal"] == "integration_read_only" and subs["facebook"]["refusalMessage"]
+
+
+# =========================================================================================== DM Responder + inbox: one copy
+def test_with_the_inbox_on_the_dm_responder_uses_the_inbox_copy_so_each_dm_is_stored_once(factory, db_url, page, graph, connection):
+    """MESSAGING_ENABLED on and the DM Responder on: intake keeps no ``direct_messages`` copy (the route passes
+    keep_dms=False), the inbox stores the DM once, the agent is woken and reads that copy, and its sent reply is one
+    inbox message that Meta's echo does not duplicate."""
+    from app.agents import dm_store, runner
+    from app.core.tenancy import bind_workspace
+    from app.models import AgentRun, DirectMessage
+
+    with factory() as db:
+        bind_workspace(db, DEV_WORKSPACE)
+        runner.ensure_agents(db, DEV_WORKSPACE)["dm_responder"].enabled = True
+        db.commit()
+    graph.add("m_dm_once", sender=PSID, recipient=PAGE_ID)
+    with factory() as db:
+        [eid] = intake.accept(db, source="facebook", app_id="1", drafts=intake.parse_body(message_body("m_dm_once")), now=utcnow(),
+                              keep_dms=False)
+        db.commit()
+    assert run(factory, db_url, eid, graph) == "processed"
+    assert event(factory, eid).result_code == "message_saved"
+    settings = settings_for(db_url)
+    with factory() as db:
+        bind_workspace(db, DEV_WORKSPACE)
+        assert db.scalar(select(func.count()).select_from(DirectMessage)) == 0
+        assert db.scalar(select(func.count()).select_from(Message).where(Message.provider_message_id == "m_dm_once")) == 1
+        woken = list(db.scalars(select(AgentRun.event_ref).where(AgentRun.agent_key == "dm_responder", AgentRun.trigger == "event")))
+        assert woken == [f"direct_message.received:facebook:{PSID}"]
+        [dm] = [d for d in dm_store.recent(db, settings, utcnow() - timedelta(days=3650)) if d.mid == "m_dm_once"]
+        assert (dm.platform, dm.account_id, dm.thread_id, dm.direction) == ("facebook", PAGE_ID, PSID, "in")
+        assert dm_store.last_inbound(db, settings, "facebook", PSID) == dm.sent_at
+        dm_store.record_outbound(db, settings, platform="facebook", account_id=PAGE_ID, thread_id=PSID, provider_mid="m_dm_reply",
+                                 text="Apply here", now=utcnow(), workspace_id=DEV_WORKSPACE, account_ref=page)
+        db.commit()
+        assert dm_store.agent_reply_texts(db, settings, utcnow() - timedelta(days=1)) == ["Apply here"]
+    # Meta echoes the agent's reply back to the Page: recognised, not stored a second time.
+    graph.add("m_dm_reply", sender=PAGE_ID, recipient=PSID)
+    [echo] = accept(factory, "facebook", message_body("m_dm_reply", sender=PAGE_ID, echo=True))
+    run(factory, db_url, echo, graph)
+    assert event(factory, echo).result_code == "message_duplicate"
+    rows = [r for r in all_messages(connection) if r[1] in ("m_dm_once", "m_dm_reply")]
+    assert [(r[1], r[2], r[3]) for r in rows] == [("m_dm_once", "inbound", "customer"), ("m_dm_reply", "outbound", "ai_draft")]

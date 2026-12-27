@@ -71,7 +71,8 @@ def _store(request: Request, source: str, drafts: list[intake.EventDraft]) -> li
     app_id = settings.facebook_app_id if source == "facebook" else settings.instagram_app_id
     with request.app.state.session_factory() as db:
         try:
-            ids = intake.accept(db, source=source, app_id=app_id, drafts=drafts, now=utcnow())
+            ids = intake.accept(db, source=source, app_id=app_id, drafts=drafts, now=utcnow(),
+                               keep_dms=not settings.messaging_enabled)
             db.commit()
         except Exception:
             db.rollback()

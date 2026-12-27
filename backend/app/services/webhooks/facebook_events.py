@@ -406,13 +406,13 @@ def handle_recorded(ctx: Context) -> Outcome:
 
 
 def handle_page_message(ctx: Context) -> Outcome:
-    """Page messages: the DM Responder intake (phase 3) and the messaging inbox (P1-1, off by default) both see them. The
-    agent is woken first (``processing.saved_direct_message``); the inbox then stores the message when MESSAGING_ENABLED
-    is on. ``dm_saved`` is answered when only the agent's intake kept it."""
+    """Page messages: the messaging inbox (P1-1, off by default) stores the message when MESSAGING_ENABLED is on; then the
+    DM Responder is woken (``processing.saved_direct_message``) from wherever the one copy is (the inbox, or intake's
+    ``direct_messages`` copy when the inbox is off). ``dm_saved`` is answered when only the agent's copy kept it."""
     from .processing import saved_direct_message
 
-    saved = saved_direct_message(ctx)
     outcome = messaging_events.handle_page_message(ctx)
+    saved = saved_direct_message(ctx)
     return saved if saved is not None and outcome.status == "ignored" else outcome
 
 

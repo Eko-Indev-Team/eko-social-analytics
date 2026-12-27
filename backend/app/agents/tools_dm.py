@@ -5,7 +5,7 @@
   ``messaging_type=RESPONSE``). It ALWAYS needs approval (a message to a person). Before sending it checks again that
   the account still has the messaging permission (``instagram_business_manage_messages`` / ``instagram_manage_messages``
   or ``pages_messaging``) and that the person wrote within the last 24 hours (Meta's standard messaging window); the
-  reply is stored as an outbound ``DirectMessage``. No undo: a sent message cannot be taken back.
+  reply is stored once, as an outbound message (``dm_store``: the inbox when MESSAGING_ENABLED, else ``direct_messages``). No undo: a sent message cannot be taken back.
 
 Tests replace ``SENDER["send"]``; no Graph call is ever made in tests.
 """
@@ -13,15 +13,15 @@ Tests replace ``SENDER["send"]``; no Graph call is ever made in tests.
 from __future__ import annotations
 
 import json
-import secrets
 from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
 
-from app.models import DirectMessage, FacebookPage, InstagramConnection
+from app.models import FacebookPage, InstagramConnection
 from app.models.enums import IgConnectionStatus
 
+from . import dm_store
 from .base import AgentContext
 from .sources import IG_DM_SCOPES
 from .tools import Tool, ToolError, register
@@ -50,9 +50,8 @@ def missing_permission(db: Any, platform: str, account_id: str) -> str | None:
     return None if page is not None and FB_DM_SCOPE in set(page.granted_scopes or []) else FB_DM_SCOPE
 
 
-def last_inbound(db: Any, platform: str, thread_id: str) -> datetime | None:
-    return db.scalar(select(DirectMessage.sent_at).where(DirectMessage.platform == platform, DirectMessage.thread_id == thread_id,
-                                                         DirectMessage.direction == "in").order_by(DirectMessage.sent_at.desc()).limit(1))
+def last_inbound(db: Any, platform: str, thread_id: str, settings: Any = None) -> datetime | None:
+    return dm_store.last_inbound(db, settings, platform, thread_id)
 
 
 def _send(ctx: AgentContext, platform: str, account_id: str, thread_id: str, text: str) -> str | None:
@@ -123,7 +122,7 @@ def _checks(ctx: AgentContext, payload: dict[str, Any]) -> tuple[str, str, str, 
     missing = missing_permission(ctx.db, platform, account_id)
     if missing:
         raise ToolError(f"not_configured: waiting for Meta permission {missing}; nothing was sent.")
-    last = last_inbound(ctx.db, platform, thread_id)
+    last = last_inbound(ctx.db, platform, thread_id, ctx.settings)
     if last is None or ctx.now - last > timedelta(hours=WINDOW_HOURS):
         raise ToolError("The 24-hour reply window has closed (Meta only allows a reply within 24 hours of the person's last message).")
     return platform, account_id, thread_id, text
@@ -137,11 +136,10 @@ def dm_dry_run(ctx: AgentContext, payload: dict[str, Any]) -> dict[str, Any]:
 def dm_run(ctx: AgentContext, payload: dict[str, Any]) -> dict[str, Any]:
     platform, account_id, thread_id, text = _checks(ctx, payload)
     message_id = SENDER["send"](ctx, platform, account_id, thread_id, text)
-    mid = str(message_id or f"nadia_{secrets.token_hex(8)}")[:128]
-    if ctx.db.scalar(select(DirectMessage.id).where(DirectMessage.platform == platform, DirectMessage.mid == mid)) is None:
-        ctx.db.add(DirectMessage(id=f"dm_{secrets.token_hex(10)}", platform=platform, account_id=account_id, thread_id=thread_id,
-                                 mid=mid, direction="out", text=text[:2000], has_attachments=False, sent_at=ctx.now))
-        ctx.db.flush()
+    owner = ig_dm_connection(ctx.db, account_id) if platform == "instagram" else fb_dm_page(ctx.db, account_id)
+    dm_store.record_outbound(ctx.db, ctx.settings, platform=platform, account_id=account_id, thread_id=thread_id,
+                             provider_mid=str(message_id)[:200] if message_id else None, text=text, now=ctx.now,
+                             workspace_id=getattr(owner, "workspace_id", None), account_ref=getattr(owner, "id", None))
     return {"sent": True, "messageId": message_id, "platform": platform, "threadKey": f"{platform}:{thread_id}"}
 
 

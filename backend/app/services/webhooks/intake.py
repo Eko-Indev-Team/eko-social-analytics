@@ -211,8 +211,10 @@ def parse_body(body: bytes) -> list[EventDraft]:
 
 
 # --------------------------------------------------------------------------------- accept
-def accept(db: Session, *, source: str, app_id: str | None, drafts: list[EventDraft], now: datetime) -> list[str]:
-    """Insert the drafts (deduplicated); returns the ids of the rows that are new. Does not commit."""
+def accept(db: Session, *, source: str, app_id: str | None, drafts: list[EventDraft], now: datetime,
+           keep_dms: bool = True) -> list[str]:
+    """Insert the drafts (deduplicated); returns the ids of the rows that are new. Does not commit. ``keep_dms=False``
+    (MESSAGING_ENABLED: the inbox stores every DM) skips the DM Responder's own copy, so each DM is stored once."""
     if not drafts:
         return []
     rows = [{"id": f"mwh_{secrets.token_hex(10)}", "source": source, "app_id": (app_id or None) and app_id[:64], "object": d.object,
@@ -220,7 +222,8 @@ def accept(db: Session, *, source: str, app_id: str | None, drafts: list[EventDr
              "attempts": 0, "received_at": now} for d in drafts]
     stmt = insert(MetaWebhookEvent).values(rows).on_conflict_do_nothing(index_elements=["source", "dedup_key"]).returning(MetaWebhookEvent.id)
     new_ids = list(db.execute(stmt).scalars())
-    save_direct_messages(db, [d.dm for d in drafts if d.dm], now)
+    if keep_dms:
+        save_direct_messages(db, [d.dm for d in drafts if d.dm], now)
     return new_ids
 
 
