@@ -4357,5 +4357,13 @@
   "No Instagram mentions or tagged media have synced yet.": "Instagram ??????????? ?????? ????????????? ????? ??????? ????????????????????.",
   "partial": "?????",
   "Selected": "?????????????????????",
-  "Selected Pages": "??????????????????? ?????????"
+  "Selected Pages": "??????????????????? ?????????",
+  "An admin needs to add the Kiosk Application Form sign-in on the server. Applicants then show up here after each ads sync.": "சர்வரில் ஒரு அட்மின் Kiosk விண்ணப்பப் படிவத்தின் சைன்-இன்னைச் சேர்க்க வேண்டும். பிறகு ஒவ்வொரு விளம்பர சிங்க்கிற்குப் பிறகும் விண்ணப்பதாரர்கள் இங்கே தெரிவார்கள்.",
+  "Applied": "விண்ணப்பித்தார்",
+  "Kiosk form is not connected yet": "Kiosk படிவம் இன்னும் இணைக்கப்படவில்லை",
+  "NADIA cannot read the form yet, so no applicants are listed.": "NADIA-வால் இன்னும் படிவத்தைப் படிக்க முடியாது, அதனால் விண்ணப்பதாரர்கள் யாரும் காட்டப்படவில்லை.",
+  "No Kiosk form applicants yet": "Kiosk படிவத்தில் இன்னும் விண்ணப்பதாரர்கள் இல்லை",
+  "People who apply on the Kiosk Application Form show up here after the next ads sync.": "Kiosk விண்ணப்பப் படிவத்தில் விண்ணப்பிப்பவர்கள் அடுத்த விளம்பர சிங்க்கிற்குப் பிறகு இங்கே தெரிவார்கள்.",
+  "People who want to become agents, from Facebook, Instagram and the Kiosk Application Form.": "ஏஜென்ட் ஆக விரும்பும் மக்கள், Facebook, Instagram மற்றும் Kiosk விண்ணப்பப் படிவத்திலிருந்து.",
+  "{count} people applied on the form. Open a row to see the matched campaign on Website signups.": "{count} பேர் படிவத்தில் விண்ணப்பித்தனர். பொருந்தும் கேம்பெயினை வெப்சைட் சைன்அப்களில் பார்க்க ஒரு வரிசையைத் திறக்கவும்."
 }

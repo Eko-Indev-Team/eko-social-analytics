@@ -4357,5 +4357,13 @@
   "No Instagram mentions or tagged media have synced yet.": "Instagram ?????? ????? ??? ?????? ?????? ?????? ???? ?????? ?????.",
   "partial": "?????",
   "Selected": "????????",
-  "Selected Pages": "???????? ???"
+  "Selected Pages": "???????? ???",
+  "An admin needs to add the Kiosk Application Form sign-in on the server. Applicants then show up here after each ads sync.": "सर्व्हरवर एखाद्या अ‍ॅडमिनने Kiosk अर्ज फॉर्मचे साइन-इन जोडणे आवश्यक आहे. मग प्रत्येक अ‍ॅड्स सिंकनंतर अर्जदार इथे दिसतील.",
+  "Applied": "अर्ज केला",
+  "Kiosk form is not connected yet": "Kiosk फॉर्म अजून जोडलेला नाही",
+  "NADIA cannot read the form yet, so no applicants are listed.": "NADIA अजून फॉर्म वाचू शकत नाही, म्हणून कोणतेही अर्जदार दिसत नाहीत.",
+  "No Kiosk form applicants yet": "अजून Kiosk फॉर्मवर कोणतेही अर्जदार नाहीत",
+  "People who apply on the Kiosk Application Form show up here after the next ads sync.": "Kiosk अर्ज फॉर्मवर अर्ज करणारे लोक पुढच्या अ‍ॅड्स सिंकनंतर इथे दिसतील.",
+  "People who want to become agents, from Facebook, Instagram and the Kiosk Application Form.": "एजंट होऊ इच्छिणारे लोक, Facebook, Instagram आणि Kiosk अर्ज फॉर्ममधून.",
+  "{count} people applied on the form. Open a row to see the matched campaign on Website signups.": "{count} लोकांनी फॉर्मवर अर्ज केला. जुळणारी कॅम्पेन वेबसाइट साइनअपवर पाहण्यासाठी एखादी ओळ उघडा."
 }

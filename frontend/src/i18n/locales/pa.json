@@ -4357,5 +4357,13 @@
   "No Instagram mentions or tagged media have synced yet.": "???? Instagram ????? ??? ??? ???? ????? ???? ???? ?????",
   "partial": "?????",
   "Selected": "?????",
-  "Selected Pages": "???? ???"
+  "Selected Pages": "???? ???",
+  "An admin needs to add the Kiosk Application Form sign-in on the server. Applicants then show up here after each ads sync.": "ਸਰਵਰ 'ਤੇ ਕਿਸੇ ਐਡਮਿਨ ਨੂੰ Kiosk ਅਰਜ਼ੀ ਫਾਰਮ ਦਾ ਸਾਈਨ-ਇਨ ਜੋੜਨਾ ਪਵੇਗਾ। ਫਿਰ ਹਰ ਐਡਸ ਸਿੰਕ ਤੋਂ ਬਾਅਦ ਬਿਨੈਕਾਰ ਇੱਥੇ ਦਿਖਣਗੇ।",
+  "Applied": "ਅਰਜ਼ੀ ਦਿੱਤੀ",
+  "Kiosk form is not connected yet": "Kiosk ਫਾਰਮ ਹਾਲੇ ਜੁੜਿਆ ਨਹੀਂ ਹੈ",
+  "NADIA cannot read the form yet, so no applicants are listed.": "NADIA ਹਾਲੇ ਫਾਰਮ ਨਹੀਂ ਪੜ੍ਹ ਸਕਦਾ, ਇਸ ਲਈ ਕੋਈ ਬਿਨੈਕਾਰ ਨਹੀਂ ਦਿਖ ਰਿਹਾ।",
+  "No Kiosk form applicants yet": "ਹਾਲੇ Kiosk ਫਾਰਮ 'ਤੇ ਕੋਈ ਬਿਨੈਕਾਰ ਨਹੀਂ",
+  "People who apply on the Kiosk Application Form show up here after the next ads sync.": "Kiosk ਅਰਜ਼ੀ ਫਾਰਮ 'ਤੇ ਅਰਜ਼ੀ ਦੇਣ ਵਾਲੇ ਲੋਕ ਅਗਲੇ ਐਡਸ ਸਿੰਕ ਤੋਂ ਬਾਅਦ ਇੱਥੇ ਦਿਖਣਗੇ।",
+  "People who want to become agents, from Facebook, Instagram and the Kiosk Application Form.": "ਏਜੰਟ ਬਣਨਾ ਚਾਹੁਣ ਵਾਲੇ ਲੋਕ, Facebook, Instagram ਅਤੇ Kiosk ਅਰਜ਼ੀ ਫਾਰਮ ਤੋਂ।",
+  "{count} people applied on the form. Open a row to see the matched campaign on Website signups.": "{count} ਲੋਕਾਂ ਨੇ ਫਾਰਮ 'ਤੇ ਅਰਜ਼ੀ ਦਿੱਤੀ। ਮੇਲ ਖਾਂਦੀ ਕੈਂਪੇਨ ਵੈੱਬਸਾਈਟ ਸਾਈਨਅੱਪ 'ਤੇ ਦੇਖਣ ਲਈ ਕੋਈ ਕਤਾਰ ਖੋਲ੍ਹੋ।"
 }
