@@ -204,7 +204,7 @@ describe('live Comments', () => {
     expect(screen.queryByText(/Sample data/)).not.toBeInTheDocument();
   });
 
-  it('shows the AI labels of Instagram comments, "Not labelled yet" when none, and no labels on Facebook comments', async () => {
+  it('shows the AI labels of Instagram comments, "Not labelled yet" when none, and no labels on the Page\'s own Facebook replies', async () => {
     const labelled: SyncedComment = {
       ...COMMENT,
       ai: { classificationId: 'cc_1', sentiment: 'positive', intent: 'eligibility_question', leadSignal: true, priority: 'high', reviewStatus: 'unreviewed' },
@@ -220,6 +220,35 @@ describe('live Comments', () => {
     expect(items[2]).not.toHaveTextContent(/Not labelled yet|Positive|Possible lead/);
     // A Viewer cannot start AI labelling.
     expect(screen.queryByRole('button', { name: /Label new comments/ })).not.toBeInTheDocument();
+  });
+
+  it('shows AI labels on people\'s Facebook comments and an Editor labels Facebook comments from the Facebook tab', async () => {
+    const fbPerson: SyncedComment = {
+      ...FB_COMMENT, id: 'fbcm_2', author: 'Sita', fromAccount: false, isReply: false,
+      ai: { classificationId: 'cc_fb', sentiment: 'negative', intent: 'complaint', leadSignal: false, priority: 'low', reviewStatus: 'unreviewed' },
+    };
+    const fbUnlabelled: SyncedComment = { ...FB_COMMENT, id: 'fbcm_3', author: 'Ravi', fromAccount: false, isReply: false, ai: null };
+    const posts: { path: string; body: unknown }[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/auth/me')) return json(200, { ...me(false), role: 'Editor', permissions: ['read', 'write'] });
+      if (url.pathname.endsWith('/comments/synced')) return json(200, page([fbPerson, fbUnlabelled], { pageSize: 25 }));
+      if (url.pathname.endsWith('/ai/comments/classify')) {
+        posts.push({ path: url.pathname, body: init?.body ? JSON.parse(String(init.body)) : null });
+        return json(503, { error: { code: 'ai_disabled', message: 'AI is off' } });
+      }
+      if (url.pathname.endsWith('/connections')) return json(200, { connections: [], connected: 0, synced: 0 });
+      if (/\/(campaigns|notifications|content|comments)$/.test(url.pathname)) return json(200, []);
+      return json(404, { error: { code: 'not_found', message: 'Not found' } });
+    }));
+    renderRoute('/comments');
+    const items = await screen.findAllByTestId('synced-comment');
+    expect(items[0]).toHaveTextContent('Negative');
+    expect(items[0]).toHaveTextContent('complaint');
+    expect(items[1]).toHaveTextContent('Not labelled yet');
+    fireEvent.click(within(screen.getByRole('tablist', { name: 'Platform' })).getByRole('tab', { name: /Facebook/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Label new comments/ }));
+    await waitFor(() => expect(posts).toEqual([{ path: expect.stringMatching(/\/ai\/comments\/classify$/), body: { source: 'facebook' } }]));
   });
 
   it('sends the filters and the post from the URL to the server', async () => {

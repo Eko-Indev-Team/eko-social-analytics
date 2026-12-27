@@ -120,7 +120,7 @@ class SyncedCommentOut(ApiModel):
     post: SyncedCommentPostOut | None
     source: Literal["synced"] = "synced"
     synced_at: datetime | None
-    ai: LiveCommentAiOut | None = None  # newest AI label (Instagram only; Facebook comments are not labelled)
+    ai: LiveCommentAiOut | None = None  # newest AI label (Instagram, and people's comments on the Facebook Page)
 
 
 class SyncedCommentsPageOut(ApiModel):

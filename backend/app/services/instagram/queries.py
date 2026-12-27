@@ -232,13 +232,13 @@ def media_history(db: Session, connection_id: str, media_id: str) -> s.MediaHist
 LIVE_COMMENTS_CAP = 5000  # newest rows considered for one response (filters + stats); far above today's volume
 
 
-def _latest_labels(db: Session, comment_ids: list[str]) -> dict[str, s.LiveCommentAiOut]:
-    """Newest AI classification per Instagram comment; a human review overrides the AI values."""
+def _latest_labels(db: Session, comment_ids: list[str], source: str = "instagram") -> dict[str, s.LiveCommentAiOut]:
+    """Newest AI classification per comment of ``source`` (instagram or facebook); a human review overrides the AI values."""
     out: dict[str, s.LiveCommentAiOut] = {}
     if not comment_ids:
         return out
     rows = db.scalars(select(CommentClassification).where(
-        CommentClassification.source == "instagram", CommentClassification.comment_id.in_(comment_ids))
+        CommentClassification.source == source, CommentClassification.comment_id.in_(comment_ids))
         .order_by(CommentClassification.created_at.desc(), CommentClassification.id))
     for r in rows:
         if r.comment_id in out:

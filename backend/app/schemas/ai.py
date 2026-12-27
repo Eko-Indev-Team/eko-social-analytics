@@ -64,7 +64,7 @@ class InsightsRequestIn(_In):
 
 
 class ClassifyRequestIn(_In):
-    source: Literal["workspace", "instagram"] = "workspace"
+    source: Literal["workspace", "instagram", "facebook"] = "workspace"
     comment_ids: list[str] | None = Field(default=None, max_length=200)
 
 

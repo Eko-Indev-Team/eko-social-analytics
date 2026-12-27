@@ -88,7 +88,7 @@ export interface CommentLabels {
 
 export interface CommentClassification {
   id: string;
-  source: 'workspace' | 'instagram';
+  source: 'workspace' | 'instagram' | 'facebook';
   commentId: string;
   classifierVersion: string;
   prediction: Required<CommentLabels>;

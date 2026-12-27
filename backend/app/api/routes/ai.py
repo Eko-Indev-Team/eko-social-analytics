@@ -133,7 +133,7 @@ def classification_out(c) -> s.ClassificationOut:
 
 
 @ai.get("/comments/classifications", response_model=list[s.ClassificationOut])
-def list_classifications(db: DB, source: str = Query("workspace", pattern="^(workspace|instagram)$"),
+def list_classifications(db: DB, source: str = Query("workspace", pattern="^(workspace|instagram|facebook)$"),
                          comment_ids: str | None = Query(None, alias="commentIds", max_length=4000),
                          review_status: str | None = Query(None, alias="reviewStatus", pattern="^(unreviewed|confirmed|corrected)$"),
                          limit: int = Query(200, ge=1, le=500)):

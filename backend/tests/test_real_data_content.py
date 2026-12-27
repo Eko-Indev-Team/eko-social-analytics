@@ -325,4 +325,24 @@ def test_synced_instagram_comments_carry_their_newest_ai_label_and_a_review_wins
     assert ai["classificationId"] == "cc_u10_new" and ai["sentiment"] == "positive" and ai["intent"] == "eligibility_question"
     assert ai["leadSignal"] is True
     assert items["igcm_u10_2"]["ai"] is None  # not labelled yet
-    assert all(c["ai"] is None for c in items.values() if c["platform"] == "facebook")  # Facebook comments are never labelled
+    assert all(c["ai"] is None for c in items.values() if c["platform"] == "facebook")  # no Facebook label stored here
+
+
+def test_synced_facebook_comments_carry_their_ai_label_and_only_peoples_comments_are_classified(client, synced, connection):
+    from app.services.intelligence.comments import _load
+
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        s.add(CommentClassification(id="cc_u10_fb", workspace_id=synced, source="facebook", comment_id="fbcm_u10_1", text_hash="b" * 64,
+                                    classifier_version="v1", sentiment="neutral", intent="eligibility_question", lead_signal=True,
+                                    priority="high", uncertainty="low", explanation="t"))
+        # An Instagram label with the same id must not leak onto the Facebook comment.
+        s.add(CommentClassification(id="cc_u10_fb_ig", workspace_id=synced, source="instagram", comment_id="fbcm_u10_2", text_hash="c" * 64,
+                                    classifier_version="v1", sentiment="negative", intent="complaint", lead_signal=False,
+                                    priority="low", uncertainty="low", explanation="t"))
+        s.commit()
+        loaded = [cid for cid, _ in _load(s, "facebook", None, 50) if cid.startswith("fbcm_u10")]
+    assert loaded == ["fbcm_u10_1"]  # the Page's own reply is not sent to the model
+    items = {c["id"]: c for c in _comments(client, pageSize=50)["items"]}
+    ai = items["fbcm_u10_1"]["ai"]
+    assert ai["classificationId"] == "cc_u10_fb" and ai["leadSignal"] is True and ai["intent"] == "eligibility_question"
+    assert items["fbcm_u10_2"]["ai"] is None

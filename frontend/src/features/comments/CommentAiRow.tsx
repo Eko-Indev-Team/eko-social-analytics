@@ -7,7 +7,7 @@ import { useT } from '@/i18n/I18nContext';
 import { aiService } from '@/services/ai';
 
 /** Compact row (api mode) that queues AI labels for comments without one and follows the job. Same action as the AI toolbar. */
-export function CommentAiRow({ source = 'workspace', invalidate = ['ai:cls'] }: { source?: 'workspace' | 'instagram'; invalidate?: string[] } = {}) {
+export function CommentAiRow({ source = 'workspace', invalidate = ['ai:cls'] }: { source?: 'workspace' | 'instagram' | 'facebook'; invalidate?: string[] } = {}) {
   const t = useT();
   const job = useAiJob({ invalidate });
   return (

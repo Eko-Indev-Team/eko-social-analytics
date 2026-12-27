@@ -105,7 +105,7 @@ _WS_COMMENTS = Target(
           "workspace_id", "created_at", "updated_at", "is_demo"),
 )
 _FB_COMMENTS = Target(
-    table="facebook_comments", age_columns=("created_time", "created_at"),
+    table="facebook_comments", age_columns=("created_time", "created_at"), classification_source="facebook",
     pii=("author_name", "message"),
     kept=("id", "page_id", "post_id", "fb_comment_id", "parent_id", "from_page", "created_time", "like_count",
           "is_hidden", "replied_by_page", "our_reply_id", "workspace_id", "created_at", "updated_at"),
