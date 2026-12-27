@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy.orm import Session
 
-from app.models import FacebookComment, FacebookPage, FacebookPost, InstagramComment, InstagramConnection, InstagramMedia, InstagramMediaInsight
+from app.models import CommentClassification, FacebookComment, FacebookPage, FacebookPost, InstagramComment, InstagramConnection, InstagramMedia, InstagramMediaInsight
 from app.models.enums import IgConnectionStatus
 
 from .conftest import DEV_WORKSPACE, api, make_workspace_live
@@ -307,3 +307,22 @@ def test_disconnected_account_keeps_its_stored_rows_marked_disconnected(client, 
     body = _content(client)
     assert {x["id"]: x["status"] for x in body["sources"]}["igc_u10a"] == "disconnected"
     assert body["counts"]["instagram"] == 4
+
+
+def test_synced_instagram_comments_carry_their_newest_ai_label_and_a_review_wins(client, synced, connection):
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        old = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        s.add(CommentClassification(id="cc_u10_old", workspace_id=synced, source="instagram", comment_id="igcm_u10_1", text_hash="a" * 64,
+                                    classifier_version="v1", sentiment="negative", intent="complaint", lead_signal=False, priority="low",
+                                    uncertainty="low", explanation="t", created_at=old))
+        s.add(CommentClassification(id="cc_u10_new", workspace_id=synced, source="instagram", comment_id="igcm_u10_1", text_hash="a" * 64,
+                                    classifier_version="v2", sentiment="neutral", intent="eligibility_question", lead_signal=False,
+                                    priority="high", uncertainty="low", explanation="t", review_status="corrected",
+                                    reviewed_sentiment="positive", reviewed_lead_signal=True, created_at=old + timedelta(days=1)))
+        s.commit()
+    items = {c["id"]: c for c in _comments(client, pageSize=50)["items"]}
+    ai = items["igcm_u10_1"]["ai"]
+    assert ai["classificationId"] == "cc_u10_new" and ai["sentiment"] == "positive" and ai["intent"] == "eligibility_question"
+    assert ai["leadSignal"] is True
+    assert items["igcm_u10_2"]["ai"] is None  # not labelled yet
+    assert all(c["ai"] is None for c in items.values() if c["platform"] == "facebook")  # Facebook comments are never labelled

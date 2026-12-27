@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from app.models import FacebookComment, FacebookPage, FacebookPost, InstagramComment, InstagramConnection, InstagramMedia
 from app.schemas import synced as s
 from app.services.content_live import last_synced, sync_sources
+from app.services.instagram.queries import _latest_labels as latest_labels
 
 ThreadFilter = Literal["all", "top", "replies"]
 CAPTION_CHARS = 140
@@ -102,13 +103,14 @@ def _hydrate(db: Session, keys: list[tuple[str, str]]) -> list[s.SyncedCommentOu
                           .join(InstagramMedia, InstagramMedia.id == InstagramComment.media_id)
                           .join(InstagramConnection, InstagramConnection.id == InstagramComment.connection_id)
                           .where(InstagramComment.id.in_(ig_ids))).all()
+        labels = latest_labels(db, ig_ids)
         for c, m, conn in rows:
             out[("instagram", c.id)] = s.SyncedCommentOut(
                 id=c.id, platform="instagram", account_id=conn.id, account_name=f"@{conn.username}", text=c.text, author=c.username,
                 from_account=bool(c.username) and (c.username or "").lower() == (conn.username or "").lower(),
                 is_reply=c.parent_ig_comment_id is not None, like_count=c.like_count, hidden=c.hidden, commented_at=c.commented_at,
                 post=s.SyncedCommentPostOut(id=m.id, caption=_excerpt(m.caption), permalink=m.permalink, posted_at=m.posted_at),
-                synced_at=c.last_seen_at,
+                synced_at=c.last_seen_at, ai=labels.get(c.id),
             )
     if fb_ids:
         rows = db.execute(select(FacebookComment, FacebookPost, FacebookPage)

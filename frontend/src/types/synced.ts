@@ -1,4 +1,5 @@
 /** Unit 10 (P1-2): synced content and comments of a live workspace (backend app/schemas/synced.py, docs/METRICS.md). */
+import type { LiveCommentAi } from './instagram';
 
 /** `reported`: Meta returned it. `unavailable`: Meta did not return it or no sync fetched it yet (never 0).
  *  `not_applicable`: the platform has no such metric for this item. */
@@ -87,6 +88,8 @@ export interface SyncedComment {
   post: { id: string; caption: string | null; permalink: string | null; postedAt: string | null } | null;
   source: 'synced';
   syncedAt: string | null;
+  /** Newest AI label (Instagram only; Facebook comments are not labelled). */
+  ai?: LiveCommentAi | null;
 }
 
 export type SyncedCommentsPage = SyncedPage<SyncedComment>;

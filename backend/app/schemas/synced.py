@@ -17,6 +17,7 @@ from datetime import datetime
 from typing import Literal
 
 from app.schemas.base import ApiModel
+from app.schemas.instagram import LiveCommentAiOut
 
 MetricStatus = Literal["reported", "unavailable", "not_applicable"]
 SyncedPlatform = Literal["instagram", "facebook"]
@@ -119,6 +120,7 @@ class SyncedCommentOut(ApiModel):
     post: SyncedCommentPostOut | None
     source: Literal["synced"] = "synced"
     synced_at: datetime | None
+    ai: LiveCommentAiOut | None = None  # newest AI label (Instagram only; Facebook comments are not labelled)
 
 
 class SyncedCommentsPageOut(ApiModel):

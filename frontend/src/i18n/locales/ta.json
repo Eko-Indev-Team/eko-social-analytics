@@ -4365,5 +4365,7 @@
   "No Kiosk form applicants yet": "Kiosk படிவத்தில் இன்னும் விண்ணப்பதாரர்கள் இல்லை",
   "People who apply on the Kiosk Application Form show up here after the next ads sync.": "Kiosk விண்ணப்பப் படிவத்தில் விண்ணப்பிப்பவர்கள் அடுத்த விளம்பர சிங்க்கிற்குப் பிறகு இங்கே தெரிவார்கள்.",
   "People who want to become agents, from Facebook, Instagram and the Kiosk Application Form.": "ஏஜென்ட் ஆக விரும்பும் மக்கள், Facebook, Instagram மற்றும் Kiosk விண்ணப்பப் படிவத்திலிருந்து.",
-  "{count} people applied on the form. Open a row to see the matched campaign on Website signups.": "{count} பேர் படிவத்தில் விண்ணப்பித்தனர். பொருந்தும் கேம்பெயினை வெப்சைட் சைன்அப்களில் பார்க்க ஒரு வரிசையைத் திறக்கவும்."
+  "{count} people applied on the form. Open a row to see the matched campaign on Website signups.": "{count} பேர் படிவத்தில் விண்ணப்பித்தனர். பொருந்தும் கேம்பெயினை வெப்சைட் சைன்அப்களில் பார்க்க ஒரு வரிசையைத் திறக்கவும்.",
+  "Possible lead": "சாத்தியமான லீட்",
+  "Not labelled yet": "இன்னும் லேபிள் இடப்படவில்லை"
 }

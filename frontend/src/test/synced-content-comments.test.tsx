@@ -204,6 +204,24 @@ describe('live Comments', () => {
     expect(screen.queryByText(/Sample data/)).not.toBeInTheDocument();
   });
 
+  it('shows the AI labels of Instagram comments, "Not labelled yet" when none, and no labels on Facebook comments', async () => {
+    const labelled: SyncedComment = {
+      ...COMMENT,
+      ai: { classificationId: 'cc_1', sentiment: 'positive', intent: 'eligibility_question', leadSignal: true, priority: 'high', reviewStatus: 'unreviewed' },
+    };
+    const unlabelled: SyncedComment = { ...COMMENT, id: 'igcm_2', ai: null };
+    mockFetch(false, (u) => (u.pathname.endsWith('/comments/synced') ? { body: page([labelled, unlabelled, FB_COMMENT], { pageSize: 25 }) } : undefined));
+    renderRoute('/comments');
+    const items = await screen.findAllByTestId('synced-comment');
+    expect(items[0]).toHaveTextContent('Positive');
+    expect(items[0]).toHaveTextContent('Possible lead');
+    expect(items[0]).toHaveTextContent('eligibility question');
+    expect(items[1]).toHaveTextContent('Not labelled yet');
+    expect(items[2]).not.toHaveTextContent(/Not labelled yet|Positive|Possible lead/);
+    // A Viewer cannot start AI labelling.
+    expect(screen.queryByRole('button', { name: /Label new comments/ })).not.toBeInTheDocument();
+  });
+
   it('sends the filters and the post from the URL to the server', async () => {
     const calls = mockFetch(false, (u) => (u.pathname.endsWith('/comments/synced') ? { body: page([COMMENT], { pageSize: 25 }) } : undefined));
     renderRoute('/comments?postId=igm_reel');
