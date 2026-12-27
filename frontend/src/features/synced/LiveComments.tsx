@@ -29,10 +29,10 @@ const sentimentMeta: Record<string, { label: string; tone: 'active' | 'neutral' 
   negative: { label: msg('Negative'), tone: 'error', icon: 'sentiment_dissatisfied' },
 };
 
-/** AI labels of an Instagram comment: sentiment, possible lead and topic, or "Not labelled yet". Facebook comments get none. */
+/** AI labels of a comment: sentiment, possible lead and topic, or "Not labelled yet". The Page's own Facebook replies get none. */
 function AiLabels({ c }: { c: SyncedComment }) {
   const t = useT();
-  if (c.platform !== 'instagram') return null;
+  if (c.platform === 'facebook' && c.fromAccount) return null;
   if (!c.ai) {
     return (
       <Badge tone="neutral" icon="auto_awesome">
@@ -223,7 +223,7 @@ export function LiveComments({ platform, onPlatform, postId, onClearPost }: { pl
           )}
         </div>
       )}
-      {can('write') && platform !== 'facebook' && <CommentAiRow source="instagram" invalidate={['synced:comments']} />}
+      {can('write') && <CommentAiRow source={platform === 'facebook' ? 'facebook' : 'instagram'} invalidate={['synced:comments']} />}
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-center gap-3 p-4 border-b border-border-strong">
           <SegmentedControl<Platform>

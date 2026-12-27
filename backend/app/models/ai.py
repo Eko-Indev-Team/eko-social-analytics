@@ -88,13 +88,13 @@ class AIAnalysisCache(WorkspaceOwned, Base):
 
 class CommentClassification(WorkspaceOwned, Base):
     """AI prediction for one comment under one classifier version, plus the optional human review.
-    ``source``: ``workspace`` (comments table) or ``instagram`` (instagram_comments, Phase 5)."""
+    ``source``: ``workspace`` (comments table) or ``instagram`` (instagram_comments, Phase 5) or ``facebook`` (facebook_comments)."""
 
     __tablename__ = "comment_classifications"
     __table_args__ = (
         UniqueConstraint("workspace_id", "source", "comment_id", "classifier_version", name="uq_comment_classifications_version"),
         Index("ix_comment_classifications_comment", "workspace_id", "source", "comment_id"),
-        CheckConstraint("source IN ('workspace', 'instagram')", name="source_values"),
+        CheckConstraint("source IN ('workspace', 'instagram', 'facebook')", name="source_values"),
         CheckConstraint("review_status IN ('unreviewed', 'confirmed', 'corrected')", name="review_values"),
     )
 

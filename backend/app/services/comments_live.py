@@ -117,6 +117,7 @@ def _hydrate(db: Session, keys: list[tuple[str, str]]) -> list[s.SyncedCommentOu
                           .join(FacebookPost, FacebookPost.id == FacebookComment.post_id)
                           .join(FacebookPage, FacebookPage.id == FacebookComment.page_id)
                           .where(FacebookComment.id.in_(fb_ids))).all()
+        fb_labels = latest_labels(db, fb_ids, "facebook")
         for c, post, pg in rows:
             out[("facebook", c.id)] = s.SyncedCommentOut(
                 id=c.id, platform="facebook", account_id=pg.id, account_name=pg.name, text=c.message,
@@ -124,5 +125,6 @@ def _hydrate(db: Session, keys: list[tuple[str, str]]) -> list[s.SyncedCommentOu
                 like_count=c.like_count, hidden=c.is_hidden, commented_at=c.created_time,
                 post=s.SyncedCommentPostOut(id=post.id, caption=_excerpt(post.message), permalink=post.permalink, posted_at=post.created_time),
                 synced_at=pg.last_synced_at,  # no per-comment 'last seen' time: the Page's last successful sync
+                ai=fb_labels.get(c.id),
             )
     return [out[k] for k in keys if k in out]

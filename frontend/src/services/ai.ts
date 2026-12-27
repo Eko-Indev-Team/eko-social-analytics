@@ -15,7 +15,7 @@ export const aiService = {
   campaignAnalytics: (period?: { start: string; end: string }) =>
     apiClient.get<CampaignAnalytics>(`/analytics/campaigns${period ? `?start=${period.start}&end=${period.end}` : ''}`),
   /** `source` "instagram" labels the live comments synced from Instagram; "workspace" the demo-module comments. */
-  classifyComments: (commentIds?: string[], source: 'workspace' | 'instagram' = 'workspace') =>
+  classifyComments: (commentIds?: string[], source: 'workspace' | 'instagram' | 'facebook' = 'workspace') =>
     apiClient.post<EnqueuedAIJob>('/ai/comments/classify', { source, ...(commentIds ? { commentIds } : {}) }),
   classifications: (commentIds?: string[]) =>
     apiClient.get<CommentClassification[]>(`/ai/comments/classifications?source=workspace${commentIds?.length ? `&commentIds=${commentIds.map(encodeURIComponent).join(',')}` : ''}`),

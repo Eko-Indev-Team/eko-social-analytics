@@ -1,7 +1,8 @@
 """AI comment classification (predictions only — originals are never modified, nothing is sent to Instagram).
 
 * Sources: ``workspace`` = the ``comments`` table; ``instagram`` = ``instagram_comments`` fetched with the account's
-  permission (Phase 5). Both are tenant-scoped.
+  permission (Phase 5); ``facebook`` = ``facebook_comments`` synced from the connected Page (people's comments only).
+  All are tenant-scoped.
 * Untrusted text: sanitised, length-bounded and sent as delimited JSON under *local* aliases (c1, c2 …) — no database
   ids, usernames, handles or locations reach the model. Returned ids must be exactly the aliases sent; anything else
   is ignored. The model has no tools, so a comment cannot trigger an action. Heuristically suspicious text
@@ -26,7 +27,7 @@ from app.ai.schemas import CommentLabelBatch
 from app.ai.service import AIGateway
 from app.core.config import Settings
 from app.core.errors import NotFoundError, UnprocessableError
-from app.models import Comment, CommentClassification, InstagramComment
+from app.models import Comment, CommentClassification, FacebookComment, InstagramComment
 from app.services.common import utcnow
 
 SENTIMENTS = ("positive", "neutral", "negative")
@@ -50,6 +51,13 @@ def _load(db: Session, source: str, ids: list[str] | None, limit: int) -> list[t
         query = select(InstagramComment.id, InstagramComment.text).where(InstagramComment.text.is_not(None)).order_by(InstagramComment.commented_at.desc().nulls_last())
         if ids:
             query = query.where(InstagramComment.id.in_(ids))
+    elif source == "facebook":
+        # Comments people wrote on the Page's posts; the Page's own replies are not labelled.
+        query = (select(FacebookComment.id, FacebookComment.message)
+                 .where(FacebookComment.message.is_not(None), FacebookComment.from_page.is_(False))
+                 .order_by(FacebookComment.created_time.desc().nulls_last()))
+        if ids:
+            query = query.where(FacebookComment.id.in_(ids))
     else:
         raise UnprocessableError("Unknown comment source.", details={"field": "source"})
     return [(cid, text or "") for cid, text in db.execute(query.limit(limit * 3))]
