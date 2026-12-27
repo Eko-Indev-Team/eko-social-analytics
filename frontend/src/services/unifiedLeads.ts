@@ -4,7 +4,7 @@ import { demoAdLeadStore } from '@/services/ads';
 import { demoInstagramLeadStore } from '@/services/leads';
 import type { AdLead } from '@/types/ads';
 import type { Lead, LeadSource } from '@/types/domain';
-import { leadOrigin, type UnifiedLead, type UnifiedLeadsPage, type UnifiedLeadsQuery } from '@/types/unifiedLeads';
+import type { LeadOrigin, UnifiedLead, UnifiedLeadsPage, UnifiedLeadsQuery } from '@/types/unifiedLeads';
 
 /* ------------------------------- Demo helpers ------------------------------- */
 
@@ -21,6 +21,9 @@ function agoToIso(label: string): string | null {
   const minutes = m ? Number(m[1]) * (m[2].toLowerCase() === 'm' ? 1 : m[2].toLowerCase() === 'h' ? 60 : 1440) : /just now/i.test(label) ? 0 : null;
   return minutes === null ? null : new Date(Date.now() - minutes * 60_000).toISOString();
 }
+
+/** Same mapping as the API (app/services/unified.py IG_SOURCE_ORIGINS). */
+const IG_ORIGIN: Record<LeadSource, LeadOrigin> = { comment: 'comment', dm: 'dm', bio_link: 'website', profile_visit: 'other' };
 
 const campaignName = (id: string | null | undefined) => (id ? (campaigns.find((c) => c.id === id)?.name ?? null) : null);
 
@@ -43,6 +46,14 @@ function fromInstagram(l: Lead): UnifiedLead {
     esafResponse: l.esafResponse ?? null,
     educationOk: l.educationOk ?? null,
     attribution: { metaAd: false, countedUnder: 'instagram', placement: 'instagram', certainty: 'organic', chip: 'Instagram · organic', evidence: `${IG_SOURCE[l.source] ?? 'Instagram'} on the connected Instagram account (not an ad).` },
+    origin: IG_ORIGIN[l.source] ?? 'other',
+    assignable: false,
+    assigneeMemberId: null,
+    assigneeName: null,
+    workflowVersion: null,
+    metaCampaignId: null,
+    metaAdsetId: null,
+    campaignAttribution: null,
   };
 }
 
@@ -61,13 +72,21 @@ function fromAd(l: AdLead): UnifiedLead {
     campaignName: l.campaignName,
     adName: l.adName,
     createdAt: l.createdTime ? new Date(l.createdTime.replace(/([+-]\d{2})(\d{2})$/, '$1:$2')).toISOString() : null,
-    status: null,
+    status: l.status,
     qualificationStatus: l.qualificationStatus,
     esafResponse: l.esafResponse,
     educationOk: l.educationOk,
     attribution: platform
       ? { metaAd: true, countedUnder: platform, placement: platform, certainty: 'exact', chip: `Meta ad · ${platform === 'facebook' ? 'Facebook' : 'Instagram'}`, evidence: `Meta reported the form was filled in on ${platform === 'facebook' ? 'Facebook' : 'Instagram'}.`, campaign: l.campaignName, ad: l.adName }
       : { metaAd: true, countedUnder: 'facebook', placement: null, certainty: 'unrecorded', chip: 'Meta ad · Facebook or Instagram (not recorded)', evidence: 'A Meta lead-form lead; Meta did not report whether it was filled in on Facebook or Instagram.', campaign: l.campaignName, ad: l.adName },
+    origin: 'ad_form',
+    assignable: true,
+    assigneeMemberId: l.assigneeMemberId,
+    assigneeName: l.assigneeName,
+    workflowVersion: l.workflowVersion,
+    metaCampaignId: l.metaCampaignId,
+    metaAdsetId: l.metaAdsetId,
+    campaignAttribution: l.campaignAttribution,
   };
 }
 
@@ -82,10 +101,10 @@ export function demoUnifiedLeads(query: UnifiedLeadsQuery = {}): UnifiedLeadsPag
       (l) =>
         (!needle || [l.name, l.phoneMasked, l.location, l.pincode, l.campaignName, l.adName, l.sourceLabel, l.attribution?.chip].some((v) => v?.toLowerCase().includes(needle))) &&
         (!status || l.status === status) &&
-        (!origin || leadOrigin(l) === origin) &&
+        (!origin || l.origin === origin) &&
         (!qualification || (qualification === 'unchecked' ? !l.qualificationStatus : l.qualificationStatus === qualification)),
     )
-    .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
+    .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '') || b.id.localeCompare(a.id));
   const counts = {
     all: rows.length,
     facebook: rows.filter((l) => tabOf(l) === 'facebook').length,
@@ -129,9 +148,6 @@ function toQueryString(query: UnifiedLeadsQuery): string {
 
 /** One Leads page for both platforms: Instagram leads and Meta lead-form leads (docs/UNIFIED_PLATFORM_PLAN.md). */
 export const unifiedLeadsService = {
-  list: async (query: UnifiedLeadsQuery = {}) => {
-    const page = await fromSource<UnifiedLeadsPage>(() => demoUnifiedLeads(query), `/leads/unified?${toQueryString(query)}`);
-    // Until the API filters by origin itself, keep only matching rows of the page it returned.
-    return query.origin ? { ...page, items: page.items.filter((l) => leadOrigin(l) === query.origin) } : page;
-  },
+  // The API filters by origin itself, before its totals, counts and paging (Unit 9, P1-18): the page is used as returned.
+  list: (query: UnifiedLeadsQuery = {}) => fromSource<UnifiedLeadsPage>(() => demoUnifiedLeads(query), `/leads/unified?${toQueryString(query)}`),
 };

@@ -20,6 +20,7 @@ back), and sends people to a website or to a Meta lead form (Instant Form, ``lea
 
 from __future__ import annotations
 
+import math
 import secrets
 from datetime import datetime, timezone
 
@@ -27,16 +28,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, undefer
 
 from app.core.config import Settings
+from app.core.tenancy import active_workspace
 from app.core.errors import ApiError, ConflictError, NotFoundError, UnprocessableError
 from app.models import AdsReferenceDataset, AdsStudioDraft, Campaign, InstagramConnection, InstagramToken, TeamMember
 from app.models.enums import IgConnectionStatus
 from app.services.ads import sync as ads_sync
-from app.services.audit import record_user_change
 from app.services.facebook import business, connections as facebook
 from app.services.facebook.queries import connected_business_page
 from app.services.instagram.crypto import TokenCipher, TokenDecryptError
 
-from . import adcopy, images, leadform, optimizer, payload as payload_builder, publish as publisher, rules, targeting as tg
+from . import adcopy, audience, images, leadform, optimizer, payload as payload_builder, publish as publish_mod, rules, targeting as tg
 from .meta import MetaConfig, MetaPublishError, MetaStudioClient, parse_insights
 
 UNTESTED_LIVE_NOTE = ("Live publishing, activation and insights follow AdMarketer's Meta calls but have not been tested against real Meta "
@@ -71,7 +72,8 @@ def publish_missing(settings: Settings) -> list[str]:
 def meta_config(settings: Settings) -> MetaConfig:
     missing = publish_missing(settings)
     if missing:
-        raise StudioNotConfiguredError("Live publishing is not configured. Add " + ", ".join(missing) + " to backend/.env.",
+        raise StudioNotConfiguredError("Live publishing is not configured for this workspace: connect a Facebook business, select a Page "
+                                       "and an ad account that grants ADVERTISE or MANAGE (missing: " + ", ".join(missing) + ").",
                                        details={"missing": missing})
     return MetaConfig(token=settings.meta_ads_access_token.get_secret_value(), api_version=settings.meta_ads_api_version,  # type: ignore[union-attr]
                       account_id=settings.meta_ads_publish_account_id or "", page_id=settings.meta_ads_page_id or "",
@@ -107,11 +109,18 @@ def _instagram_token(db: Session, settings: Settings, connection: InstagramConne
 def instagram_meta_config(db: Session, settings: Settings, connection_id: str, *, ad_account_id: str | None = None,
                           transport=None) -> tuple[MetaConfig, InstagramConnection]:
     """MetaConfig using a connected Instagram account's token. The ad account is ``ad_account_id`` (stored after the first
-    publish), else META_ADS_PUBLISH_ACCOUNT_ID if the token may use it, else the only ad account the token has."""
+    publish), else the ad account selected for the workspace in Facebook settings, else META_ADS_PUBLISH_ACCOUNT_ID only for
+    the workspace that owns the server credential (B7), each if the token may use it, else the only ad account it has."""
     connection = next((c for c in instagram_ad_accounts(db, settings) if c.id == connection_id), None)
     if connection is None:
         raise StudioNotConfiguredError("This Instagram account cannot create ads: connect it with Meta Unified login and the "
                                        "ads_management permission (and select an ad account when connecting).")
+    # X-5: hold the connection FOR SHARE for the rest of the request, before its token is read. A disconnect, reconnect
+    # or revocation (which update the row) waits until these Meta calls finish, so no write is sent with a credential
+    # that is no longer the stored one (the business credential path holds FOR UPDATE the same way).
+    db.refresh(connection, with_for_update={"read": True})
+    if connection.status != IgConnectionStatus.connected:
+        raise StudioNotConfiguredError(f"@{connection.username} is no longer connected. Reconnect the Instagram account to use it for ads.")
     token = _instagram_token(db, settings, connection)
     account = (ad_account_id or "").removeprefix("act_")
     if not account:
@@ -122,8 +131,13 @@ def instagram_meta_config(db: Session, settings: Settings, connection_id: str, *
                 accounts = [str(a["account_id"]) for a in client.ad_accounts()]
         except MetaPublishError as exc:
             raise StudioMetaError(exc.safe_message, details={"tokenExpired": exc.token_expired}) from None
-        wanted = (settings.meta_ads_publish_account_id or "").removeprefix("act_")
-        if wanted and wanted in accounts:
+        identity = business.ad_identity(db, connection.workspace_id)
+        chosen = (identity["ad_account_id"] if identity else "").removeprefix("act_")
+        # B7: the env publish account never applies to a workspace that uses its own Facebook business connection.
+        legacy = (settings.meta_ads_publish_account_id or "").removeprefix("act_") \
+            if identity is None and ads_sync.owns_ads(db, settings, connection.workspace_id) else ""
+        wanted = next((a for a in (chosen, legacy) if a and a in accounts), "")
+        if wanted:
             account = wanted
         elif len(accounts) == 1:
             account = accounts[0]
@@ -131,9 +145,14 @@ def instagram_meta_config(db: Session, settings: Settings, connection_id: str, *
             raise StudioNotConfiguredError(f"@{connection.username} was connected without an ad account. Reconnect it and select "
                                            "the ad account in Meta's login window.")
         else:
-            raise StudioNotConfiguredError(f"@{connection.username} can use {len(accounts)} ad accounts. Set META_ADS_PUBLISH_ACCOUNT_ID "
-                                           "in backend/.env to the one Ad Studio should use.")
-    return MetaConfig(token=token, api_version=settings.meta_ads_api_version, account_id=account, page_id=settings.meta_ads_page_id or "",
+            raise StudioNotConfiguredError(f"@{connection.username} can use {len(accounts)} ad accounts. An admin selects the one "
+                                           "Ad Studio should use in Facebook settings (connect the Facebook business and choose "
+                                           "the ad account).", details={"adAccountChoiceRequired": True})
+    # B7: the workspace's own selected Page; the server META_ADS_PAGE_ID only for the workspace that owns the server credential.
+    identity = business.ad_identity(db, connection.workspace_id)
+    page = identity["page_id"] if identity else (settings.meta_ads_page_id or "" if ads_sync.owns_ads(db, settings, connection.workspace_id)
+                                                 else "")
+    return MetaConfig(token=token, api_version=settings.meta_ads_api_version, account_id=account, page_id=page,
                       timeout=settings.meta_ads_http_timeout_seconds), connection
 
 
@@ -155,13 +174,17 @@ def get_draft(db: Session, draft_id: str) -> AdsStudioDraft:
 PLATFORM_FILTERS = {"facebook": ("facebook", "both"), "instagram": ("instagram", "both"), "both": ("both",)}
 
 
-def list_drafts(db: Session, limit: int = 50, *, platform: str | None = None, campaign_id: str | None = None) -> list[AdsStudioDraft]:
-    """``platform`` facebook / instagram also match 'both' drafts (same rule as campaigns)."""
+def list_drafts(db: Session, limit: int = 50, *, platform: str | None = None, campaign_id: str | None = None,
+                meta_ad_id: str | None = None) -> list[AdsStudioDraft]:
+    """``platform`` facebook / instagram also match 'both' drafts (same rule as campaigns). ``meta_ad_id`` finds the
+    draft that published a given Meta ad (the Ads table's controls, P1-6); tenant filtering is the session's."""
     query = select(AdsStudioDraft).order_by(AdsStudioDraft.created_at.desc(), AdsStudioDraft.id).limit(limit)
     if platform in PLATFORM_FILTERS:
         query = query.where(AdsStudioDraft.platform.in_(PLATFORM_FILTERS[platform]))
     if campaign_id:
         query = query.where(AdsStudioDraft.campaign_id == campaign_id)
+    if meta_ad_id:
+        query = query.where(AdsStudioDraft.meta_ids["ad_id"].astext == meta_ad_id)
     return list(db.scalars(query))
 
 
@@ -213,7 +236,9 @@ def lead_form_of(draft: AdsStudioDraft) -> dict | None:
     return dest.get("lead_form") if dest.get("type") == "lead_form" else None
 
 
-def _rebuild_payload(draft: AdsStudioDraft, settings: Settings) -> None:
+def _rebuild_payload(draft: AdsStudioDraft, settings: Settings, db: Session | None = None) -> None:
+    """Rebuild the reviewable payload. With ``db`` (drafting and preview), it also names the workspace's chosen Instagram
+    identity; the publish path passes no ``db`` and adds the identity it verified live itself."""
     dest = destination_of(draft)
     spec = lead_form_of(draft)
     if spec is not None and not spec.get("privacy_policy_url") and settings.meta_ads_lead_form_privacy_url:
@@ -221,11 +246,55 @@ def _rebuild_payload(draft: AdsStudioDraft, settings: Settings) -> None:
     draft.payload = payload_builder.build(brief=draft.brief, copy=draft.copy, targeting=draft.targeting, destination=dest,
                                           page_id=settings.meta_ads_page_id, pixel_id=settings.meta_ads_pixel_id,
                                           has_image=draft.image_content_type is not None, platform=draft.platform or "both", lead_form=spec)
+    # ADS-OAUTH-4: the preview names the workspace's chosen Instagram identity exactly as publish will (publish re-checks
+    # it live against the selected Page and refuses if it is no longer linked).
+    workspace_id = (draft.workspace_id or active_workspace(db)) if db is not None else None
+    identity = business.ad_identity(db, workspace_id) if db is not None and workspace_id else None
+    actor = identity["instagram_actor_id"] if identity and identity["page_id"] == settings.meta_ads_page_id else None
+    if actor and (draft.platform or "both") != "facebook" and "ad_creative" in (draft.payload or {}):
+        if (draft.platform or "both") == "instagram":
+            publish_mod.instagram_only(draft.payload, actor, settings.meta_ads_page_id)
+        else:
+            draft.payload["ad_creative"]["object_story_spec"]["instagram_user_id"] = actor
+
+
+DELIVERY_KEYS = ("facebook_positions", "instagram_positions", "start_time", "end_time", "budget_type", "lifetime_budget", "bid_strategy",
+                 "bid_amount", "budget_level", "detailed_targeting")
+
+
+def delivery_settings(targeting_in: dict) -> dict:
+    """Pop the P1-7/8/9 delivery settings off the validated input (schema ``TargetingIn``) into JSON-safe values. For a
+    lifetime budget, ``daily_equivalent`` is the lifetime amount spread over the run window's days (rounded up to the paisa),
+    so every daily spending guard (P0-3, M-27, the workspace limit) applies to it unchanged (AC-P1-8b)."""
+    out = {k: targeting_in.pop(k, None) for k in DELIVERY_KEYS}
+    start, end = out["start_time"], out["end_time"]
+    out["start_time"] = start.isoformat() if start is not None else None
+    out["end_time"] = end.isoformat() if end is not None else None
+    out["budget_type"] = out["budget_type"] or "daily"
+    out["bid_strategy"] = out["bid_strategy"] or "LOWEST_COST_WITHOUT_CAP"
+    out["budget_level"] = out["budget_level"] or "ad_set"
+    out["daily_equivalent"] = None
+    if out["budget_type"] == "lifetime":
+        seconds = (end - (start or datetime.now(timezone.utc))).total_seconds()
+        days = max(1, math.ceil(seconds / 86_400))
+        out["run_days"] = days
+        out["daily_equivalent"] = math.ceil(float(out["lifetime_budget"]) * 100 / days) / 100
+    return out
+
+
+def chosen_ad_account(db: Session, workspace_id: str, requested: str | None) -> str | None:
+    """P1-24: the ad account a new draft uses. None = the workspace default (decided at publish, as before)."""
+    if not requested:
+        return None
+    row = business.connection(db, workspace_id)
+    if row is None:
+        raise UnprocessableError("Choosing an ad account needs the Facebook business connection.", details={"field": "adAccountId"})
+    return business.resolve_ad_account(db, row, requested)
 
 
 def create_draft(db: Session, settings: Settings, *, member_id: str, brief: dict, copy: dict, targeting_in: dict, destination: dict,
                  target_cpa: float | None, platform: str | None = None, campaign_id: str | None = None,
-                 lead_form: dict | None = None) -> AdsStudioDraft:
+                 lead_form: dict | None = None, ad_account_id: str | None = None) -> AdsStudioDraft:
     campaign: Campaign | None = None
     if campaign_id:
         campaign = db.get(Campaign, campaign_id)
@@ -250,12 +319,18 @@ def create_draft(db: Session, settings: Settings, *, member_id: str, brief: dict
     brief["destination"] = dest
     if targeting_in["age_min"] > targeting_in["age_max"]:
         raise UnprocessableError("Minimum age must not be above maximum age.")
+    targeting_in = dict(targeting_in)
+    extras = delivery_settings(targeting_in)
+    if extras["budget_type"] == "lifetime":
+        targeting_in["daily_budget"] = extras["daily_equivalent"]
     targeting = tg.resolve(load_datasets(db), **targeting_in)
+    targeting.update({k: v for k, v in extras.items() if k != "daily_equivalent"})
+    audience.apply(targeting)
     draft = AdsStudioDraft(id=f"ads_{secrets.token_hex(8)}", brief=brief, copy=copy, targeting=targeting, mode="dry_run", status="built",
                            guardrails={"max_daily_spend": targeting["daily_budget"], "target_cpa": target_cpa}, platform=platform,
                            campaign_id=campaign.id if campaign is not None else None,
-                           result={}, meta_ids={}, created_by_member_id=member_id, error=None)
-    _rebuild_payload(draft, settings)
+                           result={}, meta_ids={}, created_by_member_id=member_id, error=None, ad_account_id=ad_account_id)
+    _rebuild_payload(draft, settings, db)
     db.add(draft)
     db.flush()
     if campaign is not None:
@@ -287,7 +362,7 @@ def set_image(db: Session, settings: Settings, draft_id: str, data: bytes, decla
     draft.image = data
     draft.image_content_type = content_type
     draft.result = {**(draft.result or {}), "image_source": source, "image_bytes": len(data)}
-    _rebuild_payload(draft, settings)
+    _rebuild_payload(draft, settings, db)
     db.flush()
     return draft
 
@@ -298,7 +373,7 @@ def clear_image(db: Session, settings: Settings, draft_id: str) -> AdsStudioDraf
     draft.image = None
     draft.image_content_type = None
     draft.result = {k: v for k, v in (draft.result or {}).items() if k not in ("image_source", "image_bytes")}
-    _rebuild_payload(draft, settings)
+    _rebuild_payload(draft, settings, db)
     db.flush()
     return draft
 
@@ -347,11 +422,14 @@ def _client_for(db: Session, settings: Settings, draft: AdsStudioDraft, transpor
     if via.get("instagram_account_id"):
         cfg, _ = instagram_meta_config(db, settings, via["instagram_account_id"], ad_account_id=via.get("ad_account_id"), transport=transport)
         return MetaStudioClient(cfg, transport=transport)
-    scoped = ads_sync.credentials(db, settings, draft.workspace_id, lock=True, publish=write)
     expected = via.get("facebook_business")
+    scoped = ads_sync.credentials(db, settings, draft.workspace_id, lock=True, publish=write,
+                                  ad_account_id=(expected or {}).get("ad_account_id") or draft.ad_account_id)
     if expected:
         row = business.connection(db, draft.workspace_id)
-        if row is None or expected != {"business_id": row.business_id, "page_id": row.page_id, "ad_account_id": row.ad_account_id}:
+        # P1-24: same business and Page; the ad account it was published with must still be selected for the workspace.
+        if (row is None or (expected.get("business_id"), expected.get("page_id")) != (row.business_id, row.page_id)
+                or expected.get("ad_account_id") not in business.ad_account_ids(db, row)):
             raise business.BusinessAccessError("The draft belongs to a different Facebook asset selection.")
     elif business.connection(db, draft.workspace_id) is not None:
         raise business.BusinessAccessError("This legacy draft was published with a different credential.")
@@ -365,7 +443,7 @@ def _publish_preconditions(draft: AdsStudioDraft, settings: Settings, *, page_id
         raise UnprocessableError("This is a Facebook-only ad: publish it with the server's Meta settings, not an Instagram account.",
                                  details={"platform": platform})
     if platform in ("facebook", "both") and not page_id:
-        raise StudioNotConfiguredError("Facebook placements need the Facebook Page. Add META_ADS_PAGE_ID to backend/.env.",
+        raise StudioNotConfiguredError("Facebook placements need a Facebook Page: an admin selects one in Facebook settings.",
                                        details={"missing": ["META_ADS_PAGE_ID"]})
     if destination_of(draft).get("type") == "lead_form":
         spec = lead_form_of(draft) or {}
@@ -375,7 +453,7 @@ def _publish_preconditions(draft: AdsStudioDraft, settings: Settings, *, page_id
         if not (spec.get("privacy_policy_url") or settings.meta_ads_lead_form_privacy_url):
             missing.append("META_ADS_LEAD_FORM_PRIVACY_URL")
         if missing:
-            what = {"META_ADS_PAGE_ID": "the Facebook Page (META_ADS_PAGE_ID in backend/.env)",
+            what = {"META_ADS_PAGE_ID": "a Facebook Page (selected in Facebook settings)",
                     "META_ADS_LEAD_FORM_PRIVACY_URL": "a privacy policy link (on the lead form, or META_ADS_LEAD_FORM_PRIVACY_URL in backend/.env)"}
             raise StudioNotConfiguredError("A lead-form ad needs " + " and ".join(what[m] for m in missing) + ".", details={"missing": missing})
 
@@ -403,162 +481,138 @@ def _business_instagram_actor(db: Session, settings: Settings, draft: AdsStudioD
         client.close()
 
 
-def publish_live(db: Session, settings: Settings, draft_id: str, *, instagram_account_id: str | None = None, transport=None) -> AdsStudioDraft:
-    draft = db.scalar(select(AdsStudioDraft).options(undefer(AdsStudioDraft.image)).where(AdsStudioDraft.id == draft_id).with_for_update())
-    connection: InstagramConnection | None = None
-    facebook_business = None
-    if instagram_account_id:
-        cfg, connection = instagram_meta_config(db, settings, instagram_account_id, transport=transport)
-        cfg_client = MetaStudioClient(cfg, transport=transport)
-    else:
-        if draft is not None:
-            settings = ads_sync.credentials(db, settings, draft.workspace_id, lock=True, publish=True)
-            facebook_business = business.connection(db, draft.workspace_id)
-        if facebook_business is not None:
-            cfg_client = _business_client(db, settings, facebook_business, transport,
-                                          lead_form=destination_of(draft).get("type") == "lead_form")
-        else:
-            cfg_client = _client(settings, transport)
-    if draft is None:
-        cfg_client.close()
-        raise NotFoundError("Ad Studio draft", draft_id)
-    if draft.mode == "live":
-        cfg_client.close()
-        raise ConflictError("This draft was already published to Meta (paused). Use Activate, or build a new draft.")
-    if draft.image is None:
-        cfg_client.close()
-        raise UnprocessableError("Add a picture (upload or generate) before publishing to Meta.")
-    instagram_user_id = connection.ig_user_id if connection else None
+def _business_pixel_check(db: Session, settings: Settings, draft: AdsStudioDraft, transport) -> None:
+    """ADS-OAUTH-2: an ad set optimised for a Pixel is published only if Meta still lists that Pixel for the workspace's
+    ad account (GET act_<id>/adspixels). Lead-form and other Pixel-free ads skip this read."""
+    from app.services.facebook.provider import FacebookClient, FacebookError
+
+    pixel = (((draft.payload or {}).get("ad_set") or {}).get("promoted_object") or {}).get("pixel_id")
+    if not pixel:
+        return
+    client = FacebookClient(settings, transport=transport)
     try:
-        _publish_preconditions(draft, settings, page_id=cfg_client.cfg.page_id, via_instagram=connection is not None)
-        if facebook_business is not None:
-            instagram_user_id = _business_instagram_actor(db, settings, draft, transport)
-    except ApiError:
-        cfg_client.close()
-        raise
-    _rebuild_payload(draft, settings)
-    with cfg_client as client:
-        outcome = publisher.publish(client, draft.payload, image=draft.image, image_content_type=draft.image_content_type,
-                                    unresolved=draft.targeting.get("unresolved_districts") or [],
-                                    instagram_user_id=instagram_user_id)
-        ad_account = client.account
-    draft.mode = "live"
-    draft.meta_ids = outcome.meta_ids
-    draft.payload = outcome.sent
-    draft.result = {**(draft.result or {}), "published_at": _now(), "token_expired": outcome.token_expired}
-    if connection is not None:
-        draft.result["publish_via"] = {"instagram_account_id": connection.id, "username": connection.username, "ad_account_id": ad_account}
-    if facebook_business is not None:
-        form_id = outcome.meta_ids.get("lead_form_id")
-        if form_id and form_id not in {form["id"] for form in facebook_business.forms}:
-            facebook_business.forms = [*facebook_business.forms, {"id": form_id, "name": "Instant Form", "tasks": []}]
-        draft.result["publish_via"] = {"facebook_business": {
-            "business_id": facebook_business.business_id, "page_id": facebook_business.page_id,
-            "ad_account_id": facebook_business.ad_account_id,
-        }, "instagram_actor_id": instagram_user_id}
-    if outcome.error:
-        draft.status = "failed"
-        left = ", ".join(k.replace("_id", "").replace("_", " ") for k in outcome.meta_ids if k != "image_hash")
-        draft.error = outcome.error + (f" Already created (paused, no spend) and left in Ads Manager: {left}." if left else "")
-    else:
-        draft.status = "built"
-        draft.error = None
-    record_user_change(
-        db, category="campaigns", kind="Ad Published", icon="campaign", title="Ad Studio: published to Meta (paused)" if not outcome.error else "Ad Studio: publish failed",
-        summary=f"Ad Studio draft {draft.id} {'created paused on Meta' if not outcome.error else 'failed to publish'}.",
-        target_label=draft.copy.get("headline") or draft.id, target_to="/ads/studio", module="Ads",
-        payload={"draftId": draft.id, "metaIds": draft.meta_ids, "status": draft.status, "platform": draft.platform,
-                 "destination": destination_of(draft).get("type"), "via": f"@{connection.username}" if connection else "server token"},
-        narrative_suffix="Created PAUSED on Meta: nothing spends until someone activates it.")
-    db.flush()
-    return draft
+        if business.verified_pixel(db, settings, client, draft.workspace_id) != pixel:
+            raise business.BusinessAccessError("The selected Pixel changed. Review the ad again before publishing.")
+    except FacebookError as exc:
+        raise business.BusinessAccessError(exc.safe_message) from None
+    finally:
+        client.close()
 
 
-def activate(db: Session, settings: Settings, draft_id: str, *, confirm_daily_budget: float, transport=None) -> AdsStudioDraft:
-    draft = db.scalar(select(AdsStudioDraft).where(AdsStudioDraft.id == draft_id).with_for_update())
-    if draft is None:
-        raise NotFoundError("Ad Studio draft", draft_id)
-    if draft.mode != "live":
-        raise ConflictError("This is a dry run: nothing exists on Meta to activate. Publish it first (paused), then activate.")
-    if draft.status == "active":
-        raise ConflictError("This ad is already active.")
-    if draft.status != "built" or not all(draft.meta_ids.get(k) for k in ("campaign_id", "ad_set_id", "ad_id")):
-        raise ConflictError("This draft did not finish publishing, so it cannot be activated.")
-    budget = float(draft.targeting.get("daily_budget") or 0)
-    if abs(float(confirm_daily_budget) - budget) > 0.005:
-        raise UnprocessableError(f"Confirm the daily budget of ₹{budget:g} to activate.", details={"dailyBudget": budget})
-    with _client_for(db, settings, draft, transport, write=True) as client:
-        try:
-            publisher.activate(client, draft.meta_ids)
-        except MetaPublishError as exc:
-            draft.error = exc.safe_message
-            db.flush()
-            raise StudioMetaError(exc.safe_message, details={"tokenExpired": exc.token_expired}) from None
-    draft.status = "active"
-    draft.error = None
-    draft.result = {**(draft.result or {}), "activated_at": _now()}
-    record_user_change(
-        db, category="campaigns", kind="Ad Activated", icon="campaign", title="Ad Studio: ad activated on Meta",
-        summary=f"Ad Studio draft {draft.id} activated with a daily budget of ₹{budget:g}.",
-        target_label=draft.copy.get("headline") or draft.id, target_to="/ads/studio", module="Ads",
-        payload={"draftId": draft.id, "metaIds": draft.meta_ids, "dailyBudget": budget},
-        narrative_suffix="Campaign, ad set and ad were set to ACTIVE on Meta and can now spend.")
-    db.flush()
-    return draft
+def publish_live(db: Session, settings: Settings, draft_id: str, *, instagram_account_id: str | None = None, transport=None,
+                 idempotency_key: str | None = None, member_id: str | None = None, actor=None) -> AdsStudioDraft:
+    """Create Campaign → Ad Set → (image) → Creative → Ad on Meta, all PAUSED, through the operation journal
+    (``app.services.ads.controls.publish``)."""
+    from app.services.ads import controls
+
+    return controls.publish(db, settings, draft_id, instagram_account_id=instagram_account_id, transport=transport,
+                            idempotency_key=idempotency_key, actor=actor or controls.Actor(member_id)).draft
+
+
+UNRESOLVED_MESSAGE = ("Meta did not confirm this change ({operation}): it may or may not have been applied. NADIA will not resend it. "
+                      "Use 'Check with Meta', or ask an Owner or Admin to record what Meta Ads Manager shows.")
+
+
+def activate(db: Session, settings: Settings, draft_id: str, *, confirm_daily_budget: float, transport=None,
+             idempotency_key: str | None = None, member_id: str | None = None, actor=None) -> AdsStudioDraft:
+    """Start spending: campaign, ad set and ad to ACTIVE on Meta (journalled, eligibility-checked, budget confirmed)."""
+    from app.services.ads import controls
+
+    return controls.set_delivery(db, settings, draft_id, status="active", confirm_daily_budget=confirm_daily_budget, transport=transport,
+                                 idempotency_key=idempotency_key, actor=actor or controls.Actor(member_id)).draft
 
 
 def update_business_draft(db: Session, settings: Settings, draft_id: str, *, name: str | None,
-                          daily_budget: float | None, pause: bool, transport=None) -> AdsStudioDraft:
-    draft = db.scalar(select(AdsStudioDraft).where(AdsStudioDraft.id == draft_id).with_for_update())
-    if draft is None:
-        raise NotFoundError("Ad Studio draft", draft_id)
-    if draft.mode != "live" or draft.status not in ("built", "active") or not (draft.result or {}).get("publish_via", {}).get("facebook_business"):
-        raise ConflictError("Only completed Facebook business drafts can be edited here.")
+                          daily_budget: float | None, pause: bool, transport=None, idempotency_key: str | None = None,
+                          member_id: str | None = None, actor=None, confirm_daily_budget: float | None = None) -> AdsStudioDraft:
+    """One change to a published ad: pause (provider-backed), rename or daily budget (journalled)."""
+    from app.services.ads import controls
+
     if not (name or daily_budget is not None or pause):
         raise UnprocessableError("Choose a campaign name, budget or pause action.")
-    if daily_budget is not None and float(draft.guardrails.get("max_daily_spend") or 0) < daily_budget:
-        raise UnprocessableError("The budget exceeds this draft's daily spend guardrail.")
     if sum((bool(name), daily_budget is not None, pause)) != 1:
         raise UnprocessableError("Submit one campaign change at a time.")
+    actor = actor or controls.Actor(member_id)
+    if pause:
+        return controls.set_delivery(db, settings, draft_id, status="paused", transport=transport, idempotency_key=idempotency_key,
+                                     actor=actor).draft
+    return controls.change_field(db, settings, draft_id, name=name, daily_budget=daily_budget, transport=transport,
+                                 idempotency_key=idempotency_key, actor=actor, confirm_daily_budget=confirm_daily_budget).draft
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _today_spend(client: MetaStudioClient, campaign_id: str) -> dict:
+    """Today's spend for the daily budget check (M-27): Meta ``date_preset=today`` is a day in the ad account's timezone,
+    so the account's ``timezone_name`` is read and the returned row must be for that local date. Anything missing or
+    inconsistent → ``unavailable`` with the reason; never a number from another window, never 0 by default."""
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+    out: dict = {"status": "unavailable", "window": "today", "timezone": None, "date": None, "spend": None, "reason": None}
     try:
-        with _client_for(db, settings, draft, transport, write=True) as client:
-            if pause:
-                client.set_status(draft.meta_ids["campaign_id"], "PAUSED")
-                draft.status = "built"
-            elif name:
-                client.update_object(draft.meta_ids["campaign_id"], {"name": name})
-                draft.result = {**draft.result, "campaign_name": name}
-            else:
-                if client.account_currency() != "INR":
-                    raise UnprocessableError("NADIA supports budget changes only for INR ad accounts.")
-                client.update_object(draft.meta_ids["ad_set_id"], {"daily_budget": round(daily_budget * 100)})
-                draft.targeting = {**draft.targeting, "daily_budget": daily_budget}
+        tz_name = client.account_timezone()
     except MetaPublishError as exc:
-        raise StudioMetaError(exc.safe_message, details={"tokenExpired": exc.token_expired}) from None
-    record_user_change(db, category="campaigns", kind="Ad Updated", icon="campaign", title="Ad Studio: Meta campaign updated",
-                       summary=f"Updated Meta draft {draft.id}.", target_label=draft.id, target_to="/ads/studio",
-                       module="Ads", payload={"draftId": draft.id, "paused": pause, "dailyBudget": daily_budget, "name": name})
-    db.flush()
-    return draft
+        if exc.token_expired:
+            raise
+        tz_name = None
+    if not tz_name:
+        return {**out, "reason": "The ad account's timezone could not be read."}
+    try:
+        local_today = _utcnow().astimezone(ZoneInfo(tz_name)).date().isoformat()
+    except (ZoneInfoNotFoundError, ValueError):
+        return {**out, "timezone": tz_name, "reason": "The ad account's timezone is not recognised."}
+    out = {**out, "timezone": tz_name, "date": local_today}
+    try:
+        row = client.campaign_insights(campaign_id, date_preset="today")
+    except MetaPublishError as exc:
+        if exc.token_expired:
+            raise
+        return {**out, "reason": "Meta did not answer for today's spend."}
+    if not row:
+        return {**out, "reason": "Meta has no row for today."}
+    if row.get("date_start") != local_today or row.get("date_stop", local_today) != local_today:
+        return {**out, "reason": "Meta's row is not for today in the ad account's timezone."}
+    try:
+        spend = float(row.get("spend"))
+    except (TypeError, ValueError):
+        return {**out, "reason": "Meta's row has no spend value."}
+    return {**out, "status": "ok", "spend": spend}
 
 
 def insights(db: Session, settings: Settings, draft_id: str, *, transport=None) -> dict:
     draft = get_draft(db, draft_id)
     guardrails = {"max_daily_spend": draft.guardrails.get("max_daily_spend"), "target_cpa": draft.guardrails.get("target_cpa")}
-    base = {"draft_id": draft.id, "mode": draft.mode, "guardrails": guardrails, "metrics": None, "advice": [], "fetched_at": None, "source": "none"}
+    base = {"draft_id": draft.id, "mode": draft.mode, "guardrails": guardrails, "metrics": None, "advice": [], "fetched_at": None,
+            "source": "none", "metrics_status": "none", "metrics_window": None, "captured_at": None, "daily_check": None}
     if draft.mode != "live" or not draft.meta_ids.get("campaign_id"):
         return {**base, "available": False,
                 "note": "No results: this ad was not published to Meta (dry run), so there are no real numbers. "
                         "NADIA does not show example numbers."}
+    campaign_id = draft.meta_ids["campaign_id"]
     try:
         with _client_for(db, settings, draft, transport) as client:
-            row = client.campaign_insights(draft.meta_ids["campaign_id"])
+            row = client.campaign_insights(campaign_id, date_preset="maximum")
+            daily = _today_spend(client, campaign_id) if row else None
     except MetaPublishError as exc:
         raise StudioMetaError(exc.safe_message, details={"tokenExpired": exc.token_expired}) from None
+    captured = _now()
     metrics = parse_insights(row)
-    advice = optimizer.explain(optimizer.evaluate(metrics, guardrails))
-    note = "Pulled directly from your ad on Facebook." if row else "Meta has no results for this ad yet (it may be paused or just started)."
-    return {**base, "available": True, "source": "live", "metrics": metrics, "advice": advice, "fetched_at": _now(), "note": note + " " + UNTESTED_LIVE_NOTE}
+    common = {**base, "available": True, "source": "live", "fetched_at": captured, "captured_at": captured, "metrics_window": "maximum"}
+    if metrics is None:  # M-19: no row is "unavailable", never zeros, and no advice is given on it
+        return {**common, "metrics_status": "unavailable",
+                "note": "Meta has no results for this ad yet (it may be paused or just started), so NADIA shows no numbers and "
+                        "gives no advice. " + UNTESTED_LIVE_NOTE}
+    if guardrails["max_daily_spend"] is None:
+        daily = {**daily, "status": "not_set"}
+    elif daily["status"] == "ok":
+        daily = {**daily, "status": "over" if daily["spend"] > guardrails["max_daily_spend"] else "within"}
+    today = daily["spend"] if daily["status"] in ("over", "within") else None
+    advice = optimizer.explain(optimizer.evaluate(metrics, guardrails, today_spend=today))
+    return {**common, "metrics_status": "ok", "metrics": metrics, "advice": advice, "daily_check": daily,
+            "note": "Pulled directly from your ad on Facebook. Totals are since the ad started; the daily budget check uses "
+                    "today's spend in the ad account's timezone. " + UNTESTED_LIVE_NOTE}
 
 
 def _now() -> str:

@@ -16,19 +16,25 @@ from dataclasses import dataclass, field
 
 import httpx
 
+from app.services.ads.lead_actions import LEAD_ACTION_TYPES, lead_count  # noqa: F401  (re-exported)
+
 logger = logging.getLogger("nadia.ads.studio")
 
 GRAPH_BASE = "https://graph.facebook.com"
-INSIGHT_FIELDS = "reach,impressions,frequency,clicks,ctr,cpc,cpm,spend,actions"
-LEAD_ACTION_TYPES = ("lead", "onsite_conversion.lead_grouped")
+INSIGHT_FIELDS = "date_start,date_stop,reach,impressions,frequency,clicks,ctr,cpc,cpm,spend,actions"
 
 
 class MetaPublishError(Exception):
-    def __init__(self, message: str, *, code: int | None = None, token_expired: bool = False) -> None:
+    """``ambiguous``: a write was sent but Meta's answer never arrived (timeout, dropped connection, server error), so
+    it may or may not have been applied. Such an outcome is recorded as unresolved: never resent automatically and never
+    reported as success or failure (it is reconciled in Ads Manager; see the ads safety unit)."""
+
+    def __init__(self, message: str, *, code: int | None = None, token_expired: bool = False, ambiguous: bool = False) -> None:
         super().__init__(message)
         self.safe_message = message
         self.code = code
         self.token_expired = token_expired
+        self.ambiguous = ambiguous
 
 
 def clean_error(msg: object) -> str:
@@ -53,9 +59,18 @@ class MetaConfig:
     page_token: str | None = field(default=None, repr=False)
 
 
+class ReadOnlyViolation(RuntimeError):
+    """A read-only client (reconciliation, eligibility) was asked to send a write. Never sent."""
+
+
 class MetaStudioClient:
-    def __init__(self, cfg: MetaConfig, *, transport: httpx.BaseTransport | None = None) -> None:
+    """``read_only``: every non-GET request is refused before it is built (reconciliation and eligibility checks use it,
+    so they can never create, activate or change anything). Any write also needs a live workspace's
+    ``demo_policy.provider_writes`` scope (DEMO-2)."""
+
+    def __init__(self, cfg: MetaConfig, *, transport: httpx.BaseTransport | None = None, read_only: bool = False) -> None:
         self.cfg = cfg
+        self.read_only = read_only
         account = cfg.account_id if cfg.account_id.startswith("act_") else f"act_{cfg.account_id}"
         self.account = account
         self._http = httpx.Client(base_url=f"{GRAPH_BASE}/{cfg.api_version}", transport=transport, timeout=httpx.Timeout(cfg.timeout),
@@ -77,13 +92,22 @@ class MetaStudioClient:
             kwargs["params"] = {**kwargs.get("params", {}), "appsecret_proof": proof}
         if token:
             kwargs["headers"] = {"Authorization": f"Bearer {token}"}
+        write = method.upper() != "GET"
+        if write:
+            if self.read_only:
+                raise ReadOnlyViolation(f"read-only Meta client refused {method.upper()} {path.split('?')[0]}")
+            from app.services.demo_policy import assert_provider_write
+
+            assert_provider_write("ads.write")
         try:
             response = self._http.request(method, path, **kwargs)
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            raise MetaPublishError("Could not reach Meta.") from None  # never sent: a definite failure
         except httpx.TimeoutException:
-            raise MetaPublishError("Meta did not respond in time.") from None
+            raise MetaPublishError("Meta did not respond in time.", ambiguous=write) from None
         except httpx.HTTPError as exc:
             logger.warning("meta studio network error %s", exc.__class__.__name__)
-            raise MetaPublishError("Could not reach Meta.") from None
+            raise MetaPublishError("The connection to Meta dropped before it answered.", ambiguous=write) from None
         try:
             body = response.json()
         except ValueError:
@@ -98,7 +122,8 @@ class MetaStudioClient:
             if expired:
                 raise MetaPublishError("The Meta access token has expired or is invalid (TOKEN_EXPIRED). Create a new token.", code=code,
                                        token_expired=True)
-            raise MetaPublishError(f"Meta API error ({response.status_code}): {message}", code=code)
+            raise MetaPublishError(f"Meta API error ({response.status_code}): {message}", code=code,
+                                   ambiguous=write and response.status_code >= 500)
         return body if isinstance(body, dict) else {}
 
     # ------------------------------------------------------------------ publishing
@@ -130,6 +155,10 @@ class MetaStudioClient:
     def update_object(self, node_id: str, values: dict) -> None:
         self._request("POST", f"/{node_id}", json=values)
 
+    def copy_campaign(self, campaign_id: str, body: dict) -> dict:
+        """``POST /{campaign_id}/copies`` (P1-13). The caller always sends ``status_option=PAUSED``."""
+        return self._request("POST", f"/{campaign_id}/copies", json=body)
+
     def set_status(self, node_id: str, status: str) -> None:
         self.update_object(node_id, {"status": status})
 
@@ -149,6 +178,28 @@ class MetaStudioClient:
                     return c
         return candidates[0]
 
+    # ------------------------------------------------------------------ reads (reconciliation, eligibility; never write)
+    def read_object(self, node_id: str, fields: str) -> dict:
+        """``GET /{id}?fields=…`` for an object NADIA already knows (status read-back, budget, name)."""
+        return self._request("GET", f"/{node_id}", params={"fields": fields})
+
+    def list_edge(self, path: str, fields: str, *, filtering: list[dict] | None = None, limit: int = 50) -> list[dict]:
+        """One page of an edge (``/{campaign}/adsets``, ``/act_X/campaigns``, …). ``filtering`` is Meta's Graph filter
+        syntax; its support per edge is a contract item to verify live (Kind M), so callers also match client-side."""
+        import json as _json
+
+        params: dict = {"fields": fields, "limit": limit}
+        if filtering:
+            params["filtering"] = _json.dumps(filtering)
+        data = self._request("GET", path if path.startswith("/") else f"/{path}", params=params)
+        return [row for row in data.get("data") or [] if isinstance(row, dict)]
+
+    def account_health(self) -> dict:
+        """Ad account fields Meta documents for spending eligibility (Marketing API ad-account reference). The caller
+        never fills in a missing field: absent means unknown."""
+        return self._request("GET", f"/{self.account}",
+                             params={"fields": "account_status,disable_reason,currency,spend_cap,amount_spent,name"})
+
     # ------------------------------------------------------------------ token assets
     def ad_accounts(self) -> list[dict]:
         """Ad accounts this token may use (``/me/adaccounts``). With an Instagram Unified-login token these are the ad
@@ -157,23 +208,25 @@ class MetaStudioClient:
         return [row for row in data.get("data", []) if isinstance(row, dict) and row.get("account_id")]
 
     # ------------------------------------------------------------------ insights
-    def campaign_insights(self, campaign_id: str) -> dict | None:
-        data = self._request("GET", f"/{campaign_id}/insights", params={"fields": INSIGHT_FIELDS})
+    def campaign_insights(self, campaign_id: str, *, date_preset: str = "maximum") -> dict | None:
+        """One campaign's insights over an explicit window (``maximum`` = since the ad started, ``today`` = today in the
+        ad account's own timezone). Never Meta's unnamed default window (M-27)."""
+        data = self._request("GET", f"/{campaign_id}/insights", params={"fields": INSIGHT_FIELDS, "date_preset": date_preset})
         rows = data.get("data") or []
         return rows[0] if rows and isinstance(rows[0], dict) else None
 
+    def account_timezone(self) -> str | None:
+        """The ad account's ``timezone_name`` (Meta's ``today`` is a day in this timezone). Absent → None, never guessed."""
+        value = self._request("GET", f"/{self.account}", params={"fields": "timezone_name"}).get("timezone_name")
+        return str(value) if value else None
 
-def parse_insights(row: dict | None) -> dict:
-    """AdMarketer ``insights.get_insights`` live branch (no data yet → zeros, as Meta reports none)."""
+
+def parse_insights(row: dict | None) -> dict | None:
+    """Meta insights row → metrics. No row → ``None`` (unavailable), never zeros: "Meta sent nothing" and "spent 0" are
+    different facts (M-19). Leads use the shared :func:`lead_count` (larger of the two lead types, never the sum, M-17)."""
     if not row:
-        return {"reach": 0, "impressions": 0, "frequency": 0.0, "clicks": 0, "ctr": 0.0, "cpc": 0.0, "cpm": 0.0, "spend": 0.0, "leads": 0, "cpa": None}
-    leads = 0
-    for action in row.get("actions") or []:
-        if isinstance(action, dict) and action.get("action_type") in LEAD_ACTION_TYPES:
-            try:
-                leads += int(float(action.get("value", 0)))
-            except (TypeError, ValueError):
-                pass
+        return None
+    leads = lead_count(row.get("actions"))
 
     def f(key: str) -> float:
         try:

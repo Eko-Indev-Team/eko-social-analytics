@@ -10,6 +10,7 @@ import { Icon } from '@/components/ui/Icon';
 export const ADS_TABS = [
   { to: '/ads', label: msg('Dashboard'), icon: 'space_dashboard', end: true },
   { to: '/ads/performance', label: msg('Performance'), icon: 'monitoring' },
+  { to: '/ads/data', label: msg('Campaign data'), icon: 'account_tree' },
   { to: '/ads/experiments', label: msg('Experiments'), icon: 'science' },
   { to: '/ads/signups', label: msg('Website signups'), icon: 'how_to_reg' },
   { to: '/ads/overview', label: msg('Overview'), icon: 'compare_arrows' },

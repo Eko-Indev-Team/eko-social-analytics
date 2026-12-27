@@ -21,7 +21,7 @@ export const adSortAccessors: Record<AdSortKey, (r: AdRow) => string | number | 
 
 export function costPerLead(r: AdRow): number | null {
   const leads = r.leadCounts.total || r.metrics.leads;
-  return leads ? r.metrics.spend / leads : null;
+  return leads && r.metrics.spend !== null ? r.metrics.spend / leads : null;
 }
 
 /** Small creative picture (falls back to an icon when the ad has no stored picture). */
@@ -92,7 +92,9 @@ export function AdsTable({
                   {t(adStatusLabel(ad.status))}
                 </Badge>
               </Td>
-              <Td align="right">{formatInr(ad.metrics.spend)}</Td>
+              <Td align="right">
+                {ad.metrics.insightsStatus === 'failed' ? <span title={t('Meta did not return this ad\'s numbers at the last refresh')}>—</span> : formatInr(ad.metrics.spend)}
+              </Td>
               <Td align="right">{ad.channel === 'website' ? '—' : formatCount(ad.leadCounts.total || ad.metrics.leads)}</Td>
               <Td align="right">{ad.channel === 'website' ? '—' : formatCount(ad.leadCounts.qualified)}</Td>
               <Td align="right">{formatInrPrecise(costPerLead(ad))}</Td>

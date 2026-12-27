@@ -1,7 +1,7 @@
 /**
- * Live build only shows real data (api mode, mocked fetch): live Instagram comments, the live Content, Audience and
- * Reports pages, no sample text on the dashboard, no sample account routes, and Kiosk Application Form applicants
- * on the Leads page with an honest "not connected" state.
+ * Live build only shows real data (api mode, mocked fetch): no sample text on the dashboard, no sample account routes,
+ * and Kiosk Application Form applicants on the Leads page with an honest "not connected" state. (Comments, Content,
+ * Audience and Reports: see the note in the suite.)
  */
 vi.mock('@/lib/config', () => ({
   config: { dataSource: 'api', apiBaseUrl: 'http://api.test/api/v1', demoLatencyMs: 0 },
@@ -31,7 +31,6 @@ const ME = {
 };
 
 const STATUS_ON: IntegrationStatus = { provider: 'instagram_login', enabled: true, missingConfig: [], apiVersion: 'v26.0', requestedScopes: ['instagram_business_basic'], canManage: true, connectedAccounts: 1 };
-const STATUS_NONE: IntegrationStatus = { ...STATUS_ON, connectedAccounts: 0 };
 
 const CONNECTION = {
   id: 'igc_abc123', source: 'instagram_api', igUserId: '1784', username: 'eko_live_test', name: 'Eko Live', accountType: 'BUSINESS',
@@ -58,10 +57,6 @@ const LIVE_COMMENTS: LiveComments = {
   }],
   total: 1, stats: STATS, posts: [{ mediaId: 'igm_1', caption: 'Become an Eko agent', comments: 1 }],
   connectedAccounts: 1, commentsPermission: true, lastSyncedAt: '2026-10-11T09:00:00Z',
-};
-const NO_COMMENTS: LiveComments = {
-  items: [], total: 0, stats: { ...STATS, total: 0, last7Days: 0, aiLabelled: 0, positive: 0, leadSignals: 0, posts: 0 }, posts: [],
-  connectedAccounts: 0, commentsPermission: false, lastSyncedAt: null,
 };
 
 const KIOSK_PAGE: UnifiedLeadsPage = {
@@ -113,22 +108,8 @@ describe('live build shows only real data', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it('Comments: lists live Instagram comments with AI labels and says NADIA only reads', async () => {
-    stubApi();
-    renderAt('/comments');
-    expect(await screen.findByText('How do I apply for this?')).toBeInTheDocument();
-    expect(screen.getByText('@shop_owner_1')).toBeInTheDocument();
-    expect(screen.getByText('Reading only')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^reply/i })).not.toBeInTheDocument();
-    expect(screen.queryByText(/sample/i)).not.toBeInTheDocument();
-  });
-
-  it('Comments: asks to connect Instagram when nothing is connected', async () => {
-    stubApi({ status: STATUS_NONE, comments: NO_COMMENTS });
-    renderAt('/comments');
-    expect(await screen.findByText(/connect instagram to see/i)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /go to accounts/i })).toHaveAttribute('href', '/accounts');
-  });
+  // Comments, Content, Audience and Reports in a live workspace are V1's live pages (routes: LiveOrSample). They are
+  // covered by synced-content-comments, live-audience, live-reports and live-data-isolation tests.
 
   it('Dashboard: no sample-data sentence and no sample account calls', async () => {
     const fetchMock = stubApi();
@@ -136,34 +117,6 @@ describe('live build shows only real data', () => {
     expect(await screen.findByText('Live numbers from Instagram, updated at each sync.')).toBeInTheDocument();
     expect(screen.queryByText(/the rest of this page uses sample data/i)).not.toBeInTheDocument();
     expect(calledPaths(fetchMock).some((p) => p.includes('acc-ekoindia'))).toBe(false);
-  });
-
-  it('Content: shows the live posts of the connected account', async () => {
-    const fetchMock = stubApi();
-    renderAt('/content');
-    expect(await screen.findByRole('heading', { name: 'All posts' })).toBeInTheDocument();
-    expect((await screen.findAllByText(/become an eko agent/i)).length).toBeGreaterThan(0);
-    expect(screen.queryByText(/sample data for october 2024/i)).not.toBeInTheDocument();
-    expect(calledPaths(fetchMock).some((p) => p.includes('acc-ekoindia'))).toBe(false);
-  });
-
-  it('Content: empty state when nothing is connected', async () => {
-    stubApi({ status: STATUS_NONE });
-    renderAt('/content');
-    expect(await screen.findByText(/connect instagram to see your posts and reels/i)).toBeInTheDocument();
-  });
-
-  it('Audience: live follower numbers, never sample charts', async () => {
-    stubApi();
-    renderAt('/audience');
-    expect(await screen.findByText('Follower details are not synced yet')).toBeInTheDocument();
-    expect(screen.queryByText(/sample data/i)).not.toBeInTheDocument();
-  });
-
-  it('Reports: points to the live pages instead of sample reports', async () => {
-    stubApi();
-    renderAt('/reports');
-    expect(await screen.findByText('No live reports yet')).toBeInTheDocument();
   });
 
   it('sends old sample account links back to Accounts', async () => {

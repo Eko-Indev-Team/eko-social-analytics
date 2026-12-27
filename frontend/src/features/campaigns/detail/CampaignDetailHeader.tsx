@@ -1,4 +1,5 @@
 import { PageHeader } from '@/components/layout/PageHeader';
+import { MetaStatusNote } from '../MetaStatusNote';
 import { CampaignStatusBadge } from '@/components/ui/Badge';
 import { PlatformBadge } from '@/components/ui/Platform';
 import { Button } from '@/components/ui/Button';
@@ -36,6 +37,7 @@ export function CampaignDetailHeader({
       titleAddon={
         <span className="inline-flex items-center gap-2">
           <CampaignStatusBadge status={campaign.status} />
+          <MetaStatusNote campaign={campaign} />
           <PlatformBadge platform={campaign.platform} />
         </span>
       }

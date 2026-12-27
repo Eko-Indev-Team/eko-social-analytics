@@ -129,7 +129,12 @@ export interface CampaignAnalytics {
   previousStart: string;
   previousEnd: string;
   facts: EvidenceFact[];
-  campaigns: Array<Record<string, unknown> & { campaignId: string; name: string; posts: number; engagementRate: number | null; engagementRateSufficient: boolean; leads: number; leadYield: number | null }>;
+  campaigns: Array<Record<string, unknown> & {
+    campaignId: string; name: string; posts: number; engagementRate: number | null; engagementRateSufficient: boolean; leads: number; leadYield: number | null;
+    paidInsights?: Array<{ currency: string | null; status: 'reported' | 'partial' | 'unavailable'; coverage: { reportedDays: number; expectedDays: number };
+      impressions: number | null; clicks: number | null; linkClicks: number | null; leads: number | null; spend: number | null;
+      reach: number | null; reachStatus: 'reported' | 'not_additive'; source: string; syncedAt: string | null }>;
+  }>;
   formats: Array<{ type: string; items: number; engagementRate: number | null; sufficient: boolean }>;
   comparisons: Array<Record<string, unknown>>;
   insufficient: string[];

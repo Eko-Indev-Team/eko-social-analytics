@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { Avatar } from '@/components/ui/Misc';
 import { Skeleton } from '@/components/ui/States';
+import { isSampleMode, useWorkspaceMode } from '@/features/live/workspaceMode';
 import { useQuery } from '@/hooks/useQuery';
 import { useT } from '@/i18n/I18nContext';
 import { formatNumber } from '@/lib/format';
@@ -41,6 +42,8 @@ function RowSync({ id }: { id: string }) {
 /** Dashboard (api mode): the live connected Instagram accounts with their 28-day totals and sync state. */
 export function LiveInstagramCard() {
   const t = useT();
+  // Only a demonstration workspace mixes live Instagram numbers with sample data; a live workspace shows no sample data.
+  const sample = isSampleMode(useWorkspaceMode());
   const status = useQuery('instagram:status', instagramService.status);
   const accounts = useQuery('instagram:accounts', instagramService.accounts, { enabled: status.data?.enabled === true, isEmpty: () => false });
   if (status.status === 'loading' || !status.data) return null;
@@ -57,7 +60,9 @@ export function LiveInstagramCard() {
           {t('Manage')}
         </Link>
       </div>
-      <p className="text-body-sm text-text-secondary mb-3">{t('Live numbers from Instagram, updated at each sync.')}</p>
+      <p className="text-body-sm text-text-secondary mb-3">
+        {sample ? t('Live numbers from Instagram. The rest of this page uses sample data.') : t('Live numbers from Instagram, updated at each sync.')}
+      </p>
       {!status.data.enabled ? (
         <p className="text-body-sm text-text-tertiary">{t('Live connection is not set up on this server.')}</p>
       ) : accounts.error ? (

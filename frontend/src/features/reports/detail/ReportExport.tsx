@@ -20,7 +20,7 @@ export const exportComponents: Array<{ key: string; label: string; sections: Rep
 const formats: Array<{ value: ExportFormat; icon: string; title: string; sub: string }> = [
   { value: 'pdf', icon: 'picture_as_pdf', title: msg('PDF'), sub: msg('Print, then save as PDF') },
   { value: 'csv', icon: 'csv', title: msg('CSV'), sub: msg('Data for spreadsheets') },
-  { value: 'xlsx', icon: 'table_view', title: msg('Excel'), sub: msg('Not available yet') },
+  { value: 'xlsx', icon: 'table_view', title: msg('Excel'), sub: msg('Same data as the CSV') },
 ];
 
 /** "Download report" modal, with honest per-format behaviour. */
@@ -48,8 +48,8 @@ export function ExportModal({
       ? { text: t('File size: about {size} KB', { size: (csvBytes / 1024).toFixed(1) }), status: t('Made in your browser'), tone: 'text-status-active' }
       : format === 'pdf'
         ? { text: t('Opens the print window'), status: t('Choose “Save as PDF”'), tone: 'text-status-active' }
-        : { text: t('Excel files need the server'), status: t('Not available yet'), tone: 'text-status-paused' };
-  const action = format === 'csv' ? t('Download CSV') : format === 'pdf' ? t('Open print view') : t('Request Excel file');
+        : { text: t('The same rows as the CSV, in one sheet'), status: t('Made in your browser'), tone: 'text-status-active' };
+  const action = format === 'csv' ? t('Download CSV') : format === 'pdf' ? t('Open print view') : t('Download Excel');
 
   return (
     <Modal
@@ -61,7 +61,7 @@ export function ExportModal({
       footer={
         <>
           <Button onClick={onClose}>{t('Cancel')}</Button>
-          <Button variant="primary" size="md" icon={format === 'xlsx' ? 'info' : 'download'} onClick={() => onExport(format, excluded)}>
+          <Button variant="primary" size="md" icon="download" onClick={() => onExport(format, excluded)}>
             {action}
           </Button>
         </>

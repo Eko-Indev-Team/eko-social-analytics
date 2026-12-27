@@ -21,8 +21,11 @@ from .enums import (
     NotificationGroup,
     NotificationPriority,
     NotificationTone,
+    ReportRunStatus,
+    ReportRunTrigger,
     ReportSchedule,
     ReportScope,
+    ReportSource,
     ReportStatus,
     ReportType,
 )
@@ -83,18 +86,31 @@ class RecommendedAction(WorkspaceOwned, TimestampMixin, DemoMixin, Base):
 
 
 class Report(WorkspaceOwned, TimestampMixin, DemoMixin, Base):
-    """A saved report configuration. Figures are computed on read from campaign/content data
-    (the frontend's report engine), so reports never store stale totals."""
+    """A saved report configuration.
+
+    ``source = sample``: figures are computed on read from the seeded campaign/content data (the frontend's report
+    engine). ``source = live`` (P2-3): figures are computed by the server from the workspace's synced data, one
+    :class:`ReportRun` per generation; ``account_id`` is then empty and ``period_days`` the on-demand period."""
 
     __tablename__ = "reports"
-    __table_args__ = (CheckConstraint("period_end >= period_start", name="period_order"), UniqueConstraint("workspace_id", "code"))
+    __table_args__ = (
+        CheckConstraint("period_end >= period_start", name="period_order"),
+        CheckConstraint("(source = 'sample' AND account_id IS NOT NULL AND period_days IS NULL) OR "
+                        "(source = 'live' AND account_id IS NULL AND period_days IS NOT NULL AND period_days IN (7, 28, 30, 90))", name="source_fields"),
+        CheckConstraint("attachment_format IS NULL OR (source = 'live' AND attachment_format IN ('csv', 'xlsx', 'both'))",
+                        name="attachment_format"),
+        UniqueConstraint("workspace_id", "code"),
+    )
 
     id: Mapped[str] = mapped_column(String(40), primary_key=True)
     code: Mapped[str] = mapped_column(String(40))  # unique per workspace
     title: Mapped[str] = mapped_column(String(240))
     type: Mapped[ReportType] = mapped_column(str_enum(ReportType, "report_type"), index=True)
     scope: Mapped[ReportScope] = mapped_column(str_enum(ReportScope, "report_scope"))
-    account_id: Mapped[str] = mapped_column(ForeignKey("instagram_accounts.id", ondelete="RESTRICT"), index=True)
+    source: Mapped[ReportSource] = mapped_column(str_enum(ReportSource, "report_source"), server_default="sample")
+    account_id: Mapped[str | None] = mapped_column(ForeignKey("instagram_accounts.id", ondelete="RESTRICT"), index=True)
+    period_days: Mapped[int | None] = mapped_column(Integer)
+    attachment_format: Mapped[str | None] = mapped_column(String(8))  # live only: what delivery e-mails attach (None = nothing)
     period_start: Mapped[date] = mapped_column(Date)
     period_end: Mapped[date] = mapped_column(Date)
     metrics: Mapped[list[Any]] = mapped_column()
@@ -116,6 +132,37 @@ class Report(WorkspaceOwned, TimestampMixin, DemoMixin, Base):
 
     campaign_links: Mapped[list[ReportCampaign]] = relationship(cascade="all, delete-orphan", order_by="ReportCampaign.position", lazy="selectin")
     content_links: Mapped[list[ReportContentItem]] = relationship(cascade="all, delete-orphan", order_by="ReportContentItem.position", lazy="selectin")
+
+
+class ReportRun(WorkspaceOwned, TimestampMixin, Base):
+    """P2-3: one generation of a live saved report: its period, state, bounded attempts and server-computed figures
+    (a ``LiveReportOut`` dump). A scheduled period has at most one run, so it is generated and delivered once."""
+
+    __tablename__ = "report_runs"
+    __table_args__ = (
+        CheckConstraint("period_to >= period_from", name="period_order"),
+        CheckConstraint("(trigger = 'schedule') = (period_key IS NOT NULL)", name="schedule_key"),
+        CheckConstraint("figures_sha256 IS NULL OR figures IS NOT NULL", name="figures_digest"),
+        Index("ix_report_runs_status_created", "status", "created_at"),
+        Index("uq_report_runs_scheduled_period", "report_id", "period_key", unique=True, postgresql_where=text("trigger = 'schedule'")),
+    )
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    report_id: Mapped[str] = mapped_column(ForeignKey("reports.id", ondelete="CASCADE"), index=True)
+    trigger: Mapped[ReportRunTrigger] = mapped_column(str_enum(ReportRunTrigger, "report_run_trigger"))
+    period_key: Mapped[str | None] = mapped_column(String(16))  # 2026-W51 / 2026-11 (scheduled runs only)
+    period_from: Mapped[date] = mapped_column(Date)
+    period_to: Mapped[date] = mapped_column(Date)
+    status: Mapped[ReportRunStatus] = mapped_column(str_enum(ReportRunStatus, "report_run_status"))
+    attempts: Mapped[int] = mapped_column(Integer, server_default="0")
+    figures: Mapped[dict[str, Any] | None] = mapped_column()
+    # SHA-256 of the stored figures; once set, a database trigger refuses any change to figures or digest
+    figures_sha256: Mapped[str | None] = mapped_column(String(64))
+    error: Mapped[str | None] = mapped_column(Text)
+    requested_by: Mapped[str | None] = mapped_column(String(160))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class ReportCampaign(Base):
@@ -160,6 +207,56 @@ class Notification(WorkspaceOwned, TimestampMixin, DemoMixin, Base):
     position: Mapped[int] = mapped_column(Integer, server_default="0")
     # The agent whose tool created this notification (null for everything else), so every alert has one owner.
     agent_key: Mapped[str | None] = mapped_column(String(48))
+    # Core notification service (P2-2). A row with a recipient is that member's own; a row without one (seed data and
+    # notifications written before P2-2) is shared by the workspace, as before.
+    recipient_member_id: Mapped[str | None] = mapped_column(ForeignKey("team_members.id", ondelete="CASCADE"))
+    event_type: Mapped[str | None] = mapped_column(String(80))  # e.g. "sync.failed"; NULL for legacy rows
+    event_key: Mapped[str | None] = mapped_column(String(200))  # idempotency key: one row per (workspace, recipient, key)
+    entity_type: Mapped[str | None] = mapped_column(String(40))
+    entity_id: Mapped[str | None] = mapped_column(String(120))
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        Index("uq_notifications_event", "workspace_id", "recipient_member_id", "event_key", unique=True,
+              postgresql_where=text("event_key IS NOT NULL AND recipient_member_id IS NOT NULL")),
+        Index("ix_notifications_inbox", "workspace_id", "recipient_member_id", "read"),
+    )
+
+
+class NotificationPreference(WorkspaceOwned, Base):
+    """One member's own notification choices (P2-2). No row = the defaults: every category in-app, no e-mail."""
+
+    __tablename__ = "notification_preferences"
+
+    member_id: Mapped[str] = mapped_column(ForeignKey("team_members.id", ondelete="CASCADE"), primary_key=True)
+    categories: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))  # category -> bool; missing = on
+    email_enabled: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class NotificationDelivery(WorkspaceOwned, TimestampMixin, Base):
+    """An optional external delivery (e-mail) of one notification. The notification itself never depends on it."""
+
+    __tablename__ = "notification_deliveries"
+    __table_args__ = (
+        UniqueConstraint("notification_id", "channel"),
+        CheckConstraint("channel IN ('email')", name="channel"),
+        CheckConstraint("status IN ('pending', 'sending', 'sent', 'failed')", name="status"),
+        Index("ix_notification_deliveries_due", "status", "next_attempt_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    notification_id: Mapped[str] = mapped_column(ForeignKey("notifications.id", ondelete="CASCADE"))
+    channel: Mapped[str] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(20), server_default="pending")
+    attempts: Mapped[int] = mapped_column(Integer, server_default="0")
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    claimed_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(String(120))  # an error class or reason code, never message content
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # files the SMTP server accepted with the message (name, bytes, sha256), written only after acceptance
+    attachments: Mapped[list[Any] | None] = mapped_column()
+    attachment_note: Mapped[str | None] = mapped_column(String(40))  # why files were left out, if they were
 
 
 class ActivityActor(DemoMixin, Base):

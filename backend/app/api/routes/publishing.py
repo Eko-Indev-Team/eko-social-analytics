@@ -24,6 +24,7 @@ from fastapi import APIRouter, Path, Query, Request, Response, status
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import select
 
+from app.services.demo_policy import READ_ONLY_MESSAGE, integration_read_only
 from app.api.deps import DB, Ctx, commit, require
 from app.api.routes.integrations import make_cipher, make_client
 from app.core.errors import ApiError, NotFoundError
@@ -84,7 +85,9 @@ def publishing_status(request: Request, db: DB, ctx: Ctx):
     for c in db.scalars(select(InstagramConnection).where(InstagramConnection.status != IgConnectionStatus.disconnected)
                         .order_by(InstagramConnection.connected_at)):
         reason = None
-        if c.status != IgConnectionStatus.connected:
+        if integration_read_only():  # Wave 0 B5: shown on the account; the server refuses publishing anyway
+            reason = READ_ONLY_MESSAGE
+        elif c.status != IgConnectionStatus.connected:
             reason = "Reconnect this account first."
         elif not pub_service.has_publish_scope(c.granted_scopes):
             reason = "Connected without the content publishing permission. Add instagram_content_publish to the Meta configuration and reconnect."

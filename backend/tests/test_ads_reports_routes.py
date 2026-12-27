@@ -140,7 +140,7 @@ def test_signups_masked_for_viewer(viewer_client, connection):
     assert "Signup Person" not in str(body) and "9000000001" not in str(body)
     # Counts are not PII: viewers still see them.
     assert body["totals"] == {"totalSignups": 6, "campaignMatched": 4, "fbclidOnly": 1, "notFacebook": 1, "facebookAttributed": 5,
-                              "strongQualify": 3, "facebookLeadFormLeads": 140}
+                              "strongQualify": 3, "facebookLeadFormLeads": 140, "facebookLeadFormInsightsMissing": 0}
     # Reports never carry lead/signup PII for anyone.
     for path in ("/ads/performance", "/ads/experiments", "/ads/overview"):
         text = viewer_client.get(api(path)).text

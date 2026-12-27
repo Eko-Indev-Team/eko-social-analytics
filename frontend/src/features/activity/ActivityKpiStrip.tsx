@@ -32,7 +32,11 @@ export function ActivityKpiStrip({ summary, active, onQuickFilter }: { summary: 
           highlight={active === 'automated'}
           className="h-full"
           value={formatNumber(summary.automated)}
-          footnote={t('Syncs, AI and scheduled jobs · {pct}% healthy', { pct: summary.pipelineHealth.toFixed(1) })}
+          footnote={
+            summary.pipelineHealth === null
+              ? t('Syncs, AI and scheduled jobs · no automated runs in this period')
+              : t('Syncs, AI and scheduled jobs · {pct}% healthy', { pct: summary.pipelineHealth.toFixed(1) })
+          }
         />
       </FilterTile>
       <FilterTile active={active === 'operator'} onClick={() => toggle('operator')} ariaLabel={t('Show actions by people')}>

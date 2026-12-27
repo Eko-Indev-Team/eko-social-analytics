@@ -5,8 +5,9 @@ import { Skeleton } from '@/components/ui/States';
 import { useQuery } from '@/hooks/useQuery';
 import { msg, useT } from '@/i18n/I18nContext';
 import { isDemoMode } from '@/lib/config';
-import { cn, formatCompact, formatNumber, formatPercent } from '@/lib/format';
+import { cn, formatCompact, formatNumber } from '@/lib/format';
 import { facebookService } from '@/services/facebook';
+import type { DashMetric } from '@/types/dashboard';
 import type { FacebookPage } from '@/types/facebook';
 import { FacebookMark, fbCardStyle, fbMix, pageStateMeta, useFacebookPage, type FacebookUiState } from './facebookMeta';
 
@@ -28,12 +29,18 @@ function ConnectedStats({ page }: { page: FacebookPage }) {
   const s = useQuery(`facebook:summary:${page.id}:30`, () => facebookService.summary(page.id, 30), { isEmpty: () => false });
   if (s.status === 'loading') return <Skeleton className="h-14" />;
   if (s.status === 'error' || !s.data) return <p className="text-body-sm text-error">{t('Could not load the Page numbers.')}</p>;
-  const d = s.data;
+  const m = s.data.metrics;
+  // Status-aware: an unavailable number is "—", a partial sum is marked "*"; daily unique reach is never added up.
+  const show = (x: DashMetric) => (x.value === null || x.status === 'unavailable' ? '—' : `${formatCompact(x.value)}${x.status === 'partial' ? '*' : ''}`);
+  const partial = [m.engagements, m.views].some((x) => x.status === 'partial');
   return (
-    <div className="grid grid-cols-3 gap-3">
-      <Stat label={t('Followers')} value={formatCompact(d.followers ?? page.followersCount)} />
-      <Stat label={t('Reach, 30 days')} value={formatCompact(d.reach)} />
-      <Stat label={t('Engagement rate')} value={formatPercent(d.engagementRate)} />
+    <div className="space-y-1">
+      <div className="grid grid-cols-3 gap-3">
+        <Stat label={t('Followers')} value={m.followers.value !== null ? show(m.followers) : formatCompact(page.followersCount)} />
+        <Stat label={t('Engagements, 30 days')} value={show(m.engagements)} />
+        <Stat label={t('Media views, 30 days')} value={show(m.views)} />
+      </div>
+      {partial && <p className="text-[0.6875rem] text-text-tertiary">{t('* Some days are not synced yet.')}</p>}
     </div>
   );
 }
@@ -46,7 +53,7 @@ const STATE_TEXT: Record<Exclude<FacebookUiState, 'connected'>, string> = {
 };
 
 /**
- * Compact dashboard card for the Facebook Page: followers, 30-day reach and engagement rate, with a link to
+ * Compact dashboard card for the Facebook Page: followers, 30-day engagements and media views, with a link to
  * /facebook. Without a usable Page it shows the state (not set up, not connected, waiting for Meta, expired) and no
  * numbers.
  */

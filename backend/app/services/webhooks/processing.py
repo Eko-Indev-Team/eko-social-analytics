@@ -225,12 +225,13 @@ def purge_finished(db: Session, retention_days: int) -> int:
 
 
 def saved_direct_message(ctx: "Context") -> Outcome | None:
-    """For a ``messages`` event: when intake saved the inbound DM (DM Responder on), wake the DM Responder and return
-    ``processed / dm_saved``; None when nothing was saved (the handler keeps answering ``messaging_not_enabled``)."""
+    """For a ``messages`` event, called after the inbox handler: when the inbound DM is stored for a workspace with the DM
+    Responder on, wake the DM Responder and return ``processed / dm_saved``; None otherwise. The DM is in exactly one
+    place: the inbox (MESSAGING_ENABLED) or intake's ``direct_messages`` copy."""
     from sqlalchemy import select
 
     from app.agents import events as agent_events
-    from app.models import DirectMessage
+    from app.models import Agent, Conversation, DirectMessage, Message
 
     mid = (ctx.event.payload or {}).get("mid")
     if not mid or (ctx.event.payload or {}).get("is_echo"):
@@ -238,6 +239,16 @@ def saved_direct_message(ctx: "Context") -> Outcome | None:
     platform = "instagram" if ctx.event.object == "instagram" else "facebook"
     row = ctx.db.scalar(select(DirectMessage).where(DirectMessage.platform == platform, DirectMessage.mid == str(mid),
                                                     DirectMessage.direction == "in"))
+    if row is None and ctx.settings.messaging_enabled:
+        found = ctx.db.execute(select(Message.workspace_id, Conversation.participant_id)
+                               .join(Conversation, Message.conversation_id == Conversation.id)
+                               .where(Message.platform == platform, Message.provider_message_id == str(mid),
+                                      Message.direction == "inbound").limit(1)).first()
+        if found is None or ctx.db.scalar(select(Agent.id).where(Agent.workspace_id == found[0], Agent.key == "dm_responder",
+                                                                 Agent.enabled.is_(True)).limit(1)) is None:
+            return None
+        agent_events.emit("direct_message.received", f"{platform}:{found[1]}", workspace_id=found[0], db=ctx.db)
+        return Outcome("processed", "dm_saved", found[0])
     if row is None:
         return None
     agent_events.emit("direct_message.received", f"{platform}:{row.thread_id}", workspace_id=row.workspace_id, db=ctx.db)

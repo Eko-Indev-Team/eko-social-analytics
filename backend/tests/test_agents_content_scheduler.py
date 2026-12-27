@@ -175,6 +175,16 @@ def test_tools_need_approval_and_the_right_permission():
     assert task.undo is not None
 
 
+def test_a_slot_too_close_today_moves_to_next_week_instead_of_being_lost():
+    # Thursday 18:04 IST: today's "thu 19:00" is under EARLIEST away; next Thursday 19:00 is 7 days + 56 min away. Found in CI.
+    slots = [{"weekday": d, "hour": h, "minute": 0} for d, h in ((1, 19), (3, 19), (5, 11), (6, 18))]
+    now = datetime.fromisoformat("2026-12-17T18:04:00+05:30")
+    times = free_times(slots, [], now, 7, 4)
+    assert len(times) == 4
+    assert datetime.fromisoformat("2026-12-24T19:00:00+05:30") in [t for t, _ in times]
+    assert all(t >= now + timedelta(hours=1) for t, _ in times)
+
+
 # ---------------------------------------------------------------------------------------------- agent runs
 def test_nothing_connected_means_no_actions(ws, settings):
     _enable(ws)
@@ -203,7 +213,7 @@ def test_instagram_without_publish_permission_becomes_team_tasks(ws, settings):
     assert get_tool("create_task").undo(ctx, done.payload, done.undo)["taskRemoved"]
 
 
-def test_instagram_drafts_from_library_schedule_and_undo(ws, settings):
+def test_instagram_drafts_from_library_schedule_and_undo(live_dev_workspace, ws, settings):
     _enable(ws, mediaLibrary=[{"url": f"https://cdn.example.com/csp{i}.jpg", "type": "image"} for i in range(6)], postsPerWeek={"instagram": 2})
     _ig(ws)
     _caption(ws, "aga_cap1", "instagram", "Open an SBI CSP with Eko. Link in bio. #EkoIndia #SBICSP")
@@ -250,7 +260,11 @@ def test_past_schedule_is_refused_not_published_now(ws, settings):
 def test_best_slot_from_history_is_used(ws, settings):
     _enable(ws, mediaLibrary=[{"url": "https://cdn.example.com/one.jpg", "type": "image"}], postsPerWeek={"instagram": 1}, minPostsForSlots=6)
     _ig(ws)
-    base = utcnow().astimezone(IST).replace(hour=20, minute=0, second=0, microsecond=0) - timedelta(days=28)
+    # T-3: the strong slot must be more than the scheduler's 1 h minimum lead (EARLIEST) away whenever the test runs:
+    # from 18:00 IST it uses tomorrow's weekday (between 19:00 and 20:00, today's 20:00 slot is too close and is skipped).
+    now_ist = utcnow().astimezone(IST)
+    day = now_ist if now_ist.hour < 18 else now_ist + timedelta(days=1)
+    base = day.replace(hour=20, minute=0, second=0, microsecond=0) - timedelta(days=28)
     for i in range(4):  # strong slot: this weekday 20:00 IST
         _media(ws, f"igm_hi{i}", base + timedelta(days=7 * i), reach=1000, interactions=300)
     for i in range(4):  # weak slot: the next weekday 09:00 IST
@@ -264,7 +278,7 @@ def test_best_slot_from_history_is_used(ws, settings):
     assert run.context_snapshot["instagramPosts"][0]["interactions"] in (300, 10)
 
 
-def test_top_reel_reposted_to_facebook_as_link_post_then_undo(ws, fb_settings, graph):
+def test_top_reel_reposted_to_facebook_as_link_post_then_undo(live_dev_workspace, ws, fb_settings, graph):
     _enable(ws, postsPerWeek={"facebook": 1, "instagram": 0})
     _ig(ws)
     _page(ws, fb_settings)

@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.core.errors import ApiError, ConflictError, NotFoundError, UnprocessableError
 from app.models import FacebookComment, FacebookPage, FacebookPost, InstagramPublishAsset
 from app.services.common import utcnow
+from app.services.demo_policy import ensure_provider_writes_allowed, provider_writes
 from app.services.instagram.crypto import TokenCipher, TokenDecryptError
 
 from . import connections as conn
@@ -98,6 +99,7 @@ def validate_post(db: Session, body: NewPost, *, now: datetime) -> tuple[str | N
 
 
 def create_post(db: Session, client: FacebookClient, cipher: TokenCipher, *, page: FacebookPage, member_id: str, body: NewPost) -> FacebookPost:
+    ensure_provider_writes_allowed(db, page.workspace_id, "facebook.create_post")  # DEMO-2, before anything else
     now = utcnow()
     message, asset, scheduled = validate_post(db, body, now=now)
     link = (body.link or "").strip() or None
@@ -109,13 +111,14 @@ def create_post(db: Session, client: FacebookClient, cipher: TokenCipher, *, pag
         data["published"] = "false"
         data["scheduled_publish_time"] = str(int(scheduled.timestamp()))
     try:
-        if asset is not None:
-            db.refresh(asset, ["data"])
-            fb_post_id = client.create_photo_post(token, page.page_id, data, asset.data, asset.content_type)
-        else:
-            if link:
-                data["link"] = link
-            fb_post_id = client.create_feed_post(token, page.page_id, data)
+        with provider_writes(db, page.workspace_id, "facebook.create_post"):
+            if asset is not None:
+                db.refresh(asset, ["data"])
+                fb_post_id = client.create_photo_post(token, page.page_id, data, asset.data, asset.content_type)
+            else:
+                if link:
+                    data["link"] = link
+                fb_post_id = client.create_feed_post(token, page.page_id, data)
     except FacebookError as exc:
         raise _fail(db, page, exc) from None
 
@@ -147,18 +150,84 @@ def get_post(db: Session, post_id: str) -> FacebookPost:
     return post
 
 
-def delete_post(db: Session, client: FacebookClient, cipher: TokenCipher, post: FacebookPost) -> FacebookPost:
+DELETE_CONFIRMATION = "DELETE"
+
+
+class PostUsedByAd(ConflictError):
+    code = "post_used_by_ad"
+
+
+def ads_using_post(db: Session, post: FacebookPost, page_fb_id: str | None) -> list[str]:
+    """B6: names of stored Meta ads (NADIA's or external) whose creative runs this Page post."""
+    from app.models import AdsMetaAd
+
+    raw = post.fb_post_id
+    ids = {raw}
+    if "_" in raw:
+        ids.add(raw.split("_", 1)[1])
+    elif page_fb_id:
+        ids.add(f"{page_fb_id}_{raw}")
+    rows = db.execute(select(AdsMetaAd.ad_name, AdsMetaAd.ad_id).where(
+        AdsMetaAd.creative["effective_object_story_id"].astext.in_(ids) | AdsMetaAd.creative["object_story_id"].astext.in_(ids))).all()
+    return sorted({(name or ad_id) for name, ad_id in rows})
+
+
+def delete_post(db: Session, client: FacebookClient, cipher: TokenCipher, post: FacebookPost, *, confirm_text: str | None = None) -> FacebookPost:
+    """B6: a post any ad uses is never deleted (it would break the ad); a post NADIA did not create needs the workspace's
+    external-campaign setting ``full`` and the typed confirmation ``DELETE``."""
     if post.status == "deleted":
         return post
+    ensure_provider_writes_allowed(db, post.workspace_id, "facebook.delete_post")
     page = conn.usable_page(db, post.page_id)
+    used_by = ads_using_post(db, post, page.page_id)
+    if used_by:
+        raise PostUsedByAd("This post is used by an ad, so deleting it would break the ad: " + ", ".join(used_by[:10]) +
+                           ". Stop or change the ad in Ads Manager first. Nothing was deleted.", details={"ads": used_by[:50]})
+    if post.created_by_member_id is None:
+        from app.services.ads.write_policy import external_control
+
+        if external_control(db, post.workspace_id) != "full":
+            raise ConflictError("This post was not created in NADIA. Deleting it needs the Owner setting that allows NADIA to fully "
+                                "manage content created outside NADIA. Nothing was deleted.", details={"reason": "external_not_allowed"})
+        if (confirm_text or "").strip() != DELETE_CONFIRMATION:
+            raise UnprocessableError(f"This post was not created in NADIA: type {DELETE_CONFIRMATION} to confirm deleting it.",
+                                     details={"field": "confirm", "required": DELETE_CONFIRMATION})
     token = _token(db, cipher, page)
     try:
-        client.delete_object(token, post.fb_post_id)
+        with provider_writes(db, page.workspace_id, "facebook.delete_post"):
+            client.delete_object(token, post.fb_post_id)
     except FacebookError as exc:
         if exc.kind != "not_found":  # already gone on Facebook: just record it
             raise _fail(db, page, exc) from None
     post.status = "deleted"
     sync.purge_post(db, post)
+    db.flush()
+    return post
+
+
+def edit_post(db: Session, client: FacebookClient, cipher: TokenCipher, post: FacebookPost, message: str) -> FacebookPost:
+    """P1-21c: change a published post's text. The stored text changes only after Meta confirms; a post made outside NADIA
+    follows the Owner's external-content setting (``full``), like deleting it."""
+    if post.status != "published":
+        raise ConflictError("Only a published post can be edited.", details={"reason": "not_published"})
+    message = message.strip()
+    if not message:
+        raise UnprocessableError("Write the new text of the post.", details={"field": "message"})
+    ensure_provider_writes_allowed(db, post.workspace_id, "facebook.edit_post")
+    page = conn.usable_page(db, post.page_id)
+    if post.created_by_member_id is None:
+        from app.services.ads.write_policy import external_control
+
+        if external_control(db, post.workspace_id) != "full":
+            raise ConflictError("This post was not created in NADIA. Editing it needs the Owner setting that allows NADIA to fully "
+                                "manage content created outside NADIA. Nothing was changed.", details={"reason": "external_not_allowed"})
+    token = _token(db, cipher, page)
+    try:
+        with provider_writes(db, page.workspace_id, "facebook.edit_post"):
+            client.edit_post_message(token, post.fb_post_id, message)
+    except FacebookError as exc:
+        raise _fail(db, page, exc) from None
+    post.message = message
     db.flush()
     return post
 
@@ -204,10 +273,12 @@ def reply(db: Session, client: FacebookClient, cipher: TokenCipher, comment: Fac
         raise UnprocessableError("Write a reply first.")
     if len(text) > MAX_COMMENT:
         raise UnprocessableError(f"The reply is too long (max {MAX_COMMENT} characters).")
+    ensure_provider_writes_allowed(db, comment.workspace_id, "facebook.reply_to_comment")
     page = conn.usable_page(db, comment.page_id)
     token = _token(db, cipher, page)
     try:
-        reply_id = client.reply_to_comment(token, comment.fb_comment_id, text)
+        with provider_writes(db, page.workspace_id, "facebook.reply_to_comment"):
+            reply_id = client.reply_to_comment(token, comment.fb_comment_id, text)
     except FacebookError as exc:
         raise _fail(db, page, exc) from None
     now = utcnow()
@@ -222,10 +293,12 @@ def reply(db: Session, client: FacebookClient, cipher: TokenCipher, comment: Fac
 
 
 def set_hidden(db: Session, client: FacebookClient, cipher: TokenCipher, comment: FacebookComment, hidden: bool) -> FacebookComment:
+    ensure_provider_writes_allowed(db, comment.workspace_id, "facebook.set_comment_hidden")
     page = conn.usable_page(db, comment.page_id)
     token = _token(db, cipher, page)
     try:
-        client.set_comment_hidden(token, comment.fb_comment_id, hidden)
+        with provider_writes(db, page.workspace_id, "facebook.set_comment_hidden"):
+            client.set_comment_hidden(token, comment.fb_comment_id, hidden)
     except FacebookError as exc:
         raise _fail(db, page, exc) from None
     comment.is_hidden = hidden
@@ -234,10 +307,12 @@ def set_hidden(db: Session, client: FacebookClient, cipher: TokenCipher, comment
 
 
 def delete_comment(db: Session, client: FacebookClient, cipher: TokenCipher, comment: FacebookComment) -> None:
+    ensure_provider_writes_allowed(db, comment.workspace_id, "facebook.delete_comment")
     page = conn.usable_page(db, comment.page_id)
     token = _token(db, cipher, page)
     try:
-        client.delete_object(token, comment.fb_comment_id)
+        with provider_writes(db, page.workspace_id, "facebook.delete_comment"):
+            client.delete_object(token, comment.fb_comment_id)
     except FacebookError as exc:
         if exc.kind != "not_found":
             raise _fail(db, page, exc) from None

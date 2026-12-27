@@ -40,7 +40,7 @@ from app.models.facebook_business import FacebookBusinessConnection
 from app.services.common import utcnow
 from app.services.facebook import business
 
-from . import records
+from . import attribution, records
 from .meta.all_ads import AdsFetcher, Markers, PullResult, channel_for, effective_targeted_pincodes, extract_contact, get_all_real_ads, qualify_lead
 from .meta.client import TOKEN_EXPIRED, MetaAdsClient, clean_error
 
@@ -60,6 +60,8 @@ MESSAGES = {
     "empty_pull": "Meta returned no ads. The data already stored was kept.",
     "worker_lost": "The worker stopped while syncing. The data already stored was kept.",
     "internal_error": "An internal error interrupted the sync. The data already stored was kept.",
+    "demo_workspace": "The demonstration workspace is never synced with Meta; nothing was fetched.",
+    "credential_changed": "The Facebook connection changed after this sync was queued; nothing was fetched with the old credential.",
 }
 
 
@@ -102,14 +104,58 @@ def resolve_workspace_id(db: Session, settings: Settings) -> str:
     return ids[0]
 
 
-def credentials(db: Session, settings: Settings, workspace_id: str, *, lock: bool = False, publish: bool = False) -> Settings:
-    scoped = business.ads_settings(db, settings, workspace_id, lock=lock, publish=publish)
+def credentials(db: Session, settings: Settings, workspace_id: str, *, lock: bool = False, publish: bool = False,
+                ad_account_id: str | None = None) -> Settings:
+    scoped = business.ads_settings(db, settings, workspace_id, lock=lock, publish=publish, ad_account_id=ad_account_id)
     if scoped is not None:
         return scoped
     if owns_ads(db, settings, workspace_id):
         return settings
     return settings.model_copy(update={"meta_ads_access_token": None, "meta_ads_account_ids": [],
                                        "meta_ads_publish_account_id": None, "meta_ads_page_id": None})
+
+
+class DemoRun(Exception):
+    """The run belongs to a demonstration workspace: it never calls Meta (demo_policy)."""
+
+
+class CredentialChanged(Exception):
+    """The workspace's Ads credential was replaced, revoked or disconnected after this run was queued."""
+
+
+def credential_unchanged(db: Session, run: AdsSyncRun) -> bool:
+    """X-5: a run queued with one Ads credential never runs with another (a reconnected business, a disconnected one,
+    or a switch between the server-level and the business credential)."""
+    row = business.connection(db, run.workspace_id)
+    current = (row.credential_generation or 0) if row is not None else None
+    return current == run.credential_generation
+
+
+def source_state(db: Session, settings: Settings, workspace_id: str) -> dict[str, Any]:
+    """ADS-OAUTH-1: this workspace's Ads connection, with the precedence of ``credentials`` (no network call).
+
+    ``via`` is ``"workspace"`` (Facebook Login for Business), ``"server"`` (the legacy env token, only for the workspace
+    that owns it) or None. ``status`` is ``connected``, ``needs_attention`` (a business connection exists but cannot read
+    Ads now: expired, revoked, missing permission or asset) or ``not_connected``. Stored data never makes it healthy.
+    """
+    row = business.connection(db, workspace_id)
+    if row is not None:
+        account = f"act_{row.ad_account_id}" if row.ad_account_id else None
+        if row.status == "disconnected":
+            return _source(False, "workspace", "not_connected", account, "The Facebook business connection was disconnected.")
+        try:
+            business.ads_settings(db, settings, workspace_id)
+        except business.BusinessAccessError as exc:
+            return _source(False, "workspace", "needs_attention", account, str(exc))
+        return _source(True, "workspace", "connected", account, None)
+    if settings.meta_ads_configured and owns_ads(db, settings, workspace_id):
+        ids = settings.meta_ads_account_ids or []
+        return _source(True, "server", "connected", ids[0] if ids else None, None)
+    return _source(False, None, "not_connected", None, None)
+
+
+def _source(configured: bool, via: str | None, status: str, account: str | None, reason: str | None) -> dict[str, Any]:
+    return {"configured": configured, "via": via, "status": status, "accountId": account, "reason": reason}
 
 
 def owns_ads(db: Session, settings: Settings, workspace_id: str) -> bool:
@@ -142,15 +188,21 @@ def check_configured(settings: Settings, kind: str) -> None:
 
 def enqueue(db: Session, settings: Settings, workspace_id: str, *, kind: str = "meta", trigger: str = "manual",
             member_id: str | None = None) -> EnqueueResult:
-    """Queue a run (deduplicated: an already queued/running run of that kind is returned instead)."""
+    """Queue a run (deduplicated: an already queued/running run of that kind is returned instead). A Meta run is refused
+    for a demonstration workspace (``demo_workspace``)."""
+    if kind == "meta":
+        from app.services.demo_policy import ensure_live
+
+        ensure_live(db, workspace_id)
     check_configured(credentials(db, settings, workspace_id) if kind == "meta" else settings, kind)
     existing = active_run(db, workspace_id, kind)
     if existing is not None:
         return EnqueueResult(existing, False)
     run_id = f"{RUN_PREFIX}{secrets.token_hex(8)}"
+    row = business.connection(db, workspace_id) if kind == "meta" else None
     created = db.execute(insert(AdsSyncRun).values(
         id=run_id, workspace_id=workspace_id, kind=kind, trigger=trigger, status="queued", triggered_by_member_id=member_id,
-        queued_at=utcnow(), counts={},
+        queued_at=utcnow(), counts={}, credential_generation=(row.credential_generation or 0) if row is not None else None,
     ).on_conflict_do_nothing(index_elements=["workspace_id", "kind"], index_where=ACTIVE_WHERE).returning(AdsSyncRun.id)).scalar()
     db.flush()
     run = db.get(AdsSyncRun, created) if created else active_run(db, workspace_id, kind)
@@ -197,7 +249,13 @@ def execute_run(session_factory, settings: Settings, run_id: str, *, client_fact
         scoped = settings
         try:
             if run.kind == "meta":
+                from app.services.demo_policy import is_demo_workspace
+
+                if is_demo_workspace(db, run.workspace_id):
+                    raise DemoRun()
                 scoped = credentials(db, settings, run.workspace_id, lock=True)
+                if not credential_unchanged(db, run):
+                    raise CredentialChanged()
                 check_configured(scoped, "meta")
                 app_secret = None
                 if scoped is not settings and scoped.facebook_app_secret:
@@ -205,6 +263,7 @@ def execute_run(session_factory, settings: Settings, run_id: str, *, client_fact
                 factory = client_factory or (lambda: MetaAdsClient(scoped, app_secret=app_secret))
                 with factory() as client:
                     counts = run_meta_sync(db, scoped, client)
+                    counts["hierarchy"] = _hierarchy(db, scoped, client, run.workspace_id)
                 if settings.ads_signups_configured and owns_ads(db, settings, run.workspace_id):
                     try:
                         counts["signups"] = run_signup_sync(db, settings, signup_fetcher=signup_fetcher)
@@ -215,18 +274,30 @@ def execute_run(session_factory, settings: Settings, run_id: str, *, client_fact
                 check_configured(settings, "signups")
                 counts = {"signups": run_signup_sync(db, settings, signup_fetcher=signup_fetcher)}
             _finish(run, "succeeded", counts=counts)
+        except DemoRun:
+            db.rollback()
+            _finish(run, "failed", code="demo_workspace", message=MESSAGES["demo_workspace"])
+        except CredentialChanged:
+            db.rollback()
+            _finish(run, "failed", code="credential_changed", message=MESSAGES["credential_changed"])
         except (AdsNotConfiguredError, business.BusinessAccessError) as exc:
             db.rollback()
             _finish(run, "failed", code="not_configured", message=exc.message)
         except SyncFailed as exc:
             db.rollback()
             if exc.code == TOKEN_EXPIRED and scoped is not settings and scoped.meta_ads_access_token:
-                business.expire_if_current(db, settings, run.workspace_id, scoped.meta_ads_access_token.get_secret_value())
+                # Only the credential this run used, and only while it is still the stored one (X-5).
+                business.expire_if_current(db, settings, run.workspace_id, scoped.meta_ads_access_token.get_secret_value(),
+                                           generation=run.credential_generation)
             _finish(run, "failed", code=exc.code, message=exc.message)
         except Exception as exc:  # noqa: BLE001 — never leave a run running; log the class only (no payloads/PII)
             db.rollback()
             logger.error("ads sync crashed %s error=%s", log, exc.__class__.__name__)
             _finish(run, "failed", code="internal_error", message=MESSAGES["internal_error"])
+        if run.status == "failed" and run.error_code not in ("not_configured", "credential_changed", "demo_workspace"):  # "not configured" is a setup state, not an incident
+            from app.services import notification_events
+
+            notification_events.ads_sync_failed(db, run_id=run.id, code=run.error_code)
         db.commit()
         logger.info("ads sync finished %s status=%s code=%s", log, run.status, run.error_code)
         status, workspace_id = run.status, run.workspace_id
@@ -238,14 +309,29 @@ def execute_run(session_factory, settings: Settings, run_id: str, *, client_fact
     return status
 
 
+def _hierarchy(db: Session, settings: Settings, client, workspace_id: str) -> dict[str, Any]:
+    """ADS-DATA-1: full hierarchy + daily insights, after (and independent of) the legacy pull. Inside a SAVEPOINT:
+    an unexpected error rolls back only this part, and the per-account state says what is missing."""
+    from . import hierarchy
+
+    try:
+        with db.begin_nested():
+            return hierarchy.run(db, settings, client, workspace_id)
+    except Exception as exc:  # noqa: BLE001 — the legacy sync already succeeded; log the class only (no payloads)
+        logger.error("ads hierarchy sync crashed workspace=%s error=%s", workspace_id, exc.__class__.__name__)
+        return {"error": "internal_error"}
+
+
 # ------------------------------------------------------------------------------ meta pull
 def markers_for(settings: Settings) -> Markers:
     return Markers(investment=settings.ads_investment_question_marker, franchise=settings.ads_franchise_question_marker,
                    education=settings.ads_education_question_marker, esaf=settings.ads_esaf_question_marker)
 
 
-def run_meta_sync(db: Session, settings: Settings, client: MetaAdsClient) -> dict[str, Any]:
-    """Pull everything and persist it. Raises :class:`SyncFailed` (nothing written) on a failed or empty pull."""
+def run_meta_sync(db: Session, settings: Settings, client: MetaAdsClient, *,
+                  page_client_factory: Callable[[Settings], MetaAdsClient] | None = None) -> dict[str, Any]:
+    """Pull everything and persist it. Raises :class:`SyncFailed` (nothing written) on a failed or empty pull.
+    ``page_client_factory`` builds the clients that read with the selected Page's token (tests inject a transport)."""
     targeting_db = records.load_targeting_db(db)
     options = {"targeting_db": targeting_db, "markers": markers_for(settings),
                "account_ids": settings.meta_ads_account_ids or None}
@@ -257,7 +343,11 @@ def run_meta_sync(db: Session, settings: Settings, client: MetaAdsClient) -> dic
         from app.services.facebook.queries import connected_business_page
         from app.services.instagram.crypto import TokenCipher, TokenDecryptError
 
-        form_ids = {form["id"] for form in integration.forms}
+        from app.services.ads import lead_forms
+
+        # ADS-OAUTH-3: forms created at Meta since the last read are found before their leads are fetched (GET only).
+        forms_refresh = lead_forms.refresh(db, settings, integration.workspace_id, trigger="sync", client_factory=page_client_factory)
+        form_ids = lead_forms.known_form_ids(integration)
         try:
             page = connected_business_page(db, integration.page_id)
             token = facebook.page_token(TokenCipher.from_settings(settings), page) if "leads_retrieval" in page.granted_scopes else None
@@ -268,7 +358,7 @@ def run_meta_sync(db: Session, settings: Settings, client: MetaAdsClient) -> dic
 
             page_settings = settings.model_copy(update={"meta_ads_access_token": SecretStr(token)})
             secret = settings.facebook_app_secret.get_secret_value() if settings.facebook_app_secret else None
-            with MetaAdsClient(page_settings, app_secret=secret) as lead_client:
+            with (page_client_factory(page_settings) if page_client_factory else MetaAdsClient(page_settings, app_secret=secret)) as lead_client:
                 result = get_all_real_ads(client, **options, lead_client=lead_client, allowed_form_ids=form_ids)
         else:
             result = get_all_real_ads(client, **options, allowed_form_ids=set())
@@ -276,8 +366,19 @@ def run_meta_sync(db: Session, settings: Settings, client: MetaAdsClient) -> dic
         code = TOKEN_EXPIRED if result.error == TOKEN_EXPIRED else "meta_error"
         raise SyncFailed(code, MESSAGES.get(code) if code == TOKEN_EXPIRED else f"Meta API error: {result.error}"[:500])
     if not result.ads:
-        raise SyncFailed("empty_pull")
-    return persist_pull(db, settings, client, result)
+        # Business path (ADS-OAUTH-3): Meta returned no ads, but the selected Page's forms hold leads. Store the leads
+        # (none can be assigned to a pulled ad) and touch no stored ad, so an empty pull still overwrites nothing.
+        if integration is None or not any(result.unattributed_leads.values()):
+            raise SyncFailed("empty_pull")
+        counts = {"ads": 0, "adsEmptyPull": True, "failedLeadForms": len(result.failed_forms),
+                  **persist_leads(db, result, markers_for(settings))}
+        db.flush()
+    else:
+        counts = persist_pull(db, settings, client, result)
+    if integration is not None:
+        counts["leadForms"] = {"total": forms_refresh.total, "added": len(forms_refresh.added), "status": forms_refresh.status,
+                               "error": forms_refresh.error, "partial": forms_refresh.partial}
+    return counts
 
 
 def persist_pull(db: Session, settings: Settings, client: MetaAdsClient | None, result: PullResult) -> dict[str, Any]:
@@ -345,6 +446,33 @@ def persist_leads(db: Session, result: PullResult, markers: Markers) -> dict[str
             reassigned_forms.add(form_id)
         for lead in rec.get("leads_data", []):
             incoming[str(lead["id"])] = (lead, rec["ad_id"], lead.get("_form_id") or form_id)
+    # Business path (ADS-OAUTH-3): leads of the selected Page's forms that this run assigned to no pulled ad. A lead
+    # already stored is left exactly as it is (as before this unit). A new one is stored: with the ad Meta's own lead
+    # object names when NADIA has stored that ad and it was not pulled this run (its campaign did not deliver), otherwise
+    # with no ad, outside every ad-lead KPI (X-3). Nothing is guessed and no pulled ad's count is changed.
+    other = {str(lead["id"]): (form_id, lead) for form_id, leads in result.unattributed_leads.items()
+             if form_id not in result.failed_forms for lead in leads if str(lead["id"]) not in incoming}
+    known = set(db.scalars(select(AdsLead.meta_lead_id).where(AdsLead.meta_lead_id.in_(list(other))))) if other else set()
+    named_ads = {str(lead.get("meta_ad_id")) for _, lead in other.values() if lead.get("meta_ad_id")} - pulled_ad_ids
+    stored_ads = set(db.scalars(select(AdsMetaAd.ad_id).where(AdsMetaAd.ad_id.in_(named_ads)))) if named_ads else set()
+    unattributed: set[str] = set()
+    relinked = 0
+    if known:
+        # ADS-LEADS-CAP re-attribution: a stored lead keeps everything staff entered; only Meta's own attribution is
+        # recorded, and a lead linked to no ad gets the stored ad Meta's lead object names (never a guess).
+        for row in db.scalars(select(AdsLead).where(AdsLead.meta_lead_id.in_(list(known)))):
+            lead = other[row.meta_lead_id][1]
+            attribution.apply(row, lead_campaign_id=lead.get("meta_campaign_id"), lead_adset_id=lead.get("meta_adset_id"),
+                              lead_ad_id=lead.get("meta_ad_id"))
+            if row.ad_id is None and row.meta_ad_id and row.meta_ad_id in stored_ads:
+                row.ad_id = row.meta_ad_id
+                relinked += 1
+    for lead_id, (form_id, lead) in other.items():
+        if lead_id in known:
+            continue
+        named = str(lead.get("meta_ad_id") or "")
+        incoming[lead_id] = (lead, named if named in stored_ads else None, form_id)
+        unattributed.add(lead_id)
 
     fetched_ids = set(result_form_lead_ids(result))
     form_labels = studio_form_labels(db)
@@ -365,6 +493,9 @@ def persist_leads(db: Session, result: PullResult, markers: Markers) -> dict[str
         row.submitted_pincode = lead.get("submitted_pincode")
         if lead.get("platform"):  # keep what we knew when Meta does not say this time
             row.platform = lead["platform"]
+        # Meta's own lead fields (business path only); staff workflow columns are never written by a sync.
+        attribution.apply(row, lead_campaign_id=lead.get("meta_campaign_id"), lead_adset_id=lead.get("meta_adset_id"),
+                          lead_ad_id=lead.get("meta_ad_id"))
 
     # A lead of a re-fetched form that this run attributed to no ad (or to another ad) loses its old assignment;
     # leads Meta no longer returns (not in this run's form lists) keep theirs.
@@ -382,8 +513,14 @@ def persist_leads(db: Session, result: PullResult, markers: Markers) -> dict[str
         if rec is None:
             continue
         requalify(row, effective_targeted_pincodes(rec, result.targeting_db), markers, form_labels.get(row.form_id or ""))
+        attribution.apply(row, ad_campaign_id=rec.get("campaign_id"))  # the campaign of the ad this run assigned it to
         assigned += 1
-    return {"leads": assigned, "newLeads": new}
+    # New leads of no pulled ad: qualified on their answers alone (no targeted pincodes), as a webhook lead without an ad is.
+    for lead_id in unattributed:
+        row = stored[lead_id]
+        requalify(row, set(), markers, form_labels.get(row.form_id or ""))
+    return {"leads": assigned, "newLeads": new, "relinkedLeads": relinked,
+            "unattributedLeads": sum(1 for i in unattributed if stored[i].ad_id is None)}
 
 
 def studio_form_labels(db: Session) -> dict[str, dict[str, str]]:
@@ -551,6 +688,10 @@ def schedule_due(db: Session, settings: Settings, dispatcher: Dispatcher | None)
         ))
         if last is not None and last > cutoff:
             continue
+        from app.services.demo_policy import is_demo_workspace
+
+        if is_demo_workspace(db, workspace_id):
+            continue  # never a scheduled Meta sync for a demonstration workspace
         try:
             result = enqueue(db, settings, workspace_id, kind="meta", trigger="scheduled")
         except (AdsNotConfiguredError, business.BusinessAccessError):

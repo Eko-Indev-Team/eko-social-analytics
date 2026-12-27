@@ -15,6 +15,13 @@ from app.schemas.base import JsonDoc
 from app.schemas.inputs import TeamAccessIn, TeamInviteIn, WorkspaceSettingsIn
 from app.services import engagement as svc
 from app.services.instagram import queries as ig_queries
+from app.services import comments_live
+from app.schemas import synced as ss
+from app.schemas.reports_live import LiveReportOut
+from app.services import reports_live
+from app.schemas.saved_live_reports import ReportRunDetailOut, SavedLiveReportIn, SavedLiveReportOut
+from app.services import saved_live_reports
+from app.core.errors import UnprocessableError
 
 def IdPath():  # noqa: N802 - a fresh Path() per parameter (FastAPI binds a FieldInfo to one parameter)
     return Path(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_.\-]+$")
@@ -41,8 +48,18 @@ def list_comments(
     return svc.list_comments(db, status=status_, sentiment=sentiment, intent=intent, content_id=content_id, campaign_id=campaign_id)
 
 
+@comments.get("/synced", response_model=ss.SyncedCommentsPageOut,
+              summary="Synced Instagram and Facebook comments of this workspace, one list (read only; server-side filters and paging)")
+def list_synced_comments(db: DB, platform: Literal["all", "instagram", "facebook"] = "all",
+                         post_id: str | None = Query(default=None, alias="postId", min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_.\-]+$"),
+                         hidden: bool | None = None, thread: Literal["all", "top", "replies"] = "all",
+                         q: str | None = Query(default=None, min_length=1, max_length=100, description="Case-insensitive search in text and author"),
+                         page: int = Query(default=1, ge=1, le=10_000), page_size: int = Query(default=25, ge=1, le=100, alias="pageSize")):
+    return comments_live.list_comments(db, platform=platform, post_id=post_id, hidden=hidden, thread=thread, q=q, page=page, page_size=page_size)
+
+
 @comments.get("/summary", response_model=s.CommentSummaryOut | None,
-              summary="Stored period summary of the sampled comments, or null when none is stored (never a 404)")
+              summary="Stored period summary of the sampled comments; null when none is stored, 409 in a live workspace")
 def comment_summary(db: DB):
     return svc.comment_summary(db)
 
@@ -160,6 +177,80 @@ def report_reference(db: DB):
     return svc.report_reference(db)
 
 
+@reports.get("/live", response_model=LiveReportOut, summary="Live performance report for a period, computed from synced data")
+def live_report(db: DB, days: int = Query(28)):
+    return reports_live.live_report(db, days=_live_report_days(days))
+
+
+@reports.get("/live.csv", summary="The live performance report as CSV (one row per figure, with its status)")
+def live_report_csv(db: DB, days: int = Query(28)):
+    report = reports_live.live_report(db, days=_live_report_days(days))
+    name = f"nadia-performance-{report.period.date_from.isoformat()}-{report.period.date_to.isoformat()}.csv"
+    return Response(content=reports_live.report_csv(report), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@reports.get("/saved-live", response_model=list[SavedLiveReportOut], summary="Saved live reports (P2-3) with their latest runs")
+def list_saved_live(db: DB):
+    return saved_live_reports.list_reports(db)
+
+
+@reports.post("/saved-live", response_model=SavedLiveReportOut, status_code=status.HTTP_201_CREATED,
+              summary="Save a live report and generate it once from synced data (live workspaces only)")
+def create_saved_live(db: DB, body: SavedLiveReportIn, _perm=require("write")):
+    return commit(db, saved_live_reports.create_report(db, body))
+
+
+@reports.get("/saved-live/{report_id}", response_model=SavedLiveReportOut)
+def get_saved_live(db: DB, report_id: str = IdPath()):
+    return saved_live_reports.get_report(db, report_id)
+
+
+@reports.put("/saved-live/{report_id}", response_model=SavedLiveReportOut, summary="Change title, period, schedule or recipients")
+def update_saved_live(db: DB, body: SavedLiveReportIn, report_id: str = IdPath(), _perm=require("write")):
+    return commit(db, saved_live_reports.update_report(db, report_id, body))
+
+
+@reports.delete("/saved-live/{report_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_saved_live(db: DB, report_id: str = IdPath(), _perm=require("write")):
+    saved_live_reports.delete_report(db, report_id)
+    return commit(db, Response(status_code=status.HTTP_204_NO_CONTENT))
+
+
+@reports.post("/saved-live/{report_id}/runs", response_model=ReportRunDetailOut, status_code=status.HTTP_201_CREATED,
+              summary="Generate now: the last period_days complete days, computed by the server")
+def generate_saved_live(db: DB, report_id: str = IdPath(), _perm=require("write")):
+    return commit(db, saved_live_reports.generate_now(db, report_id))
+
+
+@reports.get("/saved-live/{report_id}/runs/{run_id}", response_model=ReportRunDetailOut)
+def get_saved_live_run(db: DB, report_id: str = IdPath(), run_id: str = IdPath()):
+    return saved_live_reports.get_run(db, report_id, run_id)
+
+
+@reports.get("/saved-live/{report_id}/runs/{run_id}/csv", summary="A run's stored figures as CSV")
+def saved_live_run_csv(db: DB, report_id: str = IdPath(), run_id: str = IdPath()):
+    content, name = saved_live_reports.run_csv(db, report_id, run_id)
+    return Response(content=content, media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+@reports.get("/saved-live/{report_id}/runs/{run_id}/xlsx", summary="A run's stored figures as an Excel workbook (same cells as the CSV)")
+def saved_live_run_xlsx(db: DB, report_id: str = IdPath(), run_id: str = IdPath()):
+    content, name = saved_live_reports.run_xlsx(db, report_id, run_id)
+    return Response(content=content, media_type=XLSX_TYPE, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+def _live_report_days(days: int) -> int:
+    from app.services.dashboard_live import PERIOD_DAYS
+
+    if days not in PERIOD_DAYS:
+        raise UnprocessableError(f"days must be one of {', '.join(map(str, PERIOD_DAYS))}", details={"field": "days"})
+    return days
+
+
 @reports.get("/{report_id}", response_model=s.ReportOut)
 def get_report(db: DB, report_id: str = IdPath()):
     return svc.get_report(db, report_id)
@@ -186,39 +277,54 @@ def duplicate_report(db: DB, report_id: str = IdPath(), _perm=require("write")):
 
 
 # --- notifications ---------------------------------------------------------------------------
-@notifications.get("", response_model=list[s.NotificationOut])
-def list_notifications(db: DB, unread: bool | None = None, category: s.NotificationCategoryLiteral | None = None):
-    return svc.list_notifications(db, unread=unread, category=category)
+@notifications.get("", response_model=list[s.NotificationOut],
+                   summary="The signed-in member's notifications and the workspace's shared ones, newest first (pageSize ≤ 100)")
+def list_notifications(db: DB, ctx: Ctx, unread: bool | None = None, category: s.NotificationCategoryLiteral | None = None,
+                       page: int = Query(default=1, ge=1, le=10_000), page_size: int = Query(default=50, alias="pageSize", ge=1, le=100)):
+    return svc.list_notifications(db, ctx.member_id, unread=unread, category=category, page=page, page_size=page_size)
 
 
 @notifications.get("/unread-count", response_model=int)
-def unread_count(db: DB):
-    return svc.unread_count(db)
+def unread_count(db: DB, ctx: Ctx):
+    return svc.unread_count(db, ctx.member_id)
 
 
-@notifications.post("/mark-all-read", response_model=int, summary="Marks every notification read; returns the notification count")
-def mark_all_read(db: DB, _perm=require("notifications:read_state")):
-    return commit(db, svc.mark_all_read(db))
+@notifications.post("/mark-all-read", response_model=int, summary="Marks the member's visible notifications read; returns how many they can see")
+def mark_all_read(db: DB, ctx: Ctx, _perm=require("notifications:read_state")):
+    return commit(db, svc.mark_all_read(db, ctx.member_id))
 
 
-@notifications.get("/preferences", response_model=JsonDoc)
+@notifications.get("/preferences", response_model=JsonDoc, summary="Workspace notification settings (in-app channel and categories)")
 def get_preferences(db: DB):
     return svc.notification_preferences(db)
 
 
-@notifications.put("/preferences", response_model=JsonDoc, summary="Save preferences (no email/SMS/WhatsApp delivery exists yet)")
+@notifications.put("/preferences", response_model=JsonDoc, summary="Save workspace notification settings (settings:manage)")
 def save_preferences(db: DB, body: s.NotificationPreferencesIn, _perm=require("settings:manage")):
     return commit(db, svc.save_notification_preferences(db, body))
 
 
+@notifications.get("/preferences/me", response_model=s.MemberNotificationPreferencesOut, summary="The signed-in member's own choices")
+def get_my_preferences(db: DB, ctx: Ctx, request: Request):
+    return svc.member_notification_preferences(db, ctx.member_id, request.app.state.settings)
+
+
+@notifications.put("/preferences/me", response_model=s.MemberNotificationPreferencesOut,
+                   summary="Save the signed-in member's own choices (categories they receive; e-mail on or off)")
+def save_my_preferences(db: DB, ctx: Ctx, request: Request, body: s.MemberNotificationPreferencesIn,
+                        _perm=require("notifications:read_state")):
+    return commit(db, svc.save_member_notification_preferences(db, ctx.member_id, body, request.app.state.settings))
+
+
 @notifications.patch("/{notification_id}", response_model=s.NotificationOut)
-def set_read(db: DB, body: s.NotificationReadIn, notification_id: str = IdPath(), _perm=require("notifications:read_state")):
-    return commit(db, svc.set_notification_read(db, notification_id, body.read))
+def set_read(db: DB, ctx: Ctx, body: s.NotificationReadIn, notification_id: str = IdPath(), _perm=require("notifications:read_state")):
+    return commit(db, svc.set_notification_read(db, ctx.member_id, notification_id, body.read))
 
 
-@notifications.delete("/{notification_id}", response_model=dict[str, str])
-def dismiss(db: DB, notification_id: str = IdPath(), _perm=require("write")):
-    return commit(db, svc.dismiss_notification(db, notification_id))
+@notifications.delete("/{notification_id}", response_model=dict[str, str],
+                      summary="Dismiss: your own notification, or (write access) one shared by the workspace")
+def dismiss(db: DB, ctx: Ctx, notification_id: str = IdPath(), _perm=require("notifications:read_state")):
+    return commit(db, svc.dismiss_notification(db, ctx.member_id, notification_id, can_write=ctx.can("write")))
 
 
 # --- activity --------------------------------------------------------------------------------
@@ -274,9 +380,27 @@ def session_info(db: DB):
 
 # --- team ------------------------------------------------------------------------------------
 @team.post("", response_model=s.TeamInviteOut, status_code=status.HTTP_201_CREATED,
-           summary="Invite a member: creates a pending membership + one-time invitation link (no email is sent)")
+           summary="Invite a member: a pending membership + one-time link, e-mailed when SMTP is configured")
 def invite_member(db: DB, body: TeamInviteIn, request: Request, _perm=require("team:manage")):
-    return commit(db, svc.invite_member(db, body, settings=request.app.state.settings))
+    settings_ = request.app.state.settings
+    return _mail_invite(db, settings_, commit(db, svc.invite_member(db, body, settings=settings_)))
+
+
+@team.post("/{member_id}/invitation", response_model=s.TeamInviteOut,
+           summary="Resend a pending invitation: a new one-time link (the previous one stops working), e-mailed when SMTP is configured")
+def resend_invitation(db: DB, request: Request, member_id: str = IdPath(), _perm=require("team:manage")):
+    settings_ = request.app.state.settings
+    return _mail_invite(db, settings_, commit(db, svc.resend_invitation(db, member_id, settings=settings_)))
+
+
+def _mail_invite(db, settings_, out):
+    """After the commit (so the e-mailed link already works): send it; the response says whether SMTP accepted it."""
+    from app.services.mailer import deliver_invitation
+
+    if settings_.smtp_configured:
+        workspace_name, inviter = svc.invitation_mail_context(db, out.id)
+        out.email_sent = deliver_invitation(settings_, to=out.email, link=out.invite_url, workspace_name=workspace_name, inviter_name=inviter)
+    return out
 
 
 @team.patch("/{member_id}", response_model=cs.TeamMemberOut)

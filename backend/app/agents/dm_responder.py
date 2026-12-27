@@ -26,10 +26,10 @@ from typing import Any
 
 from sqlalchemy import select
 
-from app.models import DirectMessage, FacebookPage, InstagramConnection
+from app.models import FacebookPage, InstagramConnection
 from app.models.enums import IgConnectionStatus
 
-from . import tools_dm  # noqa: F401  (registers send_dm_reply)
+from . import dm_store, tools_dm  # noqa: F401  (tools_dm registers send_dm_reply)
 from .base import Agent, AgentContext, ProposedAction
 from .knowledge import for_agent
 from .sources import IG_DM_SCOPES
@@ -127,15 +127,14 @@ class DmResponder(Agent):
         if waiting:
             notes.append("Waiting for Meta permission " + " / ".join(waiting) + ": no replies are proposed for those accounts.")
 
-        rows = list(db.scalars(select(DirectMessage).where(DirectMessage.sent_at >= now - timedelta(hours=hours))
-                               .order_by(DirectMessage.sent_at)))
-        threads: dict[tuple[str, str, str], list[DirectMessage]] = {}
+        rows = dm_store.recent(db, ctx.settings, now - timedelta(hours=hours))
+        threads: dict[tuple[str, str, str], list[dm_store.DM]] = {}
         for r in rows:
             threads.setdefault((r.platform, r.account_id, r.thread_id), []).append(r)
         open_threads: list[dict[str, Any]] = []
         blocked = 0
         for (platform, account_id, thread_id), msgs in threads.items():
-            pending: list[DirectMessage] = []
+            pending: list[dm_store.DM] = []
             for m in msgs:
                 pending = [] if m.direction == "out" else [*pending, m]
             if not pending:

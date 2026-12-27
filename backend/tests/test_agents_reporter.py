@@ -21,7 +21,18 @@ from app.agents.base import AgentContext
 from app.agents.reporter import DAYS, Reporter, due_kinds, render
 from app.agents.tools import ToolError, get_tool
 from app.core.tenancy import bind_workspace
-from app.models import AdsLead, AdsMetaAd, AgentAction, AgentRun, Campaign, Lead, Workspace
+from app.models import (
+    AdsLead,
+    AdsMetaAd,
+    AgentAction,
+    AgentRun,
+    Campaign,
+    Lead,
+    NotificationPreference,
+    TeamMember,
+    Workspace,
+    WorkspaceSettings,
+)
 from app.services.common import IST, utcnow
 
 from .conftest import DEV_WORKSPACE, api, make_settings
@@ -37,7 +48,26 @@ def ws(db_session: Session):
 
 @pytest.fixture
 def settings(db_url):
-    return make_settings(db_url, smtp_host="smtp.test", smtp_from="NADIA <nadia@eko.co.in>")
+    return make_settings(db_url, smtp_host="smtp.test", smtp_from="NADIA <nadia@eko.co.in>", notifications_email_enabled=True)
+
+
+TEAM = ("owner@eko.co.in", "team@eko.co.in", "boss@eko.co.in")
+
+
+@pytest.fixture
+def team(ws):
+    """P2-2: reports are e-mailed only in a live workspace, only to active members who switched e-mail on themselves."""
+    ws.execute(Workspace.__table__.update().where(Workspace.id == DEV_WORKSPACE).values(is_demo=False))
+    ws.execute(WorkspaceSettings.__table__.update().where(WorkspaceSettings.workspace_id == DEV_WORKSPACE).values(is_demo=False))
+    ws.execute(TeamMember.__table__.update().where(TeamMember.id == "usr-mansi").values(is_demo=False))
+    for n, email in enumerate(TEAM):
+        ws.add(TeamMember(id=f"usr-rep-{n}", workspace_id=DEV_WORKSPACE, name=f"Reader {n}", email=email, role="Analyst", access="Viewer",
+                          status="active", last_active_label="now", is_demo=False))
+    ws.flush()
+    for member_id in ("usr-mansi", *(f"usr-rep-{n}" for n in range(len(TEAM)))):
+        ws.add(NotificationPreference(member_id=member_id, workspace_id=DEV_WORKSPACE, categories={}, email_enabled=True))
+    ws.flush()
+    return TEAM
 
 
 @pytest.fixture
@@ -55,6 +85,11 @@ def mails(monkeypatch):
 def today_at(hour: int, minute: int = 0, days: int = 0) -> datetime:
     local = utcnow().astimezone(IST) + timedelta(days=days)
     return local.replace(hour=hour, minute=minute, second=0, microsecond=0)
+
+
+def not_weekly_day(now: datetime) -> str:
+    """A weekly-report day other than ``now``'s, so a daily-only test never also gets the weekly report (AGENTS-T-1)."""
+    return DAYS[(now.weekday() + 1) % 7]
 
 
 def meta_time(at: datetime) -> str:
@@ -110,6 +145,8 @@ def test_due_slots():
     later = datetime.fromisoformat("2026-12-04T19:05:00+05:30")
     assert [k for k, _ in due_kinds(cfg, later, "schedule", {"report:weekly:2026-W49"})] == ["daily"]
     assert due_kinds(cfg, later, "schedule", {"report:weekly:2026-W49", "report:daily:2026-12-04"}) == []
+    # Friday evening with neither report sent yet: both are due (the case AGENTS-T-1 hit on a real Friday).
+    assert due_kinds(cfg, later, "schedule", set()) == [("daily", "report:daily:2026-12-04"), ("weekly", "report:weekly:2026-W49")]
     assert due_kinds(cfg, datetime.fromisoformat("2026-12-03T10:00:00+05:30"), "schedule", set()) == []
     manual = due_kinds(cfg, datetime.fromisoformat("2026-12-03T10:00:00+05:30"), "manual", set())
     assert manual == [("daily", "report:daily:2026-12-03:manual:1000")]
@@ -168,8 +205,8 @@ def _spend_reading(ws, at: datetime, total: float, fb: float, ig: float, *, agen
     ws.flush()
 
 
-def test_daily_report_numbers_and_email(ws, settings, mails):
-    _enable(ws, recipients=["owner@eko.co.in", "Team@Eko.co.in"])
+def test_daily_report_numbers_and_email(ws, settings, mails, team):
+    _enable(ws, recipients=["owner@eko.co.in", "Team@Eko.co.in"], weeklyDay=not_weekly_day(today_at(19, 10)))
     _ad(ws, spend=1000.0, fb=600.0, ig=400.0)
     _spend_reading(ws, today_at(18, days=-1), 1000.0, 600.0, 400.0)  # yesterday 18:00 IST: the ads_watchdog's reading is the baseline
     ws.execute(AdsMetaAd.__table__.update().where(AdsMetaAd.ad_id == "ad_rep_1").values(
@@ -201,9 +238,21 @@ def test_daily_report_numbers_and_email(ws, settings, mails):
     assert again == []
 
 
-def test_recipients_restricted_to_the_allowed_domain(ws, db_url, mails):
-    settings = make_settings(db_url, smtp_host="smtp.test", smtp_from="nadia@eko.co.in", allowed_email_domains=["eko.co.in"])
-    _enable(ws, recipients=["boss@eko.co.in", "someone@gmail.com"])
+def test_weekly_report_day_evening_sends_daily_and_weekly(ws, db_url, mails, team):
+    settings = make_settings(db_url, smtp_host="smtp.test", smtp_from="nadia@eko.co.in", notifications_email_enabled=True)
+    now = today_at(19, 10)
+    _enable(ws, recipients=["owner@eko.co.in"], weeklyEnabled=True, weeklyDay=DAYS[now.weekday()], weeklyAt="17:00",
+            dailyAt="19:00")  # _enable leaves the weekly report off unless a test turns it on
+    run, actions = _run(ws, settings, now)
+    assert sorted(a.fingerprint.split(":")[1] for a in actions) == ["daily", "weekly"]
+    assert {a.kind for a in actions} == {"send_email_report"}
+    assert set(run.context_snapshot["reports"]) == {"daily", "weekly"}
+
+
+def test_recipients_restricted_to_the_allowed_domain(ws, db_url, mails, team):
+    settings = make_settings(db_url, smtp_host="smtp.test", smtp_from="nadia@eko.co.in", allowed_email_domains=["eko.co.in"],
+                             notifications_email_enabled=True)
+    _enable(ws, recipients=["boss@eko.co.in", "someone@gmail.com"], weeklyDay=not_weekly_day(today_at(19, 10)))
     run, actions = _run(ws, settings, today_at(19, 10))
     assert actions[0].payload["recipients"] == ["boss@eko.co.in"]
     assert "outside the allowed email domain" in " ".join(run.context_snapshot["notes"])
@@ -212,7 +261,7 @@ def test_recipients_restricted_to_the_allowed_domain(ws, db_url, mails):
         get_tool("send_email_report").run(ctx, {**actions[0].payload, "recipients": ["someone@gmail.com"]})
 
 
-def test_weekly_report_has_week_over_week_and_friday_win(ws, settings, mails):
+def test_weekly_report_has_week_over_week_and_friday_win(ws, settings, mails, team):
     now = today_at(17, 30)
     _enable(ws, weeklyEnabled=True, weeklyDay=DAYS[now.weekday()], dailyAt="23:59")  # due today, whatever the weekday
     _ad(ws)
@@ -227,19 +276,20 @@ def test_weekly_report_has_week_over_week_and_friday_win(ws, settings, mails):
     assert "Friday win: 2 leads this week (+1 vs last week), 1 qualified" in text and "Last week: 1" in text
 
 
-def test_manual_run_sends_now_under_its_own_fingerprint(ws, settings, mails):
+def test_manual_run_sends_now_under_its_own_fingerprint(ws, settings, mails, team):
     _enable(ws)
     _run_, actions = _run(ws, settings, today_at(9, 15), trigger="manual")
     assert actions[0].fingerprint.endswith(":manual:0915") and len(mails) >= 1
 
 
-def test_tracker_sheet_append_update_undo_with_fake_sheets_api(ws, db_url, tmp_path, monkeypatch, mails):
+def test_tracker_sheet_append_update_undo_with_fake_sheets_api(ws, db_url, tmp_path, monkeypatch, mails, team):
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
     sa = tmp_path / "sa.json"
     sa.write_text(json.dumps({"type": "service_account", "client_email": "nadia@test.iam.gserviceaccount.com", "private_key": pem,
                               "private_key_id": "k1"}), encoding="utf-8")
-    settings = make_settings(db_url, smtp_host="smtp.test", smtp_from="nadia@eko.co.in", google_sheets_service_account_json=str(sa))
+    settings = make_settings(db_url, smtp_host="smtp.test", smtp_from="nadia@eko.co.in", google_sheets_service_account_json=str(sa),
+                             notifications_email_enabled=True)
     sheet: dict[str, list[list]] = {"rows": []}
     calls: list[str] = []
 
@@ -275,7 +325,7 @@ def test_tracker_sheet_append_update_undo_with_fake_sheets_api(ws, db_url, tmp_p
         return httpx.Response(404)
 
     monkeypatch.setattr(tools_reporting, "SHEETS_TRANSPORT", httpx.MockTransport(handler))
-    _enable(ws, sheetId=SHEET_ID)
+    _enable(ws, sheetId=SHEET_ID, weeklyDay=not_weekly_day(today_at(19, 10)))
     now = today_at(19, 10)
     run, actions = _run(ws, settings, now)
     by_kind = {a.kind: a for a in actions}
@@ -320,7 +370,7 @@ def test_preview_endpoint_renders_without_sending(client, mails):
     assert client.get(api("/agents/reporter/preview?kind=monthly")).status_code == 422
 
 
-def test_other_workspace_leads_are_not_counted(connection, ws, settings, mails):
+def test_other_workspace_leads_are_not_counted(connection, ws, settings, mails, team):
     other = "ws-rep-other"
     with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
         s.add(Workspace(id=other, name="Other", plan="Starter", timezone="UTC", currency="INR", reporting_start=date(2026, 11, 1),

@@ -20,6 +20,7 @@ Uploaded pictures (``InstagramPublishAsset``) are served to Meta at ``<API>/inte
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 import re
 import secrets
@@ -28,7 +29,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from urllib.parse import urlparse
 
-from sqlalchemy import or_, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
@@ -38,6 +39,8 @@ from app.models import InstagramConnection, InstagramPublication, InstagramPubli
 from app.models.enums import IgConnectionStatus
 from app.services.audit import record_activity
 from app.services.common import utcnow
+from app.services.demo_policy import WRITE_MESSAGE as DEMO_WRITE_MESSAGE
+from app.services.demo_policy import READ_ONLY_MESSAGE, ensure_provider_writes_allowed, integration_read_only, provider_writes, provider_writes_allowed
 
 from .connections import client_for, mark_needs_reauth, still_current
 from .crypto import TokenCipher, TokenDecryptError
@@ -56,6 +59,9 @@ MAX_SCHEDULE_AHEAD = timedelta(days=75)
 MIN_SCHEDULE_AHEAD = timedelta(minutes=1)
 # How long Meta may take to process a container (videos) before the post fails.
 PROCESSING_TIMEOUT = timedelta(minutes=15)
+QUOTA_CACHE_TTL = timedelta(minutes=5)  # P1-22: the cached /content_publishing_limit is re-read when older than this
+QUOTA_RECHECK = timedelta(hours=1)      # over quota with no post of ours in the window: look again after this
+_quota_cache: dict[str, tuple[datetime, dict]] = {}
 FIRST_CHECK_IMAGE = 5.0      # seconds
 FIRST_CHECK_VIDEO = 30.0
 CHECK_INTERVAL = 30.0
@@ -151,9 +157,16 @@ class ItemIn:
 def _check_url(url: str, what: str) -> str:
     url = url.strip()
     parsed = urlparse(url)
-    if parsed.scheme != "https" or not parsed.hostname or len(url) > 2000 or any(c.isspace() for c in url):
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None or parsed.password is not None
+            or len(url) > 2000 or any(c.isspace() for c in url)):
         raise UnprocessableError(f"The {what} link must be a public https:// address that Instagram can open.")
-    if parsed.hostname in ("localhost", "127.0.0.1") or parsed.hostname.endswith((".local", ".localhost")):
+    host = parsed.hostname.lower().rstrip(".")
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        address = None
+    if ((address is not None and not address.is_global)
+            or host == "localhost" or host.endswith((".local", ".localhost", ".internal", ".home.arpa"))):
         raise UnprocessableError(f"The {what} link points at this computer; Instagram must be able to download it from the internet.")
     return url
 
@@ -222,6 +235,7 @@ def create_publication(db: Session, settings: Settings, *, member_id: str, conne
     if kind not in ("image", "carousel", "reel", "story"):
         raise UnprocessableError("Unknown post type.")
     connection = usable_connection(db, connection_id)
+    ensure_provider_writes_allowed(db, connection.workspace_id, "instagram.publish")  # DEMO-2, initiating side
     caption = _check_caption(caption, kind)
     stored = _check_items(db, settings, kind, items)
     options: dict = {}
@@ -373,6 +387,11 @@ def _finish(db: Session, pub: InstagramPublication, connection: InstagramConnect
         target={"label": who, "to": "/instagram/publish", "module": "Publishing"}, actor_id=pub.created_by_member_id,
         payload={"type": "INSTAGRAM_POST_" + status.upper(), "publication_id": pub.id, "ig_media_id": pub.ig_media_id},
     )
+    if status in ("published", "failed"):
+        from app.services import notification_events
+
+        notification_events.publish_result(db, publication_id=pub.id, status=status, kind=pub.kind, account=who,
+                                           author_member_id=pub.created_by_member_id, reason=code)
 
 
 def execute_publication(session_factory, settings: Settings, *, client_factory: Callable[[], InstagramClient],
@@ -390,6 +409,16 @@ def execute_publication(session_factory, settings: Settings, *, client_factory: 
         bind_workspace(db, pub.workspace_id)
         connection = db.get(InstagramConnection, pub.connection_id)
         retry_in: float | None = None
+        if integration_read_only():
+            # Wave 0 B5, worker boundary: in read-only integration mode a queued post never reaches Meta (named honestly).
+            _finish(db, pub, connection, "failed", code="integration_read_only", message=READ_ONLY_MESSAGE)
+            db.commit()
+            return pub.status
+        if not provider_writes_allowed(db, pub.workspace_id):
+            # DEMO-2, worker boundary: a post queued in a demonstration workspace (by any path) never reaches Meta.
+            _finish(db, pub, connection, "failed", code="demo_workspace", message=DEMO_WRITE_MESSAGE)
+            db.commit()
+            return pub.status
         if connection is None or connection.status != IgConnectionStatus.connected:
             _finish(db, pub, connection, "failed", code="connection_unavailable", message="The account is disconnected or must be reconnected.")
             db.commit()
@@ -403,15 +432,21 @@ def execute_publication(session_factory, settings: Settings, *, client_factory: 
         db.commit()
         client = client_for(client_factory(), connection)
         try:
-            token = _token(db, cipher_factory(), connection)
-            if not (pub.containers or {}).get("parent"):
-                _create_containers(db, settings, client, pub, token, connection.ig_user_id)
-                retry_in = FIRST_CHECK_VIDEO if any(i["type"] == "video" for i in pub.items) else FIRST_CHECK_IMAGE
-            else:
-                retry_in = _check_and_publish(db, client, pub, connection, token)
+            with provider_writes(db, pub.workspace_id, "instagram.publish"):  # DEMO-2 provider boundary
+                token = _token(db, cipher_factory(), connection)
+                if not (pub.containers or {}).get("parent"):
+                    _defer_if_over_quota(db, client, pub, connection, token)
+                    _create_containers(db, settings, client, pub, token, connection.ig_user_id)
+                    retry_in = FIRST_CHECK_VIDEO if any(i["type"] == "video" for i in pub.items) else FIRST_CHECK_IMAGE
+                else:
+                    retry_in = _check_and_publish(db, client, pub, connection, token)
         except _Stop as stop:
             db.rollback()
             _finish(db, pub, connection, "failed", code=stop.code, message=stop.message)
+            retry_in = None
+        except _Deferred as deferred:
+            db.rollback()
+            _defer(db, pub, deferred)
             retry_in = None
         except ProviderError as exc:
             db.rollback()
@@ -457,6 +492,7 @@ def _check_and_publish(db: Session, client: InstagramClient, pub: InstagramPubli
         return CHECK_INTERVAL
     media_id = client.publish_container(token, connection.ig_user_id, containers["parent"])
     pub.ig_media_id = media_id
+    _count_published(connection.id)
     db.commit()  # record the id first: a failure below must not lead to a second publish
     try:
         pub.permalink = client.media_permalink(token, media_id)
@@ -464,6 +500,60 @@ def _check_and_publish(db: Session, client: InstagramClient, pub: InstagramPubli
         pub.permalink = None
     _finish(db, pub, connection, "published")
     return None
+
+
+class _Deferred(Exception):
+    def __init__(self, until: datetime, total: int, hours: int) -> None:
+        super().__init__("publishing_quota")
+        self.until, self.total, self.hours = until, total, hours
+
+
+def _quota(client: InstagramClient, token: str, connection: InstagramConnection) -> dict:
+    now = utcnow()
+    hit = _quota_cache.get(connection.id)
+    if hit and now - hit[0] < QUOTA_CACHE_TTL:
+        return hit[1]
+    limit = client.publishing_limit(token, connection.ig_user_id)
+    _quota_cache[connection.id] = (now, limit)
+    return limit
+
+
+def _count_published(connection_id: str) -> None:
+    """A post just published uses one unit: the cached usage must not let the next post through on stale numbers."""
+    hit = _quota_cache.get(connection_id)
+    if hit and hit[1].get("quota_usage") is not None:
+        _quota_cache[connection_id] = (hit[0], {**hit[1], "quota_usage": hit[1]["quota_usage"] + 1})
+
+
+def _defer_if_over_quota(db: Session, client: InstagramClient, pub: InstagramPublication, connection: InstagramConnection,
+                         token: str) -> None:
+    """P1-22: never send a post when the account's 24-hour publishing quota is used up; defer it instead.
+
+    An unreadable limit does not block (Meta refuses over-quota posts itself); a known full quota always does."""
+    try:
+        limit = _quota(client, token, connection)
+    except ProviderError:
+        return
+    usage, total = limit.get("quota_usage"), limit.get("quota_total")
+    if usage is None or total is None or usage < total:
+        return
+    window = timedelta(seconds=limit.get("quota_duration") or 86400)
+    now = utcnow()
+    oldest = db.scalar(select(func.min(InstagramPublication.published_at)).where(
+        InstagramPublication.connection_id == connection.id, InstagramPublication.status == "published",
+        InstagramPublication.published_at > now - window))
+    until = oldest + window if oldest is not None else now + QUOTA_RECHECK
+    raise _Deferred(max(until, now + timedelta(minutes=1)), total, int(window.total_seconds() // 3600))
+
+
+def _defer(db: Session, pub: InstagramPublication, deferred: _Deferred) -> None:
+    pub.status = "scheduled"
+    pub.scheduled_at = deferred.until
+    pub.next_check_at = None
+    pub.error_code = "publishing_quota"
+    pub.error_message = (f"Instagram's limit of {deferred.total} posts in {deferred.hours} hours is reached. "
+                         "Nothing was sent; NADIA will try again at the scheduled time.")
+    logger.info("publish deferred publication=%s reason=publishing_quota", pub.id)
 
 
 def _transient(db: Session, pub: InstagramPublication, connection: InstagramConnection | None, code: str, message: str,

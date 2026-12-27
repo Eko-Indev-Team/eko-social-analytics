@@ -7,6 +7,7 @@ import { PLATFORM_FILTER_LABEL, PlatformFilterChips } from '@/components/ui/Plat
 import { EmptyState, ErrorState, QueryState, Skeleton } from '@/components/ui/States';
 import { AudienceSnapshot } from '@/features/dashboard/AudienceSnapshot';
 import { CampaignPerformanceTable } from '@/features/dashboard/CampaignPerformanceTable';
+import { LiveBestPosts, LiveDashboardKpis, LiveGrowth, PeriodPicker, useDashDays } from '@/features/dashboard/live/LiveDashboard';
 import { DashboardHeader } from '@/features/dashboard/DashboardHeader';
 import { ExecutiveBrief } from '@/features/dashboard/ExecutiveBrief';
 import { PerformanceTrends } from '@/features/dashboard/PerformanceTrends';
@@ -15,8 +16,8 @@ import { activeCampaigns } from '@/features/dashboard/selectors';
 import { TopContent } from '@/features/dashboard/TopContent';
 import { FacebookPageCard } from '@/features/facebook/FacebookPageCard';
 import { LiveInstagramCard } from '@/features/instagram/LiveInstagramCard';
-import { LiveConnectEmpty, useLiveConnections } from '@/features/live/LiveCommon';
-import { LiveGrowthCard, LiveTopPosts } from '@/features/live/LiveInstagramOverview';
+import { LiveDataUnavailable, SeededView } from '@/features/live/SeededView';
+import { useWorkspaceMode } from '@/features/live/workspaceMode';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useT } from '@/i18n/I18nContext';
 import { isDemoMode } from '@/lib/config';
@@ -27,9 +28,11 @@ import { dashboardService } from '@/services/dashboard';
 import { isPlatformFilter, type PlatformFilter } from '@/types/platform';
 
 /**
- * Dashboard: greeting, an All / Facebook / Instagram switch (kept in the URL as `?platform=`), the headline numbers from
- * GET /dashboard/summary, campaigns on that platform, and the Instagram-only sections (growth chart, AI summary,
- * best posts, audience) when Instagram is part of the view.
+ * Dashboard: greeting, an All / Facebook / Instagram switch (kept in the URL as `?platform=`), the headline numbers,
+ * campaigns on that platform, and the growth, AI summary, best posts and audience sections.
+ * Demo build / demo workspace: the sample numbers from GET /dashboard/summary (unchanged).
+ * Live workspace (Unit 11): GET /dashboard/metrics, /growth and /best-posts for a chosen period (`?days=`), every number
+ * with its status; the AI summary points to AI insights and the audience stays unavailable until its real-data version ships.
  */
 export default function DashboardPage() {
   const t = useT();
@@ -39,10 +42,14 @@ export default function DashboardPage() {
   const fromUrl = params.get('platform');
   const platform: PlatformFilter = isPlatformFilter(fromUrl) ? fromUrl : 'all';
   const showInstagram = platform !== 'facebook';
+  // The growth chart, AI summary, best posts and audience come from sample data until their real-data version ships:
+  // a live workspace never requests them (P0-4).
+  const sampleViews = useWorkspaceMode() !== 'live';
+  const [days, setDays] = useDashDays();
 
-  // The sample account overview exists only in the demo build; the live build reads synced Instagram data instead.
-  const overview = useQuery('accounts:overview', accountService.overview, { enabled: showInstagram && isDemoMode });
-  const summary = useQuery(`dashboard:summary:${platform}`, () => dashboardService.summary(platform), { isEmpty: () => false });
+  const overview = useQuery('accounts:overview', accountService.overview, { enabled: showInstagram && sampleViews });
+  // The sample summary is for the demo only: a live workspace reads /dashboard/metrics (the server refuses the summary there).
+  const summary = useQuery(`dashboard:summary:${platform}`, () => dashboardService.summary(platform), { isEmpty: () => false, enabled: sampleViews });
   const campaigns = useQuery(platform === 'all' ? 'campaigns:list' : `campaigns:list:${platform}`, () => campaignService.list(platform));
 
   const setPlatform = (p: PlatformFilter) =>
@@ -58,10 +65,16 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      <DashboardHeader activeCount={campaigns.data ? activeCampaigns(campaigns.data).length : undefined} healthScore={showInstagram ? overview.data?.aiHealthScore : undefined} />
+      <DashboardHeader
+        activeCount={campaigns.data ? activeCampaigns(campaigns.data).length : undefined}
+        healthScore={showInstagram && sampleViews ? overview.data?.aiHealthScore : undefined}
+      />
 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 -mt-2">
-        <PlatformFilterChips value={platform} onChange={setPlatform} ariaLabel={t('Show numbers for')} />
+        <div className="flex flex-wrap items-center gap-3">
+          <PlatformFilterChips value={platform} onChange={setPlatform} ariaLabel={t('Show numbers for')} />
+          {!sampleViews && <PeriodPicker days={days} onChange={setDays} />}
+        </div>
         <p className="text-body-sm text-text-tertiary">
           {platform === 'all' ? t('Showing Facebook and Instagram together.') : t('Showing {platform} only.', { platform: t(PLATFORM_FILTER_LABEL[platform]) })}
         </p>
@@ -70,17 +83,20 @@ export default function DashboardPage() {
       {!isDemoMode && showInstagram && <LiveInstagramCard />}
       {platform !== 'instagram' && <FacebookPageCard />}
 
-      <QueryState
-        query={summary}
-        loading={<PlatformKpisSkeleton rows={2} />}
-        error={(err, retry) => <ErrorState title={t('Could not load your numbers')} error={err} onRetry={retry} />}
-      >
-        {(s) => <PlatformKpis summary={s} platform={platform} />}
-      </QueryState>
+      {sampleViews ? (
+        <QueryState
+          query={summary}
+          loading={<PlatformKpisSkeleton rows={2} />}
+          error={(err, retry) => <ErrorState title={t('Could not load your numbers')} error={err} onRetry={retry} />}
+        >
+          {(s) => <PlatformKpis summary={s} platform={platform} />}
+        </QueryState>
+      ) : (
+        <LiveDashboardKpis platform={platform} days={days} />
+      )}
 
-      {showInstagram && !isDemoMode && <LiveInstagramSections />}
-
-      {showInstagram && isDemoMode && (
+      {!sampleViews && <LiveGrowth days={days} />}
+      {showInstagram && sampleViews && (
         <QueryState
           query={overview}
           loading={<Skeleton className="h-80" />}
@@ -114,19 +130,30 @@ export default function DashboardPage() {
         >
           {(list) => <CampaignPerformanceTable campaigns={list} seeAllTo={platform === 'all' ? '/campaigns' : `/campaigns?platform=${platform}`} />}
         </QueryState>
-        {!isDemoMode ? (
+        {!sampleViews ? (
           <LiveAiSummaryNote />
         ) : showInstagram ? (
-          <ExecutiveBrief />
+          <SeededView view="AI summary">
+            <ExecutiveBrief />
+          </SeededView>
         ) : (
           <InstagramOnlyNote className="h-full" text={t('The AI summary reads Instagram posts and comments, so it is not shown for Facebook yet.')} />
         )}
       </div>
 
-      {!isDemoMode ? null : showInstagram ? (
+      {!sampleViews ? (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <TopContent />
-          <AudienceSnapshot />
+          <LiveBestPosts days={days} platform={platform} />
+          {showInstagram && <LiveDataUnavailable view="Your audience" />}
+        </div>
+      ) : showInstagram ? (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <SeededView view="Best posts" className="lg:col-span-2">
+            <TopContent />
+          </SeededView>
+          <SeededView view="Your audience">
+            <AudienceSnapshot />
+          </SeededView>
         </div>
       ) : (
         <InstagramOnlyNote text={t('Best posts and the audience breakdown come from Instagram only. Facebook Page posts are on the Facebook Page screens.')} />
@@ -135,23 +162,7 @@ export default function DashboardPage() {
   );
 }
 
-/**
- * Live build: growth and best posts of the connected Instagram account, from what NADIA synced. The audience breakdown
- * is not shown: Instagram's demographics are not synced yet, and the sample one is never used here.
- */
-function LiveInstagramSections() {
-  const live = useLiveConnections();
-  if (live.loading) return <Skeleton className="h-80" />;
-  if (!live.primary) return <LiveConnectEmpty enabled={live.enabled} what="your growth and best posts" />;
-  return (
-    <>
-      <LiveGrowthCard connection={live.primary} />
-      <LiveTopPosts connection={live.primary} />
-    </>
-  );
-}
-
-/** Live build: the AI summary lives on AI insights (it is generated from live data there, never a sample brief). */
+/** Live workspace: the AI summary lives on AI insights (it is generated from live data there, never a sample brief). */
 function LiveAiSummaryNote() {
   const t = useT();
   return (

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { categoryConflicts, restrictionReason } from './specialCategory';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Checkbox, Field, Select, TextInput } from '@/components/ui/Controls';
@@ -14,16 +15,24 @@ import type {
   DraftCreateInput,
   LeadFormSpec,
   StudioAngle,
+  StudioBidStrategy,
+  DetailedTargeting,
+  StudioBudgetLevel,
+  StudioBudgetType,
   StudioDestination,
   StudioGender,
   StudioObjective,
   StudioOptions,
+  StudioPlacements,
   StudioTargeting,
   StudioVillage,
+  TargetingInput,
 } from '@/types/adStudio';
+import { FACEBOOK_POSITIONS, INSTAGRAM_POSITIONS } from '@/types/adStudio';
 import type { Platform } from '@/types/platform';
 import { defaultLeadForm, leadFormProblems } from './leadFormDefaults';
 import { LeadFormEditor } from './LeadFormEditor';
+import { AudiencePicker } from './AudiencePicker';
 import { CopySourceBadge, inr } from './studioUi';
 
 /**
@@ -56,17 +65,45 @@ export function useStudioForm(options: StudioOptions) {
   const [gender, setGender] = useState<StudioGender>(d.targeting.gender);
   const [dailyBudget, setDailyBudget] = useState(d.targeting.dailyBudget);
   const [scheduleDays, setScheduleDays] = useState(d.targeting.scheduleDays);
+  // Batch 6 (P1-7, P1-8, P1-9): run window, budget type, bid and placements.
+  const [placements, setPlacements] = useState<StudioPlacements>(d.targeting.placements);
+  const [facebookPositions, setFacebookPositions] = useState<string[]>([]);
+  const [instagramPositions, setInstagramPositions] = useState<string[]>([]);
+  const [startTime, setStartTime] = useState('');
+  const [endTime, setEndTime] = useState('');
+  const [budgetType, setBudgetType] = useState<StudioBudgetType>('daily');
+  const [lifetimeBudget, setLifetimeBudget] = useState(0);
+  const [budgetLevel, setBudgetLevel] = useState<StudioBudgetLevel>('ad_set');
+  const [bidStrategy, setBidStrategy] = useState<StudioBidStrategy>('LOWEST_COST_WITHOUT_CAP');
+  const [bidAmount, setBidAmount] = useState(0);
+  const [detailedTargeting, setDetailedTargeting] = useState<DetailedTargeting[]>([]);
   const [preview, setPreview] = useState<StudioTargeting | null>(null);
 
   const [destination, setDestination] = useState<StudioDestination>('website');
   const [url, setUrl] = useState(d.destinationUrl);
   const [phone, setPhone] = useState('');
   const [targetCpa, setTargetCpa] = useState<number>(d.targetCpa);
+  const [adAccountId, setAdAccountId] = useState('');
   const [leadForm, setLeadForm] = useState<LeadFormSpec>(() => defaultLeadForm());
   const [serverViolations, setServerViolations] = useState<string[]>([]);
+  // X-13: the category the ad is meant for (adapts the controls only; an Owner/Admin declares it on the ad, D-12).
+  const [intendedCategory, setIntendedCategory] = useState<string>('');
 
   const brief = { product, description, objective, language, angle, tone: d.brief.tone, visualStyle: d.brief.visual_style, destination };
-  const targetingInput = { districts, villageCodes, ageMin, ageMax, gender, dailyBudget, scheduleDays, placements: d.targeting.placements };
+  const iso = (local: string) => (local ? new Date(local).toISOString() : null);
+  const targetingInput: TargetingInput = {
+    districts, villageCodes, ageMin, ageMax, gender, dailyBudget, scheduleDays, placements,
+    facebookPositions: placements === 'manual' && facebookPositions.length ? facebookPositions : null,
+    instagramPositions: placements === 'manual' && instagramPositions.length ? instagramPositions : null,
+    startTime: iso(startTime),
+    endTime: iso(endTime),
+    budgetType,
+    lifetimeBudget: budgetType === 'lifetime' ? lifetimeBudget : null,
+    budgetLevel,
+    bidStrategy,
+    bidAmount: bidStrategy === 'LOWEST_COST_WITHOUT_CAP' ? null : bidAmount,
+    detailedTargeting,
+  };
 
   const copyMut = useMutation(adStudioService.copy, {
     onSuccess: (c) => {
@@ -79,7 +116,19 @@ export function useStudioForm(options: StudioOptions) {
 
   const localViolations = useMemo(() => (copy ? checkCopy(copy, angle) : []), [copy, angle]);
   const ageError = ageMin > ageMax ? t('Minimum age must not be above maximum age.') : ageMin < 18 || ageMax > 65 ? t('Ages must be between 18 and 65.') : undefined;
-  const budgetError = !(dailyBudget > 0) ? t('Enter a daily budget above 0.') : undefined;
+  const budgetError = budgetType === 'daily' && !(dailyBudget > 0) ? t('Enter a daily budget above 0.') : undefined;
+  const deliveryError =
+    startTime && endTime && new Date(endTime) <= new Date(startTime)
+      ? t('The end time must be after the start time (and in the future).')
+      : budgetType === 'lifetime' && !endTime
+        ? t('A lifetime budget needs an end time.')
+        : budgetType === 'lifetime' && !(lifetimeBudget > 0)
+          ? t('Enter the lifetime budget.')
+          : bidStrategy !== 'LOWEST_COST_WITHOUT_CAP' && !(bidAmount > 0)
+            ? t('A bid cap or cost cap needs a bid amount.')
+            : placements === 'manual' && !facebookPositions.length && !instagramPositions.length
+              ? t('Manual placements need at least one position.')
+              : undefined;
   const urlError = destination === 'website' && !/^(https?:\/\/)?[^\s/]+\.[^\s]+/i.test(url.trim()) ? t('Enter a website address, e.g. https://eko.in/csp') : undefined;
   const leadFormErrors = destination === 'lead_form' ? leadFormProblems(leadForm, { serverPrivacyUrl: !!options.capabilities.leadFormPrivacyUrlConfigured }) : [];
 
@@ -126,6 +175,7 @@ export function useStudioForm(options: StudioOptions) {
       platform: extra.platform,
       campaignId: extra.campaignId,
       leadForm: destination === 'lead_form' ? { ...leadForm, questions: leadForm.questions.map((q) => ({ ...q, options: q.options?.filter((o) => o.trim()) })) } : null,
+      ...(adAccountId ? { adAccountId } : {}),
     };
   };
 
@@ -162,6 +212,29 @@ export function useStudioForm(options: StudioOptions) {
     setDailyBudget,
     scheduleDays,
     setScheduleDays,
+    placements,
+    setPlacements,
+    facebookPositions,
+    setFacebookPositions,
+    instagramPositions,
+    setInstagramPositions,
+    startTime,
+    setStartTime,
+    endTime,
+    setEndTime,
+    budgetType,
+    setBudgetType,
+    lifetimeBudget,
+    setLifetimeBudget,
+    budgetLevel,
+    setBudgetLevel,
+    bidStrategy,
+    setBidStrategy,
+    bidAmount,
+    setBidAmount,
+    detailedTargeting,
+    setDetailedTargeting,
+    deliveryError,
     preview,
     targetingInput,
     targetingMut,
@@ -173,10 +246,32 @@ export function useStudioForm(options: StudioOptions) {
     setPhone,
     targetCpa,
     setTargetCpa,
+    adAccountId,
+    setAdAccountId,
     leadForm,
     setLeadForm,
     serverViolations,
     setServerViolations,
+    intendedCategory,
+    setIntendedCategory,
+    restricted: !!options.specialAdCategoryRules?.restricted.includes(intendedCategory),
+    categoryConflicts: categoryConflicts(options.specialAdCategoryRules, intendedCategory, {
+      ageMin,
+      ageMax,
+      gender,
+      pincodeCount: villageCodes.length,
+      radiiKm: (preview?.anchors ?? []).map((a) => a.radiusKm),
+    }),
+    /** Explicit, person-initiated: bring the targeting within the category's restrictions (never done silently). */
+    applyCategoryRestrictions: () => {
+      const r = options.specialAdCategoryRules;
+      if (!r) return;
+      setAgeMin(r.ageMin);
+      setAgeMax(r.ageMax);
+      setGender('all');
+      setVillageCodes([]);
+      setPreview(null);
+    },
     violations: serverViolations.length ? serverViolations : localViolations,
     localViolations,
     ageError,
@@ -374,7 +469,144 @@ export function ViolationList({ violations }: { violations: string[] }) {
   );
 }
 
+/** X-13: pick the category the ad is meant for; restricted ones lock the controls Meta does not allow. */
+function SpecialCategoryPicker({ form }: { form: StudioForm }) {
+  const t = useT();
+  const rules = form.options.specialAdCategoryRules;
+  const categories = form.options.specialAdCategories ?? [];
+  if (!rules || categories.length === 0) return null;
+  return (
+    <div className="space-y-2">
+      <Field
+        label={t('Special ad category (intended)')}
+        htmlFor="t-sac"
+        hint={t('Adapts the targeting controls only. An Owner or Admin still declares the category on the ad; Eko’s classification (D-12) is pending.')}
+      >
+        <Select id="t-sac" value={form.intendedCategory} onChange={(e) => form.setIntendedCategory(e.target.value)} className="w-full sm:w-auto">
+          <option value="">{t('Not decided yet')}</option>
+          {categories.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      {form.restricted && (
+        <Notice tone="warning" title={t('Restricted category: Meta limits the targeting')}>
+          <p>{t('Age is fixed to 18–65+, gender to everyone, and PIN-code (village) targeting is not allowed. Location radius must be at least 15 miles.')}</p>
+          {form.categoryConflicts.length > 0 && (
+            <div className="mt-2 space-y-1" role="alert">
+              <p className="font-semibold">{t('Your current choices conflict with these restrictions:')}</p>
+              <ul className="list-disc pl-5">
+                {form.categoryConflicts.map((c) => (
+                  <li key={c.rule}>{t(c.message, c.vars)}</li>
+                ))}
+              </ul>
+              {form.categoryConflicts.some((c) => c.rule !== 'radius') && (
+                <Button size="xs" icon="rule" onClick={form.applyCategoryRestrictions}>
+                  {t('Apply restrictions to my choices')}
+                </Button>
+              )}
+            </div>
+          )}
+        </Notice>
+      )}
+    </div>
+  );
+}
+
 /** Step "Where and who": districts (and villages), ages, gender, daily budget and planning days. */
+const POSITION_LABELS: Record<string, string> = {
+  feed: msg('Feed'), story: msg('Stories'), facebook_reels: msg('Reels'), marketplace: msg('Marketplace'), video_feeds: msg('Video feeds'),
+  search: msg('Search results'), right_hand_column: msg('Right column'), instream_video: msg('In-stream videos'), stream: msg('Feed'),
+  reels: msg('Reels'), explore: msg('Explore'), explore_home: msg('Explore home'), profile_feed: msg('Profile feed'),
+};
+
+/** Batch 6: when the ad set runs, how its budget and bid work, and where it is shown (P1-7, P1-8, P1-9). */
+function DeliverySettings({ form }: { form: StudioForm }) {
+  const t = useT();
+  const toggle = (list: string[], set: (v: string[]) => void, value: string) => set(list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);
+  const positions = (label: string, all: readonly string[], list: string[], set: (v: string[]) => void, id: string) => (
+    <fieldset className="space-y-1" data-testid={id}>
+      <legend className="text-body-sm font-medium">{label}</legend>
+      <div className="flex flex-wrap gap-3">
+        {all.map((p) => (
+          <label key={p} className="flex items-center gap-1 text-body-sm">
+            <input type="checkbox" checked={list.includes(p)} onChange={() => toggle(list, set, p)} />
+            {t(POSITION_LABELS[p] ?? p)}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+  return (
+    <div className="space-y-3" data-testid="delivery-settings">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Field label={t('Start (optional)')} htmlFor="t-start">
+          <TextInput id="t-start" type="datetime-local" value={form.startTime} onChange={(e) => form.setStartTime(e.target.value)} />
+        </Field>
+        <Field label={t('End (optional)')} htmlFor="t-end">
+          <TextInput id="t-end" type="datetime-local" value={form.endTime} onChange={(e) => form.setEndTime(e.target.value)} />
+        </Field>
+        <Field label={t('Budget type')} htmlFor="t-budget-type">
+          <Select id="t-budget-type" value={form.budgetType} onChange={(e) => form.setBudgetType(e.target.value as StudioBudgetType)}>
+            <option value="daily">{t('Daily budget')}</option>
+            <option value="lifetime">{t('Lifetime budget')}</option>
+          </Select>
+        </Field>
+        {form.budgetType === 'lifetime' && (
+          <Field label={t('Lifetime budget (₹)')} htmlFor="t-lifetime">
+            <TextInput id="t-lifetime" type="number" min={1} value={form.lifetimeBudget} onChange={(e) => form.setLifetimeBudget(Number(e.target.value))} />
+          </Field>
+        )}
+        <Field label={t('Budget set on')} htmlFor="t-budget-level">
+          <Select id="t-budget-level" value={form.budgetLevel} onChange={(e) => form.setBudgetLevel(e.target.value as StudioBudgetLevel)}>
+            <option value="ad_set">{t('Ad set')}</option>
+            <option value="campaign">{t('Campaign (Advantage campaign budget)')}</option>
+          </Select>
+        </Field>
+        <Field label={t('Bid strategy')} htmlFor="t-bid">
+          <Select id="t-bid" value={form.bidStrategy} onChange={(e) => form.setBidStrategy(e.target.value as StudioBidStrategy)}>
+            <option value="LOWEST_COST_WITHOUT_CAP">{t('Lowest cost (no cap)')}</option>
+            <option value="LOWEST_COST_WITH_BID_CAP">{t('Bid cap')}</option>
+            <option value="COST_CAP">{t('Cost per result cap')}</option>
+          </Select>
+        </Field>
+        {form.bidStrategy !== 'LOWEST_COST_WITHOUT_CAP' && (
+          <Field label={t('Bid amount (₹)')} htmlFor="t-bid-amount">
+            <TextInput id="t-bid-amount" type="number" min={1} value={form.bidAmount} onChange={(e) => form.setBidAmount(Number(e.target.value))} />
+          </Field>
+        )}
+        <Field label={t('Placements')} htmlFor="t-placements">
+          <Select id="t-placements" value={form.placements} onChange={(e) => form.setPlacements(e.target.value as StudioPlacements)}>
+            <option value="advantage">{t('Advantage+ placements (Meta chooses)')}</option>
+            <option value="manual">{t('Manual placements')}</option>
+          </Select>
+        </Field>
+      </div>
+      {form.budgetLevel === 'campaign' && (
+        <p className="text-body-sm text-text-secondary" data-testid="budget-level-note">
+          {t('The budget and bid strategy are sent on the campaign and Meta shares the budget across its ad sets; a bid or cost cap stays on the ad set.')}
+        </p>
+      )}
+      {form.budgetType === 'lifetime' && (
+        <p className="text-body-sm text-text-secondary">{t('A lifetime budget is checked against the daily spending limit as an average per day over the run.')}</p>
+      )}
+      {form.placements === 'manual' && (
+        <div className="space-y-2">
+          {positions(t('Facebook positions'), FACEBOOK_POSITIONS, form.facebookPositions, form.setFacebookPositions, 'positions-facebook')}
+          {positions(t('Instagram positions'), INSTAGRAM_POSITIONS, form.instagramPositions, form.setInstagramPositions, 'positions-instagram')}
+        </div>
+      )}
+      {form.deliveryError && (
+        <p role="alert" className="text-body-sm text-danger" data-testid="delivery-error">
+          {form.deliveryError}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function StudioTargetingStep({ form }: { form: StudioForm }) {
   const t = useT();
   const { options, preview } = form;
@@ -409,18 +641,21 @@ export function StudioTargetingStep({ form }: { form: StudioForm }) {
         {options.districts.length === 0 && <p className="text-body-sm text-text-tertiary">{t('No districts available.')}</p>}
         {form.districts.length === 0 && <p className="text-[0.75rem] text-text-tertiary mt-1">{t('None picked: the ad can show anywhere in India.')}</p>}
       </fieldset>
-      {form.districts.map((dist) => (
-        <VillagePicker key={dist} district={dist} selected={form.villageCodes} onToggle={form.toggleVillage} />
-      ))}
+      <SpecialCategoryPicker form={form} />
+      {form.restricted ? (
+        form.districts.length > 0 && <p className="text-[0.75rem] text-text-tertiary">{t('Village (PIN code) targeting is not available for this category.')}</p>
+      ) : (
+        form.districts.map((dist) => <VillagePicker key={dist} district={dist} selected={form.villageCodes} onToggle={form.toggleVillage} />)
+      )}
       <div className="grid gap-3 grid-cols-2 md:grid-cols-5">
         <Field label={t('Min age')} htmlFor="t-agemin" error={form.ageError}>
-          <TextInput id="t-agemin" type="number" min={18} max={65} value={form.ageMin} invalid={!!form.ageError} onChange={(e) => form.setAgeMin(Number(e.target.value))} />
+          <TextInput id="t-agemin" type="number" min={18} max={65} value={form.ageMin} invalid={!!form.ageError} disabled={form.restricted} title={form.restricted ? t(restrictionReason) : undefined} onChange={(e) => form.setAgeMin(Number(e.target.value))} />
         </Field>
         <Field label={t('Max age')} htmlFor="t-agemax">
-          <TextInput id="t-agemax" type="number" min={18} max={65} value={form.ageMax} invalid={!!form.ageError} onChange={(e) => form.setAgeMax(Number(e.target.value))} />
+          <TextInput id="t-agemax" type="number" min={18} max={65} value={form.ageMax} invalid={!!form.ageError} disabled={form.restricted} title={form.restricted ? t(restrictionReason) : undefined} onChange={(e) => form.setAgeMax(Number(e.target.value))} />
         </Field>
         <Field label={t('Gender')} htmlFor="t-gender">
-          <Select id="t-gender" value={form.gender} onChange={(e) => form.setGender(e.target.value as StudioGender)}>
+          <Select id="t-gender" value={form.gender} disabled={form.restricted} title={form.restricted ? t(restrictionReason) : undefined} onChange={(e) => form.setGender(e.target.value as StudioGender)}>
             <option value="all">{t('Everyone')}</option>
             <option value="male">{t('Men')}</option>
             <option value="female">{t('Women')}</option>
@@ -433,11 +668,13 @@ export function StudioTargetingStep({ form }: { form: StudioForm }) {
           <TextInput id="t-days" type="number" min={1} max={90} value={form.scheduleDays} onChange={(e) => form.setScheduleDays(Number(e.target.value))} />
         </Field>
       </div>
+      <DeliverySettings form={form} />
+      <AudiencePicker value={form.detailedTargeting} onChange={form.setDetailedTargeting} restricted={form.restricted} />
       <div className="flex flex-wrap items-center gap-2">
         <Button
           icon="map"
           loading={form.targetingMut.isPending}
-          disabled={!!form.ageError || !!form.budgetError}
+          disabled={!!form.ageError || !!form.budgetError || !!form.deliveryError}
           onClick={() => void form.targetingMut.mutate(form.targetingInput)}
         >
           {t('Preview targeting')}
@@ -550,6 +787,19 @@ export function StudioDestinationStep({ form }: { form: StudioForm }) {
       <Field label={t('Target cost per lead (₹)')} htmlFor="dest-cpa" hint={t('Used for the advice after the ad runs.')} className="max-w-xs">
         <TextInput id="dest-cpa" type="number" min={1} value={form.targetCpa} onChange={(e) => form.setTargetCpa(Number(e.target.value))} />
       </Field>
+      {(form.options.adAccounts?.length ?? 0) > 1 && (
+        <Field label={t('Ad account')} htmlFor="dest-ad-account" className="max-w-xs"
+          hint={t('The ad is published to this account only. A Meta Pixel is used with the default account only.')}>
+          <Select id="dest-ad-account" value={form.adAccountId} onChange={(e) => form.setAdAccountId(e.target.value)}>
+            {form.options.adAccounts!.map((a) => (
+              <option key={a.id} value={a.isDefault ? '' : a.id}>
+                {a.name} · {a.environment === 'production' ? t('Production') : a.environment === 'sandbox' ? t('Sandbox') : t('Unlabelled')}
+                {a.isDefault ? ` · ${t('Default')}` : ''}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      )}
     </div>
   );
 }

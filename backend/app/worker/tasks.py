@@ -18,12 +18,13 @@ from app.services.instagram.provider import InstagramClient
 
 from app.core.logging import configure_logging, job_id_var
 from app.services import housekeeping
+from app.services import notifications as notifications_core
 from app.services.ads import sync as ads_sync
 from app.services.intelligence import jobs as ai_jobs
 from app.services.webhooks import processing as webhooks
 
 from .celery_app import TASK_MAINTENANCE, TASK_RUN_JOB, TASK_SCHEDULE, celery_app
-from .queue import TASK_AGENTS_EXECUTE, TASK_AGENTS_RUN, TASK_AGENTS_TICK, TASK_ADS_JOB, TASK_ADS_SCHEDULE, TASK_AI_JOB, TASK_AI_SCHEDULE, TASK_FB_SCHEDULE, TASK_FB_SYNC_PAGE, TASK_PUBLISH, TASK_WEBHOOK_EVENT, task_for_job
+from .queue import TASK_AGENTS_EXECUTE, TASK_AGENTS_RUN, TASK_AGENTS_TICK, TASK_ADS_JOB, TASK_ADS_SCHEDULE, TASK_AI_JOB, TASK_AI_SCHEDULE, TASK_ADS_OPERATIONS, TASK_CREDENTIALS_CHECK, TASK_FB_SCHEDULE, TASK_FB_SYNC_PAGE, TASK_NOTIFY_EMAIL, TASK_PRIVACY, TASK_REPORT_NOTIFICATIONS, TASK_LIVE_REPORTS, TASK_PUBLISH, TASK_WEBHOOK_EVENT, task_for_job
 
 logger = logging.getLogger("nadia.worker")
 
@@ -103,28 +104,53 @@ def run_publication(publication_id: str) -> str:
         job_id_var.reset(token)
 
 
-@celery_app.task(name=TASK_FB_SYNC_PAGE, bind=True, ignore_result=True, max_retries=4)
-def run_facebook_page_sync(self, page_id: str) -> str:
-    """Sync one Facebook Page. Rate limits / outages are retried with backoff; token errors mark the Page expired."""
-    from app.services.facebook import sync as fb_sync
+@celery_app.task(name=TASK_FB_SYNC_PAGE, ignore_result=True)
+def run_facebook_page_sync(job_id: str) -> str:
+    """Run one durable Facebook Page sync job (SYNC-1). Retries, leases and recovery live in the job row, not in Celery."""
+    from app.services.facebook import jobs as fb_jobs
     from app.services.facebook.provider import FacebookClient
 
-    token = job_id_var.set(page_id)
+    if not job_id.startswith(fb_jobs.JOB_PREFIX):
+        # A bare Page id queued before durable jobs existed: never run without a job row; the scheduler queues a real job.
+        logger.info("ignored a Facebook sync message without a job row (pre-upgrade)")
+        return "ignored"
+    token = job_id_var.set(job_id)
     try:
         settings = get_settings()
         if not settings.facebook_configured:
+            logger.warning("Facebook integration disabled; job %s left queued", job_id)
             return "disabled"
-        try:
-            return fb_sync.run_page_sync(_session_factory(), settings, client_factory=lambda: FacebookClient(settings),
-                                         cipher_factory=lambda: TokenCipher.from_settings(settings), page_id=page_id,
-                                         attempt=self.request.retries)
-        except fb_sync.RetryLater as exc:
-            if self.request.retries >= self.max_retries:
-                logger.warning("Facebook Page sync gave up after %d retries (%s)", self.request.retries, exc.code)
-                return "gave_up"
-            raise self.retry(countdown=exc.seconds) from None
+        return fb_jobs.execute_job(_session_factory(), settings, client_factory=lambda: FacebookClient(settings),
+                                   cipher_factory=lambda: TokenCipher.from_settings(settings), dispatcher=celery_dispatcher, job_id=job_id)
     finally:
         job_id_var.reset(token)
+
+
+@celery_app.task(name=TASK_CREDENTIALS_CHECK, ignore_result=True)
+def check_credentials() -> dict:
+    """P1-20: revalidate the stored Meta credentials whose check is due (bounded batch; never overlapping)."""
+    from app.services.credentials import health
+
+    return health.run_due_checks(_session_factory(), get_settings())
+
+
+@celery_app.task(name=TASK_ADS_OPERATIONS, ignore_result=True)
+def maintain_ads_operations() -> dict:
+    """P0-2 / ADS-R: reap expired operation leases (→ unknown, never resent) and reconcile due unknown operations with
+    read-only Meta lookups (live workspaces only). Nothing here creates, activates or changes an ad."""
+    from app.services.ads import operations
+
+    return operations.reconcile_due(_session_factory(), get_settings())
+
+
+@celery_app.task(name=TASK_PRIVACY, ignore_result=True)
+def maintain_privacy() -> dict:
+    """P0-5 / P0-6: re-apply pending data-deletion receipts (hash match, connections that existed at the request only),
+    then retention purges — a no-op while PRIVACY_PURGE_ENABLED is false (the default). Counts only are logged."""
+    from app.services.privacy import reapply, retention
+
+    factory, settings = _session_factory(), get_settings()
+    return {"receipts": reapply.run(factory, settings), "purge": retention.run_scheduled(factory, settings)}
 
 
 @celery_app.task(name=TASK_FB_SCHEDULE, ignore_result=True)
@@ -146,15 +172,47 @@ def schedule_syncs() -> int:
 
 @celery_app.task(name=TASK_MAINTENANCE, ignore_result=True)
 def maintenance() -> dict:
+    from app.services.credentials.revocation import reap_expired
+
+    recovered = reap_expired(_session_factory())
     with _session_factory()() as db:
-        reaped = jobs.reap_stale_jobs(db) + ai_jobs.reap_stale_ai_jobs(db) + ads_sync.reap_stale_runs(db) + webhooks.reap_stale(db)
+        from app.services.facebook import jobs as fb_jobs
+
+        reaped = (recovered + jobs.reap_stale_jobs(db) + ai_jobs.reap_stale_ai_jobs(db) + ads_sync.reap_stale_runs(db) + webhooks.reap_stale(db)
+                  + fb_jobs.reap_stale_jobs(db))
         dispatched = (jobs.dispatch_due_jobs(db, celery_dispatcher) + ai_jobs.dispatch_due_ai_jobs(db, celery_dispatcher)
                       + ads_sync.dispatch_due_runs(db, celery_dispatcher) + webhooks.dispatch_due(db, celery_dispatcher))
+        if get_settings().facebook_configured:
+            dispatched += fb_jobs.dispatch_due_jobs(db, celery_dispatcher)
         if get_settings().instagram_enabled:
             dispatched += publishing.dispatch_due(db, celery_dispatcher)
         cleaned = housekeeping.run(db, webhook_retention_days=get_settings().meta_webhook_retention_days)
         jobs.record_heartbeat(db, "worker", {"reaped": reaped, "dispatched": dispatched, "cleaned": cleaned, "host": socket.gethostname(), "pid": os.getpid()})
     return {"reaped": reaped, "dispatched": dispatched, "cleaned": cleaned}
+
+
+@celery_app.task(name=TASK_NOTIFY_EMAIL, ignore_result=True)
+def deliver_notification_emails() -> dict:
+    """Optional e-mail channel of the core notifications (P2-2); in-app notifications never wait for it."""
+    return notifications_core.deliver_due_emails(_session_factory(), get_settings())
+
+
+@celery_app.task(name=TASK_REPORT_NOTIFICATIONS, ignore_result=True)
+def notify_report_periods() -> dict:
+    """P2-2: tell recipients that a scheduled report's week / month has ended (no figures, nothing e-mailed but the
+    opted-in notification itself); idempotent per report and period, each workspace in its own transaction."""
+    from app.services import report_notifications
+
+    return report_notifications.run(_session_factory(), get_settings())
+
+
+@celery_app.task(name=TASK_LIVE_REPORTS, ignore_result=True)
+def live_reports_tick() -> dict:
+    """P2-3: schedule, generate and deliver saved live reports (each workspace in its own transaction; one run and one
+    delivery per scheduled period)."""
+    from app.services import live_report_delivery
+
+    return live_report_delivery.run(_session_factory(), get_settings())
 
 
 @celery_app.task(name=TASK_WEBHOOK_EVENT, ignore_result=True)

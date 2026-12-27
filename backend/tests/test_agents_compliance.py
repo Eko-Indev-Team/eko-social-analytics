@@ -110,7 +110,7 @@ def test_block_finding_stops_the_action(ws, settings):
     assert not ws.get(FacebookComment, "fbcm_g1").replied_by_page
 
 
-def test_warning_is_attached_and_the_action_runs(ws, settings):
+def test_warning_is_attached_and_the_action_runs(live_dev_workspace, ws, settings):  # executes a real (mocked) reply: live workspace (DEMO-2)
     _enable(ws)
     _fb(ws)
     _fb_comment(ws, "fbcm_g1", "How do I apply?")

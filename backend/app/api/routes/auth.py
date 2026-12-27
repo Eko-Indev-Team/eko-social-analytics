@@ -17,6 +17,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Path, Query, Request, R
 from fastapi.responses import RedirectResponse
 from sqlalchemy import text
 
+from app.services.demo_policy import integration_read_only
 from app.api.deps import DB, Ctx, commit, require_auth
 from app.models import AuthSession, TeamMember, User
 from app.schemas import auth as s
@@ -70,6 +71,7 @@ def _me(db, request: Request, ctx: svc.AuthContext) -> s.AuthMeOut:
         member=member_out(db.get(TeamMember, ctx.member_id)), workspace=workspace_out(db), role=ctx.role,
         permissions=permissions_for(ctx.role), csrf_token=svc.csrf_for(request.app.state.settings, ctx),
         session=s.SessionInfoOut(current=True, **{k: v for k, v in _summary(session).items()}),
+        integration_mode="read_only" if integration_read_only() else "live",
     )
 
 

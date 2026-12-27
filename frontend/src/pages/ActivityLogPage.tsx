@@ -1,5 +1,5 @@
 import { modeText } from '@/lib/config';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { DemoBadge } from '@/components/ui/Badge';
@@ -11,9 +11,10 @@ import { ActivityDetailModal } from '@/features/activity/ActivityDetailModal';
 import { ActivityFilters } from '@/features/activity/ActivityFilters';
 import { ActivityKpiSkeleton, ActivityKpiStrip, type KpiQuickFilter } from '@/features/activity/ActivityKpiStrip';
 import { ActivityTable } from '@/features/activity/ActivityTable';
+import { isSampleMode, useWorkspaceMode } from '@/features/live/workspaceMode';
 import { dateScopes, defaultFilters, downloadActivityCsv, type ActivityFilterState } from '@/features/activity/activityUi';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
-import { useQuery } from '@/hooks/useQuery';
+import { invalidateQueries, useQuery } from '@/hooks/useQuery';
 import { msg, useT } from '@/i18n/I18nContext';
 import { cn } from '@/lib/format';
 import { accountService } from '@/services/accounts';
@@ -56,8 +57,11 @@ function TableSkeleton() {
 }
 
 /** Activity: four numbers, a simple filter bar and the event list. */
+export const ACTIVITY_POLL_MS = 30_000;
+
 export default function ActivityLogPage() {
   const t = useT();
+  const sample = isSampleMode(useWorkspaceMode()); // real audit events in a live workspace are never labelled as sample data
   useDocumentTitle(t('Activity'));
   const toast = useToast();
   const entriesQ = useQuery('activity:list', activityService.list);
@@ -89,25 +93,19 @@ export default function ActivityLogPage() {
     toast({ title: t('Exported {count} events', { count: filtered.length }), description: t(modeText(msg('CSV made in your browser from sample data, with your filters.'), msg('CSV made in your browser, with your filters.'))) });
   };
 
-  const toggleLive = (next: boolean) => {
-    setLive(next);
-    toast({
-      tone: 'demo',
-      title: next ? t('Live updates on') : t('Live updates paused'),
-      description: t(
-        modeText(
-          msg('Sample mode: new entries appear only when you change settings or team members here.'),
-          msg('New entries appear when settings or team members change. There is no live stream yet.'),
-        ),
-      ),
-    });
-  };
+  // P2-5: "Live" re-reads the activity log every 30 seconds while it is on (no push stream exists).
+  const toggleLive = (next: boolean) => setLive(next);
+  useEffect(() => {
+    if (!live) return undefined;
+    const timer = setInterval(() => invalidateQueries('activity'), ACTIVITY_POLL_MS);
+    return () => clearInterval(timer);
+  }, [live]);
 
   return (
     <div className="space-y-6">
       <PageHeader
         title={t('Activity')}
-        titleAddon={<DemoBadge />}
+        titleAddon={sample ? <DemoBadge /> : undefined}
         description={t('Everything that happened in your workspace.')}
         actions={
           <>

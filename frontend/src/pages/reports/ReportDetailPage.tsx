@@ -1,4 +1,4 @@
-import { isDemoMode, modeText } from '@/lib/config';
+import { modeText } from '@/lib/config';
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, useParams } from 'react-router-dom';
 import { useAppUi } from '@/app/AppUiContext';
@@ -11,6 +11,7 @@ import { useMutation } from '@/hooks/useMutation';
 import { useQuery } from '@/hooks/useQuery';
 import { msg, useT } from '@/i18n/I18nContext';
 import { NotFoundError } from '@/lib/api/source';
+import { isSampleMode, useWorkspaceMode } from '@/features/live/workspaceMode';
 import { reportService } from '@/services/reports';
 import { ReportDetailHeader } from '@/features/reports/detail/ReportDetailHeader';
 import { ExecutiveSummary } from '@/features/reports/detail/ExecutiveSummary';
@@ -19,6 +20,7 @@ import { FormatEfficiencyCard, TimelineCard } from '@/features/reports/detail/Re
 import { CampaignBreakdownTable, CreativesTable } from '@/features/reports/detail/ReportTables';
 import { AiRecommendations, AudienceSection } from '@/features/reports/detail/ReportInsights';
 import { ExportModal, PrintStyles, type ExportFormat } from '@/features/reports/detail/ReportExport';
+import { downloadReportXlsx } from '@/features/reports/reportXlsx';
 import { ReportConfigDrawer } from '@/features/reports/ReportConfigDrawer';
 import { downloadReportCsv } from '@/features/reports/reportCsv';
 import { pickConfig } from '@/features/reports/reportOptions';
@@ -98,7 +100,11 @@ function ReportBody({ detail }: { detail: ReportDetail }) {
     setPrintExcluded(excluded);
     window.setTimeout(() => window.print(), 50);
   };
-  const xlsx = () => toast({ tone: 'demo', title: t('Excel files are not available yet'), description: t('Use CSV, or print and save as PDF.') });
+  // P2-3: the Excel file holds the CSV's rows (same cells), made in the browser.
+  const xlsx = () => {
+    const file = downloadReportXlsx(detail);
+    toast({ tone: 'demo', title: t('Downloaded {file}', { file }), description: t(modeText(msg('Excel file made in your browser from sample data.'), msg('Excel file made in your browser.'))) });
+  };
 
   const onExport = (format: ExportFormat, excluded: ReportSectionKey[]) => {
     setExportOpen(false);
@@ -164,7 +170,8 @@ function ReportBody({ detail }: { detail: ReportDetail }) {
 }
 
 export default function ReportDetailPage() {
-  return isDemoMode ? <SampleReportDetailPage /> : <Navigate to="/reports" replace />;
+  // The route already sends a live workspace to LiveReportDetail; a demo workspace keeps the sample report.
+  return isSampleMode(useWorkspaceMode()) ? <SampleReportDetailPage /> : <Navigate to="/reports" replace />;
 }
 
 function SampleReportDetailPage() {

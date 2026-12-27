@@ -97,8 +97,14 @@ def test_provisioned_workspace_works_end_to_end(unseeded, db_url):
         workspace = client.get(api("/workspace")).json()
         assert workspace["name"] == "Eko India" and workspace["lastSyncedLabel"] == "Never synced"
 
-        summary = client.get(api("/dashboard/summary"))
-        assert summary.status_code == 200, summary.text
+        # Unit 11: the live dashboard reads /dashboard/metrics; the legacy sample summary is refused in a live workspace.
+        assert client.get(api("/dashboard/summary")).status_code == 409
+        metrics = client.get(api("/dashboard/metrics"))
+        assert metrics.status_code == 200, metrics.text
+        body = metrics.json()
+        assert body["sources"] == [] and body["organic"] == [] and body["ads"] == []
+        assert body["leads"]["total"] == {"value": 0.0, "status": "reported", "stale": False, "capturedAt": body["leads"]["total"]["capturedAt"],
+                                          "reason": None, "missing": []}
 
         for path in ["/campaigns", "/leads", "/accounts", "/content", "/notifications"]:
             response = client.get(api(path))

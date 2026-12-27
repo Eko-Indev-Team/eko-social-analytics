@@ -14,6 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
+from app.core.tenancy import active_workspace
 from app.models import AdsSyncRun, FacebookPage, InstagramConnection
 from app.models.enums import IgConnectionStatus
 
@@ -68,11 +69,18 @@ def meta_ads_settings(db: Session, settings: Settings, workspace_id: str | None 
 
 
 def _meta_ads(db: Session, settings: Settings) -> dict[str, Any]:
-    scoped, detail = meta_ads_settings(db, settings)
-    if scoped is None:
-        return {"ok": False, "detail": detail, "freshAt": None}
+    from app.services.ads import sync  # noqa: PLC0415 (keeps the agents package import-light)
+
     last = db.scalar(select(func.max(AdsSyncRun.finished_at)).where(AdsSyncRun.kind == "meta", AdsSyncRun.status == "succeeded"))
-    return {"ok": True, "detail": detail if last else f"{detail}; no successful sync yet", "freshAt": _iso(last)}
+    workspace_id = active_workspace(db)
+    state = sync.source_state(db, settings, workspace_id) if workspace_id else None
+    if not state or not state["configured"]:
+        if state and state["status"] == "needs_attention":
+            return {"ok": False, "detail": f"Meta Ads connection needs attention: {state['reason']}", "freshAt": _iso(last)}
+        return {"ok": False, "detail": "Meta Ads is not connected for this workspace", "freshAt": _iso(last)}
+    via = "Facebook Login for Business" if state["via"] == "workspace" else "the server token"
+    detail = f"Connected through {via}" + ("" if last else "; no successful sync yet")
+    return {"ok": True, "detail": detail, "freshAt": _iso(last)}
 
 
 def _facebook_page(db: Session, settings: Settings) -> dict[str, Any]:
@@ -105,8 +113,11 @@ def _whatsapp(db: Session, settings: Settings) -> dict[str, Any]:
 
 
 def _smtp(db: Session, settings: Settings) -> dict[str, Any]:
-    ok = settings.smtp_configured
-    return {"ok": ok, "detail": "SMTP configured" if ok else "SMTP_HOST / SMTP_FROM are not set", "freshAt": None}
+    # Agent e-mail is notification e-mail: it needs SMTP *and* the NOTIFICATIONS_EMAIL_ENABLED switch (P2-2).
+    ok = settings.notification_email_available
+    detail = ("SMTP configured and e-mail switched on" if ok else "SMTP_HOST / SMTP_FROM are not set" if not settings.smtp_configured
+              else "NOTIFICATIONS_EMAIL_ENABLED is false (SMTP is configured)")
+    return {"ok": ok, "detail": detail, "freshAt": None}
 
 
 CHECKS: dict[str, Callable[[Session, Settings], dict[str, Any]]] = {

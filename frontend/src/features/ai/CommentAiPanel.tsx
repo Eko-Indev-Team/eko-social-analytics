@@ -42,7 +42,7 @@ export function CommentAiToolbar() {
         </span>
         {job.active && (
           <div className="mt-2 max-w-md">
-            <AiJobProgress job={job.active} />
+            <AiJobProgress job={job.active} onCancel={() => void job.cancel()} />
           </div>
         )}
       </div>

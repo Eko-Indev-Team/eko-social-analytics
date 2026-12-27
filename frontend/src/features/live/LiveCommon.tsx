@@ -5,6 +5,7 @@ import { Icon } from '@/components/ui/Icon';
 import { ImageWithFallback } from '@/components/ui/Misc';
 import { useQuery } from '@/hooks/useQuery';
 import { useT } from '@/i18n/I18nContext';
+import { isDemoMode } from '@/lib/config';
 import { cn, formatCompact } from '@/lib/format';
 import { instagramService } from '@/services/instagram';
 import type { InstagramConnection, InstagramMedia } from '@/types/instagram';
@@ -14,13 +15,13 @@ import type { InstagramConnection, InstagramMedia } from '@/types/instagram';
  * Nothing in this module ever falls back to sample data.
  */
 
-/** The workspace's live Instagram connections (disconnected ones left out). */
+/** The workspace's live Instagram connections (disconnected ones left out). The demo build has no server: it asks nothing. */
 export function useLiveConnections() {
-  const status = useQuery('instagram:status', instagramService.status, { isEmpty: () => false });
+  const status = useQuery('instagram:status', instagramService.status, { enabled: !isDemoMode, isEmpty: () => false });
   const enabled = status.data?.enabled === true;
   const accounts = useQuery('instagram:accounts', instagramService.accounts, { enabled, isEmpty: () => false });
   const live = (accounts.data ?? []).filter((c) => c.status !== 'disconnected');
-  const loading = status.status === 'loading' || (enabled && accounts.status === 'loading');
+  const loading = !isDemoMode && (status.status === 'loading' || (enabled && accounts.status === 'loading'));
   return {
     loading,
     /** The server has Instagram app credentials (the integration can be used at all). */

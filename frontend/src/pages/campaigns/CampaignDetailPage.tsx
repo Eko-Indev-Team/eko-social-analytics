@@ -1,4 +1,6 @@
+import { isDemoMode } from '@/lib/config';
 import { useState } from 'react';
+import { useWorkspaceMode } from '@/features/live/workspaceMode';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { LinkButton } from '@/components/ui/Button';
 import { Tabs } from '@/components/ui/Controls';
@@ -10,7 +12,6 @@ import { useQuery } from '@/hooks/useQuery';
 import { useT } from '@/i18n/I18nContext';
 import { NotFoundError } from '@/lib/api/source';
 import { accountService } from '@/services/accounts';
-import { isDemoMode } from '@/lib/config';
 import { LiveEmpty } from '@/features/live/LiveCommon';
 import { audienceService } from '@/services/audience';
 import { campaignService } from '@/services/campaigns';
@@ -28,6 +29,7 @@ import { CampaignKpiGrid } from '@/features/campaigns/detail/CampaignKpiGrid';
 import { PlatformCostComparison } from '@/features/ads/PlatformCostComparison';
 import { CampaignLeadsList } from '@/features/campaigns/detail/CampaignLeadsList';
 import { CampaignPlanCard } from '@/features/campaigns/detail/CampaignPlanCard';
+import { LiveAdControls } from '@/features/ad-studio/LiveAdControls';
 import { CommentsSnapshot } from '@/features/campaigns/detail/CommentsSnapshot';
 import { LeadsSnapshot } from '@/features/campaigns/detail/LeadsSnapshot';
 import { PerformanceAnalytics } from '@/features/campaigns/detail/PerformanceAnalytics';
@@ -91,9 +93,11 @@ function CampaignDetail({ campaign }: { campaign: Campaign }) {
   const contentQ = useQuery(`content:campaign:${id}`, () => contentService.listByCampaign(id));
   const leadsQ = useQuery(`leads:campaign:${id}`, () => leadService.listByCampaign(id));
   const funnelQ = useQuery(`leads:funnel:${id}`, () => leadService.campaignFunnel(id));
-  // Audience shares are sample-only (Instagram gives no per-campaign audience); the live build says so instead.
-  const audienceQ = useQuery('audience:summary', audienceService.summary, { enabled: isDemoMode });
-  const accountsQ = useQuery('accounts:list', accountService.list, { enabled: isDemoMode });
+  // Audience shares and the account list are sample-only (Instagram gives no per-campaign audience): never requested in a
+  // live workspace, which says so instead.
+  const sampleViews = useWorkspaceMode() !== 'live';
+  const audienceQ = useQuery('audience:summary', audienceService.summary, { enabled: sampleViews });
+  const accountsQ = useQuery('accounts:list', accountService.list, { enabled: sampleViews });
 
   const schedule = useMutation(() => campaignService.setStatus(id, 'scheduled'), { invalidate: ['campaigns'] });
 
@@ -110,6 +114,11 @@ function CampaignDetail({ campaign }: { campaign: Campaign }) {
   };
 
   const onExport = () => {
+    if (!isDemoMode) {
+      // P1-2: a live workspace's reports are computed from synced data; the sample SBI CSP report is never offered.
+      navigate('/reports');
+      return;
+    }
     if (SBI_CSP_CAMPAIGN_IDS.includes(id)) {
       navigate(`/reports/${SBI_CSP_REPORT_ID}`);
       return;
@@ -123,6 +132,12 @@ function CampaignDetail({ campaign }: { campaign: Campaign }) {
   };
 
   const onNewContent = () => {
+    if (!isDemoMode) {
+      // P2-5: the real composer, prefilled with this campaign's name and hashtags; nothing is posted until a person publishes.
+      const caption = [campaign.name, (campaign.hashtags ?? []).map((h) => (h.startsWith('#') ? h : `#${h}`)).join(' ')].filter(Boolean).join('\n\n');
+      navigate(`/instagram/publish?caption=${encodeURIComponent(caption)}`);
+      return;
+    }
     toast({
       tone: 'demo',
       title: t('Posting is not available yet'),
@@ -147,7 +162,7 @@ function CampaignDetail({ campaign }: { campaign: Campaign }) {
   const contentList = <CampaignContentList campaign={campaign} query={contentQ} />;
   const comments = <CommentsSnapshot campaign={campaign} snapshot={extras?.comments} />;
   const analysis = <AiCampaignAnalysis analysis={extras?.analysis} hasMetrics={hasMetrics} />;
-  const audience = isDemoMode ? (
+  const audience = sampleViews ? (
     <AudienceSnapshot query={audienceQ} hasMetrics={hasMetrics} accountLevelNote={accountLevelNote} />
   ) : (
     <LiveEmpty
@@ -191,6 +206,11 @@ function CampaignDetail({ campaign }: { campaign: Campaign }) {
       />
 
       <div className="mt-5" role="tabpanel" aria-label={tabLabel}>
+        {tab === 'overview' && !isDemoMode && (
+          <div className="mb-6">
+            <LiveAdControls campaignId={campaign.id} />
+          </div>
+        )}
         {tab === 'overview' && campaign.adsByPlatform && (
           <PlatformCostComparison className="mb-6" split={campaign.adsByPlatform} subtitle={t('Ad cost for this campaign on each platform.')} />
         )}

@@ -5,9 +5,10 @@ Meta request bodies (``payload``, ``metaTargeting``) are passed through as-is: t
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from .base import ApiModel, optional
 
@@ -15,6 +16,14 @@ Angle = Literal["general_opportunity", "women_first", "shop_owner"]
 Objective = Literal["leads", "sales", "traffic", "awareness", "engagement"]
 Gender = Literal["all", "male", "female"]
 Placements = Literal["advantage", "manual"]
+# P1-9: Meta Marketing API position values offered for manual placements (Messenger / Audience Network are not offered).
+FacebookPosition = Literal["feed", "story", "facebook_reels", "marketplace", "video_feeds", "search", "right_hand_column", "instream_video"]
+InstagramPosition = Literal["stream", "story", "reels", "explore", "explore_home", "profile_feed"]
+BudgetType = Literal["daily", "lifetime"]
+# P1-8: where the budget lives on Meta: the ad set, or the campaign (campaign budget optimisation, CBO).
+BudgetLevel = Literal["ad_set", "campaign"]
+# P1-8: LOWEST_COST_WITH_MIN_ROAS needs a value-optimised (purchase) goal, which Ad Studio does not offer yet.
+BidStrategy = Literal["LOWEST_COST_WITHOUT_CAP", "LOWEST_COST_WITH_BID_CAP", "COST_CAP"]
 CopySource = Literal["locked_caption", "ai", "locked_caption_fallback", "custom"]
 Platform = Literal["facebook", "instagram", "both"]
 DestinationType = Literal["website", "lead_form"]
@@ -54,6 +63,13 @@ class AdCopyIn(ApiModel):
     ai_model: str | None = Field(default=None, max_length=120)
 
 
+class DetailedTargetingIn(ApiModel):
+    """P1-10: an interest or behaviour picked from Meta's targeting search (sent as flexible_spec by id)."""
+    kind: Literal["interests", "behaviors"]
+    id: str = Field(pattern=r"^\d{1,20}$")
+    name: str = Field(default="", max_length=200)
+
+
 class TargetingIn(ApiModel):
     districts: list[str] = Field(default_factory=list, max_length=60)
     village_codes: list[str] = Field(default_factory=list, max_length=500)
@@ -63,6 +79,46 @@ class TargetingIn(ApiModel):
     daily_budget: float = Field(default=500, gt=0, le=1_000_000)
     schedule_days: int = Field(default=7, ge=1, le=90)
     placements: Placements = "advantage"
+    # P1-9: positions per platform, used only with manual placements.
+    facebook_positions: list[FacebookPosition] | None = Field(default=None, max_length=8)
+    instagram_positions: list[InstagramPosition] | None = Field(default=None, max_length=6)
+    # P1-7: the ad set's run window, with a UTC offset; sent in the ad account's timezone.
+    start_time: datetime | None = None
+    end_time: datetime | None = None
+    # P1-8: a lifetime budget is spread over the run window; ``daily_budget`` then holds the daily-equivalent rate.
+    budget_type: BudgetType = "daily"
+    lifetime_budget: float | None = Field(default=None, gt=0, le=100_000_000, allow_inf_nan=False)
+    budget_level: BudgetLevel = "ad_set"
+    bid_strategy: BidStrategy = "LOWEST_COST_WITHOUT_CAP"
+    bid_amount: float | None = Field(default=None, gt=0, le=1_000_000, allow_inf_nan=False)
+    # P1-10: interests/behaviours from search; never exclusions (no documented format) and refused for special categories.
+    detailed_targeting: list[DetailedTargetingIn] = Field(default_factory=list, max_length=50)
+
+    @model_validator(mode="after")
+    def _check(self) -> TargetingIn:
+        for name in ("start_time", "end_time"):
+            value = getattr(self, name)
+            if value is not None and value.tzinfo is None:
+                raise ValueError(f"{name} needs a timezone offset, for example 2027-01-05T09:00:00+05:30")
+        if self.end_time is not None:
+            if self.end_time <= (self.start_time or datetime.now(timezone.utc)):
+                raise ValueError("The end time must be after the start time (and in the future).")
+        if self.budget_type == "lifetime":
+            if self.end_time is None:
+                raise ValueError("A lifetime budget needs an end time.")
+            if self.lifetime_budget is None:
+                raise ValueError("Enter the lifetime budget.")
+        elif self.lifetime_budget is not None:
+            raise ValueError("A lifetime budget is set but the budget type is daily.")
+        if self.bid_strategy == "LOWEST_COST_WITHOUT_CAP" and self.bid_amount is not None:
+            raise ValueError("A bid amount is used only with a bid cap or cost cap.")
+        if self.bid_strategy != "LOWEST_COST_WITHOUT_CAP" and self.bid_amount is None:
+            raise ValueError("A bid cap or cost cap needs a bid amount.")
+        if self.placements == "advantage" and (self.facebook_positions or self.instagram_positions):
+            raise ValueError("Positions are chosen only with manual placements.")
+        if self.placements == "manual" and not (self.facebook_positions or self.instagram_positions):
+            raise ValueError("Manual placements need at least one position.")
+        return self
 
 
 class DestinationIn(ApiModel):
@@ -97,16 +153,117 @@ class DraftCreateIn(ApiModel):
     campaign_id: str | None = Field(default=None, max_length=80, pattern=r"^[A-Za-z0-9_.\-]+$")
     # The Instant Form for a lead-form draft; omitted = the default SBI / ESAF questions.
     lead_form: LeadFormIn | None = None
+    # P1-24: one of the workspace's selected ad accounts; omitted = the workspace default.
+    ad_account_id: str | None = Field(default=None, pattern=r"^(act_)?[0-9]{1,32}$")
 
 
 class BusinessDraftUpdateIn(ApiModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     daily_budget: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     pause: bool = False
+    # P1-6 (AC-P1-6b): a budget increase is sent only when this repeats the new daily budget.
+    confirm_daily_budget: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+
+
+class InterestOut(ApiModel):
+    id: str
+    name: str
+    kind: Literal["interests", "behaviors"]
+    path: list[str]
+    audience_lower: int | None = None
+    audience_upper: int | None = None
+
+
+class InterestSearchOut(ApiModel):
+    """P1-10: Meta's targeting search relayed (ids and names only), or unavailable with a reason."""
+    q: str
+    kind: Literal["interests", "behaviors"]
+    results: list[InterestOut]
+    available: bool
+    reason: str | None = None
+    note: str
+
+
+class AudienceEstimateOut(ApiModel):
+    """P1-10: Meta's delivery estimate for the draft's targeting, or unavailable (never a guessed number)."""
+    lower: int | None = None
+    upper: int | None = None
+    ready: bool | None = None
+    available: bool
+    reason: str | None = None
+    note: str
+
+
+class PreviewOut(ApiModel):
+    """P1-12: ``source`` meta (``src`` is Meta's preview iframe URL, checked against ``origins``), mockup (NADIA's own,
+    labelled "Not a Meta preview") or unavailable. Never Meta's raw HTML."""
+    platform: str
+    format: str
+    ad_format: str
+    source: Literal["meta", "mockup", "unavailable"]
+    label: str
+    src: str | None = None
+    sandbox: str
+    origins: list[str]
+    reason: str | None = None
+    note: str
+
+
+class EditOptionsOut(ApiModel):
+    ad_set: list[str] = []
+    ad: list[str] = []
+    reason: str | None = None
+    not_offered: dict[str, str] = {}
+
+
+class EditIn(ApiModel):
+    """P1-13: one change to a published ad set or ad (only what ``editOptions`` offers). ``value``: targeting
+    ``{ageMin, ageMax, gender}``, bid amount in rupees, end time ISO-8601 with offset, or the ad name."""
+    object: Literal["ad_set", "ad"]
+    field: Literal["targeting", "bid_amount", "end_time", "name"]
+    value: Any
 
 
 class ActivateIn(ApiModel):
     confirm_daily_budget: float = Field(gt=0)
+
+
+class DeliveryIn(ApiModel):
+    """Provider-backed pause / resume (P0-1). Starting delivery spends money: the daily budget must be confirmed."""
+    status: Literal["active", "paused"]
+    confirm_daily_budget: float | None = Field(default=None, gt=0)
+
+
+class DuplicateIn(ApiModel):
+    campaign_id: str | None = Field(default=None, max_length=80)
+
+
+class SpecialCategoryIn(ApiModel):
+    categories: list[str] = Field(min_length=1, max_length=5)
+    statement: str = Field(min_length=10, max_length=1000)
+    confirm: Literal[True]
+
+
+class ResolveOperationIn(ApiModel):
+    outcome: str = Field(min_length=3, max_length=40)
+    statement: str = Field(min_length=10, max_length=1000)
+    provider_ids: dict[str, str] = Field(default_factory=dict)
+    # B1: the ids are objects made outside this operation (Ads Manager); later changes then follow external_ads_control.
+    external: bool = False
+    confirm: Literal[True]
+
+
+class ExternalAdsControlIn(ApiModel):
+    # B3: may NADIA change campaigns created outside NADIA (Ads Manager)? Owner only.
+    external_ads_control: Literal["off", "pause_only", "full"]
+    confirm: Literal[True]
+
+
+class SpendingPolicyIn(ApiModel):
+    # D-11: the workspace's own limit (rupees per day); null removes it (then nothing can start spending).
+    max_daily_budget: float | None = Field(default=None, gt=0, le=10_000_000, allow_inf_nan=False)
+    note: str | None = Field(default=None, max_length=300)
+    confirm: Literal[True]
 
 
 # ------------------------------------------------------------------------------------------------ outputs
@@ -176,6 +333,9 @@ class CapabilitiesOut(ApiModel):
     can_publish: bool
     # The Facebook Page ads (and lead forms) are published from (META_ADS_PAGE_ID); null when not set.
     facebook_page: FacebookPageRefOut | None = None
+    instagram_identity: InstagramIdentityRefOut | None = None
+    # The ad account the workspace publishes to (``act_…``); null when none is selected or publishing is not authorized.
+    ad_account_id: str | None = None
     # A lead form can be published (Page set; the privacy link may still come from the form itself).
     lead_form_publish: bool = False
     lead_form_privacy_url_configured: bool = False
@@ -203,6 +363,12 @@ class FacebookPageRefOut(ApiModel):
     name: str | None = None
 
 
+class InstagramIdentityRefOut(ApiModel):
+    """ADS-OAUTH-4: the Instagram account the workspace's ads run as (chosen among those linked to the selected Page)."""
+    id: str
+    username: str | None = None
+
+
 class StudioDefaultsOut(ApiModel):
     brief: dict[str, Any]
     targeting: dict[str, Any]
@@ -214,6 +380,15 @@ class StudioDefaultsOut(ApiModel):
 
 
 class StudioOptionsOut(ApiModel):
+    # Unit 5: objective / destination combinations (P0-9), special ad categories and D-12, spending policy (D-11).
+    compatibility: list[dict[str, Any]] = []
+    special_ad_categories: list[str] = []
+    special_ad_category_note: str = ""
+    special_ad_category_rules: dict[str, Any] = {}
+    spending_policy: dict[str, Any] = {}
+    # P1-24: the workspace's selected ad accounts (default first); a draft may name one of them. Empty without a business connection.
+    ad_accounts: list[dict[str, Any]] = []
+    workspace_demo: bool = False
     angles: list[OptionItem]
     ctas: list[CtaOut]
     banned_phrases: list[str]
@@ -283,6 +458,7 @@ class TargetingOut(ApiModel):
     placements: str
     meta_targeting: dict[str, Any]
     notes: list[str]
+    detailed_targeting: list[DetailedTargetingIn] = Field(default_factory=list)
 
 
 class DestinationOut(ApiModel):
@@ -308,10 +484,11 @@ class MetaIdsOut(ApiModel):
 
 class DraftSummaryOut(ApiModel):
     id: str
+    ad_account_id: str | None = None
     platform: Platform
     campaign_id: str | None
     destination_type: DestinationType
-    status: Literal["draft", "built", "active", "failed"]
+    status: Literal["draft", "built", "active", "failed", "unresolved"]
     mode: Literal["dry_run", "live"]
     created_at: str
     updated_at: str
@@ -346,10 +523,27 @@ class DraftOut(DraftSummaryOut):
     published_at: str | None
     activated_at: str | None
     notes: list[str]
+    # Unit 5: the latest journalled operation (camelCase dict), Meta's statuses as last read (desired / configured /
+    # effective), the special ad category declaration and the objective compatibility. Never fabricated: null = unknown.
+    operation: dict[str, Any] | None = None
+    provider_state: dict[str, Any] | None = None
+    special_ad_category: dict[str, Any] = {}
+    compatibility: dict[str, Any] = {}
+    can_pause: bool = False
+    can_resume: bool = False
+    can_declare_category: bool = False
+    can_resolve: bool = False
+    workspace_demo: bool = False
+    # P1-13 (AC-P1-13c): the edits offered now, per object (``adSet`` / ``ad`` field lists, empty = none), why none are
+    # offered (``reason``), and what is never offered with the reason (``notOffered``).
+    edit_options: EditOptionsOut | None = None
+    # P1-13: a PAUSED deep copy on Meta may be requested now (``copy_blocked``: why not, when not).
+    can_copy: bool = False
+    copy_blocked: str | None = None
 
 
 class AdviceOut(ApiModel):
-    action: Literal["pause", "increase_budget", "flag_fatigue", "hold"]
+    action: Literal["pause", "increase_budget", "flag_fatigue", "budget_unavailable", "hold"]
     reason: str
     tone: Literal["good", "warn"]
     text: str
@@ -368,6 +562,16 @@ class InsightMetricsOut(ApiModel):
     cpa: float | None
 
 
+class DailyBudgetCheckOut(ApiModel):
+    """M-27: today's spend (a day in the ad account's timezone) against the draft's max daily spend."""
+    status: Literal["within", "over", "unavailable", "not_set"]
+    window: Literal["today"]
+    timezone: str | None
+    date: str | None
+    spend: float | None
+    reason: str | None
+
+
 class DraftInsightsOut(ApiModel):
     draft_id: str
     mode: str
@@ -378,3 +582,7 @@ class DraftInsightsOut(ApiModel):
     guardrails: DraftGuardrailsOut
     fetched_at: str | None
     note: str
+    metrics_status: Literal["ok", "unavailable", "none"] = "none"
+    metrics_window: Literal["maximum"] | None = None
+    captured_at: str | None = None
+    daily_check: DailyBudgetCheckOut | None = None

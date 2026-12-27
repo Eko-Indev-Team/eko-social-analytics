@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends
 
 from app.api.deps import require_auth
-from app.api.routes import agents, agents_funnel, ai, auth, core, engagement, facebook, integrations, ops, publishing, webhooks
+from app.api.routes import agents, agents_funnel, ai, auth, connections, core, engagement, facebook, integrations, messaging, ops, publishing, revocations, webhooks
 
 api_router = APIRouter()
 
@@ -16,19 +16,30 @@ api_router.include_router(webhooks.public)  # Meta webhooks: verify token (GET) 
 
 # Every workspace route requires a valid session. Mounting the dependency here (not per route) means a
 # newly added route cannot accidentally be served anonymously; per-route ``require(...)`` adds role checks.
-for router in [*core.routers, *engagement.routers, integrations.router, integrations.sync_jobs, publishing.router, facebook.router, ai.ai, ai.analytics_router, ops.ops, agents_funnel.router, agents.router]:
+for router in [*core.routers, *engagement.routers, integrations.router, integrations.sync_jobs, publishing.router, facebook.router, ai.ai, ai.analytics_router, ops.ops, agents_funnel.router, agents.router, connections.router,
+               messaging.router, webhooks.router]:
     api_router.include_router(router, dependencies=[Depends(require_auth)])
 
 # Ads reports (/ads/performance, /ads/experiments, /ads/signups, /ads/overview). Keep this BEFORE any router with an
 # ``/ads/{adId}`` route, or that path parameter would capture these fixed paths.
 from app.api.routes import ads_reports  # noqa: E402
 
+api_router.include_router(revocations.router, dependencies=[Depends(require_auth)])
+
+from app.api.routes import privacy  # noqa: E402
+
+api_router.include_router(privacy.router, dependencies=[Depends(require_auth)])  # P0-5 / P0-6 administration
 api_router.include_router(ads_reports.router, dependencies=[Depends(require_auth)])
 
 # Ad Studio (/ads/studio/...). Also before any ``/ads/{adId}`` router.
 from app.api.routes import ads_studio  # noqa: E402
 
 api_router.include_router(ads_studio.router, dependencies=[Depends(require_auth)])
+
+# ADS-DATA-1 full hierarchy (/ads/data …): before the /ads/{adId} catch-all.
+from app.api.routes import ads_data  # noqa: E402
+
+api_router.include_router(ads_data.router, dependencies=[Depends(require_auth)])
 
 # Ads core (/ads, /ads/status, /ads/{adId} …). Must stay LAST of the /ads routers: ``/ads/{adId}`` is a catch-all
 # segment and would otherwise shadow /ads/performance, /ads/studio/… .

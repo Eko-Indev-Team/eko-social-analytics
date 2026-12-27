@@ -30,6 +30,8 @@ class InstagramConnection(WorkspaceOwned, TimestampMixin, Base):
     __tablename__ = "instagram_connections"
     __table_args__ = (
         UniqueConstraint("workspace_id", "ig_user_id"),
+        Index("uq_instagram_connections_active_ig_user_id", "ig_user_id", unique=True,
+              postgresql_where=text("status != 'disconnected'"), sqlite_where=text("status != 'disconnected'")),
         CheckConstraint("source = 'instagram_api'", name="provider_source"),
         CheckConstraint("auth_mode IS NULL OR auth_mode IN ('instagram_login', 'unified')", name="auth_mode_values"),
     )
@@ -67,6 +69,7 @@ class InstagramConnection(WorkspaceOwned, TimestampMixin, Base):
     media_backfill_completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Account metrics Instagram rejected outright for this account (error #100) — not requested again.
     unsupported_account_metrics: Mapped[list[Any]] = mapped_column(server_default=text("'[]'::jsonb"))
+    tagged_media_cursor: Mapped[str | None] = mapped_column(String(512))
     # Provenance of the credential (2026-12-13). NULL on rows connected before this was recorded: those keep the
     # server's configured flow until they are reconnected. ``provider_user_id`` is the token's user (debug_token
     # ``user_id``); ``client_business_id`` is the client portfolio of a Unified-login grant.
@@ -76,6 +79,8 @@ class InstagramConnection(WorkspaceOwned, TimestampMixin, Base):
     provider_user_id: Mapped[str | None] = mapped_column(String(64), index=True)
     # Incremented whenever the stored grant is replaced or revoked; in-flight jobs compare it before acting on a result.
     credential_generation: Mapped[int] = mapped_column(Integer, server_default="0")
+    # When the OAuth attempt that produced the stored token started (an older attempt finishing later is ignored).
+    credential_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Webhook subscription lifecycle (subscribed / resubscribe_required / unsubscribed / failed).
     webhook_status: Mapped[str | None] = mapped_column(String(24))
     webhook_fields: Mapped[list[Any] | None] = mapped_column()
@@ -214,6 +219,30 @@ class InstagramComment(WorkspaceOwned, TimestampMixin, Base):
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class InstagramMention(WorkspaceOwned, TimestampMixin, Base):
+    """Provider-fetched media/comment references from mentions webhooks or the tagged-media edge."""
+
+    __tablename__ = "instagram_mentions"
+    __table_args__ = (
+        UniqueConstraint("connection_id", "mention_key", name="uq_instagram_mentions_connection_key"),
+        Index("ix_instagram_mentions_connection_created", "connection_id", "mentioned_at"),
+        CheckConstraint("kind IN ('comment', 'caption', 'tag')", name="kind_values"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    connection_id: Mapped[str] = mapped_column(ForeignKey("instagram_connections.id", ondelete="CASCADE"), index=True)
+    mention_key: Mapped[str] = mapped_column(String(160))
+    kind: Mapped[str] = mapped_column(String(16))
+    ig_media_id: Mapped[str] = mapped_column(String(64))
+    ig_comment_id: Mapped[str | None] = mapped_column(String(64))
+    media_type: Mapped[str | None] = mapped_column(String(32))
+    caption: Mapped[str | None] = mapped_column(Text)
+    comment_text: Mapped[str | None] = mapped_column(Text)
+    permalink: Mapped[str | None] = mapped_column(Text)
+    mentioned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    source: Mapped[str] = mapped_column(String(32), server_default="instagram_api")
+
+
 class InstagramSyncRun(WorkspaceOwned, Base):
     """Durable sync job (Phase 6) — also the sync audit, kept after disconnect. Holds counts, progress and a
     sanitized error category/message; never tokens or provider payloads.
@@ -285,3 +314,18 @@ class InstagramDataDeletionRequest(Base):
     connections_affected: Mapped[int] = mapped_column(Integer, server_default="0")
     # Which app's callback produced the receipt ("instagram" or "facebook"); each status route reads only its own.
     provider: Mapped[str] = mapped_column(String(16), server_default="instagram")
+    # Unit 8 (P0-5), all nullable so receipts written before it read as before (completed_at set → completed, else pending).
+    # ``state``: pending | completed | partially_retained | failed (app.services.privacy.deletion.RECEIPT_STATES).
+    state: Mapped[str | None] = mapped_column(String(24))
+    # Per data class: {"result": deleted|anonymised|retained|none|not_applicable, "count": n, "reason": code}. Counts and
+    # codes only, never identifiers; this is what the public status page shows.
+    outcome: Mapped[dict[str, Any] | None] = mapped_column()
+    # Internal: the same outcome per affected workspace, keyed by workspace id, so a workspace's administrators see only
+    # their own part. Never returned by the public status route.
+    workspace_outcomes: Mapped[dict[str, Any] | None] = mapped_column()
+    # SHA-256 of the verified signed payload: a replayed request returns this receipt and deletes nothing new.
+    request_digest: Mapped[str | None] = mapped_column(String(64), unique=True)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # PRIV-1: when the hourly re-application last looked at this receipt (matched or not); runs take the least recently
+    # checked first, so a backlog of permanently unmatched receipts cannot keep newer ones from being re-checked.
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

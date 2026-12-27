@@ -14,11 +14,11 @@ The report builders never read these models directly — they use the dict shape
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import (
-    BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint,
+    BigInteger, Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, LargeBinary, Numeric, String, Text, UniqueConstraint,
     func, text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -34,6 +34,9 @@ QUALIFICATION_STATUSES = ("sbi_strong", "esaf_strong", "esaf_pitch", "needs_info
 PLATFORMS = ("facebook", "instagram", "both")
 LEAD_PLATFORMS = ("facebook", "instagram")
 QUALIFICATION_CHECK = "qualification_status IN ('sbi_strong', 'esaf_strong', 'esaf_pitch', 'needs_info', 'not_qualified')"
+# Follow-up status of an ad lead: the same vocabulary as Instagram leads (``app.models.enums.LeadStatus``).
+LEAD_WORKFLOW_STATUSES = ("new", "contacted", "qualified", "converted", "lost")
+LEAD_STATUS_CHECK = "status IN ('new', 'contacted', 'qualified', 'converted', 'lost')"
 
 
 class AdsMetaAd(WorkspaceOwned, TimestampMixin, Base):
@@ -102,6 +105,11 @@ class AdsLead(WorkspaceOwned, TimestampMixin, Base):
         CheckConstraint("esaf_response_source IS NULL OR esaf_response_source IN ('form', 'staff')", name="esaf_source_values"),
         CheckConstraint(QUALIFICATION_CHECK, name="qualification_values"),
         CheckConstraint("platform IS NULL OR platform IN ('facebook', 'instagram')", name="platform_values"),
+        CheckConstraint(LEAD_STATUS_CHECK, name="status_values"),
+        CheckConstraint("campaign_attribution IS NULL OR campaign_attribution IN ('lead', 'ad')", name="campaign_attribution_values"),
+        CheckConstraint("(meta_campaign_id IS NULL) = (campaign_attribution IS NULL)", name="campaign_attribution_present"),
+        CheckConstraint("workflow_version >= 0", name="workflow_version_range"),
+        Index("ix_ads_leads_workspace_status", "workspace_id", "status"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
@@ -130,6 +138,25 @@ class AdsLead(WorkspaceOwned, TimestampMixin, Base):
     qualification_status: Mapped[str] = mapped_column(String(16), server_default="needs_info", index=True)
     # Where the lead form was filled in, from Meta's lead ``platform`` field (fb → facebook, ig → instagram); NULL = not said.
     platform: Mapped[str | None] = mapped_column(String(16))
+
+    # --- Follow-up workflow (P1-17). Set by staff only; Meta syncs and webhooks never write these columns.
+    # Same vocabulary as Instagram leads (``LeadStatus``).
+    status: Mapped[str] = mapped_column(String(16), server_default="new")
+    notes: Mapped[str | None] = mapped_column(Text)  # PII (free text about a person): anonymised to NULL
+    # The workspace member following the lead up (same workspace and active when assigned; checked in the service).
+    assignee_member_id: Mapped[str | None] = mapped_column(ForeignKey("team_members.id", ondelete="SET NULL"), index=True)
+    status_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Bumped by every staff change; a PATCH may send the version it read and gets 409 when someone changed it meanwhile.
+    workflow_version: Mapped[int] = mapped_column(Integer, server_default="0")
+
+    # --- Attribution (P1-17). Meta provider ids (never NADIA ids). NULL = unknown; a later read never blanks a value.
+    # ``campaign_attribution``: "lead" = Meta's lead object named the campaign; "ad" = taken from the stored ad the lead
+    # is assigned to (``ads_meta_ads.campaign_id``, same workspace). The ad set comes only from Meta's lead object.
+    meta_campaign_id: Mapped[str | None] = mapped_column(String(64))
+    meta_adset_id: Mapped[str | None] = mapped_column(String(64))
+    campaign_attribution: Mapped[str | None] = mapped_column(String(8))
+    # ADS-LEADS-CAP: the ad Meta's own lead object names (verified ad-level attribution). Never inferred.
+    meta_ad_id: Mapped[str | None] = mapped_column(String(64))
 
 
 class AdsCreative(WorkspaceOwned, TimestampMixin, Base):
@@ -258,6 +285,8 @@ class AdsSyncRun(WorkspaceOwned, Base):
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # X-5: the Facebook business credential generation the run was queued with (NULL = server-level legacy credential).
+    credential_generation: Mapped[int | None] = mapped_column(Integer)
     counts: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
     error_code: Mapped[str | None] = mapped_column(String(64))
     error_message: Mapped[str | None] = mapped_column(Text)
@@ -270,7 +299,8 @@ class AdsStudioDraft(WorkspaceOwned, TimestampMixin, Base):
     __tablename__ = "ads_studio_drafts"
     __table_args__ = (
         CheckConstraint("mode IN ('dry_run', 'live')", name="mode_values"),
-        CheckConstraint("status IN ('draft', 'built', 'active', 'failed')", name="status_values"),
+        # unresolved: Meta did not confirm a write (timeout / dropped connection after sending); never resent automatically.
+        CheckConstraint("status IN ('draft', 'built', 'active', 'failed', 'unresolved')", name="status_values"),
         CheckConstraint("platform IN ('facebook', 'instagram', 'both')", name="platform_values"),
         Index("ix_ads_studio_drafts_workspace_created", "workspace_id", "created_at"),
     )
@@ -292,5 +322,182 @@ class AdsStudioDraft(WorkspaceOwned, TimestampMixin, Base):
     mode: Mapped[str] = mapped_column(String(16), server_default="dry_run")
     status: Mapped[str] = mapped_column(String(16), server_default="draft")
     meta_ids: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    # P1-24: the ad account chosen for this draft among the workspace's selected ones (None = the workspace default).
+    ad_account_id: Mapped[str | None] = mapped_column(String(64))
     created_by_member_id: Mapped[str | None] = mapped_column(ForeignKey("team_members.id", ondelete="SET NULL"))
     error: Mapped[str | None] = mapped_column(Text)
+
+
+# ------------------------------------------------------------------------------------- operation journal (P0-2 / ADS-R)
+# pending: recorded (durably, before anything is sent); may be sent at any moment.
+# in_progress: being sent in the current transaction (never observed durably on its own: a worker that dies leaves
+#              the row ``pending`` and the lease reaper turns it into ``unknown``, never back into a retry).
+# confirmed: Meta confirmed the outcome (an answer, or a read-back / lookup with enough evidence).
+# rejected: definitely not applied (Meta refused, or it was never sent); ``error_class`` says which.
+# unknown: sent but never confirmed (timeout, dropped connection, 5xx, interrupted worker): never resent.
+# reconciliation_required: automatic reconciliation could not decide; a person must check Ads Manager.
+# manually_resolved: an Owner/Admin recorded what they verified (human evidence, not a Meta confirmation).
+ADS_OPERATION_STATES = ("pending", "in_progress", "confirmed", "rejected", "unknown", "reconciliation_required", "manually_resolved")
+ADS_OPERATION_OPEN_STATES = ("pending", "in_progress", "unknown", "reconciliation_required")
+ADS_OPERATION_UNRESOLVED_STATES = ("unknown", "reconciliation_required")
+ADS_OPERATIONS = ("publish", "activate", "pause", "resume", "budget", "rename", "edit", "copy")
+
+
+class AdsOperation(WorkspaceOwned, TimestampMixin, Base):
+    """One advertising mutation NADIA attempted at Meta, recorded before it is sent (durable journal)."""
+
+    __tablename__ = "ads_operations"
+    __table_args__ = (
+        CheckConstraint("state IN ('pending', 'in_progress', 'confirmed', 'rejected', 'unknown', 'reconciliation_required', "
+                        "'manually_resolved')", name="state_values"),
+        CheckConstraint("operation IN ('publish', 'activate', 'pause', 'resume', 'budget', 'rename', 'edit', 'copy')",
+                        name="operation_values"),
+        UniqueConstraint("workspace_id", "idempotency_key", name="uq_ads_operations_idempotency_key"),
+        # At most one open operation per target (a draft's object tree, or one synced Meta ad / campaign): repeated
+        # clicks, concurrent requests, duplicate worker deliveries and anything while an outcome is unknown are refused.
+        Index("uq_ads_operations_one_open_per_target", "workspace_id", "target_key", unique=True,
+              postgresql_where=text("state IN ('pending', 'in_progress', 'unknown', 'reconciliation_required')")),
+        Index("ix_ads_operations_workspace_state", "workspace_id", "state"),
+        Index("ix_ads_operations_due", "state", "next_reconcile_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    draft_id: Mapped[str | None] = mapped_column(ForeignKey("ads_studio_drafts.id", ondelete="SET NULL"), index=True)
+    target_key: Mapped[str] = mapped_column(String(120))
+    operation: Mapped[str] = mapped_column(String(16))
+    state: Mapped[str] = mapped_column(String(32), server_default="pending")
+    # Who asked: a member ("member"), an agent ("agent:<key>", with its action id) or the system.
+    initiated_by: Mapped[str] = mapped_column(String(64), server_default="member")
+    initiated_by_member_id: Mapped[str | None] = mapped_column(ForeignKey("team_members.id", ondelete="SET NULL"))
+    agent_action_id: Mapped[str | None] = mapped_column(String(64))
+    # The credential the operation was authorized with (kind + generation): a reconnected workspace never receives a
+    # stale operation's results, and a stale operation is never sent with the new credential.
+    credential_kind: Mapped[str | None] = mapped_column(String(32))
+    credential_generation: Mapped[int | None] = mapped_column(Integer)
+    ad_account_id: Mapped[str | None] = mapped_column(String(64))
+    idempotency_key: Mapped[str] = mapped_column(String(128))
+    request_fingerprint: Mapped[str] = mapped_column(String(64))
+    # Safe request parameters (target status, budget, name, object ids). Never a token or personal data.
+    request: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    # Short reference embedded in the names of created objects (publish), so a lookup can find them.
+    provider_ref: Mapped[str | None] = mapped_column(String(32))
+    provider_ids: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    # Per-object status read back from Meta: {"campaign": {"id", "status", "effective_status", "read_at"}, …}
+    provider_state: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    attempt_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    attempt_finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error_class: Mapped[str | None] = mapped_column(String(40))
+    error_message: Mapped[str | None] = mapped_column(String(400))
+    # Evidence entries [{at, source, result, detail}] — appended, never rewritten.
+    reconciliation: Mapped[list[Any]] = mapped_column(server_default=text("'[]'::jsonb"))
+    reconcile_attempts: Mapped[int] = mapped_column(Integer, server_default="0")
+    last_reconciled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    next_reconcile_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resolution: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    resolved_by_member_id: Mapped[str | None] = mapped_column(ForeignKey("team_members.id", ondelete="SET NULL"))
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    audit_request_id: Mapped[str | None] = mapped_column(String(64))
+
+
+class AdsSpendingPolicy(WorkspaceOwned, Base):
+    """D-11: the workspace's own advertising spending limit. No amount is invented: unset ⇒ nothing can start spending."""
+
+    __tablename__ = "ads_spending_policies"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", name="uq_ads_spending_policies_workspace"),
+        CheckConstraint("max_daily_budget IS NULL OR max_daily_budget > 0", name="max_daily_budget_positive"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    max_daily_budget: Mapped[float | None] = mapped_column(Numeric(14, 2))
+    currency: Mapped[str] = mapped_column(String(3), server_default="INR")
+    note: Mapped[str | None] = mapped_column(String(300))
+    updated_by_member_id: Mapped[str | None] = mapped_column(ForeignKey("team_members.id", ondelete="SET NULL"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# ------------------------------------------------------------------------------------------- ADS-DATA-1
+AD_LEVELS = ("account", "campaign", "adset", "ad")
+LEVEL_CHECK = "level IN ('account', 'campaign', 'adset', 'ad')"
+
+
+class AdsEntity(WorkspaceOwned, TimestampMixin, Base):
+    """ADS-DATA-1: every campaign, ad set and ad of a synced ad account (all pages, not just the first ad). Rows are
+    upserted by a successful hierarchy read and never deleted; an object Meta stops listing keeps ``last_seen_at``."""
+
+    __tablename__ = "ads_entities"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "level", "meta_id"),
+        CheckConstraint("level IN ('campaign', 'adset', 'ad')", name="entity_level_values"),
+        Index("ix_ads_entities_parent", "workspace_id", "account_id", "level", "campaign_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    level: Mapped[str] = mapped_column(String(8))
+    meta_id: Mapped[str] = mapped_column(String(64))
+    account_id: Mapped[str] = mapped_column(String(64))
+    campaign_id: Mapped[str | None] = mapped_column(String(64))
+    adset_id: Mapped[str | None] = mapped_column(String(64))
+    name: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str | None] = mapped_column(String(32))
+    effective_status: Mapped[str | None] = mapped_column(String(48))
+    objective: Mapped[str | None] = mapped_column(String(64))
+    # Meta's own fields kept verbatim (budgets in the account's minor unit, optimisation goal, created/stop time).
+    details: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class AdsInsightDaily(WorkspaceOwned, Base):
+    """ADS-DATA-1: one day of Meta insights for one account, campaign, ad set or ad (``time_increment=1``). A re-read
+    of a day replaces it. Additive metrics sum over any range; ``reach`` and ``frequency`` are per day only (Meta
+    counts unique people per period, so daily reach must never be summed into a range)."""
+
+    __tablename__ = "ads_insights_daily"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "level", "meta_id", "day"),
+        CheckConstraint(LEVEL_CHECK, name="insight_level_values"),
+        Index("ix_ads_insights_daily_account_day", "workspace_id", "account_id", "level", "day"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    level: Mapped[str] = mapped_column(String(8))
+    meta_id: Mapped[str] = mapped_column(String(64))
+    account_id: Mapped[str] = mapped_column(String(64))
+    campaign_id: Mapped[str | None] = mapped_column(String(64))
+    adset_id: Mapped[str | None] = mapped_column(String(64))
+    day: Mapped[date] = mapped_column(Date)
+    impressions: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    clicks: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    link_clicks: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    leads: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    spend: Mapped[Any] = mapped_column(Numeric(14, 2), server_default="0")
+    reach: Mapped[int | None] = mapped_column(BigInteger)
+    actions: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class AdsDataSyncState(WorkspaceOwned, Base):
+    """ADS-DATA-1: progress and health of the hierarchy and daily-insights sync of one ad account. ``state`` is
+    ``complete``, ``partial`` (some page or level could not be read), ``failed`` or ``never``; readers derive ``stale``
+    from ``completed_at``. ``insights_through`` lets a long backfill resume across runs."""
+
+    __tablename__ = "ads_data_sync_states"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "account_id"),
+        CheckConstraint("state IN ('never', 'complete', 'partial', 'failed')", name="data_state_values"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    account_id: Mapped[str] = mapped_column(String(64))
+    currency: Mapped[str | None] = mapped_column(String(8))
+    state: Mapped[str] = mapped_column(String(16), server_default="never")
+    # Oldest day the backfill must reach, and the day through which every level has been read.
+    backfill_since: Mapped[date | None] = mapped_column(Date)
+    insights_from: Mapped[date | None] = mapped_column(Date)
+    insights_through: Mapped[date | None] = mapped_column(Date)
+    counts: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    # Problems of the last run: [{"level": ..., "stage": "entities"|"insights", "error": "<redacted class/code>"}].
+    problems: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    attempted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

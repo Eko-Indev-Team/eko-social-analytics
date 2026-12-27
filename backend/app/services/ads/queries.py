@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.core.errors import NotFoundError
+from app.core.errors import ConflictError, NotFoundError, UnprocessableError
 from app.models import AdsCreativeImage, AdsCreativeLabel, AdsLead, AdsMetaAd, AdsWebsiteSignup
 from app.models.ads import QUALIFICATION_STATUSES
 from app.services.audit import record_user_change
@@ -32,6 +32,7 @@ def mask_phone(phone: str | None) -> str | None:
 # ------------------------------------------------------------------------------------ status
 def status(db: Session, settings: Settings, ctx: AuthContext) -> dict[str, Any]:
     owns = sync.owns_ads(db, settings, ctx.workspace_id)
+    connection = sync.source_state(db, settings, ctx.workspace_id)
     try:
         ads = sync.credentials(db, settings, ctx.workspace_id)
     except sync.business.BusinessAccessError:
@@ -40,6 +41,8 @@ def status(db: Session, settings: Settings, ctx: AuthContext) -> dict[str, Any]:
     active = sync.active_run(db, ctx.workspace_id)
     return {
         "configured": bool(ads and ads.meta_ads_configured),
+        "connection": {"configured": connection["configured"], "via": connection["via"], "status": connection["status"],
+                       "account_id": connection["accountId"], "reason": connection["reason"]},
         "signups_configured": settings.ads_signups_configured and owns,
         "studio_publish_configured": bool(ads and ads.ad_studio_publish_configured),
         "last_synced_at": sync.last_success_at(db, "meta"),
@@ -59,17 +62,29 @@ def status(db: Session, settings: Settings, ctx: AuthContext) -> dict[str, Any]:
 def summary(db: Session) -> dict[str, Any]:
     """Totals across every stored ad (AdMarketer ``_apply_ads`` totals) + website signups."""
     ads = records.load_ad_records(db)
-    spend = round(sum(float(a["metrics"].get("spend", 0) or 0) for a in ads), 2)
-    leads = sum(int(a["metrics"].get("leads", 0) or 0) for a in ads)
+    # M-18: an ad whose lifetime insights read failed has placeholder zeros, not Meta's numbers. It is left out of
+    # every insights total and named in ``insights_missing`` (so a partial total is never shown as complete).
+    reported = [a for a in ads if insights_status(a.get("metrics")) != "failed"]
+    missing = [{"ad_id": a["ad_id"], "ad_name": a.get("ad_name") or a.get("campaign_name"), "status": "failed"}
+               for a in ads if insights_status(a.get("metrics")) == "failed"]
+    spend = round(sum(float(a["metrics"].get("spend", 0) or 0) for a in reported), 2)
+    leads = sum(int(a["metrics"].get("leads", 0) or 0) for a in reported)
     qualified = sum(1 for a in ads for lead in a["leads_data"] if lead.get("qualified"))
     signups = db.scalar(select(func.count()).select_from(AdsWebsiteSignup)) or 0
     strong = db.scalar(select(func.count()).select_from(AdsWebsiteSignup).where(AdsWebsiteSignup.qualification_verdict == "STRONG_QUALIFY")) or 0
 
     def total(key: str) -> int:
-        return sum(int(a["metrics"].get(key, 0) or 0) for a in ads)
+        return sum(int(a["metrics"].get(key, 0) or 0) for a in reported)
+
+    # M-16 / M-2: reach counts unique people, so it is never added across ads. One ad: Meta's figure; more: null
+    # ("not_additive") until account-level reach for the period is read from Meta. A failed read is "unavailable".
+    reached = [a["metrics"].get("reach") for a in reported if a["metrics"].get("reach") is not None]
+    reach_status = ("not_additive" if len(ads) > 1 else
+                    "reported" if len(ads) == 1 and len(reported) == 1 and reached else "unavailable")
 
     return {
-        "spend": spend, "impressions": total("impressions"), "reach": total("reach"), "clicks": total("clicks"),
+        "spend": spend, "impressions": total("impressions"), "reach": int(reached[0]) if reach_status == "reported" else None,
+        "reach_status": reach_status, "clicks": total("clicks"),
         "link_clicks": total("link_clicks"), "landing_page_views": total("landing_page_views"), "leads": leads,
         "pincode_qualified_leads": sum(1 for a in ads for lead in a["leads_data"] if lead.get("pincode_qualified")),
         "qualified_leads": qualified, "website_signups": signups, "strong_signups": strong, "ad_count": len(ads),
@@ -81,6 +96,8 @@ def summary(db: Session) -> dict[str, Any]:
         "cost_per_qualified_lead": round(spend / qualified, 2) if qualified else None,
         "currency": "INR",
         "by_platform": platform_split.split([(a["ad_id"], a.get("breakdowns")) for a in ads], platform_split.lead_counts(db)),
+        "insights_complete": not missing,
+        "insights_missing": missing,
     }
 
 
@@ -127,9 +144,28 @@ def _creative_out(rec: dict, stored: dict | None, labels: dict[str, dict], has_i
     }
 
 
+METRIC_KEYS = ("impressions", "reach", "clicks", "ctr", "cpc", "cpm", "spend", "link_clicks", "landing_page_views", "leads")
+
+
+def insights_status(m: dict | None) -> str:
+    """The ads sync's ``metrics.insights_status`` (Unit 11): ok | no_data | failed; rows synced before Unit 11 carry
+    none → ``not_recorded`` (read as reported: a failure then cannot be told apart, docs/METRICS.md)."""
+    value = (m or {}).get("insights_status")
+    return value if value in ("ok", "no_data", "failed") else "not_recorded"
+
+
 def _metrics_out(m: dict) -> dict[str, Any]:
-    keys = ("impressions", "reach", "clicks", "ctr", "cpc", "cpm", "spend", "link_clicks", "landing_page_views", "leads")
-    return {k: m.get(k, 0) or 0 for k in keys}
+    """M-18: a failed insights read gives null numbers (never 0); ratios are null when their base is 0 or missing."""
+    status = insights_status(m)
+    if status == "failed":
+        return {**{k: None for k in METRIC_KEYS}, "insights_status": status}
+    out: dict[str, Any] = {k: m.get(k, 0) or 0 for k in METRIC_KEYS}
+    if not out["impressions"]:
+        out["ctr"] = out["cpm"] = None
+    if not out["clicks"]:
+        out["cpc"] = None
+    out["insights_status"] = status
+    return out
 
 
 def _lead_counts(leads: list[dict]) -> dict[str, int]:
@@ -196,8 +232,33 @@ def ad_detail(db: Session, ad_id: str) -> dict[str, Any]:
 
 
 # ------------------------------------------------------------------------------------- leads
-def lead_out(lead: AdsLead, ad: AdsMetaAd | None, *, reveal: bool) -> dict[str, Any]:
+def _member_names(db: Session, leads: list[AdsLead]) -> dict[str, tuple[str, bool]]:
+    """Assigned member id → (name, still active) for these leads (one query; the tenant filter applies)."""
+    from app.models import TeamMember
+
+    ids = {lead.assignee_member_id for lead in leads if lead.assignee_member_id}
+    if not ids:
+        return {}
+    return {m.id: (m.name, getattr(m.status, "value", m.status) == "active")
+            for m in db.scalars(select(TeamMember).where(TeamMember.id.in_(ids)))}
+
+
+def workflow_out(lead: AdsLead, members: dict[str, tuple[str, bool]], *, reveal: bool) -> dict[str, Any]:
+    """Follow-up and attribution fields of an ad lead (shared by /ads/leads and /leads/unified). Notes are PII: only
+    roles with ``ads:leads`` get them."""
+    assignee = members.get(lead.assignee_member_id or "")
     return {
+        "status": lead.status, "status_changed_at": lead.status_changed_at.isoformat() if lead.status_changed_at else None,
+        "notes": lead.notes if reveal else None, "assignee_member_id": lead.assignee_member_id,
+        "assignee_name": assignee[0] if assignee else None, "assignee_active": assignee[1] if assignee else None,
+        "workflow_version": lead.workflow_version, "meta_campaign_id": lead.meta_campaign_id, "meta_adset_id": lead.meta_adset_id,
+        "campaign_attribution": lead.campaign_attribution,
+    }
+
+
+def lead_out(lead: AdsLead, ad: AdsMetaAd | None, *, reveal: bool, members: dict[str, tuple[str, bool]] | None = None) -> dict[str, Any]:
+    return {
+        **workflow_out(lead, members or {}, reveal=reveal),
         "id": lead.meta_lead_id, "ad_id": lead.ad_id, "ad_name": (ad.ad_name or ad.campaign_name) if ad else None,
         "campaign_name": ad.campaign_name if ad else None, "created_time": lead.created_time, "platform": lead.platform,
         "name": lead.name if reveal else None,
@@ -237,8 +298,9 @@ def list_leads(db: Session, ctx: AuthContext, *, ad_id: str | None = None, statu
             return any(needle in (f or "").lower() for f in fields)
 
         leads = [lead for lead in leads if hit(lead)]
-    leads.sort(key=lambda lead: lead.created_time or "", reverse=True)
-    return [lead_out(lead, ads.get(lead.ad_id or ""), reveal=reveal) for lead in leads]
+    leads.sort(key=lambda lead: (lead.created_time or "", lead.meta_lead_id), reverse=True)
+    members = _member_names(db, leads)
+    return [lead_out(lead, ads.get(lead.ad_id or ""), reveal=reveal, members=members) for lead in leads]
 
 
 def ad_leads(db: Session, ctx: AuthContext, ad_id: str) -> list[dict]:
@@ -295,38 +357,104 @@ def set_creative_label(db: Session, image_hash: str, image_type: str | None) -> 
 
 
 # ------------------------------------------------------------------------------- lead edits
-def set_lead_esaf(db: Session, settings: Settings, ctx: AuthContext, lead_id: str, esaf_response: str | None) -> dict:
-    """Staff record the lead's answer to the ESAF pitch (``yes`` / ``no`` / ``None`` = clear, back to the form's answer).
-    The status is recomputed at once; the value survives later syncs. Audited (no PII in the audit row)."""
+_UNSET = object()
+STATUS_LABELS_WORKFLOW = {"new": "New", "contacted": "Contacted", "qualified": "Qualified", "converted": "Converted", "lost": "Lost"}
+
+
+def assignee_error(db: Session, ctx: AuthContext, member_id: str) -> str | None:
+    """Why ``member_id`` cannot be assigned an ad lead of the caller's workspace (None = it can). The same message for an
+    unknown id and another workspace's member, so ids of other tenants cannot be probed."""
+    from app.models import TeamMember, Workspace
+    from app.services.permissions import ROLE_PERMISSIONS
+
+    member = db.scalar(select(TeamMember).where(TeamMember.id == member_id, TeamMember.workspace_id == ctx.workspace_id))
+    if member is None:
+        return "That person is not a member of this workspace."
+    if getattr(member.status, "value", member.status) != "active":
+        return f"{member.name} is not an active member (status: {getattr(member.status, 'value', member.status)})."
+    if "ads:leads" not in ROLE_PERMISSIONS.get(getattr(member.access, "value", member.access), frozenset()):  # type: ignore[call-overload]
+        return f"{member.name} cannot see lead details (Viewer role): assign an Editor, Admin or Owner."
+    workspace = db.get(Workspace, ctx.workspace_id)
+    if workspace is not None and not workspace.is_demo and member.is_demo:
+        return f"{member.name} is a sample member of the demonstration data, not a real person."
+    return None
+
+
+def update_lead(db: Session, settings: Settings, ctx: AuthContext, lead_id: str, *, esaf_response: object = _UNSET,
+                status: object = _UNSET, notes: object = _UNSET, assignee_member_id: object = _UNSET,
+                expected_version: int | None = None) -> dict:
+    """Staff edits of one Meta lead-form lead (P1-17): the ESAF pitch answer (recomputes the qualification; survives
+    syncs), the follow-up status, notes and the assigned member. Only fields that were sent change. The row is locked
+    for the update; ``expected_version`` (the ``workflowVersion`` the caller read) turns a concurrent edit into 409.
+    The version counts follow-up changes (status, notes, assignee) only: an ESAF answer keeps its earlier behaviour
+    (the latest answer wins) and does not invalidate a follow-up form someone has open. Audited without PII: note text
+    never enters the audit trail."""
+    from app.models import TeamMember
+
     from .meta.all_ads import effective_targeted_pincodes
     from .sync import markers_for, requalify
 
-    lead = db.scalar(select(AdsLead).where(AdsLead.meta_lead_id == lead_id))
+    lead = db.scalar(select(AdsLead).where(AdsLead.meta_lead_id == lead_id).with_for_update()
+                     .execution_options(populate_existing=True))
     if lead is None or lead.ad_id is None:
         raise NotFoundError("Lead", lead_id)
+    if expected_version is not None and expected_version != lead.workflow_version:
+        raise ConflictError("Someone else changed this lead after you opened it. Reload it and try again.",
+                            details={"currentVersion": lead.workflow_version})
     ad = db.scalar(select(AdsMetaAd).where(AdsMetaAd.ad_id == lead.ad_id))
-    before_esaf, before_status = lead.esaf_response, lead.qualification_status
-    if esaf_response in ("yes", "no"):
-        lead.esaf_response, lead.esaf_response_source = esaf_response, "staff"
-    else:
-        lead.esaf_response, lead.esaf_response_source = None, None  # requalify falls back to the lead-form answer
-    if ad is not None:
-        rec = {"campaign_id": ad.campaign_id, "targeting_summary": records.targeting_summary(ad.targeting)}
-        targeted = effective_targeted_pincodes(rec, records.load_targeting_db(db))
-    else:  # pragma: no cover — leads are only listed for stored ads
-        targeted = set()
-    requalify(lead, targeted, markers_for(settings), sync.studio_form_labels(db).get(lead.form_id or ""))
-    db.flush()
-    if (before_esaf, before_status) != (lead.esaf_response, lead.qualification_status):
-        diff = [{"field": "ESAF response", "before": before_esaf or "—", "after": lead.esaf_response or "—"},
-                {"field": "Qualification", "before": STATUS_LABELS.get(before_status or "", "—"),
-                 "after": STATUS_LABELS.get(lead.qualification_status, lead.qualification_status)}]
+    diff: list[dict[str, str]] = []
+    fields: list[str] = []
+    names = {m.id: m.name for m in db.scalars(select(TeamMember).where(TeamMember.id.in_(
+        [i for i in (lead.assignee_member_id, assignee_member_id) if isinstance(i, str)])))}
+
+    if esaf_response is not _UNSET:
+        before_esaf, before_status = lead.esaf_response, lead.qualification_status
+        if esaf_response in ("yes", "no"):
+            lead.esaf_response, lead.esaf_response_source = esaf_response, "staff"
+        else:
+            lead.esaf_response, lead.esaf_response_source = None, None  # requalify falls back to the lead-form answer
+        if ad is not None:
+            rec = {"campaign_id": ad.campaign_id, "targeting_summary": records.targeting_summary(ad.targeting)}
+            targeted = effective_targeted_pincodes(rec, records.load_targeting_db(db))
+        else:  # pragma: no cover — leads are only listed for stored ads
+            targeted = set()
+        requalify(lead, targeted, markers_for(settings), sync.studio_form_labels(db).get(lead.form_id or ""))
+        if (before_esaf, before_status) != (lead.esaf_response, lead.qualification_status):
+            fields.append("esaf_response")
+            diff += [{"field": "ESAF response", "before": before_esaf or "—", "after": lead.esaf_response or "—"},
+                     {"field": "Qualification", "before": STATUS_LABELS.get(before_status or "", "—"),
+                      "after": STATUS_LABELS.get(lead.qualification_status, lead.qualification_status)}]
+    if status is not _UNSET and status != lead.status:
+        diff.append({"field": "Status", "before": STATUS_LABELS_WORKFLOW.get(lead.status, lead.status),
+                     "after": STATUS_LABELS_WORKFLOW.get(str(status), str(status))})
+        lead.status, lead.status_changed_at = str(status), func.now()
+        fields.append("status")
+    if notes is not _UNSET:
+        text_value = (str(notes).strip() or None) if notes is not None else None
+        if text_value != lead.notes:
+            action = "added" if lead.notes is None else ("cleared" if text_value is None else "edited")
+            diff.append({"field": "Notes", "before": "—" if lead.notes is None else "(text)", "after": action})
+            lead.notes = text_value
+            fields.append("notes")
+    if assignee_member_id is not _UNSET and assignee_member_id != lead.assignee_member_id:
+        if assignee_member_id is not None and (problem := assignee_error(db, ctx, str(assignee_member_id))):
+            raise UnprocessableError(problem, details={"field": "assigneeMemberId"})
+        diff.append({"field": "Assigned to", "before": names.get(lead.assignee_member_id or "", "—"),
+                     "after": names.get(str(assignee_member_id), "—") if assignee_member_id else "—"})
+        lead.assignee_member_id = assignee_member_id  # type: ignore[assignment]
+        fields.append("assignee")
+
+    if fields:
+        if set(fields) - {"esaf_response"}:
+            lead.workflow_version += 1
+        db.flush()
+        changes = "; ".join(f"{d['field']} {d['before']} → {d['after']}" for d in diff)
         record_user_change(
             db, category="leads", kind="Lead Update", icon="contact_page", title="Ad Lead Updated",
-            summary=f"Ad lead {lead.meta_lead_id}: ESAF response {diff[0]['before']} → {diff[0]['after']}; "
-                    f"qualification {diff[1]['before']} → {diff[1]['after']}.",
-            target_label=f"Ad lead {lead.meta_lead_id}", target_to=f"/ads/leads?lead={lead.meta_lead_id}", module="Ads",
-            payload={"type": "AD_LEAD_UPDATED", "lead_id": lead.meta_lead_id, "fields": ["esaf_response"]}, diff=diff,
+            summary=f"Ad lead {lead.meta_lead_id}: {changes}.",
+            target_label=f"Ad lead {lead.meta_lead_id}", target_to=f"/leads?lead=ad:{lead.meta_lead_id}", module="Leads",
+            payload={"type": "AD_LEAD_UPDATED", "lead_id": lead.meta_lead_id, "fields": fields}, diff=diff,
             narrative_suffix="Stored in NADIA only — nothing was sent to Meta or to the lead.",
         )
-    return lead_out(lead, ad, reveal=ctx.can("ads:leads"))
+        db.refresh(lead)
+    return lead_out(lead, ad, reveal=ctx.can("ads:leads"), members=_member_names(db, [lead]))

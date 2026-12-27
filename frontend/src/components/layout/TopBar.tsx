@@ -6,15 +6,19 @@ import { useMutation } from '@/hooks/useMutation';
 import { useQuery } from '@/hooks/useQuery';
 import { cn } from '@/lib/format';
 import { accountService } from '@/services/accounts';
-import { instagramService } from '@/services/instagram';
-import { isDemoMode } from '@/lib/config';
-import { formatDateTime } from '@/features/instagram/liveMeta';
 import { useLiveConnections } from '@/features/live/LiveCommon';
 import { notificationService } from '@/services/notifications';
 import { useAuth } from '@/app/AuthContext';
 import { usePreviewState } from '@/app/PreviewStateContext';
 import { useTheme } from '@/app/theme';
 import { sessionUser, sessionWorkspace } from '@/services/workspace';
+import { connectionsService } from '@/services/connections';
+import { formatDateTime } from '@/features/instagram/liveMeta';
+import { useSyncAllConnections } from '@/features/live/useSyncAllConnections';
+import { useWorkspaceMode } from '@/features/live/workspaceMode';
+import { useUnreadPolling } from '@/features/notifications/useUnreadPolling';
+import { isDemoMode } from '@/lib/config';
+import type { LiveConnections } from '@/types/connections';
 import { Dropdown, MenuItem } from '@/components/ui/Controls';
 import { Icon } from '@/components/ui/Icon';
 import { Avatar } from '@/components/ui/Misc';
@@ -53,21 +57,24 @@ export function TopBar() {
   const { setMobileNavOpen, lastSyncedLabel, setLastSyncedLabel } = useAppUi();
   const { theme, toggle: toggleTheme } = useTheme();
   const preview = usePreviewState();
-  // Demo build: the sample accounts. Live build: only the Instagram accounts actually connected.
-  const accounts = useQuery('accounts:list', accountService.list, { enabled: isDemoMode });
+  // Sample accounts exist only in the demo build and in demo workspaces; a live workspace lists its live Instagram accounts.
+  const mode = useWorkspaceMode();
+  const sampleViews = mode !== 'live';
+  const accounts = useQuery('accounts:list', accountService.list, { enabled: sampleViews });
   const live = useLiveConnections();
+  const connections = useQuery('connections:status', connectionsService.list, { enabled: !isDemoMode, isEmpty: () => false });
   const unread = useQuery('notifications:unread', notificationService.unreadCount);
+  useUnreadPolling();
   const [preset, setPreset] = useState<(typeof DATE_PRESETS)[number]['id']>('last30');
-  const demoPrimary = isDemoMode ? accounts.data?.find((a) => a.isPrimary) : undefined;
-  const chip = isDemoMode
+  const demoPrimary = sampleViews ? accounts.data?.find((a) => a.isPrimary) : undefined;
+  const chip = sampleViews
     ? { name: demoPrimary?.displayName ?? sessionWorkspace.name, avatar: demoPrimary?.avatarUrl, handle: demoPrimary?.handle ?? 'ekoindia' }
     : live.primary
       ? { name: live.primary.name ?? live.primary.username, avatar: live.primary.profilePictureUrl ?? undefined, handle: live.primary.username }
       : { name: auth.workspaceName || sessionWorkspace.name, avatar: undefined, handle: null };
-  const liveSyncedLabel = live.primary?.lastSyncedAt
-    ? t('Last synced {time}', { time: formatDateTime(live.primary.lastSyncedAt) })
-    : t('Not synced yet');
 
+  // Demo build: the labelled sample "refresh" (no server). API mode: X-9, a real sync of every live connection.
+  const liveSync = useSyncAllConnections();
   const demoSync = useMutation(() => accountService.requestSync(accountService.primaryId), {
     invalidate: ['accounts'],
     onSuccess: () => {
@@ -75,27 +82,10 @@ export function TopBar() {
       toast({ tone: 'demo', title: t('Sample data refreshed'), description: t('No Instagram account is connected yet, so the sample data was reloaded.') });
     },
   });
-  // Live build: queue a real background sync for every connected account (the server dedupes one already running).
-  const liveSync = useMutation(() => Promise.all(live.connections.map((c) => instagramService.sync(c.id))), {
-    invalidate: ['instagram'],
-    onSuccess: (jobs) =>
-      toast({
-        tone: 'info',
-        title: jobs.some((j) => j.deduplicated) ? t('A sync is already running') : t('Sync queued'),
-        description: t('It runs in the background. Pages update when it is done.'),
-      }),
-    onError: (e) => toast({ tone: 'error', title: t('Could not start the sync'), description: e.message }),
-  });
+
   const sync = isDemoMode ? demoSync : liveSync;
-  const startSync = () => {
-    if (!isDemoMode && live.connections.length === 0) {
-      toast({ tone: 'info', title: t('No Instagram account connected'), description: t('Connect one in Accounts to sync live data.') });
-      navigate('/accounts');
-      return;
-    }
-    sync.mutate();
-  };
-  const syncLabel = isDemoMode ? t(lastSyncedLabel) : liveSyncedLabel;
+  const syncLabel = isDemoMode || lastSyncedLabel === 'Sync queued' ? t(lastSyncedLabel) : liveSyncLabel(connections.data, t);
+  const syncHealthy = isDemoMode || (connections.data?.synced ?? 0) > 0;
 
   const currentPreset = DATE_PRESETS.find((p) => p.id === preset)!;
 
@@ -136,7 +126,7 @@ export function TopBar() {
           {(close) => (
             <>
               <div className="px-3 pt-1.5 pb-2 text-[0.625rem] font-bold uppercase tracking-wider text-text-tertiary">{t('Instagram accounts')}</div>
-              {!isDemoMode &&
+              {!sampleViews &&
                 live.connections.map((c) => (
                   <MenuItem
                     key={c.id}
@@ -152,10 +142,10 @@ export function TopBar() {
                     </span>
                   </MenuItem>
                 ))}
-              {!isDemoMode && !live.loading && live.connections.length === 0 && (
+              {!sampleViews && !live.loading && live.connections.length === 0 && (
                 <p className="px-3 py-2 text-body-sm text-text-tertiary">{t('No Instagram account connected yet.')}</p>
               )}
-              {(isDemoMode ? accounts.data ?? [] : []).map((a) => (
+              {(sampleViews ? accounts.data ?? [] : []).map((a) => (
                 <MenuItem
                   key={a.id}
                   active={a.isPrimary}
@@ -197,11 +187,11 @@ export function TopBar() {
           <button
             type="button"
             className="relative p-1 text-text-secondary hover:text-text-primary"
-            onClick={startSync}
+            onClick={() => sync.mutate()}
             aria-label={`${syncLabel}. ${t('Sync now')}`}
           >
             <Icon name="sync" className={cn('text-[1.375rem]', sync.isPending && 'animate-spin')} />
-            <span className="absolute top-0.5 right-0.5 w-2 h-2 rounded-[9999px] bg-status-active ring-2 ring-slate-900" />
+            {syncHealthy && <span className="absolute top-0.5 right-0.5 w-2 h-2 rounded-[9999px] bg-status-active ring-2 ring-slate-900" />}
           </button>
           <div
             role="tooltip"
@@ -212,48 +202,49 @@ export function TopBar() {
           </div>
         </div>
 
-        {/* The date range belongs to the sample data (October 2024); the live pages pick their own period. */}
-        {isDemoMode && (
-        <Dropdown
-          label={t('Date range')}
-          className="w-80"
-          trigger={({ toggle, open }) => (
-            <button
-              type="button"
-              onClick={toggle}
-              aria-expanded={open}
-              aria-haspopup="menu"
-              aria-label={`${t('Date range')}: ${t(currentPreset.label)}`}
-              title={t(currentPreset.label)}
-              className="p-1 text-text-secondary hover:text-text-primary"
-            >
-              <Icon name="calendar_today" className="text-[1.375rem]" />
-            </button>
-          )}
-        >
-          {(close) => (
-            <>
-              <div className="px-3 pt-1.5 pb-2 border-b border-border-strong mb-1">
-                <p className="text-[0.625rem] font-bold uppercase tracking-wider text-text-tertiary">{t('Selected range')}</p>
-                <p className="text-label-md font-semibold text-text-primary">{t(currentPreset.label)}</p>
-              </div>
-              {DATE_PRESETS.map((p) => (
-                <MenuItem
-                  key={p.id}
-                  active={p.id === preset}
-                  onClick={() => {
-                    close();
-                    setPreset(p.id);
-                    if (!p.covered)
-                      toast({ tone: 'warning', title: t('Sample data covers Oct 1 – Oct 31, 2024 only') });
-                  }}
-                >
-                  {t(p.label)}
-                </MenuItem>
-              ))}
-            </>
-          )}
-        </Dropdown>
+        {/* The presets describe the sample period (Oct 2024) and change no data: not shown in a live workspace, where
+            each screen states its own period (real date ranges are part of the reporting work, P1-2). */}
+        {sampleViews && (
+          <Dropdown
+            label={t('Date range')}
+            className="w-80"
+            trigger={({ toggle, open }) => (
+              <button
+                type="button"
+                onClick={toggle}
+                aria-expanded={open}
+                aria-haspopup="menu"
+                aria-label={`${t('Date range')}: ${t(currentPreset.label)}`}
+                title={t(currentPreset.label)}
+                className="p-1 text-text-secondary hover:text-text-primary"
+              >
+                <Icon name="calendar_today" className="text-[1.375rem]" />
+              </button>
+            )}
+          >
+            {(close) => (
+              <>
+                <div className="px-3 pt-1.5 pb-2 border-b border-border-strong mb-1">
+                  <p className="text-[0.625rem] font-bold uppercase tracking-wider text-text-tertiary">{t('Selected range')}</p>
+                  <p className="text-label-md font-semibold text-text-primary">{t(currentPreset.label)}</p>
+                </div>
+                {DATE_PRESETS.map((p) => (
+                  <MenuItem
+                    key={p.id}
+                    active={p.id === preset}
+                    onClick={() => {
+                      close();
+                      setPreset(p.id);
+                      if (!p.covered)
+                        toast({ tone: 'warning', title: t('Sample data covers Oct 1 – Oct 31, 2024 only') });
+                    }}
+                  >
+                    {t(p.label)}
+                  </MenuItem>
+                ))}
+              </>
+            )}
+          </Dropdown>
         )}
 
         <div className="h-5 w-px bg-border-strong mx-1 hidden sm:block" />
@@ -270,7 +261,7 @@ export function TopBar() {
         <button type="button" className="relative p-1 text-text-secondary hover:text-text-primary" onClick={() => navigate('/notifications')} aria-label={t('Notifications ({count} unread)', { count: unread.data ?? 0 })}>
           <Icon name="notifications" className="text-[1.375rem]" />
           {(unread.data ?? 0) > 0 && (
-            <span className="absolute top-0 right-0 w-4 h-4 rounded-full bg-gold text-[0.625rem] font-bold text-navy flex items-center justify-center tnum">{unread.data}</span>
+            <span className="absolute top-0 right-0 w-4 h-4 rounded-full bg-gold text-[0.625rem] font-bold text-navy flex items-center justify-center tnum">{(unread.data ?? 0) > 99 ? '99+' : unread.data}</span>
           )}
         </button>
         <Dropdown
@@ -312,4 +303,13 @@ export function TopBar() {
       <span className="ig-gradient absolute inset-x-0 -bottom-px h-px opacity-60 pointer-events-none" aria-hidden />
     </header>
   );
+}
+
+/** API mode: when the live connections last synced, from the server (never the sample "Synced 12m ago"). */
+function liveSyncLabel(data: LiveConnections | undefined, t: ReturnType<typeof useT>): string {
+  const list = Array.isArray(data?.connections) ? data.connections : null;
+  if (!data || !list) return t('Sync now');
+  if (list.length === 0) return t('No connected accounts');
+  const last = list.map((c) => c.lastSyncedAt).filter((v): v is string => !!v).sort().at(-1);
+  return last ? t('Last synced {time}', { time: formatDateTime(last) }) : t('Not synced yet');
 }

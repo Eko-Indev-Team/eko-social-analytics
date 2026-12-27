@@ -32,6 +32,7 @@ Public (Meta, signed with the Facebook app secret):
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from typing import Annotated, Literal
 from urllib.parse import urlencode
 
@@ -41,6 +42,7 @@ from sqlalchemy.orm import object_session
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse
 
+from app.api.routes import revocations as grants
 from app.api.deps import DB, Ctx, commit, require
 from app.api.routes.integrations import SignedRequest
 from app.api.routes.publishing import PayloadTooLargeError
@@ -49,6 +51,7 @@ from app.models import InstagramDataDeletionRequest
 from app.schemas import facebook as s
 from app.services.auth import ensure_rate_limit_ok
 from app.services.common import utcnow
+from app.services.demo_policy import ensure_provider_writes_allowed, provider_writes, provider_writes_allowed
 from app.services.facebook import actions, business, signed
 from app.services.facebook import connections as conn
 from app.services.facebook import queries as q
@@ -110,24 +113,66 @@ def connect_url(request: Request, db: DB, ctx: Ctx, _perm=require("accounts:mana
     return commit(db, s.ConnectUrlOut(url=url, authorization_url=url, expires_in_seconds=conn.STATE_TTL_SECONDS))
 
 
+DISCONNECT_LOCK_WAIT = "10s"
+
+
+class ConnectionBusyError(ApiError):
+    status_code = 409
+    code = "connection_busy"
+
+
+@contextmanager
+def bounded_lock_wait(db):
+    """Row locks taken inside wait at most DISCONNECT_LOCK_WAIT (a sync in progress holds the Page row for its duration).
+    On timeout the transaction is rolled back and nothing has changed; Meta is never asked to undo anything."""
+    from sqlalchemy import text
+    from sqlalchemy.exc import OperationalError
+
+    db.execute(text(f"SET LOCAL lock_timeout = '{DISCONNECT_LOCK_WAIT}'"))
+    try:
+        yield
+    except OperationalError as exc:
+        if getattr(getattr(exc, "orig", None), "sqlstate", None) != "55P03":  # lock_not_available
+            raise
+        db.rollback()
+        raise ConnectionBusyError("A sync of this Facebook connection is running right now. Nothing was changed: try again in a "
+                                  "minute.") from None
+    db.execute(text("SET LOCAL lock_timeout = DEFAULT"))
+
+
 def _unsubscribe_quietly(request: Request, page) -> None:
     """Best effort before a token is deleted: stop Meta's delivery. Disconnecting never depends on Meta answering."""
     if page.webhook_status not in ("subscribed", "resubscribe_required") or not request.app.state.settings.facebook_configured:
         return
     if conn.shared_with_another_workspace(object_session(page), page):
         return  # Meta's subscription is per Page: another workspace still relies on it
+    session = object_session(page)
+    if not provider_writes_allowed(session, page.workspace_id):
+        return  # DEMO-2: a demonstration workspace never changes Meta, not even to unsubscribe (documented)
     try:
-        with _Provider(request) as provider:
+        with _Provider(request) as provider, provider_writes(session, page.workspace_id, "facebook.unsubscribe_page"):
             provider.client.unsubscribe_page(conn.page_token(provider.cipher, page), page.page_id)
     except (FacebookError, TokenDecryptError):
         return
 
 
 @router.delete("/pages/{page_id}", response_model=s.FacebookPageOut, summary="Disconnect a Page (deletes its token, posts, comments and insights)")
-def disconnect_page(request: Request, db: DB, ctx: Ctx, page_id: PageId, _perm=require("accounts:manage")):
-    _unsubscribe_quietly(request, conn.get_page(db, page_id, lock=True))
+def disconnect_page(request: Request, db: DB, ctx: Ctx, page_id: PageId, revoke: bool = False, generation: int | None = None, acknowledge_ads: bool = False, _perm=require("accounts:manage")):
+    """Waits at most DISCONNECT_LOCK_WAIT for a running sync of the Page (which holds its row), else 409 ``connection_busy``
+    with nothing changed. Locks the business row before the Page, like every other credential path (no lock inversion)."""
+    with bounded_lock_wait(db):
+        grant = grants.service.lock_for_disconnect(db, request.app.state.settings, "facebook_page", page_id)
+        business.connection(db, ctx.workspace_id, lock=True)
+        page = conn.get_page(db, page_id, lock=True)
+        if revoke and generation != page.credential_generation:
+            raise grants.service.RevocationNotAllowed("Preview this connection again.", details={"reason": "credential_changed"})
+        journal = grants.prepare(request, db, ctx, "facebook_page", page, grant, revoke, acknowledge_ads)
+    _unsubscribe_quietly(request, page)
     page = conn.disconnect(db, ctx, page_id)
-    return commit(db, q.page_out(request.app.state.settings, page))
+    journal.credential_generation = page.credential_generation
+    out = q.page_out(request.app.state.settings, page)
+    out.revocation = grants.finish(request, db, journal)
+    return out
 
 
 @router.put("/business/assets", response_model=s.FacebookBusinessOut)
@@ -142,6 +187,42 @@ def select_business_assets(request: Request, db: DB, ctx: Ctx, body: s.FacebookB
     return commit(db, q.business_out(business.connection(db, ctx.workspace_id)))
 
 
+AdAccountId = Annotated[str, Path(pattern=r"^[0-9]{1,32}$")]
+MetaPageId = Annotated[str, Path(min_length=1, max_length=32, pattern=r"^[0-9]{1,32}$")]
+
+
+@router.put("/business/pages/{page_id}", response_model=s.FacebookBusinessOut,
+            summary="Add one more authorized Facebook Page to this workspace")
+def add_business_page(request: Request, db: DB, ctx: Ctx, page_id: MetaPageId, _perm=require("accounts:manage")):
+    """Add a Page already granted to this business connection. D-3 refuses an asset selected by another workspace."""
+    try:
+        with _Provider(request) as provider:
+            business.add_page(db, request.app.state.settings, provider.client, provider.cipher, ctx, page_id)
+    except FacebookError as exc:
+        raise business.BusinessAccessError(exc.safe_message) from None
+    return commit(db, q.business_out(business.connection(db, ctx.workspace_id)))
+
+
+@router.put("/business/ad-accounts/{ad_account_id}", response_model=s.FacebookBusinessOut,
+            summary="Select one more ad account for the workspace, or relabel one (production / sandbox)")
+def select_business_ad_account(request: Request, db: DB, ctx: Ctx, ad_account_id: AdAccountId, body: s.SelectedAdAccountIn,
+                               _perm=require("accounts:manage")):
+    """P1-24. GET only at Meta (the account must still be listed); D-3: refused (409) when another workspace selected it."""
+    try:
+        with _Provider(request) as provider:
+            business.add_ad_account(db, request.app.state.settings, provider.client, ctx, ad_account_id, body.environment)
+    except FacebookError as exc:
+        raise business.BusinessAccessError(exc.safe_message) from None
+    return commit(db, q.business_out(business.connection(db, ctx.workspace_id)))
+
+
+@router.delete("/business/ad-accounts/{ad_account_id}", response_model=s.FacebookBusinessOut,
+               summary="Stop using an additional ad account (the default cannot be removed here)")
+def remove_business_ad_account(db: DB, ctx: Ctx, ad_account_id: AdAccountId, _perm=require("accounts:manage")):
+    business.remove_ad_account(db, ctx, ad_account_id)
+    return commit(db, q.business_out(business.connection(db, ctx.workspace_id)))
+
+
 @router.post("/business/validate", response_model=s.FacebookBusinessOut)
 def validate_business(request: Request, db: DB, ctx: Ctx, _perm=require("accounts:manage")):
     try:
@@ -149,6 +230,24 @@ def validate_business(request: Request, db: DB, ctx: Ctx, _perm=require("account
             business.revalidate(db, request.app.state.settings, provider.client, ctx.workspace_id)
     except FacebookError as exc:
         raise business.BusinessAccessError(exc.safe_message) from None
+    return commit(db, q.business_out(business.connection(db, ctx.workspace_id)))
+
+
+@router.post("/business/forms/refresh", response_model=s.FacebookBusinessOut,
+             summary="Read the selected Page's lead forms again (Admin; GET at Meta only, at most once a minute)")
+def refresh_business_forms(request: Request, db: DB, ctx: Ctx, _perm=require("accounts:manage")):
+    """ADS-OAUTH-3. Allowed in read-only mode: it only reads from Meta. A demonstration workspace never calls Meta."""
+    from app.services.ads import lead_forms
+    from app.services.demo_policy import ensure_live
+
+    ensure_live(db, ctx.workspace_id)
+    row = business.connection(db, ctx.workspace_id)
+    if row is None or not row.page_id:
+        raise business.BusinessAccessError("Select a Facebook Page first.")
+    transport = getattr(request.app.state, "lead_forms_meta_transport", None)  # tests only; None in a deployment
+    factory = (lambda page_settings: lead_forms.MetaAdsClient(page_settings, transport=transport, sleep=lambda _s: None)) if transport else None
+    lead_forms.refresh(db, request.app.state.settings, ctx.workspace_id, trigger="manual", min_interval=lead_forms.MANUAL_INTERVAL,
+                       client_factory=factory)
     return commit(db, q.business_out(business.connection(db, ctx.workspace_id)))
 
 
@@ -172,6 +271,27 @@ def select_instagram_identity(request: Request, db: DB, ctx: Ctx, body: s.Instag
     return commit(db, q.business_out(business.connection(db, ctx.workspace_id)))
 
 
+@router.get("/business/pixels", response_model=list[s.PixelOut])
+def pixels(request: Request, db: DB, ctx: Ctx, _perm=require("accounts:manage")):
+    """ADS-OAUTH-2: read (GET only) the Pixels / Datasets the selected ad account can use."""
+    try:
+        with _Provider(request) as provider:
+            found = business.discover_pixels(db, request.app.state.settings, provider.client, ctx.workspace_id)
+    except FacebookError as exc:
+        raise business.BusinessAccessError(exc.safe_message) from None
+    return commit(db, found)
+
+
+@router.put("/business/pixel", response_model=s.FacebookBusinessOut)
+def select_pixel(request: Request, db: DB, ctx: Ctx, body: s.PixelIn, _perm=require("accounts:manage")):
+    try:
+        with _Provider(request) as provider:
+            business.select_pixel(db, request.app.state.settings, provider.client, ctx.workspace_id, body.pixel_id)
+    except FacebookError as exc:
+        raise business.BusinessAccessError(exc.safe_message) from None
+    return commit(db, q.business_out(business.connection(db, ctx.workspace_id)))
+
+
 def _selected_page(request: Request, db, ctx):
     row = business.connection(db, ctx.workspace_id, lock=True)
     if row is None or not row.page_id:
@@ -185,12 +305,16 @@ def _selected_page(request: Request, db, ctx):
 
 @router.post("/business/subscribe")
 def subscribe_business_page(request: Request, db: DB, ctx: Ctx, _perm=require("accounts:manage")):
+    ensure_provider_writes_allowed(db, ctx.workspace_id, "facebook.subscribe_page")
     row, page = _selected_page(request, db, ctx)
-    fields = ["feed", "leadgen"] if "leads_retrieval" in page.granted_scopes else ["feed"]
+    leads = "leads_retrieval" in page.granted_scopes
+    # P1-1: the messages field only when messaging is enabled on this server and the Page granted pages_messaging.
+    messages = request.app.state.settings.messaging_enabled and "pages_messaging" in page.granted_scopes
+    fields = ["feed", *(["leadgen"] if leads else []), *(["messages"] if messages else [])]
     try:
-        with _Provider(request) as provider:
-            provider.client.subscribe_page(conn.page_token(provider.cipher, page), row.page_id,
-                                           include_leads="leads_retrieval" in page.granted_scopes)
+        with _Provider(request) as provider, provider_writes(db, ctx.workspace_id, "facebook.subscribe_page"):
+            provider.client.subscribe_page(conn.page_token(provider.cipher, page), row.page_id, include_leads=leads,
+                                           include_messages=messages)
     except FacebookError as exc:
         page.webhook_status, page.webhook_checked_at = "failed", utcnow()
         db.commit()
@@ -201,12 +325,13 @@ def subscribe_business_page(request: Request, db: DB, ctx: Ctx, _perm=require("a
 
 @router.delete("/business/subscribe")
 def unsubscribe_business_page(request: Request, db: DB, ctx: Ctx, _perm=require("accounts:manage")):
+    ensure_provider_writes_allowed(db, ctx.workspace_id, "facebook.unsubscribe_page")
     row, page = _selected_page(request, db, ctx)
     if conn.shared_with_another_workspace(db, page):
         raise business.BusinessAccessError("Another workspace also receives this Page's webhooks, so NADIA leaves Meta's "
                                            "subscription in place.")
     try:
-        with _Provider(request) as provider:
+        with _Provider(request) as provider, provider_writes(db, ctx.workspace_id, "facebook.unsubscribe_page"):
             provider.client.unsubscribe_page(conn.page_token(provider.cipher, page), row.page_id)
     except FacebookError as exc:
         raise business.BusinessAccessError(exc.safe_message) from None
@@ -215,9 +340,14 @@ def unsubscribe_business_page(request: Request, db: DB, ctx: Ctx, _perm=require(
 
 
 @router.delete("/business")
-def disconnect_business(db: DB, ctx: Ctx, _perm=require("accounts:manage")):
-    business.disconnect_business(db, ctx.workspace_id)
-    return commit(db, {"ok": True})
+def disconnect_business(request: Request, db: DB, ctx: Ctx, acknowledge_ads: bool = False, _perm=require("accounts:manage")):
+    with bounded_lock_wait(db):  # the business row, then its Page (a running sync of that Page holds the Page row)
+        row = business.connection(db, ctx.workspace_id, lock=True)
+        if row is None or row.status == "disconnected":
+            return {"ok": True}
+        journal = grants.prepare(request, db, ctx, "facebook_business", row, None, False, acknowledge_ads)
+        business.disconnect_business(db, ctx.workspace_id)
+    return {"ok": True, "revocation": grants.finish(request, db, journal)}
 
 
 # ---------------------------------------------------------------------------- reads
@@ -251,12 +381,22 @@ def create_post(request: Request, db: DB, ctx: Ctx, page_id: PageId, body: s.Cre
 
 
 @router.delete("/posts/{post_id}", response_model=s.OkOut, summary="Delete a post on Facebook")
-def delete_post(request: Request, db: DB, post_id: PostId, _perm=require("facebook:publish")):
+def delete_post(request: Request, db: DB, post_id: PostId, _perm=require("facebook:publish"),
+                confirm: str | None = Query(default=None, max_length=20)):
     post = actions.get_post(db, post_id)
     conn.ensure_configured(request.app.state.settings)
     with _Provider(request) as p:
-        actions.delete_post(db, p.client, p.cipher, post)
+        actions.delete_post(db, p.client, p.cipher, post, confirm_text=confirm)
     return commit(db, s.OkOut(id=post_id))
+
+
+@router.patch("/posts/{post_id}", response_model=s.FacebookPostOut, summary="Edit a published post's text on Facebook")
+def edit_post(request: Request, db: DB, post_id: PostId, body: s.EditPostIn, _perm=require("facebook:publish")):
+    post = actions.get_post(db, post_id)
+    conn.ensure_configured(request.app.state.settings)
+    with _Provider(request) as p:
+        actions.edit_post(db, p.client, p.cipher, post, body.message)
+    return commit(db, q.post_out(post))
 
 
 @router.post("/posts/{post_id}/sync", response_model=s.FacebookPostOut, summary="Refresh one post (fields, insights, comments) now")
@@ -274,14 +414,21 @@ class SyncUnavailableError(ApiError):
 
 @router.post("/pages/{page_id}/sync", response_model=s.SyncQueuedOut, status_code=status.HTTP_202_ACCEPTED,
              summary="Queue a background sync of the Page (posts, comments and insights)")
-def sync_page(request: Request, db: DB, page_id: PageId, _perm=require("facebook:publish")):
-    conn.ensure_configured(request.app.state.settings)
+def sync_page(request: Request, db: DB, ctx: Ctx, page_id: PageId, _perm=require("facebook:publish")):
+    """A durable job (SYNC-1): a Page that already has a queued or running sync returns that job (``deduplicated``)."""
+    from app.services.facebook import jobs as fb_jobs
+
+    settings = request.app.state.settings
+    conn.ensure_configured(settings)
     page = conn.usable_page(db, page_id)
     dispatcher = getattr(request.app.state, "job_dispatcher", None)
     if dispatcher is None:
         raise SyncUnavailableError("Background jobs are not configured (REDIS_URL), so a sync cannot be queued.")
-    dispatcher(page.id, 0.0)
-    return s.SyncQueuedOut(queued=True, page_id=page.id)
+    result = fb_jobs.enqueue(db, settings, page, trigger="manual", member_id=ctx.member_id)
+    db.commit()  # the job row exists before any worker can pick it up
+    if result.created:
+        fb_jobs.dispatch(db, dispatcher, [result.job.id])
+    return s.SyncQueuedOut(queued=True, page_id=page.id, job_id=result.job.id, status=result.job.status, deduplicated=not result.created)
 
 
 @router.put("/assets", response_model=s.AssetOut, status_code=status.HTTP_201_CREATED,
@@ -342,8 +489,9 @@ def oauth_callback(request: Request, db: DB, state: str | None = Query(None, max
         state=state, code=code, error=error, session_token=request.cookies.get(settings.session_cookie_name),
     )
     if result.page_ids and (dispatcher := getattr(request.app.state, "job_dispatcher", None)):
-        for page_id in result.page_ids:  # first sync right away, in the background
-            dispatcher(page_id, 0.0)
+        from app.services.facebook import jobs as fb_jobs
+
+        fb_jobs.queue_first_syncs(db, settings, dispatcher, result.page_ids)  # first sync right away, in the background
     params = {"facebook": "connected" if result.outcome == "connected" else "error"}
     if result.outcome != "connected":
         params["reason"] = result.outcome if result.outcome in conn.CALLBACK_REASONS else "authorization_failed"
@@ -376,9 +524,7 @@ def data_deletion_status(db: DB, code: str = Path(min_length=8, max_length=64, p
     receipt = db.scalar(select(InstagramDataDeletionRequest).where(InstagramDataDeletionRequest.confirmation_code == code,
                                                                    InstagramDataDeletionRequest.provider == signed.PROVIDER))
     if receipt is None:
-        raise NotFoundError("Data deletion request", code)
-    return {"confirmationCode": receipt.confirmation_code, "status": "completed" if receipt.completed_at else "pending",
-            "completedAt": receipt.completed_at.isoformat() if receipt.completed_at else None,
-            "detail": ("NADIA deleted the Facebook credentials connected through your account and the identifier linking them to you."
-                       if receipt.completed_at else
-                       "NADIA could not match this request to a stored Facebook connection. See the data deletion instructions.")}
+        raise NotFoundError("Data deletion request", code)  # same answer for any unknown code: nothing about who exists
+    from app.services.privacy.deletion import public_view
+
+    return public_view(receipt, "facebook")

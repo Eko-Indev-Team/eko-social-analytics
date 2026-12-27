@@ -6,7 +6,7 @@ import secrets
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
-from sqlalchemy import delete, distinct, func, select, update
+from sqlalchemy import distinct, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -25,8 +25,10 @@ from app.models import (
     Insight,
     InstagramAccount,
     ReferenceDocument,
+    WorkspaceDocument,
     Lead,
     Notification,
+    NotificationPreference,
     RecommendedAction,
     Report,
     ReportCampaign,
@@ -41,7 +43,9 @@ from app.schemas.base import ev, num
 from app.schemas.core import TeamMemberOut
 from app.schemas.inputs import TeamAccessIn, TeamInviteIn, WorkspaceSettingsIn
 
-from .common import IST, current_workspace, day_label, iso_ist, ist_wallclock, session_member, utcnow, workspace_doc
+from . import notification_events
+from . import notifications as notifications_core
+from .common import IST, current_workspace, day_label, iso_ist, ist_wallclock, require_demo_view, session_member, utcnow, workspace_doc
 from .audit import record_activity, record_user_change
 from .auth import ForbiddenError
 from .permissions import can_grant, can_manage_member
@@ -69,8 +73,10 @@ def _comment_summary_row(db: Session) -> CommentPeriodSummary:
 
 
 def comment_summary(db: Session) -> s.CommentSummaryOut | None:
-    """Summary of the sampled comments for the reporting period; None when none is stored (a real workspace: its
-    comments are the live Instagram ones, see ``GET /comments/live``)."""
+    """Summary of the sampled comments for the reporting period. A live workspace gets ``DataUnavailableError`` (409;
+    its comments are the live ones, see ``GET /comments/live`` and ``/comments/synced``); a demo workspace with no
+    stored summary gets None."""
+    require_demo_view(db, "The Instagram comments summary")
     try:
         row = _comment_summary_row(db)
     except NotFoundError:
@@ -313,10 +319,12 @@ def review_all_actions(db: Session) -> s.UpdatedCountOut:
 
 
 def insights_overview(db: Session) -> dict:
+    require_demo_view(db, "The AI insights overview")
     return workspace_doc(db, "insights_overview")
 
 
 def executive_brief(db: Session) -> dict:
+    require_demo_view(db, "The executive brief")
     return workspace_doc(db, "executive_brief")
 
 
@@ -353,7 +361,8 @@ def report_out(r: Report) -> s.ReportOut:
 
 
 def list_reports(db: Session, *, status: str | None = None, type_: str | None = None) -> list[s.ReportOut]:
-    query = select(Report).order_by(Report.generated_at.desc(), Report.id)
+    # P2-3: live saved reports have their own endpoints (``/reports/saved-live``); this list is the sample engine's.
+    query = select(Report).where(Report.source == "sample").order_by(Report.generated_at.desc(), Report.id)
     if status:
         query = query.where(Report.status == status)
     if type_:
@@ -363,7 +372,7 @@ def list_reports(db: Session, *, status: str | None = None, type_: str | None = 
 
 def _get_report(db: Session, report_id: str) -> Report:
     report = db.get(Report, report_id)
-    if report is None:
+    if report is None or str(getattr(report.source, "value", report.source)) != "sample":
         raise NotFoundError("Report", report_id)
     return report
 
@@ -373,6 +382,7 @@ def get_report(db: Session, report_id: str) -> s.ReportOut:
 
 
 def report_reference(db: Session) -> s.ReportReferenceOut:
+    require_demo_view(db, "Report figures")
     spend = {cid: amount for cid, amount in db.execute(select(Campaign.id, Campaign.boost_spend_inr).where(Campaign.boost_spend_inr.is_not(None)))}
     return s.ReportReferenceOut(boost_spend_inr=spend, cpl_benchmark_inr=workspace_doc(db, "report_reference")["cplBenchmarkInr"])
 
@@ -474,47 +484,88 @@ def set_report_archived(db: Session, report_id: str, archived: bool) -> s.Report
 # ================================================================================= notifications
 
 
-def notification_out(n: Notification) -> s.NotificationOut:
+def notification_out(n: Notification, now: datetime | None = None) -> s.NotificationOut:
+    time_label, timestamp_label, group = n.time_label, n.timestamp_label, ev(n.group)
+    real = not n.is_demo  # seed rows keep their designed labels; real rows get labels from their creation time
+    if real and n.created_at is not None:
+        time_label, timestamp_label, group = notifications_core.relative_labels(n.created_at, now)
     return s.NotificationOut(
         id=n.id, category=ev(n.category), priority=ev(n.priority), title=n.title, body=n.body, emphasis=n.emphasis, quote=n.quote,
-        time_label=n.time_label, timestamp_label=n.timestamp_label, group=ev(n.group), read=n.read, href=n.href, icon=n.icon,
+        time_label=time_label, timestamp_label=timestamp_label, group=group, read=n.read, href=n.href, icon=n.icon,
         tone=ev(n.tone), badge=n.badge, tags=n.tags, primary_action=n.primary_action, secondary_action=n.secondary_action,
         meta=n.meta, report_id=n.report_id,
+        created_at=iso_ist(n.created_at) if real and n.created_at is not None else None,
+        scope=("personal" if n.recipient_member_id else "workspace") if real else None,
+        event_type=n.event_type, entity_type=n.entity_type, entity_id=n.entity_id,
     )
 
 
-def list_notifications(db: Session, *, unread: bool | None = None, category: str | None = None) -> list[s.NotificationOut]:
-    query = select(Notification).order_by(Notification.position, Notification.id)
-    if unread is not None:
-        query = query.where(Notification.read.is_(not unread))
-    if category:
-        query = query.where(Notification.category == category)
-    return [notification_out(n) for n in db.scalars(query)]
+def list_notifications(db: Session, member_id: str, *, unread: bool | None = None, category: str | None = None, page: int = 1,
+                       page_size: int = 50) -> list[s.NotificationOut]:
+    """The member's own notifications plus the workspace's shared ones (never another member's), newest first."""
+    query = notifications_core.inbox_query(member_id, unread=unread, category=category).offset((page - 1) * page_size).limit(page_size)
+    now = utcnow()
+    return [notification_out(n, now) for n in db.scalars(query)]
 
 
-def unread_count(db: Session) -> int:
-    return db.scalar(select(func.count()).select_from(Notification).where(Notification.read.is_(False))) or 0
+def unread_count(db: Session, member_id: str) -> int:
+    return notifications_core.unread_count(db, member_id)
 
 
-def set_notification_read(db: Session, notification_id: str, read: bool) -> s.NotificationOut:
-    n = db.get(Notification, notification_id)
-    if n is None:
+def set_notification_read(db: Session, member_id: str, notification_id: str, read: bool) -> s.NotificationOut:
+    n = notifications_core.get_visible(db, member_id, notification_id)
+    if n is None:  # another member's notification does not exist for this member
         raise NotFoundError("Notification", notification_id)
     n.read = read
+    n.read_at = utcnow() if read else None
     db.flush()
     return notification_out(n)
 
 
-def mark_all_read(db: Session) -> int:
-    db.execute(update(Notification).values(read=True))
-    return db.scalar(select(func.count()).select_from(Notification)) or 0
+def mark_all_read(db: Session, member_id: str) -> int:
+    return notifications_core.mark_all_read(db, member_id)
 
 
-def dismiss_notification(db: Session, notification_id: str) -> dict[str, str]:
-    result = db.execute(delete(Notification).where(Notification.id == notification_id))
-    if not result.rowcount:
+def dismiss_notification(db: Session, member_id: str, notification_id: str, *, can_write: bool) -> dict[str, str]:
+    n = notifications_core.get_visible(db, member_id, notification_id)
+    if n is None:
         raise NotFoundError("Notification", notification_id)
+    if n.recipient_member_id is None and not can_write:  # a shared row disappears for everyone: editors and up only
+        raise ForbiddenError("Your role cannot dismiss a notification shared by the whole workspace.")
+    db.delete(n)
+    db.flush()
     return {"id": notification_id}
+
+
+def member_notification_preferences(db: Session, member_id: str, settings: Settings) -> s.MemberNotificationPreferencesOut:
+    pref = db.get(NotificationPreference, member_id)
+    ws = notifications_core.workspace_preferences(db)
+    available, reason = notifications_core.email_status(settings)
+    chosen = (pref.categories if pref else None) or {}
+    ws_categories = ws.get("categories") or {}
+    return s.MemberNotificationPreferencesOut(
+        categories={c: c in notifications_core.MANDATORY or chosen.get(c) is not False for c in notifications_core.CATEGORIES},
+        mandatory=sorted(notifications_core.MANDATORY),
+        workspace_off=[c for c in notifications_core.CATEGORIES if c not in notifications_core.MANDATORY
+                       and ((ws.get("channels") or {}).get("inApp") is False or ws_categories.get(c) is False)],
+        email=s.MemberEmailPreferenceOut(enabled=bool(pref and pref.email_enabled), available=available, unavailable_reason=reason),
+    )
+
+
+def save_member_notification_preferences(db: Session, member_id: str, body: s.MemberNotificationPreferencesIn,
+                                         settings: Settings) -> s.MemberNotificationPreferencesOut:
+    off = [c for c, on in body.categories.items() if on is False and c in notifications_core.MANDATORY]
+    if off:
+        raise UnprocessableError("Security notifications cannot be switched off.", details={"field": "categories", "categories": off})
+    pref = db.get(NotificationPreference, member_id)
+    if pref is None:
+        pref = NotificationPreference(member_id=member_id, categories={}, email_enabled=False)
+        db.add(pref)
+    pref.categories = {**(pref.categories or {}), **{c: bool(on) for c, on in body.categories.items()}}
+    if body.email_enabled is not None:
+        pref.email_enabled = body.email_enabled
+    db.flush()
+    return member_notification_preferences(db, member_id, settings)
 
 
 def _settings_row(db: Session) -> WorkspaceSettings:
@@ -586,6 +637,17 @@ def list_activity(db: Session, *, category: str | None = None, outcome: str | No
     return [activity_out(e, include_client_details=include_client_details) for e in db.scalars(query)]
 
 
+def _previous_period_events(db: Session, start: datetime, end: datetime) -> int:
+    """The demo workspace keeps its documented comparison figure; any other workspace counts its real audit rows in the
+    period of equal length just before the reporting period (no stored constant)."""
+    doc = db.scalar(select(WorkspaceDocument.document).where(WorkspaceDocument.key == "activity_meta"))
+    if isinstance(doc, dict) and isinstance(doc.get("previousPeriodEventTotal"), int):
+        return doc["previousPeriodEventTotal"]
+    previous_start = start - (end - start)
+    return int(db.scalar(select(func.count()).select_from(ActivityEvent)
+                         .where(ActivityEvent.occurred_at >= previous_start, ActivityEvent.occurred_at < start)) or 0)
+
+
 def activity_summary(db: Session) -> s.ActivitySummaryOut:
     ws = current_workspace(db)
     start = datetime.combine(ws.reporting_start, time.min, IST)
@@ -606,9 +668,9 @@ def activity_summary(db: Session) -> s.ActivitySummaryOut:
     ).one()
     total, automated, automated_ok, issues, addressed, active_ops = (int(x or 0) for x in row)
     return s.ActivitySummaryOut(
-        total=total, previous_period_total=workspace_doc(db, "activity_meta")["previousPeriodEventTotal"], automated=automated,
+        total=total, previous_period_total=_previous_period_events(db, start, end), automated=automated,
         operator=total - automated, issues=issues, issues_addressed=addressed, active_operators=active_ops,
-        pipeline_health=num(automated_ok / automated * 100) if automated else 100,
+        pipeline_health=num(automated_ok / automated * 100) if automated else None,
     )
 
 
@@ -651,7 +713,12 @@ def settings_out(row: WorkspaceSettings) -> dict[str, Any]:
 
 
 def get_settings_doc(db: Session) -> dict[str, Any]:
-    return settings_out(_settings_row(db))
+    out = settings_out(_settings_row(db))
+    general = out["general"] if isinstance(out["general"], dict) else {}
+    account_id = general.get("defaultAccountId")
+    if account_id and db.get(InstagramAccount, account_id) is None:  # e.g. a sample account seen from a live workspace
+        out["general"] = {**general, "defaultAccountId": ""}
+    return out
 
 
 def save_settings(db: Session, body: WorkspaceSettingsIn) -> dict[str, Any]:
@@ -755,7 +822,7 @@ def _actor_ctx(db: Session):
 
 
 def invite_member(db: Session, body: TeamInviteIn, *, settings: Settings) -> s.TeamInviteOut:
-    """Creates a pending membership and a one-time invitation link (no email is sent in this phase)."""
+    """Creates a pending membership and a one-time invitation link (the route e-mails it when SMTP is configured)."""
     from .auth import create_invitation
 
     ctx = _actor_ctx(db)
@@ -783,6 +850,33 @@ def invite_member(db: Session, body: TeamInviteIn, *, settings: Settings) -> s.T
                            invite_expires_in_hours=settings.invitation_ttl_hours)
 
 
+def resend_invitation(db: Session, member_id: str, *, settings: Settings) -> s.TeamInviteOut:
+    """P2-4: a new one-time link for a pending invitation. ``create_invitation`` replaces the stored invitation, so the
+    previous link stops working at once; the expiry restarts."""
+    from .auth import create_invitation
+
+    ctx = _actor_ctx(db)
+    member = _get_member(db, member_id)
+    if member.workspace_id != current_workspace(db).id:
+        raise NotFoundError("Team member", member_id)
+    if member.status != "invited":
+        raise ConflictError(f"{member.email} has no pending invitation to resend.")
+    if not can_grant(ctx.role, ev(member.access)):
+        raise ForbiddenError(f"Your role ({ctx.role}) cannot invite members as {ev(member.access)}.")
+    token = create_invitation(db, settings, member=member, invited_by_member_id=ctx.member_id)
+    _team_event(db, "Workspace Invitation Resent", f"Sent a new invitation link to {member.email}; the previous link no longer works.", member)
+    base = member_out(member).model_dump()
+    return s.TeamInviteOut(**base, invite_url=f"{settings.frontend_url.rstrip('/')}/accept-invite#token={token}",
+                           invite_expires_in_hours=settings.invitation_ttl_hours)
+
+
+def invitation_mail_context(db: Session, member_id: str) -> tuple[str, str]:
+    """(workspace name, inviter name) for the invitation e-mail."""
+    ctx = _actor_ctx(db)
+    inviter = db.get(TeamMember, ctx.member_id) if ctx.member_id else None
+    return current_workspace(db).name, (inviter.name if inviter else "A colleague")
+
+
 def _get_member(db: Session, member_id: str) -> TeamMember:
     member = db.get(TeamMember, member_id)
     if member is None:
@@ -804,6 +898,7 @@ def update_member_access(db: Session, member_id: str, body: TeamAccessIn) -> Tea
     db.flush()
     _team_event(db, "Member Access Changed", f"Changed {member.name}'s access from {before} to {body.access}.", member,
                 diff=[{"field": "Workspace access", "before": before, "after": body.access}])
+    notification_events.role_changed(db, member_id=member.id, before=before, after=body.access)
     return member_out(member)
 
 

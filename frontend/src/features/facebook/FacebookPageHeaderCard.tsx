@@ -5,10 +5,11 @@ import { useT } from '@/i18n/I18nContext';
 import { isDemoMode } from '@/lib/config';
 import { formatNumber } from '@/lib/format';
 import type { FacebookPage } from '@/types/facebook';
+import { FacebookSyncButton } from './FacebookSyncButton';
 import { FacebookMark, facebookUiState, fbCardStyle, fbMix, formatFbDateTime, pageStateMeta } from './facebookMeta';
 
-/** The Page at a glance: picture, name, followers and the connection state. */
-export function FacebookPageHeaderCard({ page }: { page: FacebookPage }) {
+/** The Page at a glance: picture, name, followers, the connection state, and "Sync now" with the last sync's outcome. */
+export function FacebookPageHeaderCard({ page, canPublish }: { page: FacebookPage; canPublish?: boolean }) {
   const t = useT();
   const state = facebookUiState({ configured: true, pages: [page] });
   const meta = pageStateMeta[state];
@@ -52,7 +53,16 @@ export function FacebookPageHeaderCard({ page }: { page: FacebookPage }) {
             )}
           </div>
           {page.lastError && <p className="text-[0.75rem] text-error mt-1">{page.lastError}</p>}
+          {!page.sync?.active && page.sync?.last?.status === 'failed' && (
+            <p className="text-[0.75rem] text-error mt-1" data-testid="fb-sync-failed">
+              {t('The last sync failed ({when}): {error}', {
+                when: formatFbDateTime(page.sync.last.finishedAt),
+                error: page.sync.last.errorMessage ?? page.sync.last.errorCategory ?? t('unknown error'),
+              })}
+            </p>
+          )}
         </div>
+        <FacebookSyncButton page={page} canPublish={canPublish} />
         {page.link && (
           <a
             href={page.link}

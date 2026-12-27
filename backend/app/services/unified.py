@@ -36,6 +36,10 @@ IG_SOURCE_LABELS = {"comment": "Instagram comment", "dm": "Instagram DM", "bio_l
                     "profile_visit": "Instagram profile visit"}
 KIOSK_SOURCE_LABEL = "Kiosk form"
 AD_SOURCE_LABELS = {"facebook": "Facebook lead form", "instagram": "Instagram lead form", None: "Meta lead form"}
+# Where a lead came from (P1-18): one server-side mapping, used for the item's ``origin`` and the ``origin`` filter.
+# Ad leads are always "ad_form"; Instagram leads by their stored source. A profile visit is none of the four filters.
+IG_SOURCE_ORIGINS = {"comment": "comment", "dm": "dm", "bio_link": "website", "profile_visit": "other"}
+LEAD_ORIGINS = ("ad_form", "website", "comment", "dm", "other")
 
 
 # ===================================================================================== helpers
@@ -81,7 +85,8 @@ def _instagram_items(db: Session) -> list[tuple[dict[str, Any], list[str]]]:
             "location": lead.location or None, "pincode": lead.pincode, "source_label": IG_SOURCE_LABELS.get(ev(lead.source), "Instagram"),
             "campaign_id": lead.campaign_id, "campaign_name": campaigns.get(lead.campaign_id), "ad_name": None,
             "created_at": _iso(lead.created_at), "status": ev(lead.status), "qualification_status": lead.qualification_status,
-            "_sort": lead.created_at,
+            "esaf_response": lead.esaf_response, "education_ok": lead.education_ok,
+            "origin": IG_SOURCE_ORIGINS.get(str(ev(lead.source)), "other"), "assignable": False, "_sort": lead.created_at,
         }
         item["_attr"] = la.for_instagram_lead(item["source_label"])
         search = [lead.name, lead.handle, lead.location, lead.pincode, campaigns.get(lead.campaign_id)]
@@ -90,15 +95,15 @@ def _instagram_items(db: Session) -> list[tuple[dict[str, Any], list[str]]]:
 
 
 def _ad_items(db: Session, reveal: bool) -> list[tuple[dict[str, Any], list[str]]]:
-    from app.services.ads.queries import mask_phone
+    from app.services.ads.queries import _member_names, mask_phone, workflow_out
 
     ads = {a.ad_id: a for a in db.scalars(select(AdsMetaAd))}
     linked = _draft_campaigns(db)
+    leads = [lead for lead in db.scalars(select(AdsLead).where(AdsLead.ad_id.is_not(None))) if lead.ad_id in ads]  # as /ads/leads
+    members = _member_names(db, leads)
     out = []
-    for lead in db.scalars(select(AdsLead).where(AdsLead.ad_id.is_not(None))):
-        ad = ads.get(lead.ad_id or "")
-        if ad is None:  # only leads of ads we show (as /ads/leads)
-            continue
+    for lead in leads:
+        ad = ads[lead.ad_id or ""]
         campaign = linked.get(ad.campaign_id)
         created = _parse_meta_time(lead.created_time)
         item = {
@@ -106,8 +111,10 @@ def _ad_items(db: Session, reveal: bool) -> list[tuple[dict[str, Any], list[str]
             "phone_masked": mask_phone(lead.phone), "location": None, "pincode": lead.submitted_pincode,
             "source_label": AD_SOURCE_LABELS.get(lead.platform, AD_SOURCE_LABELS[None]),
             "campaign_id": campaign.id if campaign else None, "campaign_name": campaign.name if campaign else ad.campaign_name,
-            "ad_name": ad.ad_name or ad.campaign_name, "created_at": _iso(created) or lead.created_time, "status": None,
-            "qualification_status": lead.qualification_status, "_sort": created,
+            "ad_name": ad.ad_name or ad.campaign_name, "created_at": _iso(created) or lead.created_time,
+            "qualification_status": lead.qualification_status, "esaf_response": lead.esaf_response, "education_ok": lead.education_ok,
+            "origin": "ad_form", "assignable": True, "_sort": created,
+            **{k: v for k, v in workflow_out(lead, members, reveal=reveal).items() if k in UNIFIED_WORKFLOW_KEYS},
         }
         attr = la.for_lead_form(lead.platform)
         item["_attr"] = la.Attribution(**{**attr.__dict__, "campaign": item["campaign_name"], "ad": item["ad_name"]})
@@ -132,7 +139,9 @@ def _kiosk_items(db: Session, reveal: bool) -> list[tuple[dict[str, Any], list[s
             "id": f"kiosk:{row.signup_id}", "kind": "kiosk", "platform": None, "name": row.name if reveal else None,
             "phone_masked": mask_phone(row.mobile), "location": None, "pincode": None, "source_label": KIOSK_SOURCE_LABEL,
             "campaign_id": None, "campaign_name": row.matched_campaign_name or None, "ad_name": None,
-            "created_at": _iso(created) or row.submitted_at, "status": None, "qualification_status": None, "_sort": created,
+            "created_at": _iso(created) or row.submitted_at, "status": None, "qualification_status": None,
+            # Applied on the Kiosk Application Form (a website): origin "website"; no NADIA follow-up workflow.
+            "esaf_response": None, "education_ok": None, "origin": "website", "assignable": False, "_sort": created,
         }
         attr = la.for_signup(utm_source=row.utm_source, utm_medium=row.utm_medium, utm_campaign=row.utm_campaign,
                              attribution_tier=row.attribution_tier, matched_campaign_name=row.matched_campaign_name, extra=row.extra)
@@ -147,11 +156,19 @@ def _kiosk_items(db: Session, reveal: bool) -> list[tuple[dict[str, Any], list[s
     return out
 
 
+UNIFIED_WORKFLOW_KEYS = ("status", "assignee_member_id", "assignee_name", "workflow_version", "meta_campaign_id", "meta_adset_id",
+                         "campaign_attribution")
+
+
 def unified_leads(db: Session, ctx: AuthContext, *, platform: str = "all", q: str | None = None, status: str | None = None,
-                  qualification: str | None = None, page: int = 1, page_size: int = 50,
+                  qualification: str | None = None, origin: str | None = None, page: int = 1, page_size: int = 50,
                   kiosk_configured: bool = False) -> s.UnifiedLeadsOut:
+    """Every filter (search, status, qualification, origin) is applied to the whole workspace before the counts, the
+    total and the page are taken, so they always describe the filtered set. Order: newest first, then id (stable)."""
     reveal = ctx.can("ads:leads")
     rows = _instagram_items(db) + _ad_items(db, reveal) + _kiosk_items(db, reveal)
+    if origin:
+        rows = [r for r in rows if r[0]["origin"] == origin]
     if q:
         needle = q.strip().lower()
         rows = [r for r in rows if any(needle in str(f or "").lower() for f in r[1])]
@@ -189,7 +206,7 @@ def _attribution_out(a: la.Attribution) -> s.LeadAttributionOut:
 
 
 # ============================================================================= dashboard summary
-KPI_KEYS = ("reach", "impressions", "engagement_rate", "leads", "qualified_leads", "ad_spend_inr", "cost_per_lead_inr", "followers")
+KPI_KEYS = ("reach", "impressions", "engagement_rate", "leads", "qualified_leads", "ad_spend_inr", "cost_per_lead_inr", "followers", "ad_leads")
 FACEBOOK_PAGE_DAYS = 30
 LIVE_PAGE_STATUSES = ("connected", "action_required")
 
@@ -251,6 +268,11 @@ def _ads_by_platform(db: Session) -> dict[str, dict[str, Any]] | None:
     for key in ("facebook", "instagram"):
         for field in ("reach", "impressions", "spend"):
             out[key][field] = split[key][field]
+    # M-16 / M-2: unique people are never added across ads or placements; a figure stays only when one row reported it.
+    out["all"]["reach"] = out["all"]["reach"] if len(ads) == 1 and (ads[0].metrics or {}).get("reach") is not None else None
+    for key in ("facebook", "instagram"):
+        if split[key]["reach_rows"] != 1:
+            out[key]["reach"] = None
     shown = {a.ad_id for a in ads}
     lead_rows = db.execute(select(AdsLead.platform, AdsLead.qualification_status, AdsLead.ad_id).where(AdsLead.ad_id.is_not(None))).all()
     for key in out:
@@ -328,24 +350,27 @@ def dashboard_summary(db: Session, *, platform: str = "all") -> s.DashboardSumma
         reach=_add(page and page["reach"], ad("facebook", "reach")), impressions=_add(page and page["impressions"], ad("facebook", "impressions")),
         engagement_rate=_rate(page and page["engagements"], page and page["reach"]),
         leads=ad("facebook", "leads"), qualified_leads=ad("facebook", "qualified"), ad_spend_inr=ad("facebook", "spend"),
-        cost_per_lead_inr=cpl("facebook"), followers=page and page["followers"])
+        cost_per_lead_inr=cpl("facebook"), followers=page and page["followers"], ad_leads=ad("facebook", "leads"))
     instagram = _kpis(
         reach=_add(ig and ig["reach"], ad("instagram", "reach")), impressions=_add(ig and ig["impressions"], ad("instagram", "impressions")),
         engagement_rate=_rate(ig and ig["engagements"], ig and ig["reach"]),
         leads=_add(ig_lead_count, ad("instagram", "leads")), qualified_leads=_add(ig_qualified, ad("instagram", "qualified")),
-        ad_spend_inr=ad("instagram", "spend"), cost_per_lead_inr=cpl("instagram"), followers=ig and ig["followers"])
+        ad_spend_inr=ad("instagram", "spend"), cost_per_lead_inr=cpl("instagram"), followers=ig and ig["followers"],
+        ad_leads=ad("instagram", "leads"))
     combined = _kpis(
         reach=_add(ig and ig["reach"], page and page["reach"], ad("all", "reach")),
         impressions=_add(ig and ig["impressions"], page and page["impressions"], ad("all", "impressions")),
         engagement_rate=_rate(*_engagement_parts(ig, page)),
         leads=_add(ig_lead_count, ad("all", "leads")), qualified_leads=_add(ig_qualified, ad("all", "qualified")),
         ad_spend_inr=ad("all", "spend"), cost_per_lead_inr=cpl("all"),
-        followers=_add(ig and ig["followers"], page and page["followers"]))
+        followers=_add(ig and ig["followers"], page and page["followers"]), ad_leads=ad("all", "leads"))
     kpis = {"all": combined, "facebook": facebook, "instagram": instagram}[platform]
     notes = ["Reach and impressions add organic (Instagram account / Facebook Page) and paid (Meta ads) numbers, so a person "
              "reached both ways counts twice.",
              "Instagram account numbers are the last synced 28 days, the Facebook Page the last 30 days, ads their lifetime totals.",
-             "Cost per lead uses lead-form leads only (ad spend ÷ Meta lead-form leads)."]
+             "Cost per lead uses lead-form leads only (ad spend ÷ Meta lead-form leads).",
+             "Ad leads are the lead-form leads stored in NADIA for synced ads (the ones on the Leads page), not a count reported "
+             "by Meta."]
     if ads is not None and ads["all"]["leads"] > ads["facebook"]["leads"] + ads["instagram"]["leads"]:
         notes.append("Some ad leads have no platform yet (Meta did not say, or they predate the next sync): they count under All only.")
     return s.DashboardSummaryOut(

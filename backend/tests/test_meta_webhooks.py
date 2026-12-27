@@ -16,25 +16,27 @@ import pytest
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.tenancy import bind_workspace
 from app.main import create_app
 from app.models import (
-    AdsLead, AdsMetaAd, FacebookComment, FacebookPage, FacebookPost, InstagramComment, InstagramConnection, InstagramMedia,
+    AdsLead, AdsMetaAd, FacebookComment, FacebookPage, FacebookPost, InstagramComment, InstagramConnection, InstagramMedia, InstagramMention, InstagramToken,
     InstagramSyncRun, MetaWebhookEvent, Workspace,
 )
 from app.services import housekeeping
 from app.services.ads.meta.client import MetaAdsClient
 from app.services.common import utcnow
 from app.services.instagram.crypto import TokenCipher
+from app.services.instagram.provider import InstagramClient
 from app.services.webhooks import intake, processing
 from app.services.webhooks.security import sign, signature_valid, verified_challenge
 
 from .conftest import DEV_WORKSPACE, UNREACHABLE_DB, make_app, make_settings
 
-pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning")
+# Real Meta synchronization only happens in live workspaces (demo_policy): these tests run in a live dev workspace.
+pytestmark = [pytest.mark.filterwarnings("ignore::DeprecationWarning"), pytest.mark.usefixtures("live_dev_workspace")]
 
 FB_SECRET = "test-facebook-app-secret-kiosk-0001"
 IG_SECRET = "test-instagram-app-secret-social-0001"
@@ -68,6 +70,11 @@ def ig_comment_body(comment_id: str = "c-ig-1", media_id: str = "M1", text: str 
     value = {"id": comment_id, "text": text, "from": {"id": "IGSID-PRIVATE-123", "username": "test_commenter"},
              "media": {"id": media_id, "media_product_type": "FEED"}}
     return json.dumps({"object": "instagram", "entry": [{"id": account, "time": 1, "changes": [{"field": "comments", "value": value}]}]}).encode()
+
+
+def ig_mention_body(comment_id: str | None = "c-mention-1", media_id: str = "M-MENTION", account: str = IG_ACCOUNT) -> bytes:
+    value = {"media_id": media_id, **({"comment_id": comment_id} if comment_id else {})}
+    return json.dumps({"object": "instagram", "entry": [{"id": account, "time": 2, "changes": [{"field": "mentions", "value": value}]}]}).encode()
 
 
 # ================================================================== GET verification (no database)
@@ -294,10 +301,11 @@ def web(connection, db_url):
         yield client, sent
 
 
-def run(factory, db_url, event_id: str, graph: FakeGraph | None = None, dispatcher=None, **overrides) -> str:
+def run(factory, db_url, event_id: str, graph: FakeGraph | None = None, dispatcher=None, extra_clients=None, **overrides) -> str:
     settings = settings_for(db_url, **overrides)
     clients = {"meta_ads": lambda s: MetaAdsClient(s, transport=httpx.MockTransport(graph or FakeGraph()), sleep=lambda _s: None),
                "cipher": lambda: TokenCipher(FERNET_KEY, 1)}
+    clients.update(extra_clients or {})
     return processing.execute_event(factory, settings, event_id, dispatcher=dispatcher, clients=clients)
 
 
@@ -454,7 +462,7 @@ def test_expired_page_token_is_marked_in_the_terminal_event_transaction(factory,
 
 
 def test_business_leads_use_selected_page_token_and_ad_account(factory, db_url):
-    from app.models.facebook_business import FacebookBusinessConnection
+    from app.models.facebook_business import FacebookBusinessAsset, FacebookBusinessConnection
 
     cipher = TokenCipher(FERNET_KEY, 1)
     page_id = "5550000000000010"
@@ -468,6 +476,8 @@ def test_business_leads_use_selected_page_token_and_ad_account(factory, db_url):
                                          token_key_version=version, token_type="system_user", status="connected",
                                          scopes=["ads_read", "leads_retrieval"], granular_scopes={}, pages=[], ad_accounts=[],
                                          forms=[{"id": "F77"}], page_id=page_id, ad_account_id="100"))
+        db.flush()
+        db.add(FacebookBusinessAsset(workspace_id=DEV_WORKSPACE, asset_type="page", asset_id=page_id))
         db.commit()
 
     account = "999"
@@ -608,11 +618,59 @@ def test_unsupported_fields_are_ignored(factory, db_url):
     assert event(factory, event_id).result_code == "unsupported_field"
 
 
-def test_permission_and_ad_account_events_are_recorded(factory, db_url):
+def test_permission_and_ad_account_events_without_a_connection_are_recorded(factory, db_url):
     body = json.dumps({"object": "ad_account", "entry": [{"id": "act_1", "changes": [
         {"field": "with_issues_ad_objects", "value": {"id": "1", "level": "AD", "error_code": 1, "error_summary": "x"}}]}]}).encode()
     [event_id] = accept(factory, "facebook", body)
     assert run(factory, db_url, event_id) == "processed" and event(factory, event_id).result_code == "recorded"
+
+
+# ---------------------------------------------------------------------------------- X-10 re-checks
+@pytest.fixture
+def business_health(factory):
+    """A connected business (synthetic ids) whose credential check is not due for a day."""
+    from app.models.credentials import CredentialHealth
+    from app.models.facebook_business import FacebookBusinessConnection
+
+    with factory() as db:
+        db.add(FacebookBusinessConnection(workspace_id=DEV_WORKSPACE, business_id="88001", token_ciphertext="synthetic-ciphertext-not-a-token",
+                                          token_key_version=1, token_type="system_user", status="connected", scopes=[], granular_scopes={},
+                                          pages=[], ad_accounts=[], page_id="5550000000000031", ad_account_id="5550000000000042", forms=[],
+                                          forms_sync={}))
+        db.add(CredentialHealth(id="crh_x10", workspace_id=DEV_WORKSPACE, kind="facebook_business", connection_id=DEV_WORKSPACE, status="valid",
+                                next_check_at=utcnow() + timedelta(days=1)))
+        db.commit()
+
+    def due() -> bool:
+        with factory() as db:
+            return db.get(CredentialHealth, "crh_x10").next_check_at <= utcnow()
+    return due
+
+
+def test_an_ad_account_event_makes_that_workspace_credential_check_due(factory, db_url, business_health):
+    assert not business_health()
+    body = json.dumps({"object": "ad_account", "entry": [{"id": "act_5550000000000042", "changes": [
+        {"field": "with_issues_ad_objects", "value": {"id": "1", "level": "AD", "error_code": 1, "error_summary": "x"}}]}]}).encode()
+    [event_id] = accept(factory, "facebook", body)
+    assert run(factory, db_url, event_id) == "processed" and event(factory, event_id).result_code == "recheck_requested"
+    assert business_health()
+
+
+def test_another_ad_account_event_leaves_the_check_alone(factory, db_url, business_health):
+    body = json.dumps({"object": "ad_account", "entry": [{"id": "act_999", "changes": [
+        {"field": "with_issues_ad_objects", "value": {"id": "1", "level": "AD", "error_code": 1, "error_summary": "x"}}]}]}).encode()
+    [event_id] = accept(factory, "facebook", body)
+    assert run(factory, db_url, event_id) == "processed" and event(factory, event_id).result_code == "recorded"
+    assert not business_health()
+
+
+def test_a_permissions_event_rechecks_connected_businesses_and_stores_no_user_id(factory, db_url, business_health):
+    body = json.dumps({"object": "permissions", "entry": [{"id": "1000000000001", "changes": [
+        {"field": "ads_management", "value": {"verb": "revoked"}}]}]}).encode()
+    [event_id] = accept(factory, "facebook", body)
+    assert event(factory, event_id).account_id is None  # the Facebook user id is never stored
+    assert run(factory, db_url, event_id) == "processed" and event(factory, event_id).result_code == "recheck_requested"
+    assert business_health()
 
 
 # ---------------------------------------------------------------------------------- feed
@@ -620,7 +678,7 @@ def test_permission_and_ad_account_events_are_recorded(factory, db_url):
 def page(factory):
     with factory() as db:
         db.add(FacebookPage(id="fbpg_feed01", workspace_id=DEV_WORKSPACE, page_id=PAGE_ID, name="Bank Sakhi (test)", status="connected",
-                            connected_at=utcnow()))
+                            connected_at=utcnow(), token_ciphertext="synthetic-ciphertext-not-a-token", token_key_version=1))
         db.flush()
         db.add(FacebookPost(id="fbpo_feed01", workspace_id=DEV_WORKSPACE, page_id="fbpg_feed01", fb_post_id=f"{PAGE_ID}_42", status="published"))
         db.commit()
@@ -671,7 +729,12 @@ def test_comment_on_an_unsynced_post_requests_one_page_sync(factory, db_url, pag
     sent = Dispatched()
     [first] = accept(factory, "facebook", feed_body("add", post_id=f"{PAGE_ID}_999"))
     run(factory, db_url, first, dispatcher=sent, facebook_redirect_uri="http://localhost:8100/api/v1/integrations/facebook/callback")
-    assert event(factory, first).result_code == "page_sync_requested" and sent == [("fbpg_feed01", 30.0)]
+    assert event(factory, first).result_code == "page_sync_requested"
+    [(job_id, countdown)] = sent  # a durable job (SYNC-1), sent after its row was committed
+    assert job_id.startswith("fbj_") and countdown == 30.0
+    with factory() as db:
+        assert db.execute(text("SELECT page_id, trigger, status FROM facebook_sync_jobs WHERE id = :id"), {"id": job_id}).one() == \
+            ("fbpg_feed01", "webhook", "queued")
     [second] = accept(factory, "facebook", feed_body("add", comment_id="c-fb-9", post_id=f"{PAGE_ID}_999"))
     run(factory, db_url, second, dispatcher=sent, facebook_redirect_uri="http://localhost:8100/api/v1/integrations/facebook/callback")
     assert event(factory, second).result_code == "page_sync_pending" and len(sent) == 1  # debounced
@@ -725,6 +788,41 @@ def test_instagram_comment_is_stored_for_the_independent_account(factory, db_url
     run(factory, db_url, accept(factory, "instagram", ig_comment_body(text="Is this available in Patna?"))[0])
     [c] = ig_comments(factory)
     assert c.text == "Is this available in Patna?"
+
+
+def test_instagram_mention_fetches_referenced_media_and_comment_once(factory, db_url, ig_account):
+    ciphertext, version = TokenCipher(FERNET_KEY, 1).encrypt("MOCK-MENTION-TOKEN")
+    with factory() as db:
+        account = db.get(InstagramConnection, ig_account)
+        account.auth_mode = "unified"
+        db.add(InstagramToken(connection_id=ig_account, workspace_id=DEV_WORKSPACE, ciphertext=ciphertext,
+                              key_version=version, issued_at=utcnow()))
+        db.commit()
+    calls = []
+
+    def graph(request):
+        assert request.url.host == "graph.facebook.com" and request.url.params["access_token"] == "MOCK-MENTION-TOKEN"
+        fields = request.url.params["fields"]
+        calls.append(fields)
+        if fields.startswith("mentioned_media."):
+            return httpx.Response(200, json={"mentioned_media": {"id": "M-MENTION", "caption": "A mention", "media_type": "IMAGE",
+                                                                 "permalink": "https://instagram.test/mention"}})
+        assert fields.startswith("mentioned_comment.")
+        return httpx.Response(200, json={"mentioned_comment": {"id": "c-mention-1", "text": "Nice post!", "username": "fan"}})
+
+    client = lambda settings: InstagramClient(settings, transport=httpx.MockTransport(graph))
+    [event_id] = accept(factory, "instagram", ig_mention_body())
+    assert run(factory, db_url, event_id, extra_clients={"instagram": client}) == "processed"
+    assert accept(factory, "instagram", ig_mention_body()) == []  # webhook intake deduplicates redelivery
+    with factory() as db:
+        bind_workspace(db, DEV_WORKSPACE)
+        rows = list(db.scalars(select(InstagramMention).where(InstagramMention.connection_id == ig_account)))
+        assert len(rows) == 1
+        row = rows[0]
+        assert (row.kind, row.ig_media_id, row.ig_comment_id, row.caption, row.comment_text) == (
+            "comment", "M-MENTION", "c-mention-1", "A mention", "Nice post!")
+    assert sum(field.startswith("mentioned_media.") for field in calls) == 1
+    assert sum(field.startswith("mentioned_comment.") for field in calls) == 1
 
 
 def test_instagram_comment_on_unknown_media_queues_one_webhook_sync(factory, db_url, ig_account):

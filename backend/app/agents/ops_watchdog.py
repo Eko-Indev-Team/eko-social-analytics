@@ -2,7 +2,10 @@
 
 Every 15 minutes it reads NADIA's own tables and raises one ``notify`` action per problem:
 
-* Instagram tokens expiring within 7 days or already expired; Facebook Page connections that expired;
+* Instagram tokens expiring within the workspace's ``thresholds.tokenExpiryDays`` (default 7) or already expired;
+  Facebook Page connections that expired. The scheduled credential revalidation (``app.services.credentials.health``)
+  raises the same core events with the same keys (``reauth_key`` / ``token_expiring_key``, both carrying the
+  credential generation), so a member gets one notice whichever side notices first;
 * failed or stuck syncs (``instagram_sync_runs``, Facebook Page sync errors, Meta ``ads_sync_runs``);
 * permissions missing on a connection;
 * worker or beat heartbeat stale (only when background work is configured);
@@ -36,7 +39,9 @@ from sqlalchemy import func, select
 from app.core.config import FACEBOOK_REQUIRED_SCOPES
 from app.models import Agent as AgentRow, AdsMetaAd, AdsSyncRun, FacebookPage, InstagramConnection, InstagramSyncRun, WorkerHeartbeat
 from app.models.enums import IgConnectionStatus
+from app.services.ads import sync as ads_sync
 from app.services.common import IST
+from app.services.notification_events import ads_sync_failed_key, reauth_key, sync_failed_key, token_expiring_key
 
 from .base import Agent, AgentContext, ProposedAction
 from .knowledge import for_agent
@@ -134,6 +139,7 @@ class OpsWatchdog(Agent):
         ig_wanted = set(settings.instagram_requested_scopes)
         instagram = [{
             "id": c.id, "username": c.username, "status": _val(c.status), "tokenExpiresAt": _iso(c.token_expires_at),
+            "credentialGeneration": c.credential_generation or 0,
             "lastSyncStatus": c.last_sync_status, "lastSyncedAt": _iso(c.last_synced_at), "lastErrorCode": c.last_error_code,
             "missingScopes": sorted(ig_wanted - set(c.granted_scopes or [])),
         } for c in db.scalars(select(InstagramConnection).where(InstagramConnection.status != IgConnectionStatus.disconnected)
@@ -144,6 +150,7 @@ class OpsWatchdog(Agent):
         fb_wanted = FACEBOOK_REQUIRED_SCOPES if settings.facebook_config_id else tuple(settings.facebook_oauth_scopes)
         pages = [{
             "id": p.id, "name": p.name, "status": p.status, "lastSyncedAt": _iso(p.last_synced_at), "lastErrorCode": p.last_error_code,
+            "credentialGeneration": p.credential_generation or 0,
             "lastError": (p.last_error or "")[:300] or None,
             "missingScopes": [s for s in dict.fromkeys(fb_wanted) if s not in set(p.granted_scopes or [])],
         } for p in db.scalars(select(FacebookPage).where(FacebookPage.status != "disconnected").order_by(FacebookPage.id))]
@@ -169,13 +176,17 @@ class OpsWatchdog(Agent):
         last_meta_ok = db.scalars(select(AdsSyncRun.finished_at).where(AdsSyncRun.kind == "meta", AdsSyncRun.status == "succeeded")
                                   .order_by(AdsSyncRun.finished_at.desc()).limit(1)).first()
 
-        from .sources import check_sources, meta_ads_settings
+        from .sources import check_sources
+
+        # ADS-OAUTH-1: this workspace's own Ads connection (never another workspace's credential, never shown healthy when
+        # the business connection cannot read Ads).
+        connection = ads_sync.source_state(db, settings, ctx.workspace_id)
 
         ads = list(db.execute(select(AdsMetaAd.status, AdsMetaAd.channel)))
         live = sum(1 for status, _channel in ads if (status or "").upper() == "ACTIVE")
         if not ads:
             notes.append("No Meta ads data in NADIA (ad spend is the Ads watchdog's job).")
-        meta: dict[str, Any] = {"configured": meta_ads_settings(db, settings, ctx.workspace_id)[0] is not None, "lastSuccessAt": _iso(last_meta_ok),
+        meta: dict[str, Any] = {"configured": connection["configured"], "connection": connection, "lastSuccessAt": _iso(last_meta_ok),
                                 "adCount": len(ads), "liveAds": live}
 
         # Agents switched off while their data source is connected.
@@ -190,10 +201,12 @@ class OpsWatchdog(Agent):
             notes.append("Background work (REDIS_URL) is not configured: heartbeat checks skipped.")
 
         handoffs = self._handoffs(ctx, agents)
-        return {"observedAt": now.isoformat(), "instagram": instagram, "facebookPages": pages, "instagramSyncRuns": ig_runs,
-                "adsSyncRuns": ads_runs, "metaAds": meta, "heartbeats": heartbeats, "agents": agents, "handoffs": handoffs,
-                "sources": {k: {"ok": bool(v.get("ok"))} for k, v in sources.items() if k in SOURCE_AGENTS}, "notes": notes,
-                "fixLinks": for_agent(ctx, self).bodies("fix_link.")}
+        from app.services.credentials.health import expiry_days
+
+        return {"observedAt": now.isoformat(), "tokenExpiryDays": expiry_days(db), "instagram": instagram, "facebookPages": pages,
+                "instagramSyncRuns": ig_runs, "adsSyncRuns": ads_runs, "metaAds": meta, "heartbeats": heartbeats, "agents": agents,
+                "handoffs": handoffs, "sources": {k: {"ok": bool(v.get("ok"))} for k, v in sources.items() if k in SOURCE_AGENTS},
+                "notes": notes, "fixLinks": for_agent(ctx, self).bodies("fix_link.")}
 
     @staticmethod
     def _handoffs(ctx: AgentContext, agents: dict[str, dict[str, Any]]) -> dict[str, Any]:
@@ -230,39 +243,45 @@ class OpsWatchdog(Agent):
                 out[-1].ai_request = {"reason": f"unknown error code ({text[:60]})", "code": text[:80], "detail": str(detail or "")[:300]}
 
         def alert(fp: str, title: str, body: str, *, severity: str, fix: str, evidence: list[dict], rationale: str,
-                  target: tuple[str, str] | None = None, confidence: float = 0.95, meta: list[dict] | None = None) -> None:
+                  target: tuple[str, str] | None = None, confidence: float = 0.95, meta: list[dict] | None = None,
+                  event_key: str | None = None) -> None:
             link = fix_links.get(fix) if isinstance(fix_links.get(fix), dict) else {}
             href, label = str(link.get("href") or FIX_LINKS[fix][0]), str(link.get("label") or FIX_LINKS[fix][1])
+            extra = {"eventKey": event_key} if event_key else {}  # the core event's key: one notice per member, not two
             out.append(ProposedAction(
                 kind="notify", fingerprint=fp, rationale=rationale, evidence=evidence, confidence=confidence, risk="low",
                 target_type=target[0] if target else None, target_id=target[1] if target else None,
                 payload={"title": title, "body": body, "severity": severity, "category": "account", "href": href, "fixLabel": label,
-                         "meta": meta or [{"label": e["label"], "value": str(e["value"])} for e in evidence[:4]], "agentTitle": self.title},
+                         "meta": meta or [{"label": e["label"], "value": str(e["value"])} for e in evidence[:4]], "agentTitle": self.title,
+                         **extra},
             ))
 
         # 1. Instagram tokens, reconnect state and permissions.
+        warn_days = snapshot.get("tokenExpiryDays") if isinstance(snapshot.get("tokenExpiryDays"), int) else TOKEN_WARN_DAYS
         for c in snapshot.get("instagram") or []:
             handle = f"@{c.get('username') or c['id']}"
             expires = _dt(c.get("tokenExpiresAt"))
+            gen = c.get("credentialGeneration") if isinstance(c.get("credentialGeneration"), int) else None
             src = "instagram_connections"
             if expires and expires <= now:
                 alert(f"ig_token_expired:{c['id']}", f"Instagram token expired for {handle}",
                       f"The Instagram access token for {handle} expired on {_ist(expires)}. Syncing has stopped until the account is reconnected.",
                       severity="urgent", fix="instagram", target=("instagram_connection", c["id"]), confidence=0.99,
-                      rationale=f"token_expires_at ({_ist(expires)}) is in the past.",
+                      rationale=f"token_expires_at ({_ist(expires)}) is in the past.", event_key=reauth_key("instagram", c["id"], now, gen),
                       evidence=[_ev("Account", handle, src), _ev("Token expired", expires.isoformat(), src), _ev("Status", c.get("status"), src)])
-            elif expires and expires <= now + timedelta(days=TOKEN_WARN_DAYS):
+            elif expires and expires <= now + timedelta(days=warn_days):
                 days = max(0, round((expires - now).total_seconds() / 86400))
                 alert(f"ig_token_expiring:{c['id']}", f"Instagram token for {handle} expires in {days} day(s)",
                       f"The Instagram access token for {handle} expires on {_ist(expires)}. Reconnect the account before then to keep syncing.",
                       severity="high", fix="instagram", target=("instagram_connection", c["id"]), confidence=0.97,
-                      rationale=f"token_expires_at ({_ist(expires)}) is within {TOKEN_WARN_DAYS} days.",
+                      rationale=f"token_expires_at ({_ist(expires)}) is within {warn_days} days.",
+                      event_key=token_expiring_key("instagram", c["id"], expires, gen),
                       evidence=[_ev("Account", handle, src), _ev("Token expires", expires.isoformat(), src), _ev("Days left", days, src)])
             elif c.get("status") == "needs_reauth":
                 alert(f"ig_needs_reauth:{c['id']}", f"Instagram {handle} needs to be reconnected",
                       f"Instagram rejected NADIA's access for {handle} (last error: {c.get('lastErrorCode') or 'not given'}). Reconnect the account.",
                       severity="urgent", fix="instagram", target=("instagram_connection", c["id"]),
-                      rationale="The connection status is needs_reauth.",
+                      rationale="The connection status is needs_reauth.", event_key=reauth_key("instagram", c["id"], now, gen),
                       evidence=[_ev("Account", handle, src), _ev("Status", "needs_reauth", src), _ev("Last error", c.get("lastErrorCode") or "—", src)])
                 explain_unknown(c.get("lastErrorCode"))
             if c.get("missingScopes"):
@@ -281,12 +300,14 @@ class OpsWatchdog(Agent):
                       f"Meta no longer accepts NADIA's Page token for \"{p['name']}\". Reconnect the Page to resume syncing and posting.",
                       severity="urgent", fix="facebook", target=("facebook_page", p["id"]), confidence=0.98,
                       rationale="The Page status is expired (token rejected by Meta).",
+                      event_key=reauth_key("facebook", p["id"], now, p.get("credentialGeneration") if isinstance(p.get("credentialGeneration"), int) else None),
                       evidence=[_ev("Page", p["name"], src), _ev("Status", "expired", src), _ev("Last synced", p.get("lastSyncedAt") or "never", src)])
             elif p.get("lastErrorCode"):
                 alert(f"fb_sync_failed:{p['id']}", f"Facebook Page sync failed for \"{p['name']}\"",
                       f"The last sync of \"{p['name']}\" failed ({p['lastErrorCode']}). {p.get('lastError') or ''}".strip(),
                       severity="high", fix="facebook", target=("facebook_page", p["id"]),
                       rationale="facebook_pages.last_error_code is set after the last sync.",
+                      event_key=sync_failed_key("facebook", p["id"], now),
                       evidence=[_ev("Page", p["name"], src), _ev("Error", p["lastErrorCode"], src), _ev("Last synced", p.get("lastSyncedAt") or "never", src)])
                 explain_unknown(p.get("lastErrorCode"), p.get("lastError"))
             if p.get("missingScopes") and p.get("status") != "expired":
@@ -307,6 +328,7 @@ class OpsWatchdog(Agent):
                       f"The last Instagram sync for {handle} failed ({r.get('errorCategory') or 'no reason recorded'}).",
                       severity="high", fix="instagram", target=("instagram_connection", r["connectionId"]),
                       rationale="The most recent instagram_sync_runs row has status failed.",
+                      event_key=sync_failed_key("instagram", r["connectionId"], now),
                       evidence=[_ev("Account", handle, src), _ev("Run", r["id"], src), _ev("Error", r.get("errorCategory") or "—", src),
                                 _ev("Finished", r.get("finishedAt") or "—", src)])
                 explain_unknown(r.get("errorCategory"))
@@ -329,6 +351,7 @@ class OpsWatchdog(Agent):
                       f"The last {label} sync failed ({r.get('errorCode') or 'no reason recorded'}). Numbers on the Ads pages are from the previous successful sync.",
                       severity="high", fix="ads", target=("ads_sync_run", r["id"]),
                       rationale="The most recent ads_sync_runs row has status failed.",
+                      event_key=ads_sync_failed_key(r.get("errorCode"), now),
                       evidence=[_ev("Sync", label, src), _ev("Run", r["id"], src), _ev("Error", r.get("errorCode") or "—", src),
                                 _ev("Finished", r.get("finishedAt") or "—", src)])
                 explain_unknown(r.get("errorCode"))
@@ -338,6 +361,19 @@ class OpsWatchdog(Agent):
                       severity="high", fix="background", target=("ads_sync_run", r["id"]), confidence=0.85,
                       rationale=f"The run has been active for over {ADS_STUCK_MINUTES} minutes or its lease expired.",
                       evidence=[_ev("Sync", label, src), _ev("Run", r["id"], src), _ev("Status", r["status"], src), _ev("Queued", r.get("queuedAt") or "—", src)])
+
+        meta = snapshot.get("metaAds") or {}
+        # 4b. ADS-OAUTH-1: a business connection that can no longer read Ads is never shown as healthy, even with stored data.
+        conn = meta.get("connection") or {}
+        if conn.get("status") == "needs_attention":
+            src = "facebook_business_connections"
+            alert(f"ads_connection_attention:{conn.get('accountId') or 'none'}", "Meta Ads connection needs attention",
+                  f"NADIA cannot refresh Meta Ads for this workspace: {conn.get('reason') or 'reauthorize the connection'}. "
+                  "Numbers on screen are from the last successful sync.",
+                  severity="high", fix="ads", confidence=0.95,
+                  rationale="The workspace's Facebook business connection cannot read Ads now.",
+                  evidence=[_ev("Status", "needs attention", src), _ev("Ad account", conn.get("accountId") or "—", src),
+                            _ev("Last successful sync", meta.get("lastSuccessAt") or "—", "ads_sync_runs")])
 
         # 7. Worker / beat heartbeats.
         beats = snapshot.get("heartbeats") or {}

@@ -10,7 +10,7 @@ vi.mock('@/lib/config', () => ({
 }));
 
 import { beforeAll } from 'vitest';
-import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { withProviders } from '@/App';
 import { routes } from '@/app/routes';
@@ -30,7 +30,7 @@ beforeAll(async () => {
 const ME = {
   user: { id: 'usr_1', name: 'Test Owner', email: 'owner@example.test', isPlatformAdmin: false },
   member: { id: 'usr-mansi', name: 'Test Owner', email: 'owner@example.test', role: 'Head of Growth', access: 'Owner', status: 'active', lastActive: 'now' },
-  workspace: { id: 'ws-1', name: 'Test Workspace' },
+  workspace: { id: 'ws-1', name: 'Test Workspace' } as { id: string; name: string; isDemo?: boolean },
   role: 'Owner',
   permissions: ['read', 'notifications:read_state', 'write', 'settings:manage', 'team:manage', 'accounts:manage', 'admins:manage'],
   csrfToken: 'csrf-test-token',
@@ -130,7 +130,7 @@ describe('live Instagram integration (api mode)', () => {
     expect(screen.queryByRole('button', { name: /connect with instagram/i })).not.toBeInTheDocument();
   });
 
-  it('lists only the live accounts (no sample accounts in the live build), with unavailable counts not shown as 0', async () => {
+  it('lists only the live accounts (no sample accounts in a live workspace), with unavailable counts not shown as 0', async () => {
     stubApi();
     renderAt('/accounts');
     const section = (await screen.findByRole('heading', { name: /live instagram connections/i })).closest('section')!;
@@ -139,6 +139,22 @@ describe('live Instagram integration (api mode)', () => {
     expect(within(section).getByText('Connected')).toBeInTheDocument();
     expect(screen.queryByText(/sample accounts/i)).not.toBeInTheDocument();
     expect(screen.queryByText('@ekoindia')).not.toBeInTheDocument();
+    // P0-4 / D-8: a live workspace (no isDemo from the server) shows no sample accounts at all.
+    expect(screen.queryByText(/sample accounts below are demo data/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Sample accounts' })).not.toBeInTheDocument();
+  });
+
+  it('keeps live accounts apart from the sample accounts in a demo workspace', async () => {
+    ME.workspace = { ...ME.workspace, isDemo: true } as typeof ME.workspace;
+    try {
+      stubApi();
+      renderAt('/accounts');
+      const section = (await screen.findByRole('heading', { name: /live instagram connections/i })).closest('section')!;
+      expect(await within(section).findByText('@eko_live_test')).toBeInTheDocument();
+      expect(await screen.findByText(/sample accounts below are demo data/i)).toBeInTheDocument();
+    } finally {
+      ME.workspace = { id: 'ws-1', name: 'Test Workspace' };
+    }
   });
 
   it('shows a known message for a callback error and ignores unknown reasons', async () => {
@@ -263,6 +279,7 @@ describe('live Instagram integration (api mode)', () => {
     stubApi();
     renderAt(`/accounts/live/${CONNECTION.id}`);
     expect(await screen.findByText('No history yet')).toBeInTheDocument();
+    cleanup(); // a fresh view (a mounted screen now refreshes itself when the cache is cleared)
     clearQueryCache();
     const days = ['2026-10-05', '2026-10-06', '2026-10-07', '2026-10-08', '2026-10-09', '2026-10-10', '2026-10-11'];
     const history: AccountHistory = {
@@ -298,12 +315,17 @@ describe('live Instagram integration (api mode)', () => {
   });
 
   it('disconnect asks for confirmation, then posts and returns to accounts', async () => {
-    const fetchMock = stubApi({ 'POST /integrations/instagram/accounts/igc_abc123/disconnect': () => json(200, { ...CONNECTION, status: 'disconnected' }) });
+    const fetchMock = stubApi({
+      'GET /revocations/preview/instagram/igc_abc123': () => json(200, {
+        revocation: { contract: 'instagram_login', canRevoke: false }, ads: { openOperations: [], adsMayContinue: false },
+      }),
+      'POST /integrations/instagram/accounts/igc_abc123/disconnect': () => json(200, { ...CONNECTION, status: 'disconnected' }) });
     const router = renderAt(`/accounts/live/${CONNECTION.id}`);
     fireEvent.click(await screen.findByRole('button', { name: /^disconnect$/i }));
+    expect(await screen.findByText(/Remove NADIA manually/i)).toBeInTheDocument();
     expect(await screen.findByText(/will delete the encrypted access token/i)).toBeInTheDocument();
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /disconnect account/i }));
+      fireEvent.click(await screen.findByRole('button', { name: /disconnect account/i }));
     });
     await waitFor(() => expect(router.state.location.pathname).toBe('/accounts'));
     expect(fetchMock.mock.calls.some(([u, i]) => String(u).endsWith('/disconnect') && i.method === 'POST')).toBe(true);

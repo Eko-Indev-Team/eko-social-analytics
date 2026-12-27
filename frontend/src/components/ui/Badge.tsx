@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
 import { msg, useT } from '@/i18n/I18nContext';
-import { isDemoMode } from '@/lib/config';
+import { useOptionalAuth } from '@/app/AuthContext';
+import { isSampleMode, workspaceModeOf } from '@/features/live/workspaceMode';
+import { config } from '@/lib/config';
 import { cn } from '@/lib/format';
 import type { CampaignHealth, CampaignStatus, LeadStatus } from '@/types/domain';
 import { Icon } from './Icon';
@@ -64,11 +66,13 @@ export function AiBadge({ label = msg('Made by AI'), className }: { label?: stri
 
 /**
  * Small "Sample data" marker so sample values are never mistaken for live metrics. `label` is translated here.
- * Shown only in the demo build: the live (api) build carries no sample data, so it renders nothing there.
+ * Shown wherever sample data can appear (the demo build and a demo workspace); a live workspace has none, so it renders
+ * nothing there. Unknown counts as live (fail closed), as in useWorkspaceMode.
  */
 export function DemoBadge({ className, label = msg('Sample data') }: { className?: string; label?: string }) {
   const t = useT();
-  if (!isDemoMode) return null;
+  const auth = useOptionalAuth();
+  if (!isSampleMode(workspaceModeOf(config.dataSource, auth?.me?.workspace.isDemo))) return null;
   return (
     <span
       className={cn(

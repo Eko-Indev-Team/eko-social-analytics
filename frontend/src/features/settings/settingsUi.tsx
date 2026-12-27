@@ -1,3 +1,4 @@
+import { isDemoMode } from '@/lib/config';
 import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Overlay';
@@ -128,3 +129,8 @@ export function ConfirmModal({
 
 /** Masked secret placeholder — the prototype holds no real tokens or keys. */
 export const MASKED_SECRET = '•••• demo';
+
+/** P2-1: settings the server stores but nothing applies yet (backend ``workspace_prefs.NOT_APPLIED``). Outside the demo
+ * build they are shown disabled with this reason instead of pretending to work. */
+export const notApplied = !isDemoMode;
+export const NOT_APPLIED_REASON = msg('Saved, but not applied yet.');

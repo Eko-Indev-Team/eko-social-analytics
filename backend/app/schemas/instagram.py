@@ -8,6 +8,7 @@ from typing import Literal
 from pydantic import Field
 
 from .base import ApiModel
+from .credentials import RevocationOut, CredentialHealthOut
 
 
 class IntegrationStatusOut(ApiModel):
@@ -53,6 +54,8 @@ class InstagramConnectionOut(ApiModel):
     # subscribed / resubscribe_required / unsubscribed / failed; null = never subscribed from NADIA.
     webhook_status: str | None = None
     webhook_fields: list[str] = []
+    credential_health: CredentialHealthOut | None = None
+    revocation: RevocationOut | None = None  # P1-19: set on the disconnect response only
 
 
 class MetricValueOut(ApiModel):
@@ -112,6 +115,28 @@ class InstagramCommentOut(ApiModel):
     like_count: int | None
     hidden: bool | None
     commented_at: datetime | None
+
+
+class InstagramMentionOut(ApiModel):
+    id: str
+    connection_id: str
+    kind: str
+    ig_media_id: str
+    ig_comment_id: str | None
+    media_type: str | None
+    caption: str | None
+    comment_text: str | None
+    permalink: str | None
+    mentioned_at: datetime | None
+    source: str
+
+
+class CommentReplyIn(ApiModel):
+    message: str = Field(min_length=1, max_length=2200)
+
+
+class CommentHideIn(ApiModel):
+    hidden: bool = True
 
 
 class SyncWarningOut(ApiModel):

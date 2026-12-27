@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import logging
 import random
 import time
@@ -34,6 +35,14 @@ import httpx
 from app.core.config import Settings
 from app.services.instagram.provider import ProviderError, _classify
 
+
+def _guard_write(operation: str) -> None:
+    """DEMO-2 provider boundary: a mutation runs only inside a live workspace's ``demo_policy.provider_writes`` scope."""
+    from app.services.demo_policy import assert_provider_write
+
+    assert_provider_write(operation)
+
+
 GRAPH_HOST = "https://graph.facebook.com"
 DIALOG_HOST = "https://www.facebook.com"
 MAX_PAGES = 100
@@ -44,6 +53,7 @@ POST_FIELDS = ("id,message,permalink_url,created_time,status_type,full_picture,s
 SCHEDULED_FIELDS = "id,message,permalink_url,created_time,full_picture,is_published,scheduled_publish_time"
 COMMENT_FIELDS = "id,message,created_time,from{id,name},like_count,is_hidden,parent{id}"
 POSTS_PAGE_SIZE = 50  # posts per call: the size Meta has answered with POST_FIELDS (likes/comments summaries)
+MESSAGE_FIELDS = "id,created_time,from,to,message,attachments"
 
 logger = logging.getLogger("nadia.facebook")
 for _noisy in ("httpx", "httpcore"):  # httpx logs full URLs (with access_token) at INFO
@@ -122,12 +132,14 @@ class FacebookClient:
     def business_ad_accounts(self, token: str) -> list[dict]:
         return self._business_assets("me/adaccounts", token, "id,account_id,name,user_tasks")
 
-    def subscribe_page(self, page_token: str, page_id: str, *, include_leads: bool) -> None:
-        fields = "feed,leadgen" if include_leads else "feed"
+    def subscribe_page(self, page_token: str, page_id: str, *, include_leads: bool, include_messages: bool = False) -> None:
+        _guard_write("facebook.subscribe_page")
+        fields = ",".join(["feed", *(["leadgen"] if include_leads else []), *(["messages"] if include_messages else [])])
         self._ok(self._post(f"{page_id}/subscribed_apps", page_token, {"subscribed_fields": fields}))
 
     def unsubscribe_page(self, page_token: str, page_id: str) -> None:
         """Remove this app's webhook subscription for the Page (``DELETE /<PAGE_ID>/subscribed_apps``)."""
+        _guard_write("facebook.unsubscribe_page")
         self._ok(self._request("DELETE", self._url(f"{page_id}/subscribed_apps"), params=self._auth(page_token), retry=False))
 
     def user_id(self, user_token: str) -> str | None:
@@ -145,6 +157,11 @@ class FacebookClient:
         if not (account_id.isascii() and account_id.isdigit() and len(account_id) <= 32):
             return None
         return {"id": account_id, "username": str(account.get("username") or "")[:64] or None}
+
+    def ad_account_pixels(self, token: str, ad_account_id: str) -> list[dict]:
+        """ADS-OAUTH-2: Pixels / Datasets the ad account can use (Marketing API ``act_<id>/adspixels``; id and name only).
+        Read with the business credential; the live response shape is not yet verified against real Meta."""
+        return self._business_assets(f"act_{ad_account_id}/adspixels", token, "id,name")
 
     def lead_forms(self, token: str, page_id: str) -> list[dict]:
         return self._business_assets(f"{page_id}/leadgen_forms", token, "id,name,status")
@@ -228,22 +245,53 @@ class FacebookClient:
 
     # ------------------------------------------------------------------ writes (never retried in-request)
     def create_feed_post(self, token: str, page_id: str, data: dict[str, str]) -> str:
+        _guard_write("facebook.create_post")
         body = self._post(f"{page_id}/feed", token, data)
         return self._id(body)
 
     def create_photo_post(self, token: str, page_id: str, data: dict[str, str], image: bytes, content_type: str = "image/jpeg") -> str:
+        _guard_write("facebook.create_post")
         body = self._post(f"{page_id}/photos", token, data, files={"source": ("photo.jpg", image, content_type)})
         post_id = body.get("post_id")
         return str(post_id) if isinstance(post_id, str | int) and str(post_id) else self._id(body)
 
+    def edit_post_message(self, token: str, post_id: str, message: str) -> None:
+        """P1-21c: ``POST /<POST_ID>`` with ``message``; Meta answers ``{"success": true}``."""
+        _guard_write("facebook.edit_post")
+        body = self._post(post_id, token, {"message": message})
+        if body.get("success") is not True:
+            raise FacebookError("bad_response")
+
     def delete_object(self, token: str, object_id: str) -> None:
+        _guard_write("facebook.delete_object")
         self._ok(self._request("DELETE", self._url(object_id), params=self._auth(token), retry=False))
 
     def reply_to_comment(self, token: str, comment_id: str, message: str) -> str:
+        _guard_write("facebook.reply_to_comment")
         return self._id(self._post(f"{comment_id}/comments", token, {"message": message}))
 
     def set_comment_hidden(self, token: str, comment_id: str, hidden: bool) -> None:
+        _guard_write("facebook.set_comment_hidden")
         self._ok(self._post(comment_id, token, {"is_hidden": "true" if hidden else "false"}))
+
+    # ------------------------------------------------------------------ Messenger (P1-1; MESSAGING_ENABLED only)
+    def message(self, token: str, mid: str) -> dict[str, Any]:
+        """``GET /<MESSAGE_ID>`` with the Page token: the message a webhook announced (the webhook log keeps no text)."""
+        return self._get(mid, token, {"fields": MESSAGE_FIELDS})
+
+    def send_message(self, token: str, page_id: str, recipient_id: str, text: str, *, tag: str | None = None) -> str:
+        """``POST /<PAGE_ID>/messages`` (Send API) as the Page; never retried, so a reply is never sent twice. Returns the mid.
+        Without ``tag`` the message is a standard RESPONSE (inside 24 h); ``HUMAN_AGENT`` needs Meta's Human Agent approval."""
+        _guard_write("facebook.send_message")
+        data = {"recipient": json.dumps({"id": recipient_id}), "message": json.dumps({"text": text}),
+                "messaging_type": "MESSAGE_TAG" if tag else "RESPONSE"}
+        if tag:
+            data["tag"] = tag
+        body = self._post(f"{page_id}/messages", token, data)
+        mid = body.get("message_id")
+        if not isinstance(mid, str) or not mid:
+            raise FacebookError("bad_response")
+        return mid
 
     # ------------------------------------------------------------------ plumbing
     def _url(self, path: str) -> str:
@@ -297,6 +345,10 @@ class FacebookClient:
 
     def _request(self, method: str, url: str, *, params: dict | None = None, data: dict | None = None, files: dict | None = None,
                  retry: bool = True) -> dict:
+        if method.upper() != "GET":
+            # DEMO-2, central provider boundary: every non-GET Graph request of this client is a mutation (posts, comments,
+            # webhook subscriptions, deletions), whichever method or caller reaches it.
+            _guard_write(f"facebook.{method.lower()}")
         attempts = 1 + (self._settings.facebook_http_max_retries if retry else 0)
         endpoint = _shape(url.split("?")[0].replace(GRAPH_HOST, "").replace(f"/{self._version}/", "/"))
         last: FacebookError | None = None

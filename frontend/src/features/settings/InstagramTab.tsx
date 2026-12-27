@@ -1,3 +1,6 @@
+import { LiveConnectionsSection } from '@/features/instagram/LiveConnectionsSection';
+import { useWorkspaceMode } from '@/features/live/workspaceMode';
+import { isDemoMode } from '@/lib/config';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { LinkButton, Button } from '@/components/ui/Button';
@@ -62,7 +65,13 @@ function AccountCard({ account, onRaw, onDisconnect }: { account: InstagramAccou
         )}
       </dl>
       <div className="mt-4 flex items-center justify-between gap-3 flex-wrap">
-        <button type="button" onClick={reauth} className={cn('text-label-sm font-semibold hover:underline flex items-center gap-1', healthy ? 'text-primary' : 'text-amber-300')}>
+        <button
+          type="button"
+          onClick={reauth}
+          disabled={!isDemoMode}
+          title={isDemoMode ? undefined : t('These are sample accounts. Use the Instagram accounts page to connect a real one.')}
+          data-testid="sample-reauth"
+          className={cn('disabled:opacity-50 disabled:cursor-not-allowed', 'text-label-sm font-semibold hover:underline flex items-center gap-1', healthy ? 'text-primary' : 'text-amber-300')}>
           <Icon name={healthy ? 'refresh' : 'sync_problem'} className="text-[1rem]" /> {healthy ? t('Check login') : t('Reconnect')}
         </button>
         <div className="flex items-center gap-3">
@@ -81,6 +90,10 @@ function AccountCard({ account, onRaw, onDisconnect }: { account: InstagramAccou
 }
 
 export function InstagramTab() {
+  return useWorkspaceMode() === 'live' ? <LiveConnectionsSection /> : <SampleInstagramTab />;
+}
+
+function SampleInstagramTab() {
   const t = useT();
   const accountsQ = useQuery('accounts:list', accountService.list);
   const [raw, setRaw] = useState<InstagramAccount | null>(null);

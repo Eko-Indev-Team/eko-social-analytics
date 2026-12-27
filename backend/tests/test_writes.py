@@ -102,11 +102,15 @@ def test_insight_review_and_step_toggle(client):
     assert done.json()["status"] == "done" and done.json()["feedback"] == "Shipped"
 
 
-def test_features_needing_external_integrations_return_501(client):
+def test_sample_account_sync_and_disconnect_are_refused_honestly(client):
+    # P0-4 (AC-P0-4b): no 501 placeholders. A sample account has no Instagram login, so the server refuses with a 409
+    # that says so; nothing is changed. Real accounts sync through /connections/sync-all and /integrations/instagram.
     for method, path in [("post", "/accounts/acc-ekoindia/sync"), ("delete", "/accounts/acc-ekoindia")]:
         response = getattr(client, method)(api(path))
-        assert response.status_code == 501, path
-        assert response.json()["error"]["code"] == "not_available"
+        assert response.status_code == 409, path
+        error = response.json()["error"]
+        assert error["code"] == "conflict" and error["details"]["reason"] == "sample_account", path
+    assert client.get(api("/accounts/acc-ekoindia")).status_code == 200  # still there: the disconnect did nothing
     assert client.post(api("/accounts/nope/sync")).status_code == 404
     # Phase 7: insight regeneration exists now; without an AI provider it reports that clearly instead of 501.
     response = client.post(api("/insights/regenerate"))

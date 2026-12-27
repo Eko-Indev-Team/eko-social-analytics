@@ -144,6 +144,7 @@ The normal production trigger is a merge to `main`. Manual Compose commands are 
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Architecture, deploy and rollback, backups and restore, health checks, logs and metrics, worker and scheduler, secret rotation, Meta and AI operations, troubleshooting |
 | [docs/SECURITY.md](docs/SECURITY.md) | Controls in place and how each was verified, known limitations, residual risks |
 | [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md) | Every environment variable with its default |
+| [docs/E2E.md](docs/E2E.md) | Playwright end-to-end suite: running it, isolation guarantees, the simulated Meta, fixtures, journeys, CI |
 
 **CI** ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on every push and pull request:
 

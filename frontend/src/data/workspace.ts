@@ -11,6 +11,8 @@ export const workspace: Workspace = {
   reportingPeriod: { start: '2024-10-01', end: '2024-10-31', label: 'Last 30 Days: Oct 1 - Oct 31, 2024' },
   baselinePeriod: { start: '2024-09-01', end: '2024-09-30', label: 'Sep 1 - Sep 30, 2024' },
   lastSyncedLabel: 'Synced 12m ago',
+  // The seeded workspace is the demonstration workspace (workspaces.is_demo on the server).
+  isDemo: true,
 };
 
 export const currentUserId = 'usr-mansi';

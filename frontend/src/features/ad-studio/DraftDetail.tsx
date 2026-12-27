@@ -15,8 +15,9 @@ import { useMutation } from '@/hooks/useMutation';
 import { useQuery } from '@/hooks/useQuery';
 import { useT } from '@/i18n/I18nContext';
 import { formatDate } from '@/lib/format';
-import { adStudioService } from '@/services/adStudio';
+import { adStudioService, newIdempotencyKey } from '@/services/adStudio';
 import type { Draft, StudioOptions } from '@/types/adStudio';
+import { CampaignChangeControls, CopyOnMetaControl, LiveEditControls, ComplianceCard, DeliveryControls, ExternalControlCard, OperationPanel, SpendingLimitCard } from './MetaControls';
 import { CopySourceBadge, DraftStatusBadges, inr } from './studioUi';
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
@@ -49,7 +50,36 @@ function PayloadSummary({ draft }: { draft: Draft }) {
         <Row label={t('Campaign')}>
           {String(p.campaign.name ?? '')} · {String(p.campaign.objective ?? '')} · <Badge tone="paused">{String(p.campaign.status ?? 'PAUSED')}</Badge>
         </Row>
-        <Row label={t('Daily budget')}>{inr(draft.dailyBudget)}</Row>
+        {p.review.budget_type === 'lifetime' ? (
+          <Row label={t('Lifetime budget')}>
+            {t('{total} in total (about {daily} a day)', { total: inr(Number(p.review.lifetime_budget ?? 0)), daily: inr(draft.dailyBudget) })}
+          </Row>
+        ) : (
+          <Row label={t('Daily budget')}>{inr(draft.dailyBudget)}</Row>
+        )}
+        <Row label={t('Budget set on')}>
+          <span data-testid="draft-budget-level">
+            {p.review.budget_level === 'campaign' ? t('Campaign (Advantage campaign budget)') : t('Ad set')}
+          </span>
+        </Row>
+        <Row label={t('Schedule')}>
+          <span data-testid="draft-schedule">
+            {p.review.start_time || p.review.end_time
+              ? `${p.review.start_time ? new Date(p.review.start_time).toLocaleString() : t('From publishing')} → ${p.review.end_time ? new Date(p.review.end_time).toLocaleString() : t('No end date')}`
+              : t('No end date')}
+          </span>
+        </Row>
+        <Row label={t('Bid strategy')}>
+          {String(p.review.bid_strategy ?? adSet.bid_strategy ?? 'LOWEST_COST_WITHOUT_CAP')}
+          {adSet.bid_amount != null ? ` · ${inr(Number(adSet.bid_amount) / 100)}` : ''}
+        </Row>
+        <Row label={t('Placements')}>
+          {p.review.placements === 'manual'
+            ? ['facebook_positions', 'instagram_positions']
+                .flatMap((k) => ((p.ad_set as { targeting?: Record<string, unknown> }).targeting?.[k] as string[] | undefined) ?? [])
+                .join(', ') || t('Manual placements')
+            : t('Advantage+ placements (Meta chooses)')}
+        </Row>
         <Row label={t('Optimised for')}>{String(adSet.optimization_goal ?? '-')}</Row>
         <Row label={t('Where')}>
           {draft.targeting.districts.length ? draft.targeting.districts.join(', ') : t('All of India')}
@@ -160,7 +190,8 @@ function PublishCard({ draft, options }: { draft: Draft; options: StudioOptions 
   const t = useT();
   const toast = useToast();
   const { can } = useAuth();
-  const [confirm, setConfirm] = useState<'publish' | 'activate' | null>(null);
+  const [confirm, setConfirm] = useState<'publish' | null>(null);
+  const publishKey = useRef<string | null>(null);
   const caps = options.capabilities;
   const manage = can('ads:manage');
   const serverAvailable = caps.livePublishMissing.length === 0;
@@ -169,39 +200,34 @@ function PublishCard({ draft, options }: { draft: Draft; options: StudioOptions 
   const [publishWith, setPublishWith] = useState<string>(serverAvailable ? 'server' : igAccounts[0]?.id ?? '');
   const withAccount = igAccounts.find((a) => a.id === publishWith);
   const hasChoice = serverAvailable || igAccounts.length > 0;
-  const publish = useMutation(adStudioService.publish, {
+  const publish = useMutation((id: string, account?: string) => adStudioService.publish(id, account, (publishKey.current ??= newIdempotencyKey())), {
     invalidate: ['ads:studio:'],
     onSuccess: (d) => {
       setConfirm(null);
-      toast(d.status === 'failed' ? { tone: 'error', title: t('Publishing failed'), description: d.error ?? undefined } : { tone: 'success', title: t('Created on Meta, paused') });
+      publishKey.current = null;
+      if (d.status === 'unresolved') toast({ tone: 'warning', title: t('Meta did not confirm the change'), description: d.error ?? undefined });
+      else toast(d.status === 'failed' ? { tone: 'error', title: t('Publishing failed'), description: d.error ?? undefined } : { tone: 'success', title: t('Created on Meta, paused') });
     },
     onError: (e) => {
       setConfirm(null);
+      if (!(e instanceof Error) || (e as { status?: number }).status !== 0) publishKey.current = null; // a network error keeps the key: a retry replays it
       toast({ tone: 'error', title: t('Could not publish'), description: e.message });
-    },
-  });
-  const activate = useMutation(adStudioService.activate, {
-    invalidate: ['ads:studio:'],
-    onSuccess: () => {
-      setConfirm(null);
-      toast({ tone: 'success', title: t('The ad is running') });
-    },
-    onError: (e) => {
-      setConfirm(null);
-      toast({ tone: 'error', title: t('Could not start the ad'), description: e.message });
     },
   });
 
   let reason: string | null = null;
-  if (!caps.livePublish) reason = t('Live publishing is not set up. Missing in backend/.env: {missing}.', { missing: caps.livePublishMissing.join(', ') || '-' });
+  if (draft.workspaceDemo) reason = t('Demonstration workspace: nothing is sent to Meta from here. The payload above is what would be sent.');
+  else if (!caps.livePublish) reason = t('Live publishing is not set up. Missing in backend/.env: {missing}.', { missing: caps.livePublishMissing.join(', ') || '-' });
   else if (!manage) reason = t('Only an Admin or Owner can publish ads.');
   else if (draft.mode === 'dry_run' && !draft.hasImage) reason = t('Add a picture first.');
+  else if (draft.compatibility && draft.compatibility.status !== 'supported') reason = draft.compatibility.reason ?? t('This objective and destination are not supported.');
+  else if (draft.specialAdCategory?.status === 'undeclared') reason = t('Declare the special ad category first.');
 
   return (
     <Card className="p-5 space-y-3">
       <CardHeader title={t('Publish to Meta')} subtitle={t('Two steps: create everything paused, then start it when you are ready.')} />
       {draft.error && (
-        <Notice tone="warning" title={t('Last attempt failed')}>
+        <Notice tone="warning" title={draft.status === 'unresolved' ? t('Meta did not confirm the change') : t('Last attempt failed')}>
           {draft.error}
         </Notice>
       )}
@@ -232,24 +258,22 @@ function PublishCard({ draft, options }: { draft: Draft; options: StudioOptions 
           </Select>
         </Field>
       )}
-      {draft.status === 'active' ? (
-        <Notice tone="info" icon="play_circle" title={t('Running')}>
-          {t('Started {date}. Pause it in Meta Ads Manager when you are done.', { date: formatDate(draft.activatedAt) })}
-        </Notice>
-      ) : (
+      {draft.mode === 'dry_run' && (
         <div className="flex flex-wrap gap-2">
-          {draft.mode === 'dry_run' && (
-            <Button variant="primary" icon="cloud_upload" disabled={!draft.canPublish || !caps.livePublish || !manage || !hasChoice || !publishWith} onClick={() => setConfirm('publish')}>
-              {t('Publish (paused)')}
-            </Button>
-          )}
-          {draft.mode === 'live' && (
-            <Button variant="primary" icon="play_arrow" disabled={!draft.canActivate || !manage} onClick={() => setConfirm('activate')}>
-              {t('Start the ad')}
-            </Button>
-          )}
+          <Button
+            variant="primary"
+            icon="cloud_upload"
+            disabled={!draft.canPublish || !caps.livePublish || !manage || !hasChoice || !publishWith || publish.isPending}
+            onClick={() => setConfirm('publish')}
+          >
+            {t('Publish (paused)')}
+          </Button>
         </div>
       )}
+      {draft.mode === 'live' && <DeliveryControls draft={draft} />}
+      {draft.mode === 'live' && <CampaignChangeControls draft={draft} />}
+      {draft.mode === 'live' && <LiveEditControls draft={draft} />}
+      {draft.mode === 'live' && <CopyOnMetaControl draft={draft} />}
       {reason && draft.mode === 'dry_run' && <p className="text-body-sm text-text-secondary">{reason}</p>}
 
       <Modal
@@ -260,7 +284,7 @@ function PublishCard({ draft, options }: { draft: Draft; options: StudioOptions 
         footer={
           <>
             <Button onClick={() => setConfirm(null)}>{t('Cancel')}</Button>
-            <Button variant="primary" loading={publish.isPending} onClick={() => void publish.mutate(draft.id, withAccount?.id)} data-autofocus>
+            <Button variant="primary" loading={publish.isPending} disabled={publish.isPending} onClick={() => void publish.mutate(draft.id, withAccount?.id)} data-autofocus>
               {t('Create paused')}
             </Button>
           </>
@@ -272,24 +296,104 @@ function PublishCard({ draft, options }: { draft: Draft; options: StudioOptions 
           <p>{t('Live publishing has only been tested against a simulated Meta. Check the result in Meta Ads Manager.')}</p>
         </div>
       </Modal>
-      <Modal
-        open={confirm === 'activate'}
-        onClose={() => setConfirm(null)}
-        icon="play_arrow"
-        title={t('Start spending money?')}
-        footer={
-          <>
-            <Button onClick={() => setConfirm(null)}>{t('Cancel')}</Button>
-            <Button variant="danger" loading={activate.isPending} onClick={() => void activate.mutate(draft.id, draft.dailyBudget)}>
-              {t('Yes, spend up to {amount}/day', { amount: inr(draft.dailyBudget) })}
-            </Button>
-          </>
-        }
-      >
-        <p className="text-body-sm text-text-secondary">
-          {t('This will start the ad on Meta and spend up to {amount} per day until you pause it. There is no end date.', { amount: inr(draft.dailyBudget) })}
-        </p>
-      </Modal>
+    </Card>
+  );
+}
+
+/** P1-10: Meta's delivery estimate for the draft's targeting, or "unavailable" (never a guessed number). */
+function EstimateCard({ draft }: { draft: Draft }) {
+  const t = useT();
+  const q = useQuery(`ads:studio:estimate:${draft.id}:${draft.mode}`, () => adStudioService.estimate(draft.id), { isEmpty: () => false });
+  const chosen = draft.targeting.detailedTargeting ?? [];
+  return (
+    <Card className="p-5 space-y-2" data-testid="estimate-card">
+      <CardHeader title={t('Audience estimate')} />
+      {chosen.length > 0 && <p className="text-body-sm text-text-secondary">{chosen.map((c) => c.name).join(', ')}</p>}
+      <QueryState query={q} loading={<Skeleton className="h-10" />} error={(err, retry) => <ErrorState error={err} onRetry={retry} />}>
+        {(e) => (
+          <div data-testid="estimate-value">
+            <p className="text-label-md text-text-primary">
+              {e.available && e.lower !== null && e.upper !== null
+                ? t('{lower} to {upper} people a month', { lower: e.lower.toLocaleString('en-IN'), upper: e.upper.toLocaleString('en-IN') })
+                : t('Estimate unavailable')}
+            </p>
+            <p className="text-[0.75rem] text-text-tertiary">{e.note}</p>
+          </div>
+        )}
+      </QueryState>
+    </Card>
+  );
+}
+
+/** The preview iframe URL only when it is https and on an origin the server allowed (defence in depth with the CSP). */
+function allowedSrc(src: string | null, origins: string[]): string | null {
+  if (!src) return null;
+  try {
+    const u = new URL(src);
+    return u.protocol === 'https:' && origins.includes(u.origin) ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** P1-12: Meta's preview in a sandboxed iframe, or NADIA's mock-up clearly labelled "Not a Meta preview". */
+function PreviewCard({ draft }: { draft: Draft }) {
+  const t = useT();
+  const [platform, setPlatform] = useState<'facebook' | 'instagram'>(draft.platform === 'instagram' ? 'instagram' : 'facebook');
+  const [format, setFormat] = useState<'feed' | 'story' | 'reels'>('feed');
+  const q = useQuery(`ads:studio:preview:${draft.id}:${draft.mode}:${platform}:${format}`, () => adStudioService.preview(draft.id, platform, format), { isEmpty: () => false });
+  const picture = draft.imageUrl ? (draft.imageUrl.startsWith('blob:') ? draft.imageUrl : apiAssetUrl(draft.imageUrl)) : null;
+  return (
+    <Card className="p-5 space-y-3" data-testid="preview-card">
+      <CardHeader title={t('Preview')} />
+      <div className="flex flex-wrap gap-2">
+        <Field label={t('Platform')} htmlFor={`preview-platform-${draft.id}`}>
+          <Select id={`preview-platform-${draft.id}`} value={platform} onChange={(e) => setPlatform(e.target.value as 'facebook' | 'instagram')}>
+            <option value="facebook">Facebook</option>
+            <option value="instagram">Instagram</option>
+          </Select>
+        </Field>
+        <Field label={t('Format')} htmlFor={`preview-format-${draft.id}`}>
+          <Select id={`preview-format-${draft.id}`} value={format} onChange={(e) => setFormat(e.target.value as 'feed' | 'story' | 'reels')}>
+            <option value="feed">{t('Feed')}</option>
+            <option value="story">{t('Story')}</option>
+            <option value="reels">{t('Reels')}</option>
+          </Select>
+        </Field>
+      </div>
+      <QueryState query={q} loading={<Skeleton className="h-40" />} error={(err, retry) => <ErrorState error={err} onRetry={retry} />}>
+        {(p) => {
+          const src = p.source === 'meta' ? allowedSrc(p.src, p.origins) : null;
+          if (src)
+            return (
+              <div className="space-y-1">
+                <Badge tone="active">{t('Meta preview')}</Badge>
+                <iframe
+                  title={t('Meta preview')}
+                  src={src}
+                  sandbox={p.sandbox}
+                  referrerPolicy="no-referrer"
+                  loading="lazy"
+                  className="w-full max-w-sm h-[32rem] border-0"
+                  data-testid="meta-preview-frame"
+                />
+                <p className="text-[0.75rem] text-text-tertiary">{p.note}</p>
+              </div>
+            );
+          return (
+            <div className="space-y-2" data-testid="preview-mockup">
+              <Badge tone="amber">{t('Not a Meta preview')}</Badge>
+              <div className="max-w-sm rounded-lg border border-border-subtle p-3 space-y-2">
+                <p className="text-label-md text-text-primary">{draft.copy.headlineLine1}</p>
+                {picture && <img src={picture} alt="" className="w-full rounded" />}
+                <p className="text-body-sm text-text-secondary whitespace-pre-line">{draft.copy.primaryText}</p>
+                <p className="text-label-sm text-text-primary">{draft.copy.ctaText}</p>
+              </div>
+              <p className="text-[0.75rem] text-text-tertiary">{p.note}</p>
+            </div>
+          );
+        }}
+      </QueryState>
     </Card>
   );
 }
@@ -326,6 +430,17 @@ function InsightsCard({ draft }: { draft: Draft }) {
                   </div>
                 ))}
               </dl>
+              <p className="text-[0.75rem] text-text-tertiary">{t('Totals since the ad started')}</p>
+              {ins.dailyCheck && (ins.dailyCheck.status === 'within' || ins.dailyCheck.status === 'over') && (
+                <p className="text-body-sm text-text-secondary">
+                  {t("Today's spend ({date}, {timezone}): {spend} of {cap} daily limit", {
+                    date: ins.dailyCheck.date ?? '',
+                    timezone: ins.dailyCheck.timezone ?? '',
+                    spend: inr(ins.dailyCheck.spend),
+                    cap: inr(ins.guardrails.maxDailySpend),
+                  })}
+                </p>
+              )}
               {ins.advice.map((a, i) => (
                 <Notice key={i} tone={a.tone === 'good' ? 'info' : 'warning'}>
                   {a.text}
@@ -345,7 +460,13 @@ export function DraftDetail({ draft, options, onDeleted }: { draft: Draft; optio
   const t = useT();
   const { can } = useAuth();
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const toast = useToast();
   const del = useMutation(adStudioService.deleteDraft, { invalidate: ['ads:studio:drafts'], onSuccess: onDeleted });
+  const duplicate = useMutation(adStudioService.duplicate, {
+    invalidate: ['ads:studio:drafts'],
+    onSuccess: () => toast({ tone: 'success', title: t('Copied as a new dry run'), description: t('Nothing was created on Meta. Publish the copy when it is ready.') }),
+    onError: (e) => toast({ tone: 'error', title: t('Could not copy the draft'), description: e.message }),
+  });
   return (
     <div className="space-y-4">
       <Card className="p-5 space-y-3">
@@ -361,6 +482,11 @@ export function DraftDetail({ draft, options, onDeleted }: { draft: Draft; optio
             <PlatformBadge platform={draft.platform} />
             <DraftStatusBadges status={draft.status} mode={draft.mode} />
             <CopySourceBadge source={draft.copySource} />
+            {can('write') && (
+              <Button size="xs" variant="ghost" icon="content_copy" loading={duplicate.isPending} disabled={duplicate.isPending} onClick={() => void duplicate.mutate(draft.id)}>
+                {t('Duplicate as draft')}
+              </Button>
+            )}
             {can('write') && draft.mode === 'dry_run' && (
               <Button size="xs" variant="ghost" icon="delete" onClick={() => setConfirmDelete(true)}>
                 {t('Delete')}
@@ -398,7 +524,13 @@ export function DraftDetail({ draft, options, onDeleted }: { draft: Draft; optio
         </div>
         <div className="space-y-4">
           <PayloadSummary draft={draft} />
+          <OperationPanel draft={draft} />
           <PublishCard draft={draft} options={options} />
+          <ComplianceCard draft={draft} options={options} />
+          <SpendingLimitCard options={options} />
+          <ExternalControlCard options={options} />
+          <EstimateCard draft={draft} />
+          <PreviewCard draft={draft} />
           <InsightsCard draft={draft} />
         </div>
       </div>

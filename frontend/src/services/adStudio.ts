@@ -7,11 +7,20 @@ import { linkDemoCampaignDraft } from '@/services/campaigns';
 import { matchesPlatform, type PlatformFilter } from '@/types/platform';
 import type {
   AdCopy,
+  AdPreview,
+  AudienceEstimate,
+  DetailedTargeting,
+  InterestSearch,
+  AdsOperation,
   CopyRequest,
   Draft,
   DraftCreateInput,
   DraftInsights,
   DraftSummary,
+  Eligibility,
+  ExternalControl,
+  LiveEdit,
+  SpendingPolicy,
   StudioDestination,
   StudioOptions,
   StudioTargeting,
@@ -361,6 +370,15 @@ export const adStudioService = {
 
   draft: (id: string) => fromSource<Draft>(() => findDraft(id), `/ads/studio/drafts/${encodeURIComponent(id)}`),
 
+  /** P1-6: the drafts behind one NADIA campaign or one Meta ad (campaign detail and the Ads table's controls). */
+  draftsFor: (link: { campaignId: string } | { metaAdId: string }) =>
+    fromSource<DraftSummary[]>(
+      () => drafts.filter((d) => ('campaignId' in link ? d.campaignId === link.campaignId : d.metaIds.adId === link.metaAdId)).map(toSummary),
+      'campaignId' in link
+        ? `/ads/studio/drafts?limit=50&campaignId=${encodeURIComponent(link.campaignId)}`
+        : `/ads/studio/drafts?limit=50&metaAdId=${encodeURIComponent(link.metaAdId)}`,
+    ),
+
   deleteDraft: (id: string) =>
     mutateSource<void>(
       () => {
@@ -406,21 +424,158 @@ export const adStudioService = {
       { method: 'post', path: `/ads/studio/drafts/${encodeURIComponent(id)}/image/generate` },
     ),
 
-  /** Omit `instagramAccountId` to publish with the server's Meta token; give one to publish with that account (Instagram placements only). */
-  publish: (id: string, instagramAccountId?: string) =>
-    mutateSource<Draft>(
-      () => {
-        throw new ApiError('Live publishing is not available in sample mode.', 409, 'not_configured');
-      },
-      { method: 'post', path: `/ads/studio/drafts/${encodeURIComponent(id)}/publish`, body: instagramAccountId ? { instagramAccountId } : undefined },
+  /** Omit `instagramAccountId` to publish with the server's Meta token; give one to publish with that account (Instagram placements only).
+   *  `idempotencyKey`: one per intent (the same key + request never sends twice). */
+  publish: (id: string, instagramAccountId?: string, idempotencyKey?: string) =>
+    metaWrite<Draft>(`/ads/studio/drafts/${encodeURIComponent(id)}/publish`, instagramAccountId ? { instagramAccountId } : undefined, idempotencyKey),
+
+  activate: (id: string, confirmDailyBudget: number, idempotencyKey?: string) =>
+    metaWrite<Draft>(`/ads/studio/drafts/${encodeURIComponent(id)}/activate`, { confirmDailyBudget }, idempotencyKey),
+
+  /** Provider-backed pause (safety action) or resume (spends money: the daily budget is confirmed). */
+  delivery: (id: string, status: 'active' | 'paused', confirmDailyBudget?: number, idempotencyKey?: string) =>
+    metaWrite<Draft>(`/ads/studio/drafts/${encodeURIComponent(id)}/delivery`, { status, ...(confirmDailyBudget ? { confirmDailyBudget } : {}) }, idempotencyKey),
+
+  /**
+   * P1-6: one change to a published ad on Meta: its campaign name or its daily budget. A budget increase repeats the new
+   * amount in `confirmDailyBudget` (the server refuses an unconfirmed increase); a decrease needs no confirmation.
+   */
+  updateCampaign: (id: string, change: { name: string } | { dailyBudget: number; confirmDailyBudget?: number }, idempotencyKey?: string) => {
+    if (config.dataSource !== 'api')
+      return Promise.reject(new ApiError('Sample data: nothing is sent to Meta, so nothing was changed.', 409, 'demo_workspace'));
+    return apiClient.patch<Draft>(`/ads/studio/drafts/${encodeURIComponent(id)}/business-campaign`, change,
+      idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : undefined);
+  },
+
+  /** P1-10: Meta's interest/behaviour search; sample data never searches Meta. */
+  interests: (q: string, kind: DetailedTargeting['kind']) =>
+    fromSource<InterestSearch>(
+      () => ({ q, kind, results: [], available: false, reason: 'demo', note: 'Sample data: detailed targeting search needs a connected Facebook business.' }),
+      `/ads/studio/interests?q=${encodeURIComponent(q)}&kind=${kind}`,
     ),
 
-  activate: (id: string, confirmDailyBudget: number) =>
+  /** P1-10: Meta's delivery estimate for a draft, or unavailable. */
+  estimate: (id: string) =>
+    fromSource<AudienceEstimate>(
+      () => ({ lower: null, upper: null, ready: null, available: false, reason: 'demo', note: 'Sample data: no estimate from Meta.' }),
+      `/ads/studio/drafts/${encodeURIComponent(id)}/estimate`,
+    ),
+
+  /** P1-12: Meta's preview of a published ad; a draft not on Meta (or sample data) gets the labelled mock-up. */
+  preview: (id: string, platform: AdPreview['platform'], format: AdPreview['format']) =>
+    fromSource<AdPreview>(
+      () => ({ platform, format, adFormat: '', source: 'mockup', label: 'Not a Meta preview', src: null, sandbox: '', origins: [],
+        reason: 'not_on_meta', note: 'Sample data: this is NADIA’s own mock-up.' }),
+      `/ads/studio/drafts/${encodeURIComponent(id)}/preview?platform=${platform}&format=${format}`,
+    ),
+
+  /** P1-13: one journalled edit of the published ad set or ad (only what `draft.editOptions` lists). */
+  editLive: (id: string, change: LiveEdit, idempotencyKey?: string) => {
+    if (config.dataSource !== 'api')
+      return Promise.reject(new ApiError('Sample data: nothing is sent to Meta, so nothing was changed.', 409, 'demo_workspace'));
+    return apiClient.post<Draft>(`/ads/studio/drafts/${encodeURIComponent(id)}/edits`, change,
+      idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : undefined);
+  },
+
+  /** P1-13: a deep copy on Meta, always PAUSED; resolves to the new draft (or the source when not confirmed). */
+  copyLive: (id: string, idempotencyKey?: string) => {
+    if (config.dataSource !== 'api')
+      return Promise.reject(new ApiError('Sample data: nothing is sent to Meta, so nothing was copied.', 409, 'demo_workspace'));
+    return apiClient.post<Draft>(`/ads/studio/drafts/${encodeURIComponent(id)}/copies`, undefined,
+      idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : undefined);
+  },
+
+  /** Read-only: the server reads the ad account from Meta. Unknown is never shown as healthy. */
+  eligibility: (id: string, action: 'publish' | 'activate' | 'resume' | 'budget_increase') =>
+    fromSource<Eligibility>(
+      () => ({
+        action,
+        eligible: false,
+        checks: [{ key: 'workspace_mode', status: 'blocked', message: 'Sample data: nothing is ever sent to Meta.', required: true }],
+        account: null,
+        evaluatedAt: new Date().toISOString(),
+        blocking: ['workspace_mode'],
+      }),
+      `/ads/studio/drafts/${encodeURIComponent(id)}/eligibility?action=${action}`,
+    ),
+
+  /** A local dry-run copy: never a Meta object, no Meta ids. */
+  duplicate: (id: string) =>
     mutateSource<Draft>(
       () => {
-        throw new ApiError('Live publishing is not available in sample mode.', 409, 'not_configured');
+        const src = findDraft(id);
+        const copy: Draft = {
+          ...src,
+          id: `ads_${Math.random().toString(16).slice(2, 18).padEnd(16, '0')}`,
+          mode: 'dry_run',
+          status: 'built',
+          metaIds: { campaignId: null, adSetId: null, imageHash: null, creativeId: null, adId: null },
+          operation: null,
+          providerState: null,
+          error: null,
+          publishedAt: null,
+          activatedAt: null,
+          publishedWith: null,
+          specialAdCategory: { status: 'undeclared' },
+          createdAt: new Date().toISOString(),
+        };
+        drafts.unshift(copy);
+        return copy;
       },
-      { method: 'post', path: `/ads/studio/drafts/${encodeURIComponent(id)}/activate`, body: { confirmDailyBudget } },
+      { method: 'post', path: `/ads/studio/drafts/${encodeURIComponent(id)}/duplicate` },
+    ),
+
+  declareCategory: (id: string, categories: string[], statement: string) =>
+    mutateSource<Draft>(
+      () => {
+        const d = findDraft(id);
+        d.specialAdCategory = { status: 'declared', categories, statement, declared_by: 'You', declared_at: new Date().toISOString() };
+        return d;
+      },
+      { method: 'post', path: `/ads/studio/drafts/${encodeURIComponent(id)}/special-ad-category`, body: { categories, statement, confirm: true } },
+    ),
+
+  operations: (draftId: string) =>
+    fromSource<AdsOperation[]>(() => [], `/ads/studio/operations?draftId=${encodeURIComponent(draftId)}`),
+
+  /** "Check with Meta": read-only reconciliation; never resends anything. */
+  reconcile: (operationId: string) =>
+    metaWrite<{ decided: boolean; message: string; operation: AdsOperation }>(`/ads/studio/operations/${encodeURIComponent(operationId)}/reconcile`),
+
+  /** An Owner/Admin records what Meta Ads Manager shows (human evidence, never shown as Meta's). */
+  resolve: (operationId: string, outcome: string, statement: string, providerIds: Record<string, string> = {}, external = false) =>
+    metaWrite<AdsOperation>(`/ads/studio/operations/${encodeURIComponent(operationId)}/resolve`, {
+      outcome,
+      statement,
+      providerIds,
+      external,
+      confirm: true,
+    }),
+
+  /** Wave 0 B3: may NADIA change campaigns created in Ads Manager? Sample data: always off. */
+  externalControl: () =>
+    fromSource<ExternalControl>(() => ({ externalAdsControl: 'off', canChange: false }), '/ads/studio/external-control'),
+
+  setExternalControl: (value: ExternalControl['externalAdsControl']) =>
+    mutateSource<ExternalControl>(
+      () => {
+        throw new ApiError('Sample data: this setting is changed in a live workspace.', 409, 'demo_workspace');
+      },
+      { method: 'put', path: '/ads/studio/external-control', body: { externalAdsControl: value, confirm: true } },
+    ),
+
+  spendingPolicy: () =>
+    fromSource<SpendingPolicy>(
+      () => ({ maxDailyBudget: null, currency: 'INR', configured: false, note: null, updatedAt: null, updatedBy: null, message: null }),
+      '/ads/studio/spending-policy',
+    ),
+
+  setSpendingPolicy: (maxDailyBudget: number | null, note?: string) =>
+    mutateSource<SpendingPolicy>(
+      () => {
+        throw new ApiError('Sample data: the spending limit is set in a live workspace.', 409, 'demo_workspace');
+      },
+      { method: 'put', path: '/ads/studio/spending-policy', body: { maxDailyBudget, note: note || null, confirm: true } },
     ),
 
   insights: (id: string) =>
@@ -442,6 +597,25 @@ export const adStudioService = {
       `/ads/studio/drafts/${encodeURIComponent(id)}/insights`,
     ),
 };
+
+/** A Meta-changing request. Sample data never changes Meta (and never pretends it did). */
+async function metaWrite<T>(path: string, body?: unknown, idempotencyKey?: string): Promise<T> {
+  if (config.dataSource === 'api') return apiClient.post<T>(path, body, idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : undefined);
+  throw new ApiError('Sample data: nothing is sent to Meta, so nothing was published, started or paused.', 409, 'demo_workspace');
+}
+
+/** A fresh idempotency key for one user intent (kept until that intent succeeds or fails definitively). */
+export function newIdempotencyKey(): string {
+  const c = globalThis.crypto as Crypto | undefined;
+  return c?.randomUUID ? c.randomUUID() : `k-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+/** The eligibility block from a 409 `not_eligible` error (or null). */
+export function eligibilityFromError(err: unknown): Eligibility | null {
+  if (!(err instanceof ApiError)) return null;
+  const details = (err.body as { error?: { details?: { eligibility?: Eligibility } } } | undefined)?.error?.details;
+  return details?.eligibility ?? null;
+}
 
 /** `details.violations` from a 422 guardrail error (or []). */
 export function guardrailViolations(err: unknown): string[] {

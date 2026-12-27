@@ -10,9 +10,17 @@ export const categoryLabels: Record<NotificationCategory, string> = {
   account: msg('Accounts and sync'),
   ai: msg('AI insights'),
   reports: msg('Reports'),
+  security: msg('Security'),
+  system: msg('System'),
 };
 
-export const categoryOrder: NotificationCategory[] = ['campaigns', 'leads', 'content', 'account', 'ai', 'reports'];
+export const categoryOrder: NotificationCategory[] = ['campaigns', 'leads', 'content', 'account', 'ai', 'reports', 'security', 'system'];
+
+/** Only same-origin paths are followed from a notification (never another site, a scheme or "//host"). */
+export function safeHref(href: string | undefined): string | undefined {
+  if (!href || href.length > 300 || !href.startsWith('/') || href.startsWith('//') || href.includes('\\')) return undefined;
+  return /^\/[A-Za-z0-9\-._~/?=&%#+]*$/.test(href) && !href.split('?')[0].includes(':') ? href : undefined;
+}
 
 export const groupLabels: Record<NotificationGroup, string> = {
   today: msg('Today'),

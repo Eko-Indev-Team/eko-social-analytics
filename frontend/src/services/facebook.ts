@@ -22,7 +22,9 @@ import type {
   FacebookPostInput,
   FacebookStatus,
   FacebookSummary,
+  FacebookSyncQueued,
 } from '@/types/facebook';
+import type { DashMetric } from '@/types/dashboard';
 
 /**
  * Facebook Page (organic). Demo mode uses the clearly-labelled sample Page in `data/facebook.ts` (an in-memory store,
@@ -74,19 +76,41 @@ function demoPageOrThrow(id: string) {
   return demoPage;
 }
 
+const demoMetric = (value: number | null, partial = false): DashMetric =>
+  value === null
+    ? { value: null, status: 'unavailable', stale: false, capturedAt: null, reason: 'not_synced', missing: [] }
+    : { value, status: partial ? 'partial' : 'reported', stale: false, capturedAt: null, reason: null, missing: [] };
+const NOT_ADDITIVE: DashMetric = { value: null, status: 'unavailable', stale: false, capturedAt: null, reason: 'not_additive', missing: [] };
+
+/** Sample figures with the same rules as the server: reach is never added up, so there is no period rate. */
 function demoSummary(days: number): FacebookSummary {
   const daily = demoFacebookDaily.slice(-days);
-  const reach = daily.reduce((s, d) => s + (d.reach ?? 0), 0);
   const engagements = daily.reduce((s, d) => s + (d.engagements ?? 0), 0);
-  const first = daily[0]?.followers ?? 0;
-  const last = daily[daily.length - 1]?.followers ?? 0;
+  const first = daily[0]?.followers ?? null;
+  const last = daily[daily.length - 1]?.followers ?? null;
+  const delta = first !== null && last !== null ? last - first : null;
+  const metrics = {
+    followers: demoMetric(last),
+    newFollowers: demoMetric(null),
+    unfollows: demoMetric(null),
+    netFollowers: demoMetric(delta),
+    reach: NOT_ADDITIVE,
+    views: demoMetric(null),
+    engagements: demoMetric(engagements, daily.length < days),
+    engagementRate: NOT_ADDITIVE,
+    pageViews: demoMetric(demoFacebookPageViews),
+  };
+  const dateFrom = daily[0]?.date ?? '';
+  const dateTo = daily[daily.length - 1]?.date ?? '';
   return {
+    period: { days, dateFrom, dateTo, timezone: 'Asia/Kolkata' },
+    metrics,
     followers: last,
-    followersDelta: last - first,
-    reach,
-    impressions: Math.round(reach * 1.32),
+    followersDelta: delta,
+    reach: null,
+    impressions: null,
     engagements,
-    engagementRate: reach ? Math.round((engagements / reach) * 10_000) / 100 : null,
+    engagementRate: null,
     pageViews: demoFacebookPageViews,
     daily,
   };
@@ -108,14 +132,25 @@ export const facebookService = {
   /** `adAccountId` null = Page only (organic features; Ads stay unavailable). */
   selectBusinessAssets: (pageId: string, adAccountId: string | null) =>
     apiClient.put('/facebook/business/assets', adAccountId ? { pageId, adAccountId } : { pageId }),
-  disconnectBusiness: () => apiClient.delete('/facebook/business'),
+  addBusinessPage: (pageId: string) => apiClient.put(`/facebook/business/pages/${encodeURIComponent(pageId)}`, {}),
+  /** P1-24: selects (or relabels) one more ad account of the business for the workspace. Owner / Admin. */
+  selectAdAccount: (adAccountId: string, environment: 'production' | 'sandbox') =>
+    apiClient.put(`/facebook/business/ad-accounts/${encodeURIComponent(adAccountId)}`, { environment }),
+  /** P1-24: stops using an additional ad account (the default account is changed with Save assets instead). */
+  removeAdAccount: (adAccountId: string) => apiClient.delete(`/facebook/business/ad-accounts/${encodeURIComponent(adAccountId)}`),
+  disconnectBusiness: (suffix = '') => apiClient.delete('/facebook/business' + suffix),
   validateBusiness: () => apiClient.post('/facebook/business/validate'),
+  /** ADS-OAUTH-3: re-reads the selected Page's lead forms (Admin; read-only at Meta). */
+  refreshLeadForms: () => apiClient.post('/facebook/business/forms/refresh'),
   subscribeBusinessPage: () => apiClient.post('/facebook/business/subscribe'),
   unsubscribeBusinessPage: () => apiClient.delete('/facebook/business/subscribe'),
   /** Re-reads, live, the Instagram account linked to the selected Page. */
   instagramIdentities: () => apiClient.get<{ id: string; username: string | null }[]>('/facebook/business/instagram-identities'),
   selectInstagramIdentity: (instagramActorId: string | null) =>
     apiClient.put('/facebook/business/instagram-identity', { instagramActorId }),
+  /** ADS-OAUTH-2: re-reads (GET only) the Pixels the selected ad account can use. */
+  pixels: () => apiClient.get<{ id: string; name: string }[]>('/facebook/business/pixels'),
+  selectPixel: (pixelId: string | null) => apiClient.put('/facebook/business/pixel', { pixelId }),
   status: () => fromSource<FacebookStatus>(() => ({ ...demoFacebookStatus, pages: demoPage ? [demoPage] : [] }), '/facebook/status'),
 
   /** Api mode only: the Facebook Login for Business URL to send the browser to. */
@@ -124,13 +159,13 @@ export const facebookService = {
       throw new ApiError('Connecting a real Facebook Page needs API mode. This is sample data.', 409, 'demo_mode');
     }, '/facebook/connect-url'),
 
-  disconnect: (id: string) =>
+  disconnect: (id: string, suffix = '') =>
     mutateSource<void>(
       () => {
         demoPageOrThrow(id);
         demoPage = null;
       },
-      { method: 'delete', path: page(id) },
+      { method: 'delete', path: page(id) + suffix },
     ),
 
   summary: (id: string, days = 30) =>
@@ -140,6 +175,27 @@ export const facebookService = {
         return demoSummary(days);
       },
       `${page(id)}/summary?days=${days}`,
+    ),
+
+  /**
+   * P2-7: queue a background sync of the Page (202; an active job is returned, `deduplicated`). Progress is the Page's
+   * `sync.active` / `sync.last`. Demo mode has nothing to sync.
+   */
+  syncPage: (id: string) =>
+    mutateSource<FacebookSyncQueued>(
+      () => {
+        throw new ApiError('The sample Page has nothing to sync.', 409, 'demo_workspace');
+      },
+      { method: 'post', path: `${page(id)}/sync` },
+    ),
+
+  /** P2-7: refresh one post (fields, insights, comments) now; returns the refreshed post. */
+  syncPost: (postId: string) =>
+    mutateSource<FacebookPost>(
+      () => {
+        throw new ApiError('Sample posts have nothing to refresh.', 409, 'demo_workspace');
+      },
+      { method: 'post', path: `/facebook/posts/${encodeURIComponent(postId)}/sync` },
     ),
 
   posts: async (id: string, status: FacebookPostFilter = 'all', pageNo = 1): Promise<FacebookPaged<FacebookPost>> => {
@@ -183,7 +239,19 @@ export const facebookService = {
       { method: 'post', path: `${page(id)}/posts`, body },
     ),
 
-  deletePost: (postId: string) =>
+  /** P1-21c: the new text is stored only after Facebook confirms the edit. */
+  editPost: (postId: string, message: string) =>
+    mutateSource<FacebookPost>(
+      () => {
+        const found = posts.find((p) => p.id === postId);
+        if (!found) throw new NotFoundError('Post', postId);
+        found.message = message.trim();
+        return found;
+      },
+      { method: 'patch', path: `/facebook/posts/${encodeURIComponent(postId)}`, body: { message } },
+    ),
+
+  deletePost: (postId: string, confirm?: string) =>
     mutateSource<void>(
       () => {
         const found = posts.find((p) => p.id === postId);
@@ -192,7 +260,7 @@ export const facebookService = {
       },
       {
         method: 'delete',
-        path: `/facebook/posts/${encodeURIComponent(postId)}`,
+        path: `/facebook/posts/${encodeURIComponent(postId)}${confirm ? `?confirm=${encodeURIComponent(confirm)}` : ''}`,
       },
     ),
 

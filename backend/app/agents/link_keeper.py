@@ -26,8 +26,9 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 from sqlalchemy import select
 
-from app.models import AdsStudioDraft, AgentAction, DirectMessage, FacebookPost, InstagramPublication
+from app.models import AdsStudioDraft, AgentAction, FacebookPost, InstagramPublication
 
+from .dm_store import agent_reply_texts
 from .base import Agent, AgentContext, ProposedAction
 
 HTTP_TRANSPORT: httpx.BaseTransport | None = None  # tests: httpx.MockTransport
@@ -153,8 +154,8 @@ class LinkKeeper(Agent):
         for p in db.scalars(select(FacebookPost).where(FacebookPost.status == "scheduled")):
             for url in urls_in([p.message, p.link_url]):
                 use(url, PERSON, "scheduled Facebook post")
-        for m in db.scalars(select(DirectMessage).where(DirectMessage.direction == "out", DirectMessage.sent_at >= since)):
-            for url in urls_in(m.text):
+        for text in agent_reply_texts(db, ctx.settings, since):
+            for url in urls_in(text):
                 use(url, "dm_responder", "sent DM reply")
         # A scheduled post an agent proposed is the agent's, not "a person's".
         agent_urls = {u for (u, by) in uses if by != PERSON}

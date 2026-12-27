@@ -21,7 +21,7 @@ from app.services.ads.studio import leadform
 
 from .conftest import DEV_WORKSPACE, alembic_config, api, migrate_and_seed
 from .test_ads_core_sync import FakeMeta as AdsFakeMeta, meta_lead, run_sync
-from .test_ads_studio_api import LIVE, make_draft, reference, studio  # noqa: F401 — imported fixtures
+from .test_ads_studio_api import LIVE, declare, make_draft, reference, studio  # noqa: F401 — imported fixtures
 from .test_ads_studio_rules import PNG, FakeMeta
 from .test_isolation import other_workspace  # noqa: F401 — imported fixture
 
@@ -182,33 +182,35 @@ def test_lead_form_draft_payload_and_qualification_mapping(studio, reference):
 
 
 @pytest.mark.parametrize("platform,expected", [("facebook", ["facebook"]), ("instagram", ["instagram"]), ("both", ["facebook", "instagram"])])
-def test_live_publish_sends_the_platform_to_meta(studio, reference, platform, expected):
+def test_live_publish_sends_the_platform_to_meta(live_dev_workspace, studio, reference, platform, expected):
     meta = FakeMeta()
     admin = studio("usr-rahul", meta=meta, **LIVE)
     d = make_draft(admin, platform=platform)
     admin.put(api(f"/ads/studio/drafts/{d['id']}/image"), content=PNG, headers={"content-type": "image/png"})
+    declare(admin, d["id"])
     r = admin.post(api(f"/ads/studio/drafts/{d['id']}/publish"))
     assert r.status_code == 200, r.text
-    bodies = {x[1]: x[2] for x in meta.requests}
+    bodies = {x[1]: x[2] for x in meta.requests if x[0] == "POST"}
     assert bodies["act_42/adsets"]["targeting"]["publisher_platforms"] == expected
     assert bodies["act_42/adcreatives"]["object_story_spec"]["page_id"] == "page_1"
     assert "instagram_user_id" not in bodies["act_42/adcreatives"]["object_story_spec"]  # server token: the Page's Instagram
     assert "page_1/leadgen_forms" not in bodies and r.json()["metaIds"].get("leadFormId") is None
 
 
-def test_live_lead_form_publish_creates_the_form_first(studio, reference):
+def test_live_lead_form_publish_creates_the_form_first(live_dev_workspace, studio, reference):
     meta = FakeMeta()
     admin = studio("usr-rahul", meta=meta, **LIVE)
     form = admin.get(api("/ads/studio/options")).json()["defaults"]["leadForm"]
     d = make_draft(admin, platform="both", brief={"destination": "lead_form"}, leadForm={**form, "privacyPolicyUrl": PRIVACY})
     admin.put(api(f"/ads/studio/drafts/{d['id']}/image"), content=PNG, headers={"content-type": "image/png"})
+    declare(admin, d["id"])
     r = admin.post(api(f"/ads/studio/drafts/{d['id']}/publish"))
     assert r.status_code == 200, r.text
     out = r.json()
     assert out["status"] == "built" and out["metaIds"]["leadFormId"] == "id_leadgen_forms"
     paths = [x[1] for x in meta.requests if x[0] == "POST"]
     assert paths == ["page_1/leadgen_forms", "act_42/campaigns", "act_42/adsets", "act_42/adimages", "act_42/adcreatives", "act_42/ads"]
-    bodies = {x[1]: x[2] for x in meta.requests}
+    bodies = {x[1]: x[2] for x in meta.requests if x[0] == "POST"}
     assert "page_id" not in bodies["page_1/leadgen_forms"] and bodies["page_1/leadgen_forms"]["privacy_policy"]["url"] == PRIVACY
     assert bodies["act_42/campaigns"]["objective"] == "OUTCOME_LEADS"
     assert bodies["act_42/adsets"]["promoted_object"] == {"page_id": "page_1"} and bodies["act_42/adsets"]["destination_type"] == "ON_AD"
@@ -217,11 +219,12 @@ def test_live_lead_form_publish_creates_the_form_first(studio, reference):
     assert out["payload"]["lead_form"]["page_id"] == "page_1"
 
 
-def test_lead_form_publish_without_privacy_link_is_not_configured(studio, reference):
+def test_lead_form_publish_without_privacy_link_is_not_configured(live_dev_workspace, studio, reference):
     meta = FakeMeta()
     admin = studio("usr-rahul", meta=meta, **LIVE)
     d = make_draft(admin, brief={"destination": "lead_form"})
     admin.put(api(f"/ads/studio/drafts/{d['id']}/image"), content=PNG, headers={"content-type": "image/png"})
+    declare(admin, d["id"])
     r = admin.post(api(f"/ads/studio/drafts/{d['id']}/publish"))
     assert r.status_code == 409 and r.json()["error"]["code"] == "not_configured"
     assert r.json()["error"]["details"]["missing"] == ["META_ADS_LEAD_FORM_PRIVACY_URL"]
@@ -232,11 +235,12 @@ def test_lead_form_publish_without_privacy_link_is_not_configured(studio, refere
     assert {x[1]: x[2] for x in meta.requests}["page_1/leadgen_forms"]["privacy_policy"]["url"] == PRIVACY
 
 
-def test_lead_form_publish_needs_the_page(studio, reference):
+def test_lead_form_publish_needs_the_page(live_dev_workspace, studio, reference):
     no_page = {**LIVE, "meta_ads_page_id": None}
     admin = studio("usr-rahul", meta=FakeMeta(), **no_page)
     d = make_draft(admin, brief={"destination": "lead_form"}, leadForm={**leadform_default(), "privacyPolicyUrl": PRIVACY})
     admin.put(api(f"/ads/studio/drafts/{d['id']}/image"), content=PNG, headers={"content-type": "image/png"})
+    declare(admin, d["id"])
     r = admin.post(api(f"/ads/studio/drafts/{d['id']}/publish"))
     assert r.status_code == 409 and "META_ADS_PAGE_ID" in r.json()["error"]["details"]["missing"]
 
@@ -350,10 +354,14 @@ def test_unified_leads_counts_masking_and_filters(client, viewer_client, ad_lead
     item = next(i for i in fb["items"] if i["id"] == "ad:9004")
     assert item["id"] == "ad:9004" and item["kind"] == "ad" and item["platform"] == "facebook" and item["sourceLabel"] == "Facebook lead form"
     assert item["name"] == "Test Person 9004" and item["phoneMasked"].endswith("9004") and "+91" not in item["phoneMasked"]
-    assert item["pincode"] == "400001" and item["status"] is None and item["createdAt"].startswith("2026-09-04")
+    # Unit 9 (P1-17): ad leads now have the follow-up status (new by default), the server-side origin and attribution.
+    assert item["pincode"] == "400001" and item["status"] == "new" and item["createdAt"].startswith("2026-09-04")
     assert set(item) == {"id", "kind", "platform", "name", "phoneMasked", "location", "pincode", "sourceLabel", "campaignId", "campaignName",
-                         "adName", "createdAt", "status", "qualificationStatus", "attribution"}
+                         "adName", "createdAt", "status", "qualificationStatus", "attribution", "esafResponse", "educationOk", "origin",
+                         "assignable", "assigneeMemberId", "assigneeName", "workflowVersion", "metaCampaignId", "metaAdsetId",
+                         "campaignAttribution"}
     assert item["attribution"]["certainty"] == "exact" and item["attribution"]["countedUnder"] == "facebook"
+    assert item["origin"] == "ad_form" and item["assignable"] is True and item["workflowVersion"] == 0
     ig = client.get(api("/leads/unified?platform=instagram")).json()
     assert ig["total"] == 11 and {i["sourceLabel"] for i in ig["items"]} >= {"Instagram comment", "Instagram lead form"}
     unknown = next(i for i in body["items"] if i["id"] == "ad:9001")
@@ -368,8 +376,9 @@ def test_unified_leads_counts_masking_and_filters(client, viewer_client, ad_lead
     assert client.get(api("/leads/unified?q=Test Person 9004")).json()["total"] == 1
 
     # Filters and paging.
-    new = client.get(api("/leads/unified?status=new")).json()
-    assert new["total"] >= 1 and all(i["kind"] == "instagram" and i["status"] == "new" for i in new["items"])
+    new = client.get(api("/leads/unified?status=new&pageSize=200")).json()
+    assert new["total"] >= 1 and all(i["status"] == "new" for i in new["items"])
+    assert {i["kind"] for i in new["items"]} == {"instagram", "ad"}  # ad leads have a status since Unit 9
     q = client.get(api("/leads/unified?qualification=sbi_strong")).json()
     assert all(i["qualificationStatus"] == "sbi_strong" for i in q["items"]) and "ad:9002" in {i["id"] for i in q["items"]}
     paged = client.get(api("/leads/unified?page=3&pageSize=5")).json()
@@ -378,6 +387,15 @@ def test_unified_leads_counts_masking_and_filters(client, viewer_client, ad_lead
     assert order == sorted(order, reverse=True)
     assert client.get(api("/leads/unified?platform=both")).status_code == 422
     assert client.get(api("/leads/unified?pageSize=500")).status_code == 422
+
+
+def test_unified_leads_show_the_recorded_esaf_answer(client, ad_leads):
+    """Found by the E2E suite (Unit 7): an answer saved from the Leads table must still be shown there after a reload."""
+    before = next(i for i in client.get(api("/leads/unified?platform=facebook")).json()["items"] if i["id"] == "ad:9004")
+    assert before["esafResponse"] is None
+    assert client.patch(api("/ads/leads/9004"), json={"esafResponse": "yes"}).status_code == 200
+    after = next(i for i in client.get(api("/leads/unified?platform=facebook")).json()["items"] if i["id"] == "ad:9004")
+    assert after["esafResponse"] == "yes"
 
 
 def test_unified_leads_unchecked_filter_returns_only_unassessed_leads(client, ad_leads):
@@ -418,7 +436,7 @@ def test_unified_leads_and_summary_need_a_session(anon_client):
 
 
 # ================================================================================ /dashboard/summary
-KPI_KEYS = {"reach", "impressions", "engagementRate", "leads", "qualifiedLeads", "adSpendInr", "costPerLeadInr", "followers"}
+KPI_KEYS = {"reach", "impressions", "engagementRate", "leads", "qualifiedLeads", "adSpendInr", "costPerLeadInr", "followers", "adLeads"}  # adLeads: X-3
 
 
 def test_summary_with_no_sources_is_null_not_zero(empty_client):
@@ -484,10 +502,11 @@ def test_platform_split_unit():
 
     out = platform_split.split([("a1", {"platform": BREAKDOWN}), ("a2", {"platform": BREAKDOWN[:1]})],
                                {"a1": {"facebook": 1, "instagram": 2}, "a2": {"facebook": 1}, "a3": {"facebook": 9}})
-    assert out["facebook"] == {"spend": 135, "impressions": 1400, "reach": 1100, "clicks": 27, "ctr": 1.93, "leads": 2, "cpl": 67.5}
+    # M-16: Facebook reach came from four placement rows of two ads, so it is not added up; Instagram's from one row.
+    assert out["facebook"] == {"spend": 135, "impressions": 1400, "reach": None, "clicks": 27, "ctr": 1.93, "leads": 2, "cpl": 67.5}
     assert out["instagram"] == {"spend": 40, "impressions": 400, "reach": 300, "clicks": 8, "ctr": 2.0, "leads": 2, "cpl": 20}
     empty = platform_split.split([], {})
-    assert empty["instagram"] == {"spend": 0, "impressions": 0, "reach": 0, "clicks": 0, "ctr": None, "leads": 0, "cpl": None}
+    assert empty["instagram"] == {"spend": 0, "impressions": 0, "reach": None, "clicks": 0, "ctr": None, "leads": 0, "cpl": None}
 
 
 def test_summary_with_ads_instagram_and_no_facebook_page(client, split_ads, monkeypatch):
@@ -496,13 +515,14 @@ def test_summary_with_ads_instagram_and_no_facebook_page(client, split_ads, monk
     assert body["sources"] == {"instagram": True, "facebookAds": True, "facebookPage": False}
     fb, ig, total = body["byPlatform"]["facebook"], body["byPlatform"]["instagram"], body["kpis"]
     # 3 ads x the breakdown above (messenger + audience network count as Facebook); lead-form leads by Meta's platform
-    # (9004 fb, 9002 ig, 9001 unknown, so only in "all").
-    assert fb["adSpendInr"] == 225 and fb["reach"] == 1800 and fb["impressions"] == 2400
+    # (9004 fb, 9002 ig, 9001 unknown, so only in "all"). M-16: ad reach from several ads is not added, so only the
+    # Instagram account's organic reach remains in the reach figures.
+    assert fb["adSpendInr"] == 225 and fb["reach"] is None and fb["impressions"] == 2400
     assert fb["leads"] == 1 and fb["costPerLeadInr"] == 225 and fb["followers"] is None and fb["engagementRate"] is None
-    assert ig["reach"] == 2000 + 900 and ig["impressions"] == 5000 + 1200 and ig["engagementRate"] == 5.0 and ig["followers"] == 1200
+    assert ig["reach"] == 2000 and ig["impressions"] == 5000 + 1200 and ig["engagementRate"] == 5.0 and ig["followers"] == 1200
     assert ig["leads"] == 10 + 1 and ig["adSpendInr"] == 120 and ig["costPerLeadInr"] == 120
     assert total["adSpendInr"] == 300 and total["leads"] == 10 + 3 and total["costPerLeadInr"] == 100  # all 3 ad leads, 300 INR
-    assert total["reach"] == 2000 + 2400 and total["followers"] == 1200 and total["engagementRate"] == 5.0
+    assert total["reach"] == 2000 and total["followers"] == 1200 and total["engagementRate"] == 5.0
     assert any("no platform yet" in n for n in body["notes"])
     assert client.get(api("/dashboard/summary?platform=facebook")).json()["kpis"] == fb
 
@@ -521,10 +541,11 @@ def test_ads_list_detail_and_summary_split_cost_per_platform(split_ads, connecti
     with TestClient(app) as c:
         owner = sign_in(app, c, connection, user_id="usr_test_usr-mansi")
         summary = owner.get(api("/ads/summary")).json()["byPlatform"]
-        assert summary["facebook"] == {"spend": 225, "impressions": 2400, "reach": 1800, "clicks": 45, "ctr": 1.88, "leads": 1, "cpl": 225}
-        assert summary["instagram"] == {"spend": 120, "impressions": 1200, "reach": 900, "clicks": 24, "ctr": 2.0, "leads": 1, "cpl": 120}
+        # M-16: reach from several ads or placements is not added up, so it is null here.
+        assert summary["facebook"] == {"spend": 225, "impressions": 2400, "reach": None, "clicks": 45, "ctr": 1.88, "leads": 1, "cpl": 225}
+        assert summary["instagram"] == {"spend": 120, "impressions": 1200, "reach": None, "clicks": 24, "ctr": 2.0, "leads": 1, "cpl": 120}
         rows = {r["id"]: r for r in owner.get(api("/ads")).json()}
-        assert rows["51002"]["byPlatform"]["facebook"] == {"spend": 75, "impressions": 800, "reach": 600, "clicks": 15, "ctr": 1.88,
+        assert rows["51002"]["byPlatform"]["facebook"] == {"spend": 75, "impressions": 800, "reach": None, "clicks": 15, "ctr": 1.88,
                                                            "leads": 1, "cpl": 75}  # 9004 (fb); 9001 has no platform
         assert rows["51001"]["byPlatform"]["instagram"]["leads"] == 1 and rows["51001"]["byPlatform"]["instagram"]["cpl"] == 40
         assert rows["51003"]["byPlatform"]["facebook"]["cpl"] is None  # website ad: no lead-form leads

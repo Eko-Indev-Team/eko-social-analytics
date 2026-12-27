@@ -5,3 +5,8 @@ dist
 .env.*
 !.env.example
 *.tsbuildinfo
+
+# Playwright E2E output (reports, traces, screenshots, builds, run state): never committed
+e2e/.out/
+playwright-report/
+test-results/
