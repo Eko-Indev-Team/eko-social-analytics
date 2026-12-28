@@ -4344,7 +4344,7 @@
   "The import stopped unexpectedly. What was read so far is saved; start it again.",
   "The import failed unexpectedly. What was read so far is saved; start it again.",
   "Reconnect with the messaging permission.",
-  "Instagram accounts connected through Facebook Login cannot be imported yet.",
+  "No Facebook Page linked to this Instagram account was found. Link the Page to the account in Meta Business Suite, then reconnect.",
   "The connection has expired. Reconnect it.",
   "Meta refused access to these conversations.",
   "Meta did not answer. Try again later.",

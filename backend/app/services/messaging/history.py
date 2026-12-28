@@ -5,6 +5,9 @@ Webhooks only bring messages that arrive after the Page / account was subscribed
 * Facebook Page: ``GET /<PAGE_ID>/conversations?platform=messenger`` with the Page token (graph.facebook.com);
 * Instagram (Instagram Login): ``GET /<IG_ID>/conversations?platform=instagram`` with the account token
   (graph.instagram.com);
+* Instagram (unified, Facebook Login): the Page linked to the account and its Page token from ``GET /me/accounts``
+  with the stored token, then ``GET /<PAGE_ID>/conversations?platform=instagram`` with that Page token
+  (graph.facebook.com; the Page token lives in memory for the run only);
 
 then, per conversation, ``GET /<CONVERSATION_ID>?fields=messages`` (ids, newest first) and ``GET /<MESSAGE_ID>`` for each
 of the newest ``MESSAGING_IMPORT_MAX_MESSAGES`` (Meta returns details of only the 20 most recent messages of a
@@ -15,8 +18,6 @@ chat, and the agents' own ``direct_messages`` table is not touched.
 
 Reads only: the job runs in read-only integration mode too (only provider writes are refused there). It is refused while
 ``MESSAGING_ENABLED`` is off and for the demonstration workspace, when queued and again when the worker claims it.
-Instagram accounts connected through Facebook Login (unified) are skipped (``unsupported_setup``): Meta serves their
-conversations only through a Facebook Page token, which NADIA does not hold for them.
 
 Job pattern as ``services.ads.sync``: PostgreSQL row is the truth, Celery carries "run X is ready" (``mir_`` ids), one
 queued / running run per workspace, a lease the maintenance task reaps, queued runs nobody picked up are re-sent.
@@ -51,6 +52,8 @@ from .send import DISABLED_MESSAGE, FB_PAGE_SCOPES, IG_DM_SCOPES, ensure_enabled
 from .store import store_fetched
 
 logger = logging.getLogger("nadia.messaging")
+
+UNIFIED_DM_SCOPE = "instagram_manage_messages"  # Instagram Messaging via Facebook Login (the Page token must carry it)
 
 RUN_PREFIX = "mir_"
 ACTIVE_WHERE = text("status IN ('queued', 'running')")
@@ -226,6 +229,8 @@ class _Account:
     external_id: str
     token: str | None
     skip: str | None = None
+    flow: str | None = None  # Instagram: "unified" (Facebook Login) or "instagram_login"
+    api_id: str | None = None  # the node whose conversations are read, when not external_id (unified: the linked Page)
 
 
 def _accounts(db: Session, settings: Settings, clients: Clients) -> list[_Account]:
@@ -251,12 +256,12 @@ def _accounts(db: Session, settings: Settings, clients: Clients) -> list[_Accoun
         out.append(account)
     for conn in db.scalars(select(InstagramConnection).where(InstagramConnection.status == IgConnectionStatus.connected)
                            .order_by(InstagramConnection.id)):
-        account = _Account(conn.workspace_id, "instagram", conn.id, conn.ig_user_id, None)
+        account = _Account(conn.workspace_id, "instagram", conn.id, conn.ig_user_id, None, flow=conn.auth_mode)
         row = db.get(InstagramToken, conn.id)
         if clients.instagram is None:
             account.skip = "not_configured"
-        elif conn.auth_mode == "unified":
-            account.skip = "unsupported_setup"
+        elif conn.auth_mode == "unified" and UNIFIED_DM_SCOPE not in (conn.granted_scopes or []):
+            account.skip = "scope_missing"
         elif not set(IG_DM_SCOPES) & set(conn.granted_scopes or []):
             account.skip = "scope_missing"
         elif row is None or (row.expires_at is not None and row.expires_at <= utcnow()):
@@ -287,11 +292,31 @@ def _import(db: Session, settings: Settings, run: MessagingImportRun, counts: di
         factory = clients.facebook if account.platform == "facebook" else clients.instagram
         assert factory is not None and account.token is not None
         client = factory()
+        if account.platform == "instagram":
+            client.use_flow(account.flow)
         try:
+            if account.flow == "unified" and not _use_linked_page(client, account, summary):
+                continue
             budget = _import_account(db, client, account, summary, counts, budget, per_conversation, run_id)
         finally:
             client.close()
         _renew(db, run_id)
+
+
+def _use_linked_page(client, account: _Account, summary: dict) -> bool:
+    """Unified (Facebook Login) Instagram: Meta serves the conversations only to the linked Page's access token
+    (``GET /<PAGE_ID>/conversations?platform=instagram``). The Page and its token come from ``GET /me/accounts`` with the
+    stored token; the Page token is kept in memory for this run only, never stored or logged."""
+    try:
+        linked = client.linked_page(account.token, account.external_id)
+    except ProviderError as exc:
+        summary["status"] = _account_error(exc)
+        return False
+    if linked is None:
+        summary["status"] = "no_linked_page"
+        return False
+    account.api_id, account.token = linked
+    return True
 
 
 def _renew(db: Session, run_id: str) -> None:
@@ -317,7 +342,8 @@ def _import_account(db: Session, client, account: _Account, summary: dict, count
                 rows, after = client.conversations_page(account.token, account.external_id, platform="messenger",
                                                         limit=min(PAGE_SIZE, budget), after=after)
             else:
-                rows, after = client.conversations_page(account.token, account.external_id, limit=min(PAGE_SIZE, budget), after=after)
+                rows, after = client.conversations_page(account.token, account.api_id or account.external_id,
+                                                        limit=min(PAGE_SIZE, budget), after=after)
         except ProviderError as exc:
             summary["status"] = _account_error(exc)
             return budget

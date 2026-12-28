@@ -46,7 +46,7 @@ const IMPORT_REASONS: Record<string, string> = {
   worker_lost: msg('The import stopped unexpectedly. What was read so far is saved; start it again.'),
   internal_error: msg('The import failed unexpectedly. What was read so far is saved; start it again.'),
   scope_missing: msg('Reconnect with the messaging permission.'),
-  unsupported_setup: msg('Instagram accounts connected through Facebook Login cannot be imported yet.'),
+  no_linked_page: msg('No Facebook Page linked to this Instagram account was found. Link the Page to the account in Meta Business Suite, then reconnect.'),
   token_invalid: msg('The connection has expired. Reconnect it.'),
   token_expired: msg('The connection has expired. Reconnect it.'),
   token_unreadable: msg('The connection has expired. Reconnect it.'),

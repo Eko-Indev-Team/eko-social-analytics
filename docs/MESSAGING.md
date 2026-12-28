@@ -63,12 +63,14 @@ and the import are refused / skipped with `scope_missing`.
 | Facebook Page, plain OAuth (no `FACEBOOK_CONFIG_ID`) | `FACEBOOK_DEFAULT_SCOPES` / `FACEBOOK_OAUTH_SCOPES` in code | `pages_messaging` |
 | Facebook Page, Facebook Login for Business (`FACEBOOK_CONFIG_ID`, app **Kiosk_ad_maker**) | the login **configuration** in the Meta dashboard | `pages_messaging` (+ `pages_manage_metadata`, already used for webhooks) |
 | Instagram, Instagram Login (legacy, no `INSTAGRAM_CONFIG_ID`) | `INSTAGRAM_OAUTH_SCOPES` default in code | `instagram_business_manage_messages` |
-| Instagram, unified login (`INSTAGRAM_CONFIG_ID`, app **SocialBoard**) | the login **configuration** in the Meta dashboard | `instagram_manage_messages` |
+| Instagram, unified login (`INSTAGRAM_CONFIG_ID`, app **SocialBoard**) | the login **configuration** in the Meta dashboard | `instagram_manage_messages` (+ `instagram_basic`, `pages_show_list`, `pages_manage_metadata`; the linked Facebook Page must be among the assets picked) |
 
 **Manual step for the owner (not code):** when a login uses a `config_id`, Meta takes the permissions from the
 configuration, not from NADIA's `scope` list. Add the permission to both configurations in the Meta App Dashboard
 (Facebook Login for Business → Configurations): Kiosk_ad_maker's Facebook Login for Business configuration needs
-`pages_messaging`; SocialBoard's Instagram (unified) configuration needs `instagram_manage_messages`. Then reconnect the
+`pages_messaging`; SocialBoard's Instagram (unified) configuration needs `instagram_manage_messages`, `instagram_basic`,
+`pages_show_list` and `pages_manage_metadata`, with the Facebook Page linked to each Instagram account selected as an
+asset (the import reads that Page's conversations). Then reconnect the
 Page / account so the new permission is granted. Advanced Access (App Review) is needed before people without a role
 on the app can be messaged or imported.
 
@@ -92,9 +94,14 @@ background job (`services/messaging/history.py`, Celery task `nadia.messaging.im
 - Meta's rate limit (codes 4, 17, 32, 613, 80006) stops the run as `failed` / `rate_limited`; what was read is kept
   (committed per conversation). Token / permission errors stop that account only (`token_invalid`, `permission_denied`).
   A message Meta no longer serves (older than its 20 most recent) is counted as `skipped`.
-- Accounts skipped, with the reason in `counts.accounts[].status`: `scope_missing`, `unsupported_setup` (Instagram connected
-  through Facebook Login: Meta serves those conversations only with a Page token, which NADIA does not hold for them),
-  `token_expired` / `token_unreadable`, `not_configured`.
+- Instagram connected through Facebook Login (unified): Meta serves those conversations only to the **linked Facebook
+  Page's access token**. The job lists the Pages of the stored token (`GET /me/accounts?fields=id,access_token,
+  instagram_business_account{id}`), takes the Page whose `instagram_business_account.id` is the account, and reads
+  `GET /<PAGE_ID>/conversations?platform=instagram` and the messages with that Page token on graph.facebook.com. The
+  Page token stays in memory for the run: it is never stored or logged.
+- Accounts skipped, with the reason in `counts.accounts[].status`: `scope_missing` (unified: no
+  `instagram_manage_messages`), `no_linked_page` (unified: no Page of the token is linked to the account),
+  `permission_denied` / `token_invalid`, `token_expired` / `token_unreadable`, `not_configured`.
 
 ### Meta API used (verified against Meta's docs on 2026-12-28; not yet tried against a live app)
 
@@ -106,6 +113,15 @@ background job (`services/messaging/history.py`, Celery task `nadia.messaging.im
 - Instagram (Instagram Login): `GET graph.instagram.com/<version>/<IG_ID>/conversations?platform=instagram` with the
   account token — <https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/conversations-api>
   (permissions `instagram_business_basic`, `instagram_business_manage_messages`).
+- Instagram (unified, Facebook Login): Page access token from `GET /me/accounts` (each Page with its `access_token`;
+  or `GET /<PAGE_ID>?fields=access_token`), then `GET graph.facebook.com/<version>/<PAGE_ID>/conversations?platform=instagram`
+  — <https://developers.facebook.com/documentation/business-messaging/instagram-messaging/get-started> ("you will need
+  to use the associated Page access token"; permissions `instagram_basic`, `instagram_manage_messages`,
+  `pages_manage_metadata`; the account must allow access to messages under Connected Tools),
+  <https://developers.facebook.com/docs/messenger-platform/conversations>. The docs do not name the Page-lookup field;
+  NADIA matches on the Page's `instagram_business_account` (already used for Facebook Pages). Business Integration
+  System User tokens reach only the assets the client picked —
+  <https://developers.facebook.com/docs/facebook-login/facebook-login-for-business>. Not yet tried against a live app.
 - Message ids: `GET /<CONVERSATION_ID>?fields=messages` (ids and `created_time`, newest first); details:
   `GET /<MESSAGE_ID>?fields=id,created_time,from,to,message,attachments` (the same call the webhooks use).
 - **Limits Meta documents:** details only for the **20 most recent messages** of a conversation (older ones answer
@@ -132,7 +148,7 @@ background job (`services/messaging/history.py`, Celery task `nadia.messaging.im
 ## Known limitations
 
 - New messages arrive only if the Page / account is subscribed to `messages`. Old ones come only from the import, and
-  only Meta's 20 most recent per conversation; Instagram accounts connected through Facebook Login are not imported.
+  only Meta's 20 most recent per conversation; a unified Instagram account is imported only through its linked Page.
 - Instagram accounts connected through Facebook Login cannot reply (`unsupported_setup`).
 - `HUMAN_AGENT` is Messenger only; Instagram has the 24-hour window only.
 - No attachments in replies; no read receipts or typing indicators sent to Meta.

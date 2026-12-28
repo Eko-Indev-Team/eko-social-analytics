@@ -4375,7 +4375,7 @@
   "The import stopped unexpectedly. What was read so far is saved; start it again.": "ಆಮದು ಅನಿರೀಕ್ಷಿತವಾಗಿ ನಿಂತಿತು. ಇಲ್ಲಿಯವರೆಗೆ ಓದಿದ್ದು ಉಳಿಸಲಾಗಿದೆ; ಅದನ್ನು ಮತ್ತೆ ಪ್ರಾರಂಭಿಸಿ.",
   "The import failed unexpectedly. What was read so far is saved; start it again.": "ಆಮದು ಅನಿರೀಕ್ಷಿತವಾಗಿ ವಿಫಲವಾಯಿತು. ಇಲ್ಲಿಯವರೆಗೆ ಓದಿದ್ದು ಉಳಿಸಲಾಗಿದೆ; ಅದನ್ನು ಮತ್ತೆ ಪ್ರಾರಂಭಿಸಿ.",
   "Reconnect with the messaging permission.": "ಮೆಸೇಜಿಂಗ್ ಅನುಮತಿಯೊಂದಿಗೆ ಮತ್ತೆ ಸಂಪರ್ಕಿಸಿ.",
-  "Instagram accounts connected through Facebook Login cannot be imported yet.": "Facebook Login ಮೂಲಕ ಸಂಪರ್ಕಿಸಿದ Instagram ಖಾತೆಗಳನ್ನು ಇನ್ನೂ ಆಮದು ಮಾಡಲು ಸಾಧ್ಯವಿಲ್ಲ.",
+  "No Facebook Page linked to this Instagram account was found. Link the Page to the account in Meta Business Suite, then reconnect.": "ಈ Instagram ಖಾತೆಗೆ ಲಿಂಕ್ ಮಾಡಿದ ಯಾವುದೇ Facebook Page ಕಂಡುಬಂದಿಲ್ಲ. Meta Business Suite ನಲ್ಲಿ Page ಅನ್ನು ಖಾತೆಗೆ ಲಿಂಕ್ ಮಾಡಿ, ನಂತರ ಮತ್ತೆ ಸಂಪರ್ಕಿಸಿ.",
   "The connection has expired. Reconnect it.": "ಸಂಪರ್ಕದ ಅವಧಿ ಮುಗಿದಿದೆ. ಅದನ್ನು ಮತ್ತೆ ಸಂಪರ್ಕಿಸಿ.",
   "Meta refused access to these conversations.": "ಈ ಸಂಭಾಷಣೆಗಳಿಗೆ ಪ್ರವೇಶವನ್ನು Meta ನಿರಾಕರಿಸಿದೆ.",
   "Meta did not answer. Try again later.": "Meta ಉತ್ತರಿಸಲಿಲ್ಲ. ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",

@@ -4375,7 +4375,7 @@
   "The import stopped unexpectedly. What was read so far is saved; start it again.": "இறக்குமதி எதிர்பாராமல் நின்றது. இதுவரை படித்தவை சேமிக்கப்பட்டுள்ளன; மீண்டும் தொடங்கவும்.",
   "The import failed unexpectedly. What was read so far is saved; start it again.": "இறக்குமதி எதிர்பாராமல் தோல்வியடைந்தது. இதுவரை படித்தவை சேமிக்கப்பட்டுள்ளன; மீண்டும் தொடங்கவும்.",
   "Reconnect with the messaging permission.": "மெசேஜிங் அனுமதியுடன் மீண்டும் இணைக்கவும்.",
-  "Instagram accounts connected through Facebook Login cannot be imported yet.": "Facebook Login மூலம் இணைக்கப்பட்ட Instagram கணக்குகளை இன்னும் இறக்குமதி செய்ய முடியாது.",
+  "No Facebook Page linked to this Instagram account was found. Link the Page to the account in Meta Business Suite, then reconnect.": "இந்த Instagram கணக்குடன் இணைக்கப்பட்ட Facebook Page எதுவும் கிடைக்கவில்லை. Meta Business Suite-இல் Page-ஐக் கணக்குடன் இணைத்து, பிறகு மீண்டும் இணைக்கவும்.",
   "The connection has expired. Reconnect it.": "இணைப்பின் காலம் முடிந்துவிட்டது. மீண்டும் இணைக்கவும்.",
   "Meta refused access to these conversations.": "இந்த உரையாடல்களுக்கான அணுகலை Meta மறுத்தது.",
   "Meta did not answer. Try again later.": "Meta பதிலளிக்கவில்லை. பின்னர் மீண்டும் முயற்சிக்கவும்.",

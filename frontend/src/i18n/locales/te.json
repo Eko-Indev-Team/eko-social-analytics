@@ -4375,7 +4375,7 @@
   "The import stopped unexpectedly. What was read so far is saved; start it again.": "ఇంపోర్ట్ అనుకోకుండా ఆగిపోయింది. ఇప్పటివరకు చదివినది సేవ్ అయింది; మళ్లీ ప్రారంభించండి.",
   "The import failed unexpectedly. What was read so far is saved; start it again.": "ఇంపోర్ట్ అనుకోకుండా విఫలమైంది. ఇప్పటివరకు చదివినది సేవ్ అయింది; మళ్లీ ప్రారంభించండి.",
   "Reconnect with the messaging permission.": "మెసేజింగ్ అనుమతితో మళ్లీ కనెక్ట్ చేయండి.",
-  "Instagram accounts connected through Facebook Login cannot be imported yet.": "Facebook Login ద్వారా కనెక్ట్ అయిన Instagram ఖాతాలను ఇంకా ఇంపోర్ట్ చేయలేము.",
+  "No Facebook Page linked to this Instagram account was found. Link the Page to the account in Meta Business Suite, then reconnect.": "ఈ Instagram ఖాతాకు లింక్ చేసిన Facebook Page ఏదీ కనుగొనబడలేదు. Meta Business Suite లో Page ను ఖాతాకు లింక్ చేసి, ఆపై మళ్లీ కనెక్ట్ చేయండి.",
   "The connection has expired. Reconnect it.": "కనెక్షన్ గడువు ముగిసింది. మళ్లీ కనెక్ట్ చేయండి.",
   "Meta refused access to these conversations.": "ఈ సంభాషణలకు యాక్సెస్‌ను Meta నిరాకరించింది.",
   "Meta did not answer. Try again later.": "Meta స్పందించలేదు. తర్వాత మళ్లీ ప్రయత్నించండి.",

@@ -161,7 +161,7 @@ describe('Import old conversations', () => {
   const RUN = { id: 'mir_1', status: 'queued', queuedAt: '2026-12-28T10:00:00Z', startedAt: null, finishedAt: null,
     counts: { accounts: [], conversations: 0, messagesSaved: 0, duplicates: 0, skipped: 0, capped: false }, errorCode: null, errorMessage: null };
   const DONE = { ...RUN, status: 'succeeded', finishedAt: '2026-12-28T10:01:00Z',
-    counts: { accounts: [{ platform: 'instagram', accountRef: 'igc_1', status: 'unsupported_setup', conversations: 0, messagesSaved: 0 }],
+    counts: { accounts: [{ platform: 'instagram', accountRef: 'igc_1', status: 'no_linked_page', conversations: 0, messagesSaved: 0 }],
       conversations: 3, messagesSaved: 7, duplicates: 2, skipped: 0, capped: false } };
 
   it('starts the import, shows the counts when it ends and refreshes the conversation list', async () => {
@@ -183,7 +183,7 @@ describe('Import old conversations', () => {
     const before = listCalls();
     current = { run: DONE, deduplicated: false };
     expect(await screen.findByText('Last import: 3 conversations, 7 messages saved, 2 already here.', {}, { timeout: 8000 })).toBeInTheDocument();
-    expect(screen.getByText(/Instagram account skipped: Instagram accounts connected through Facebook Login/)).toBeInTheDocument();
+    expect(screen.getByText(/Instagram account skipped: No Facebook Page linked to this Instagram account/)).toBeInTheDocument();
     await waitFor(() => expect(listCalls()).toBeGreaterThan(before));
     expect(post).toHaveBeenCalledTimes(1);
   }, 20000);

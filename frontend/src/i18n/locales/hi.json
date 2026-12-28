@@ -4375,7 +4375,7 @@
   "The import stopped unexpectedly. What was read so far is saved; start it again.": "इम्पोर्ट अचानक रुक गया। अब तक जो पढ़ा गया वह सेव है; इसे फिर से शुरू करें।",
   "The import failed unexpectedly. What was read so far is saved; start it again.": "इम्पोर्ट अचानक विफल हो गया। अब तक जो पढ़ा गया वह सेव है; इसे फिर से शुरू करें।",
   "Reconnect with the messaging permission.": "मैसेजिंग अनुमति के साथ फिर से कनेक्ट करें।",
-  "Instagram accounts connected through Facebook Login cannot be imported yet.": "Facebook Login से जुड़े Instagram अकाउंट अभी इम्पोर्ट नहीं हो सकते।",
+  "No Facebook Page linked to this Instagram account was found. Link the Page to the account in Meta Business Suite, then reconnect.": "इस Instagram अकाउंट से जुड़ा कोई Facebook Page नहीं मिला। Meta Business Suite में Page को अकाउंट से जोड़ें, फिर दोबारा कनेक्ट करें।",
   "The connection has expired. Reconnect it.": "कनेक्शन की अवधि खत्म हो गई है। इसे फिर से कनेक्ट करें।",
   "Meta refused access to these conversations.": "Meta ने इन बातचीतों तक पहुँच से मना कर दिया।",
   "Meta did not answer. Try again later.": "Meta ने जवाब नहीं दिया। बाद में फिर कोशिश करें।",

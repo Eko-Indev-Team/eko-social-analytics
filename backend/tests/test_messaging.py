@@ -575,6 +575,8 @@ class HistoryGraph(FakeGraph):
         super().__init__()
         self.threads: dict[str, list[tuple[str, list[str]]]] = {}  # account id → [(conversation id, mids newest first)]
         self.rate_limit_on: str | None = None  # a path ending that answers with Meta's rate-limit error
+        self.pages: list[dict] = []  # GET /me/accounts rows (unified login: Pages with their Page tokens)
+        self.fail_on: dict[str, tuple[int, dict]] = {}  # path ending → error answer
 
     def thread(self, account: str, conv_id: str, mids: list[str]) -> None:
         self.threads.setdefault(account, []).append((conv_id, mids))
@@ -584,6 +586,13 @@ class HistoryGraph(FakeGraph):
         if self.rate_limit_on and request.url.path.endswith(self.rate_limit_on):
             self.calls.append(request)
             return httpx.Response(400, json={"error": {"code": 613, "message": "Calls to this api have exceeded the rate limit."}})
+        for ending, (status, body) in self.fail_on.items():
+            if request.url.path.endswith(ending):
+                self.calls.append(request)
+                return httpx.Response(status, json=body)
+        if request.method == "GET" and parts[-2:] == ["me", "accounts"]:
+            self.calls.append(request)
+            return httpx.Response(200, json={"data": self.pages})
         if request.method == "GET" and parts[-1] == "conversations":
             self.calls.append(request)
             rows = self.threads.get(parts[-2], [])
@@ -764,12 +773,13 @@ def test_import_stops_on_rate_limit_keeping_what_was_read(connection, inbox, fac
 
 def test_import_skips_accounts_it_cannot_read(connection, inbox, factory, db_url, page, ig, history_graph):
     connection.execute(update(FacebookPage).where(FacebookPage.id == page).values(granted_scopes=["pages_show_list", "pages_read_engagement"]))
+    # Unified (Facebook Login) without instagram_manage_messages: the linked Page's token could not read messages.
     connection.execute(update(InstagramConnection).where(InstagramConnection.id == ig).values(auth_mode="unified"))
     seed_history(history_graph)
     result = start_and_run(inbox(), factory, db_url, history_graph)
     assert result["status"] == "succeeded"
     assert {(a["platform"], a["status"]) for a in result["counts"]["accounts"]} == {("facebook", "scope_missing"),
-                                                                                   ("instagram", "unsupported_setup")}
+                                                                                   ("instagram", "scope_missing")}
     assert history_graph.calls == [] and all_messages(connection) == []
 
 
@@ -785,3 +795,63 @@ def test_import_permissions_and_queue(connection, inbox, page, viewer_client):
     client.app.state.job_dispatcher = lambda job_id, countdown=0.0: sent.append(job_id)
     first, second = client.post(api("/messaging/import")).json(), client.post(api("/messaging/import")).json()
     assert first["run"]["id"] == second["run"]["id"] and second["deduplicated"] is True and len(sent) == 1
+
+
+LINKED_PAGE = "1049000000000888"
+PAGE_TOKEN = "EAApagetokenfromMEACCOUNTS0001"  # synthetic
+
+
+def make_unified(connection, ig: str) -> None:
+    connection.execute(update(InstagramConnection).where(InstagramConnection.id == ig).values(
+        auth_mode="unified", granted_scopes=["instagram_basic", "instagram_manage_messages", "pages_show_list", "pages_manage_metadata"]))
+
+
+def test_unified_instagram_imports_through_the_linked_page_token(connection, inbox, factory, db_url, ig, history_graph, caplog):
+    import logging
+
+    caplog.set_level(logging.DEBUG)
+    make_unified(connection, ig)
+    history_graph.pages = [
+        {"id": "1049000000000999", "access_token": "EAAotherpagetoken", "instagram_business_account": {"id": "17841400000000999"}},
+        {"id": LINKED_PAGE, "access_token": PAGE_TOKEN, "instagram_business_account": {"id": IG_ID}},
+    ]
+    history_graph.add("ig_uni_1", sender=IGSID, recipient=IG_ID, text="Synthetic unified history", at="2026-11-03T08:00:00+0000")
+    history_graph.add("ig_uni_2", sender=IG_ID, recipient=IGSID, text="Synthetic unified answer", at="2026-11-03T08:05:00+0000")
+    history_graph.thread(LINKED_PAGE, "t_uni_1", ["ig_uni_2", "ig_uni_1"])
+    result = start_and_run(inbox(), factory, db_url, history_graph)
+    assert result["status"] == "succeeded"
+    assert [(a["platform"], a["status"], a["messagesSaved"]) for a in result["counts"]["accounts"]] == [("instagram", "imported", 2)]
+    assert {(r[1], r[2], r[3]) for r in all_messages(connection)} == {("ig_uni_1", "inbound", "customer"),
+                                                                       ("ig_uni_2", "outbound", "page_echo")}
+    conv = connection.execute(text("SELECT platform, account_ref, account_external_id, unread_count FROM conversations")).one()
+    assert tuple(conv) == ("instagram", ig, IG_ID, 0)
+    assert all(r.url.host == "graph.facebook.com" and r.method == "GET" for r in history_graph.calls)
+    [accounts] = [r for r in history_graph.calls if r.url.path.endswith("/me/accounts")]
+    assert accounts.url.params["access_token"] == "IGsyntheticaccounttoken0001"  # the stored (unified) token
+    [listing] = [r for r in history_graph.calls if r.url.path.endswith(f"/{LINKED_PAGE}/conversations")]
+    assert listing.url.params["platform"] == "instagram" and listing.url.params["access_token"] == PAGE_TOKEN
+    reads = [r for r in history_graph.calls if not r.url.path.endswith(("/me/accounts", "/conversations"))]
+    assert reads and all(r.url.params["access_token"] == PAGE_TOKEN for r in reads)
+    # The Page token is used in memory only: never stored, never logged.
+    dump = connection.execute(text("SELECT string_agg(t::text, ' ') FROM (SELECT * FROM messaging_import_runs) t")).scalar() or ""
+    stored = connection.execute(text("SELECT string_agg(t::text, ' ') FROM (SELECT * FROM instagram_tokens) t")).scalar() or ""
+    assert PAGE_TOKEN not in dump and PAGE_TOKEN not in stored and PAGE_TOKEN not in caplog.text
+
+
+def test_unified_instagram_without_a_linked_page_is_skipped(connection, inbox, factory, db_url, ig, history_graph):
+    make_unified(connection, ig)
+    history_graph.pages = [{"id": "1049000000000999", "access_token": "EAAotherpagetoken",
+                            "instagram_business_account": {"id": "17841400000000999"}}, {"id": "1049000000000111"}]
+    result = start_and_run(inbox(), factory, db_url, history_graph)
+    assert result["status"] == "succeeded"
+    assert [(a["platform"], a["status"]) for a in result["counts"]["accounts"]] == [("instagram", "no_linked_page")]
+    assert [r.url.path.rsplit("/", 2)[-2:] for r in history_graph.calls] == [["me", "accounts"]] and all_messages(connection) == []
+
+
+def test_unified_instagram_permission_error_skips_the_account(connection, inbox, factory, db_url, ig, history_graph):
+    make_unified(connection, ig)
+    history_graph.fail_on["/me/accounts"] = (403, {"error": {"code": 10, "message": "Permission denied"}})
+    result = start_and_run(inbox(), factory, db_url, history_graph)
+    assert result["status"] == "succeeded"
+    assert [(a["platform"], a["status"]) for a in result["counts"]["accounts"]] == [("instagram", "permission_denied")]
+    assert all_messages(connection) == []
