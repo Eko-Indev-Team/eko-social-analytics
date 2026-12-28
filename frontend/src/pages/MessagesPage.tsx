@@ -17,7 +17,7 @@ import { msg, useT } from '@/i18n/I18nContext';
 import { isDemoMode } from '@/lib/config';
 import { cn } from '@/lib/format';
 import { messagingService, newIdempotencyKey, refusalReason } from '@/services/messaging';
-import type { Conversation, InboxMessage, MessagingPlatform, MessagingStatus } from '@/types/messaging';
+import type { Conversation, ImportRun, InboxMessage, MessagingPlatform, MessagingStatus } from '@/types/messaging';
 
 type PlatformFilter = '' | MessagingPlatform;
 
@@ -35,6 +35,24 @@ const REFUSALS: Record<string, string> = {
   ai_disabled: msg('AI is switched off on this server.'),
   processing_not_approved: msg('AI drafts are off: customer messages may not be sent to the AI provider until that is approved.'),
   ai_draft_unavailable: msg('The AI draft is not available right now. Write the reply yourself.'),
+  messaging_import_unavailable: msg('Background jobs are not running on this server, so the import cannot start.'),
+};
+
+/** Why an import of old conversations stopped (`errorCode`) or skipped an account (`counts.accounts[].status`). */
+const IMPORT_REASONS: Record<string, string> = {
+  messaging_disabled: msg('Messaging is switched off on this server (MESSAGING_ENABLED).'),
+  demo_workspace: msg('The demonstration workspace never reads conversations from Meta.'),
+  rate_limited: msg("Meta's rate limit was reached. What was read so far is saved; start the import again later."),
+  worker_lost: msg('The import stopped unexpectedly. What was read so far is saved; start it again.'),
+  internal_error: msg('The import failed unexpectedly. What was read so far is saved; start it again.'),
+  scope_missing: msg('Reconnect with the messaging permission.'),
+  unsupported_setup: msg('Instagram accounts connected through Facebook Login cannot be imported yet.'),
+  token_invalid: msg('The connection has expired. Reconnect it.'),
+  token_expired: msg('The connection has expired. Reconnect it.'),
+  token_unreadable: msg('The connection has expired. Reconnect it.'),
+  permission_denied: msg('Meta refused access to these conversations.'),
+  provider_unavailable: msg('Meta did not answer. Try again later.'),
+  not_configured: msg('Meta is not configured on this server.'),
 };
 
 const STATUS_LABEL: Record<InboxMessage['status'], string> = {
@@ -58,15 +76,107 @@ function ModeNotice({ status, canReplyRole }: { status: MessagingStatus; canRepl
   if (status.readOnly) notes.push(t('NADIA is in read-only integration mode: you can read conversations, but replies are not sent.'));
   if (!canReplyRole) notes.push(t('Your role can read conversations but not reply.'));
   if (!notes.length) return null;
+  // Theme tokens (the warning tone of <Notice>): the old amber-900 text turned pale in the light theme and was unreadable.
   return (
-    <div role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-body-sm text-amber-900 space-y-1">
+    <div role="status" className="rounded-lg border border-status-paused/30 bg-status-paused-subtle px-4 py-3 text-body-sm text-text-primary space-y-1">
       {notes.map((n) => (
         <p key={n} className="flex items-start gap-2">
-          <Icon name="info" className="text-[1rem] mt-0.5" />
+          <Icon name="info" className="text-[1rem] mt-0.5 text-status-paused" />
           <span>{n}</span>
         </p>
       ))}
     </div>
+  );
+}
+
+/** "Import old conversations": reads Meta's history in the background; old chats are never marked unread or answered. */
+function ImportPanel({ status }: { status: MessagingStatus }) {
+  const t = useT();
+  const toast = useToast();
+  const query = useQuery('messaging:import', messagingService.importStatus);
+  const [error, setError] = useState<string | null>(null);
+  const run: ImportRun | null | undefined = query.data?.run;
+  const active = run?.status === 'queued' || run?.status === 'running';
+  const blockedReason = status.demoWorkspace
+    ? t(IMPORT_REASONS.demo_workspace)
+    : !status.enabled
+      ? t('Messaging is switched off on this server (MESSAGING_ENABLED), so old conversations cannot be imported.')
+      : null;
+
+  // Poll while the job runs; when it ends, refresh the conversation list (the imported chats appear there).
+  const wasActive = useRef(false);
+  useEffect(() => {
+    if (!active) {
+      if (wasActive.current) invalidateQueries('messaging:list');
+      wasActive.current = false;
+      return undefined;
+    }
+    wasActive.current = true;
+    const timer = setTimeout(() => query.refetch(), 3000);
+    return () => clearTimeout(timer);
+  }, [active, run?.id, run?.status, query.data]);
+
+  const start = useMutation(() => messagingService.startImport(), {
+    invalidate: ['messaging:import'],
+    onSuccess: () => {
+      setError(null);
+      toast({ tone: 'success', title: t('Import started') });
+    },
+    onError: (err) => {
+      const reason = refusalReason(err);
+      setError(reason && (REFUSALS[reason] || IMPORT_REASONS[reason]) ? t(REFUSALS[reason] ?? IMPORT_REASONS[reason]) : err.message);
+    },
+  });
+
+  const counts = run?.counts;
+  return (
+    <section aria-label={t('Old conversations')} className="flex flex-wrap items-start gap-3">
+      <div className="min-w-0 flex-1 text-body-sm">
+        <p className="text-text-secondary">
+          {t('Bring in conversations from before NADIA was connected (Meta keeps the 20 newest messages of each). They are not marked unread and no agent answers them.')}
+        </p>
+        {run && (
+          <p role="status" className="mt-1 text-text-primary">
+            {active
+              ? t('Importing old conversations…')
+              : run.status === 'succeeded'
+                ? t('Last import: {conversations} conversations, {saved} messages saved, {duplicates} already here.', {
+                    conversations: counts?.conversations ?? 0, saved: counts?.messagesSaved ?? 0, duplicates: counts?.duplicates ?? 0,
+                  })
+                : t('Last import stopped: {reason}', { reason: t(IMPORT_REASONS[run.errorCode ?? ''] ?? IMPORT_REASONS.internal_error) })}
+            {!active && counts?.capped && <> {t('More conversations are left at Meta; run it again to continue.')}</>}
+          </p>
+        )}
+        {!active &&
+          counts?.accounts
+            .filter((a) => a.status !== 'imported' && a.status !== 'capped')
+            .map((a) => (
+              <p key={`${a.platform}:${a.accountRef}`} className="mt-1 text-label-sm text-text-secondary">
+                {t('{platform} account skipped: {reason}', {
+                  platform: a.platform === 'facebook' ? t('Facebook') : t('Instagram'),
+                  reason: t(IMPORT_REASONS[a.status] ?? IMPORT_REASONS.provider_unavailable),
+                })}
+              </p>
+            ))}
+        {blockedReason && <p className="mt-1 text-label-sm text-text-secondary">{blockedReason}</p>}
+        {error && (
+          <p role="alert" className="mt-1 text-body-sm text-status-error">
+            {error}
+          </p>
+        )}
+      </div>
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        icon="history"
+        disabled={Boolean(blockedReason) || active || start.isPending}
+        title={blockedReason ?? undefined}
+        onClick={() => start.mutate()}
+      >
+        {active || start.isPending ? t('Importing…') : t('Import old conversations')}
+      </Button>
+    </section>
   );
 }
 
@@ -303,6 +413,11 @@ export default function MessagesPage() {
         description={t('Messenger and Instagram Direct conversations of this workspace. Every reply is written or approved and sent by a person.')}
       />
       {status.data && <ModeNotice status={status.data} canReplyRole={can('messages:reply')} />}
+      {status.data && can('messages:reply') && (
+        <Card className="p-4">
+          <ImportPanel status={status.data} />
+        </Card>
+      )}
       <div className="flex flex-wrap items-center gap-3">
         <SegmentedControl ariaLabel={t('Platform')} options={platformOptions} value={platform} onChange={setPlatform} />
         <Checkbox checked={unreadOnly} onChange={setUnreadOnly} label={t('Unread only')} />

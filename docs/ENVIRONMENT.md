@@ -215,6 +215,8 @@ before they are turned on; see the release-readiness document `docs/RELEASE_READ
 | `FACEBOOK_INSIGHTS_DAYS` | `30` |  |
 | `MESSAGING_ENABLED` | `False` | Off by default. When off, messaging webhooks are only recorded (no text is fetched or stored) and nothing can be sent. When on, the worker fetches each new message by its id from Meta (the webhook log never holds… |
 | `MESSAGING_HUMAN_AGENT_APPROVED` | `False` | Messenger's HUMAN_AGENT tag (replies up to 7 days after the person's last message) needs Meta's Human Agent permission for the app. Off until Eko confirms that approval; when off the window is 24 hours. |
+| `MESSAGING_IMPORT_MAX_CONVERSATIONS` | `100` | Import of old conversations (docs/MESSAGING.md): conversations read per run over all accounts (1–1000). |
+| `MESSAGING_IMPORT_MAX_MESSAGES` | `20` | Import of old conversations: newest messages read per conversation (1–20; Meta serves only the 20 most recent). |
 | `PRIVACY_PURGE_ENABLED` | `False` | Global switch for destructive retention purges (time-based delete / anonymise). Off by default: with it off only previews (dry runs) work, by schedule or by API. Even when on, a purge also needs an Owner-approved… |
 | `PRIVACY_PURGE_MAX_ROWS` | `1000` | A planned purge larger than this (rows per workspace and class) is not executed; Owners are notified instead. |
 | `PRIVACY_HOLD_RELEASE_ENABLED` | `False` | Who may release a legal hold is an Eko decision (D-1). Until it is made, releasing is switched off: holds can be placed (protective) but not lifted from the application. |

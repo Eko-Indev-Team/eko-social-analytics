@@ -66,8 +66,11 @@ def conversation_for(db: Session, *, workspace_id: str, platform: str, account_r
 
 
 def store_fetched(db: Session, *, workspace_id: str, platform: str, account_ref: str, account_external_id: str,
-                  graph: dict, now: datetime | None = None) -> str:
-    """Returns ``message_saved`` | ``echo_saved`` | ``message_duplicate`` | ``message_unaddressed``."""
+                  graph: dict, now: datetime | None = None, count_unread: bool = True) -> str:
+    """Returns ``message_saved`` | ``echo_saved`` | ``message_duplicate`` | ``message_unaddressed``.
+
+    ``count_unread=False`` (the old-conversation import, ``messaging.history``) stores the message without raising the
+    conversation's unread count: history is not news."""
     mid = graph.get("id")
     if not isinstance(mid, str) or not mid:
         return "message_unaddressed"
@@ -102,6 +105,7 @@ def store_fetched(db: Session, *, workspace_id: str, platform: str, account_ref:
     if not outbound:
         if conv.last_inbound_at is None or at > conv.last_inbound_at:
             conv.last_inbound_at = at
-        conv.unread_count = (conv.unread_count or 0) + 1
+        if count_unread:
+            conv.unread_count = (conv.unread_count or 0) + 1
     db.flush()
     return "echo_saved" if outbound else "message_saved"

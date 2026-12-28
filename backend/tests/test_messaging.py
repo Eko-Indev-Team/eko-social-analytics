@@ -564,3 +564,224 @@ def test_with_the_inbox_on_the_dm_responder_uses_the_inbox_copy_so_each_dm_is_st
     assert event(factory, echo).result_code == "message_duplicate"
     rows = [r for r in all_messages(connection) if r[1] in ("m_dm_once", "m_dm_reply")]
     assert [(r[1], r[2], r[3]) for r in rows] == [("m_dm_once", "inbound", "customer"), ("m_dm_reply", "outbound", "ai_draft")]
+
+
+# =========================================================================================== import old conversations
+class HistoryGraph(FakeGraph):
+    """Adds Meta's Conversations API to the fake: ``GET /<ACCOUNT>/conversations`` (cursor pages) and
+    ``GET /<CONVERSATION_ID>?fields=messages`` (ids, newest first); message details come from ``FakeGraph.messages``."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.threads: dict[str, list[tuple[str, list[str]]]] = {}  # account id → [(conversation id, mids newest first)]
+        self.rate_limit_on: str | None = None  # a path ending that answers with Meta's rate-limit error
+
+    def thread(self, account: str, conv_id: str, mids: list[str]) -> None:
+        self.threads.setdefault(account, []).append((conv_id, mids))
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        parts = request.url.path.strip("/").split("/")
+        if self.rate_limit_on and request.url.path.endswith(self.rate_limit_on):
+            self.calls.append(request)
+            return httpx.Response(400, json={"error": {"code": 613, "message": "Calls to this api have exceeded the rate limit."}})
+        if request.method == "GET" and parts[-1] == "conversations":
+            self.calls.append(request)
+            rows = self.threads.get(parts[-2], [])
+            start = int(request.url.params.get("after") or 0)
+            size = int(request.url.params.get("limit") or 25)
+            chunk = rows[start:start + size]
+            body: dict = {"data": [{"id": cid, "updated_time": "2026-12-20T10:00:00+0000"} for cid, _ in chunk]}
+            if start + size < len(rows):
+                body["paging"] = {"cursors": {"after": str(start + size)}, "next": "https://graph.example.invalid/next"}
+            return httpx.Response(200, json=body)
+        if request.method == "GET" and request.url.params.get("fields") == "messages":
+            self.calls.append(request)
+            for rows in self.threads.values():
+                for cid, mids in rows:
+                    if cid == parts[-1]:
+                        return httpx.Response(200, json={"id": cid, "messages": {"data": [
+                            {"id": m, "created_time": "2026-12-20T10:00:00+0000"} for m in mids]}})
+        return super().__call__(request)
+
+
+@pytest.fixture
+def history_graph() -> HistoryGraph:
+    return HistoryGraph()
+
+
+def import_clients(graph: HistoryGraph, settings):
+    from app.services.messaging.history import Clients
+
+    return Clients(facebook=lambda: FacebookClient(settings, transport=httpx.MockTransport(graph), sleep=lambda _s: None),
+                   instagram=lambda: InstagramClient(settings, transport=httpx.MockTransport(graph), sleep=lambda _s: None),
+                   cipher=lambda: TokenCipher(FERNET_KEY, 1))
+
+
+def start_and_run(client, factory, db_url, graph: HistoryGraph, **overrides) -> dict:
+    """POST /messaging/import (queues; the dispatcher only records the id), then the worker step, then GET the status."""
+    from app.services.messaging import history
+
+    sent: list[str] = []
+    client.app.state.job_dispatcher = lambda job_id, countdown=0.0: sent.append(job_id)
+    r = client.post(api("/messaging/import"))
+    assert r.status_code == 202, r.text
+    assert r.json()["run"]["status"] == "queued" and sent == [r.json()["run"]["id"]] and sent[0].startswith("mir_")
+    settings = settings_for(db_url, **overrides)
+    history.execute_run(factory, settings, sent[0], clients=import_clients(graph, settings))
+    status = client.get(api("/messaging/import"))
+    assert status.status_code == 200
+    return status.json()["run"]
+
+
+def seed_history(graph: HistoryGraph) -> None:
+    graph.add("m_old_1", sender=PSID, recipient=PAGE_ID, at="2026-11-01T10:00:00+0000")
+    graph.add("m_old_2", sender=PAGE_ID, recipient=PSID, text="Synthetic page answer", at="2026-11-01T10:05:00+0000")
+    graph.add("m_old_3", sender="PSID-SYNTHETIC-0002", recipient=PAGE_ID, at="2026-11-02T09:00:00+0000")
+    graph.thread(PAGE_ID, "t_fb_1", ["m_old_2", "m_old_1"])
+    graph.thread(PAGE_ID, "t_fb_2", ["m_old_3"])
+    graph.add("ig_old_1", sender=IGSID, recipient=IG_ID, text="Synthetic IG history", at="2026-11-03T08:00:00+0000")
+    graph.thread(IG_ID, "t_ig_1", ["ig_old_1"])
+
+
+def test_import_stores_old_conversations_without_unread_or_agent_events(connection, inbox, factory, db_url, page, ig, history_graph,
+                                                                        monkeypatch):
+    from app.agents import events as agent_events
+
+    emitted: list[str] = []
+    monkeypatch.setattr(agent_events, "emit", lambda event, *a, **k: emitted.append(event) or [])
+    seed_history(history_graph)
+    result = start_and_run(inbox(), factory, db_url, history_graph)
+    assert result["status"] == "succeeded" and result["errorCode"] is None
+    counts = result["counts"]
+    assert (counts["conversations"], counts["messagesSaved"], counts["duplicates"], counts["capped"]) == (3, 4, 0, False)
+    assert {(a["platform"], a["status"], a["messagesSaved"]) for a in counts["accounts"]} == {("facebook", "imported", 3),
+                                                                                             ("instagram", "imported", 1)}
+    rows = all_messages(connection)
+    assert {(r[0], r[1], r[2], r[3]) for r in rows} == {
+        (DEV_WORKSPACE, "m_old_1", "inbound", "customer"), (DEV_WORKSPACE, "m_old_2", "outbound", "page_echo"),
+        (DEV_WORKSPACE, "m_old_3", "inbound", "customer"), (DEV_WORKSPACE, "ig_old_1", "inbound", "customer")}
+    # History is not news: no unread badge, no agent woken, nothing in the agents' own direct_messages table.
+    assert connection.execute(text("SELECT count(*), coalesce(sum(unread_count), 0) FROM conversations")).one() == (3, 0)
+    assert emitted == [] and count(connection, "SELECT count(*) FROM direct_messages") == 0
+    assert count(connection, "SELECT count(*) FROM agent_runs WHERE trigger = 'event'") == 0
+    # Only reads reached Meta; Facebook on graph.facebook.com with the Page token, Instagram on graph.instagram.com.
+    assert {r.method for r in history_graph.calls} == {"GET"}
+    fb_list = [r for r in history_graph.calls if r.url.path.endswith(f"{PAGE_ID}/conversations")]
+    assert fb_list and fb_list[0].url.host == "graph.facebook.com" and fb_list[0].url.params["platform"] == "messenger"
+    ig_list = [r for r in history_graph.calls if r.url.path.endswith(f"{IG_ID}/conversations")]
+    assert ig_list and ig_list[0].url.host == "graph.instagram.com" and ig_list[0].url.params["platform"] == "instagram"
+
+
+def test_import_rerun_stores_nothing_twice(connection, inbox, factory, db_url, page, history_graph):
+    seed_history(history_graph)
+    client = inbox()
+    assert start_and_run(client, factory, db_url, history_graph)["counts"]["messagesSaved"] == 3
+    again = start_and_run(client, factory, db_url, history_graph)
+    assert again["status"] == "succeeded"
+    assert (again["counts"]["messagesSaved"], again["counts"]["duplicates"]) == (0, 3)
+    assert count(connection, "SELECT count(*) FROM messages") == 3
+
+
+def test_import_keeps_unread_from_webhooks_unchanged(connection, inbox, factory, db_url, page, history_graph):
+    seed_conversation(connection)  # a live conversation with 2 unread from webhooks
+    history_graph.add("m_hist_same", sender=PSID, recipient=PAGE_ID, at="2026-10-01T10:00:00+0000")
+    history_graph.thread(PAGE_ID, "t_same", ["m_hist_same"])
+    assert start_and_run(inbox(), factory, db_url, history_graph)["counts"]["messagesSaved"] == 1
+    assert connection.execute(text("SELECT count(*), max(unread_count) FROM conversations")).one() == (1, 2)
+
+
+def test_import_refused_when_messaging_is_off_and_in_the_demo_workspace(connection, inbox, page, history_graph):
+    client = inbox(messaging_enabled=False)
+    client.app.state.job_dispatcher = lambda job_id, countdown=0.0: None
+    r = client.post(api("/messaging/import"))
+    assert r.status_code == 409 and r.json()["error"]["details"]["reason"] == "messaging_disabled"
+    demo = inbox()
+    demo.app.state.job_dispatcher = lambda job_id, countdown=0.0: None
+    connection.execute(update(Workspace).where(Workspace.id == DEV_WORKSPACE).values(is_demo=True))
+    r = demo.post(api("/messaging/import"))
+    assert r.status_code == 409 and r.json()["error"]["code"] == "demo_workspace"
+    assert history_graph.calls == [] and count(connection, "SELECT count(*) FROM messaging_import_runs") == 0
+
+
+def test_worker_rechecks_the_flag_before_calling_meta(connection, inbox, factory, db_url, page, history_graph):
+    seed_history(history_graph)
+    result = start_and_run(inbox(), factory, db_url, history_graph, messaging_enabled=False)
+    assert result["status"] == "failed" and result["errorCode"] == "messaging_disabled"
+    assert history_graph.calls == [] and all_messages(connection) == []
+
+
+def test_import_runs_in_read_only_integration_mode(connection, inbox, factory, db_url, page, history_graph):
+    from app.services import demo_policy
+
+    seed_history(history_graph)
+    client = inbox()
+    previous = demo_policy._mode
+    demo_policy._mode = "read_only"
+    try:
+        assert demo_policy.integration_read_only()
+        result = start_and_run(client, factory, db_url, history_graph)
+    finally:
+        demo_policy._mode = previous
+    assert result["status"] == "succeeded" and result["counts"]["messagesSaved"] == 3
+
+
+def test_import_follows_paging_up_to_the_caps(connection, inbox, factory, db_url, page, history_graph):
+    for i in range(5):
+        mids = [f"m_cap_{i}_b", f"m_cap_{i}_a"]
+        history_graph.add(mids[1], sender=f"PSID-CAP-{i}", recipient=PAGE_ID, at=f"2026-11-0{i + 1}T10:00:00+0000")
+        history_graph.add(mids[0], sender=f"PSID-CAP-{i}", recipient=PAGE_ID, at=f"2026-11-0{i + 1}T11:00:00+0000")
+        history_graph.thread(PAGE_ID, f"t_cap_{i}", mids)
+    result = start_and_run(inbox(), factory, db_url, history_graph, messaging_import_max_conversations=3, messaging_import_max_messages=1)
+    counts = result["counts"]
+    assert result["status"] == "succeeded" and counts["capped"] is True
+    assert (counts["conversations"], counts["messagesSaved"]) == (3, 3)
+    # Only the newest message of each conversation (cap 1), and only 3 conversations over two cursor pages.
+    assert sorted(r[1] for r in all_messages(connection)) == ["m_cap_0_b", "m_cap_1_b", "m_cap_2_b"]
+    pages = [r for r in history_graph.calls if r.url.path.endswith("/conversations")]
+    assert [r.url.params.get("after") for r in pages] == [None] and pages[0].url.params["limit"] == "3"
+
+
+def test_import_paging_follows_the_cursor(connection, inbox, factory, db_url, page, history_graph, monkeypatch):
+    from app.services.messaging import history
+
+    monkeypatch.setattr(history, "PAGE_SIZE", 2)
+    for i in range(3):
+        history_graph.add(f"m_pg_{i}", sender=f"PSID-PG-{i}", recipient=PAGE_ID)
+        history_graph.thread(PAGE_ID, f"t_pg_{i}", [f"m_pg_{i}"])
+    result = start_and_run(inbox(), factory, db_url, history_graph)
+    assert result["counts"]["conversations"] == 3 and result["counts"]["capped"] is False
+    pages = [r for r in history_graph.calls if r.url.path.endswith("/conversations")]
+    assert [r.url.params.get("after") for r in pages] == [None, "2"]
+
+
+def test_import_stops_on_rate_limit_keeping_what_was_read(connection, inbox, factory, db_url, page, history_graph):
+    seed_history(history_graph)
+    history_graph.rate_limit_on = "/m_old_3"  # the second conversation's message
+    result = start_and_run(inbox(), factory, db_url, history_graph)
+    assert result["status"] == "failed" and result["errorCode"] == "rate_limited" and "saved" in result["errorMessage"]
+    assert sorted(r[1] for r in all_messages(connection)) == ["m_old_1", "m_old_2"]
+
+
+def test_import_skips_accounts_it_cannot_read(connection, inbox, factory, db_url, page, ig, history_graph):
+    connection.execute(update(FacebookPage).where(FacebookPage.id == page).values(granted_scopes=["pages_show_list", "pages_read_engagement"]))
+    connection.execute(update(InstagramConnection).where(InstagramConnection.id == ig).values(auth_mode="unified"))
+    seed_history(history_graph)
+    result = start_and_run(inbox(), factory, db_url, history_graph)
+    assert result["status"] == "succeeded"
+    assert {(a["platform"], a["status"]) for a in result["counts"]["accounts"]} == {("facebook", "scope_missing"),
+                                                                                   ("instagram", "unsupported_setup")}
+    assert history_graph.calls == [] and all_messages(connection) == []
+
+
+def test_import_permissions_and_queue(connection, inbox, page, viewer_client):
+    viewer = inbox("usr-viewer", user_id="usr_test_viewer")
+    assert viewer.post(api("/messaging/import")).status_code == 403
+    client = inbox()
+    client.app.state.job_dispatcher = None
+    r = client.post(api("/messaging/import"))
+    assert r.status_code == 503 and r.json()["error"]["code"] == "messaging_import_unavailable"
+    assert client.get(api("/messaging/import")).json() == {"run": None, "deduplicated": False}
+    sent: list[str] = []
+    client.app.state.job_dispatcher = lambda job_id, countdown=0.0: sent.append(job_id)
+    first, second = client.post(api("/messaging/import")).json(), client.post(api("/messaging/import")).json()
+    assert first["run"]["id"] == second["run"]["id"] and second["deduplicated"] is True and len(sent) == 1

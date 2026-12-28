@@ -252,8 +252,11 @@ def test_partial_or_unsafe_configuration_is_rejected():
         make_settings(UNREACHABLE_DB, instagram_app_id="123")
     with pytest.raises(ValidationError, match="https"):
         ig_settings(UNREACHABLE_DB, instagram_redirect_uri="http://app.example/api/v1/integrations/instagram/callback")
-    with pytest.raises(ValidationError, match="publishing and messaging are out of scope"):
+    with pytest.raises(ValidationError, match="publishing is out of scope"):
         ig_settings(UNREACHABLE_DB, instagram_oauth_scopes="instagram_business_basic,instagram_business_content_publish")
+    # The messaging permission is optional and allowed (Messages inbox, import of old conversations).
+    assert "instagram_business_manage_messages" in make_settings(UNREACHABLE_DB).instagram_oauth_scopes  # default
+    ig_settings(UNREACHABLE_DB, instagram_oauth_scopes="instagram_business_basic,instagram_business_manage_messages")
     with pytest.raises(ValidationError, match="Fernet"):
         ig_settings(UNREACHABLE_DB, instagram_token_encryption_key="not-a-key")
     with pytest.raises(ValidationError, match="v26.0"):

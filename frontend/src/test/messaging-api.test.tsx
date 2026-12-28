@@ -40,6 +40,7 @@ function routeGets(overrides: Record<string, unknown> = {}) {
   get.mockImplementation(async (path: string) => {
     for (const [prefix, body] of Object.entries(overrides)) if (path.startsWith(prefix)) return body;
     if (path.startsWith('/messaging/status')) return STATUS;
+    if (path.startsWith('/messaging/import')) return { run: null, deduplicated: false };
     if (path.startsWith('/messaging/conversations/')) return { conversation: CONV, messages: [MSG] };
     if (path.startsWith('/messaging/conversations')) return { items: [CONV], total: 1, unreadTotal: 0, page: 1, pageSize: 50 };
     throw new Error(`unexpected GET ${path}`);
@@ -153,5 +154,56 @@ describe('WebhooksTab (api mode)', () => {
     expect(screen.queryByRole('button', { name: 'Subscribe' })).not.toBeInTheDocument();
     fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), { target: { value: 'failed' } });
     await waitFor(() => expect(get.mock.calls.some((c) => c[0] === '/webhooks/events?status=failed&page=1')).toBe(true));
+  });
+});
+
+describe('Import old conversations', () => {
+  const RUN = { id: 'mir_1', status: 'queued', queuedAt: '2026-12-28T10:00:00Z', startedAt: null, finishedAt: null,
+    counts: { accounts: [], conversations: 0, messagesSaved: 0, duplicates: 0, skipped: 0, capped: false }, errorCode: null, errorMessage: null };
+  const DONE = { ...RUN, status: 'succeeded', finishedAt: '2026-12-28T10:01:00Z',
+    counts: { accounts: [{ platform: 'instagram', accountRef: 'igc_1', status: 'unsupported_setup', conversations: 0, messagesSaved: 0 }],
+      conversations: 3, messagesSaved: 7, duplicates: 2, skipped: 0, capped: false } };
+
+  it('starts the import, shows the counts when it ends and refreshes the conversation list', async () => {
+    let current: unknown = { run: null, deduplicated: false };
+    routeGets();
+    get.mockImplementation(((base) => async (path: string) => (path === '/messaging/import' ? current : base(path)))(get.getMockImplementation()!));
+    post.mockImplementation(async (path: string) => {
+      expect(path).toBe('/messaging/import');
+      current = { run: RUN, deduplicated: false };
+      return current;
+    });
+    showInbox();
+    const button = await screen.findByRole('button', { name: /Import old conversations/ });
+    expect(button).toBeEnabled();
+    const listCalls = () => get.mock.calls.filter((c) => /^\/messaging\/conversations(\?|$)/.test(String(c[0]))).length;
+    fireEvent.click(button);
+    expect(await screen.findByText('Importing old conversations…')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Importing…/ })).toBeDisabled();
+    const before = listCalls();
+    current = { run: DONE, deduplicated: false };
+    expect(await screen.findByText('Last import: 3 conversations, 7 messages saved, 2 already here.', {}, { timeout: 8000 })).toBeInTheDocument();
+    expect(screen.getByText(/Instagram account skipped: Instagram accounts connected through Facebook Login/)).toBeInTheDocument();
+    await waitFor(() => expect(listCalls()).toBeGreaterThan(before));
+    expect(post).toHaveBeenCalledTimes(1);
+  }, 20000);
+
+  it('is disabled with the reason while messaging is off', async () => {
+    routeGets({ '/messaging/status': { ...STATUS, enabled: false, canReply: false } });
+    showInbox();
+    const button = await screen.findByRole('button', { name: /Import old conversations/ });
+    expect(button).toBeDisabled();
+    expect(screen.getByText('Messaging is switched off on this server (MESSAGING_ENABLED), so old conversations cannot be imported.')).toBeInTheDocument();
+    fireEvent.click(button);
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('shows the notice above the inbox in readable theme colours (not the pale amber text)', async () => {
+    routeGets({ '/messaging/status': { ...STATUS, enabled: false, readOnly: true, canReply: false } });
+    showInbox();
+    const note = await screen.findByText(/Messaging is switched off on this server: new messages are not fetched/);
+    const box = note.closest('[role="status"]') as HTMLElement;
+    expect(box).toHaveClass('text-text-primary', 'bg-status-paused-subtle');
+    expect(box.className).not.toMatch(/amber/);
   });
 });

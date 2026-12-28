@@ -15,7 +15,9 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func
+from typing import Any
+
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base, TimestampMixin, WorkspaceOwned
@@ -26,6 +28,8 @@ MESSAGE_DIRECTIONS = ("inbound", "outbound")
 # unknown: no answer (timeout / network) — it may or may not have been delivered, so it is never retried automatically.
 MESSAGE_STATUSES = ("received", "sending", "sent", "failed", "unknown")
 MESSAGE_ORIGINS = ("customer", "staff", "ai_draft", "page_echo")
+IMPORT_STATUSES = ("queued", "running", "succeeded", "failed")
+IMPORT_ACTIVE = ("queued", "running")
 
 
 def _in(column: str, values: tuple[str, ...]) -> str:
@@ -89,3 +93,29 @@ class MessageAttachment(WorkspaceOwned, Base):
     message_id: Mapped[str] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"), index=True)
     attachment_type: Mapped[str] = mapped_column(String(32))  # image | video | audio | file | share | story_mention | …
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class MessagingImportRun(WorkspaceOwned, Base):
+    """One import of old conversations from Meta's Conversations API (job + history; ``services.messaging.history``).
+
+    At most one queued / running import per workspace (partial unique index), so repeated clicks cannot pile up.
+    ``counts`` holds totals and a per-account summary (ids and our own codes only, never message text); the error fields
+    hold our own safe codes and messages, never tokens or provider payloads."""
+
+    __tablename__ = "messaging_import_runs"
+    __table_args__ = (
+        Index("uq_messaging_import_runs_one_active", "workspace_id", unique=True, postgresql_where=text("status IN ('queued', 'running')")),
+        Index("ix_messaging_import_runs_workspace_queued", "workspace_id", "queued_at"),
+        CheckConstraint(_in("status", IMPORT_STATUSES), name="status_values"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)  # mir_…
+    status: Mapped[str] = mapped_column(String(16))
+    triggered_by_member_id: Mapped[str | None] = mapped_column(ForeignKey("team_members.id", ondelete="SET NULL"))
+    queued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    counts: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    error_code: Mapped[str | None] = mapped_column(String(64))
+    error_message: Mapped[str | None] = mapped_column(Text)
