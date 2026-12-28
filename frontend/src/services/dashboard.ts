@@ -36,6 +36,8 @@ export function demoDashboardSummary(platform: PlatformFilter): DashboardSummary
     costPerLeadInr: fbAd.length ? round2(fbSpend / fbAd.length) : null,
     followers: DEMO_FACEBOOK_PAGE.followers,
     adLeads: fbAd.length,
+    websiteSignups: split.facebook.websiteSignups ?? null,
+    costPerSignupInr: split.facebook.costPerSignup ?? null,
   };
   const instagram: DashboardKpiSet = {
     reach: accountOverview.reach.value,
@@ -47,6 +49,8 @@ export function demoDashboardSummary(platform: PlatformFilter): DashboardSummary
     costPerLeadInr: igAd.length ? round2(igSpend / igAd.length) : null,
     followers: accountOverview.followers,
     adLeads: igAd.length,
+    websiteSignups: split.instagram.websiteSignups ?? null,
+    costPerSignupInr: split.instagram.costPerSignup ?? null,
   };
   const sum = (k: keyof DashboardKpiSet) => (facebook[k] ?? 0) + (instagram[k] ?? 0);
   const all: DashboardKpiSet = {
@@ -60,12 +64,17 @@ export function demoDashboardSummary(platform: PlatformFilter): DashboardSummary
     costPerLeadInr: adLeads.length ? round2(sum('adSpendInr') / adLeads.length) : null,
     followers: sum('followers'),
     adLeads: adLeads.length,
+    // All = every Meta-ad sign-up, platform known or not (same as the API).
+    websiteSignups: sum('websiteSignups') + (split.signupsPlatformUnknown ?? 0),
+    costPerSignupInr: null,
   };
+  all.costPerSignupInr = all.websiteSignups ? round2(sum('adSpendInr') / all.websiteSignups) : null;
   return {
     platform,
     kpis: platform === 'facebook' ? facebook : platform === 'instagram' ? instagram : all,
     byPlatform: { facebook, instagram },
     sources: { instagram: true, facebookAds: true, facebookPage: true },
+    signupsPlatformUnknown: split.signupsPlatformUnknown ?? null,
   };
 }
 

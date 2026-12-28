@@ -37,10 +37,16 @@ export interface PlatformCost {
   ctr?: number | null;
   leads: number | null;
   cpl: number | null;
+  /** Kiosk website sign-ups from Meta ads on this platform (by the link's utm_term / placement); absent on older servers. */
+  websiteSignups?: number | null;
+  /** Spend ÷ website sign-ups; null when there are none. */
+  costPerSignup?: number | null;
 }
 
 /** Facebook vs Instagram split of ad cost (Ads summary, each ad, each campaign). */
 export interface PlatformCostSplit {
   facebook: PlatformCost;
   instagram: PlatformCost;
+  /** Meta-ad website sign-ups whose platform is not known (older links): in no platform. */
+  signupsPlatformUnknown?: number | null;
 }

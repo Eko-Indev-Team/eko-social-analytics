@@ -316,6 +316,35 @@ Part A follows the contract above. Where it adds to it or had to choose:
     - `adsByPlatform` on campaign responses, when present.
     - The dashboard's `byPlatform.*.adSpendInr` / `costPerLeadInr` use the same numbers.
   - The sync already requested spend, impressions, reach and clicks in that breakdown, so it needed no change.
+- **Website sign-ups per platform** (2026-12-28). Kiosk website sign-ups (`ads_website_signups`) from Meta ads are split
+  too: `S` also carries `websiteSignups` and `costPerSignup` (spend ÷ sign-ups, `null` with none), and the split carries
+  `signupsPlatformUnknown`. The dashboard's KPI sets carry `websiteSignups` / `costPerSignupInr`, and the summary
+  `signupsPlatformUnknown`.
+  - The ad link: `https://kiosk.eko.in/?bank=esaf&utm_source=fb&utm_medium=paid&utm_campaign={{campaign.id}}&utm_content={{ad.id}}&utm_term={{site_source_name}}`.
+    The Kiosk site keeps only `utm_source`, `utm_medium`, `utm_campaign`, `utm_term` and `utm_content` through the form,
+    so the platform travels in `utm_term`. `utm_source=fb` is typed by hand on every ad, so it says nothing about the
+    platform.
+  - Meta fills `{{site_source_name}}` with `fb` (Facebook), `ig` (Instagram), `msg` (Messenger), `an` (Audience
+    Network), and newer sources also list `th` (Threads). `{{placement}}` gives values such as `Facebook_Mobile_Feed`
+    and `Instagram_Stories` (older form) or `facebook_feed` (newer form). Meta's own pages are
+    https://www.facebook.com/business/help/2360940870872492 (dynamic URL parameters) and
+    https://www.facebook.com/business/help/1016122818401732 (URL parameters). Their article text does not load without
+    a browser, so the values were checked against https://mixedanalytics.com/blog/facebook-ads-google-analytics-url-dynamic-parameters/
+    (it links Meta's page and lists `fb ig msg an` and the `Facebook_Mobile_Feed`-style placements).
+  - How a sign-up gets its platform: `services/ads/platform_split.signup_platform`, from stored evidence at read time
+    (no migration; the form's extra keys live in the row's `extra`). The order is:
+    1. `utm_term` as a `{{site_source_name}}` code. `ig` and `th` mean Instagram; `fb`, `msg` and `an` mean Facebook.
+       Any other `utm_term` is ignored.
+    2. `placement`, by its first word. Facebook, Messenger, Audience Network and `an_…` mean Facebook; Instagram and
+       Threads mean Instagram.
+    3. `site_source_name`, if the form sends it.
+    4. A `utm_source` of `ig` or `instagram` means Instagram.
+    All matching ignores case. Anything else is "Not known".
+  - Which sign-ups count: only Meta-ad sign-ups, meaning a known platform or attribution tier `campaign_matched` /
+    `fbclid_only`. Account totals (Ads summary, dashboard) take every one of them. An ad's row takes only the sign-ups
+    whose `utm_content` / `ad_id` is that ad. A campaign takes the sign-ups of its ads or its Meta campaign ids.
+  - Sign-ups with no platform evidence, such as older links, are counted in no platform. They appear as "Not known: N".
+    The Leads page (`lead_attribution.for_signup`) reads the same `utm_term` and `placement` first, so both screens agree.
 - **Migration downgrade.** The downgrade drops the new columns. `campaigns.account_id` goes back to NOT NULL only when
   no Facebook-only campaigns remain. Otherwise it stays nullable and a warning is printed, so no campaign is deleted.
 

@@ -4367,5 +4367,8 @@
   "People who want to become agents, from Facebook, Instagram and the Kiosk Application Form.": "एजेंट बनना चाहने वाले लोग, Facebook, Instagram और Kiosk आवेदन फ़ॉर्म से।",
   "{count} people applied on the form. Open a row to see the matched campaign on Website signups.": "{count} लोगों ने फ़ॉर्म पर आवेदन किया। मिलता हुआ कैंपेन वेबसाइट साइनअप पर देखने के लिए कोई पंक्ति खोलें।",
   "Possible lead": "संभावित लीड",
-  "Not labelled yet": "अभी लेबल नहीं लगा"
+  "Not labelled yet": "अभी लेबल नहीं लगा",
+  "Cost per sign-up": "साइनअप पर खर्च",
+  "Website sign-ups not known: {count}": "वेबसाइट साइनअप, प्लेटफ़ॉर्म पता नहीं: {count}",
+  "Sign-ups from Meta ads whose link did not say Facebook or Instagram (older links). They count in no platform.": "Meta ऐड से आए वे साइनअप जिनके लिंक में Facebook या Instagram नहीं लिखा था (पुराने लिंक)। ये किसी प्लेटफ़ॉर्म में नहीं गिने जाते।"
 }

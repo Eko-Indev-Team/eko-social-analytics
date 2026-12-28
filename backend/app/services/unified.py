@@ -206,7 +206,8 @@ def _attribution_out(a: la.Attribution) -> s.LeadAttributionOut:
 
 
 # ============================================================================= dashboard summary
-KPI_KEYS = ("reach", "impressions", "engagement_rate", "leads", "qualified_leads", "ad_spend_inr", "cost_per_lead_inr", "followers", "ad_leads")
+KPI_KEYS = ("reach", "impressions", "engagement_rate", "leads", "qualified_leads", "ad_spend_inr", "cost_per_lead_inr", "followers", "ad_leads",
+            "website_signups", "cost_per_signup_inr")
 FACEBOOK_PAGE_DAYS = 30
 LIVE_PAGE_STATUSES = ("connected", "action_required")
 
@@ -280,6 +281,11 @@ def _ads_by_platform(db: Session) -> dict[str, dict[str, Any]] | None:
         out[key]["leads"] = len(mine)
         out[key]["qualified"] = sum(1 for r in mine if r.qualification_status in QUALIFIED_STATUSES)
         out[key]["spend"] = round(out[key]["spend"], 2)
+    # Kiosk website sign-ups from Meta ads, by the platform their link's {{placement}} names (platform_split.signup_platform).
+    signups = platform_split.signup_counts(platform_split.load_signups(db))
+    out["facebook"]["website_signups"], out["instagram"]["website_signups"] = signups["facebook"], signups["instagram"]
+    out["all"]["website_signups"] = sum(signups.values())
+    out["all"]["signups_platform_unknown"] = signups[platform_split.UNKNOWN]
     return out
 
 
@@ -346,33 +352,43 @@ def dashboard_summary(db: Session, *, platform: str = "all") -> s.DashboardSumma
         spend, leads = ad(key, "spend"), ad(key, "leads")
         return round(spend / leads, 2) if spend is not None and leads else None
 
+    def cps(key: str) -> float | None:
+        spend, signups = ad(key, "spend"), ad(key, "website_signups")
+        return round(spend / signups, 2) if spend is not None and signups else None
+
     facebook = _kpis(
         reach=_add(page and page["reach"], ad("facebook", "reach")), impressions=_add(page and page["impressions"], ad("facebook", "impressions")),
         engagement_rate=_rate(page and page["engagements"], page and page["reach"]),
         leads=ad("facebook", "leads"), qualified_leads=ad("facebook", "qualified"), ad_spend_inr=ad("facebook", "spend"),
-        cost_per_lead_inr=cpl("facebook"), followers=page and page["followers"], ad_leads=ad("facebook", "leads"))
+        cost_per_lead_inr=cpl("facebook"), followers=page and page["followers"], ad_leads=ad("facebook", "leads"),
+        website_signups=ad("facebook", "website_signups"), cost_per_signup_inr=cps("facebook"))
     instagram = _kpis(
         reach=_add(ig and ig["reach"], ad("instagram", "reach")), impressions=_add(ig and ig["impressions"], ad("instagram", "impressions")),
         engagement_rate=_rate(ig and ig["engagements"], ig and ig["reach"]),
         leads=_add(ig_lead_count, ad("instagram", "leads")), qualified_leads=_add(ig_qualified, ad("instagram", "qualified")),
         ad_spend_inr=ad("instagram", "spend"), cost_per_lead_inr=cpl("instagram"), followers=ig and ig["followers"],
-        ad_leads=ad("instagram", "leads"))
+        ad_leads=ad("instagram", "leads"),
+        website_signups=ad("instagram", "website_signups"), cost_per_signup_inr=cps("instagram"))
     combined = _kpis(
         reach=_add(ig and ig["reach"], page and page["reach"], ad("all", "reach")),
         impressions=_add(ig and ig["impressions"], page and page["impressions"], ad("all", "impressions")),
         engagement_rate=_rate(*_engagement_parts(ig, page)),
         leads=_add(ig_lead_count, ad("all", "leads")), qualified_leads=_add(ig_qualified, ad("all", "qualified")),
         ad_spend_inr=ad("all", "spend"), cost_per_lead_inr=cpl("all"),
-        followers=_add(ig and ig["followers"], page and page["followers"]), ad_leads=ad("all", "leads"))
+        followers=_add(ig and ig["followers"], page and page["followers"]), ad_leads=ad("all", "leads"),
+        website_signups=ad("all", "website_signups"), cost_per_signup_inr=cps("all"))
     kpis = {"all": combined, "facebook": facebook, "instagram": instagram}[platform]
     notes = ["Reach and impressions add organic (Instagram account / Facebook Page) and paid (Meta ads) numbers, so a person "
              "reached both ways counts twice.",
              "Instagram account numbers are the last synced 28 days, the Facebook Page the last 30 days, ads their lifetime totals.",
              "Cost per lead uses lead-form leads only (ad spend ÷ Meta lead-form leads).",
+             "Website sign-ups are Kiosk form sign-ups from Meta ads; each counts on the platform its ad link's placement names "
+             "(sign-ups without a placement are in All only).",
              "Ad leads are the lead-form leads stored in NADIA for synced ads (the ones on the Leads page), not a count reported "
              "by Meta."]
     if ads is not None and ads["all"]["leads"] > ads["facebook"]["leads"] + ads["instagram"]["leads"]:
         notes.append("Some ad leads have no platform yet (Meta did not say, or they predate the next sync): they count under All only.")
     return s.DashboardSummaryOut(
         platform=platform, kpis=kpis, by_platform=s.DashboardByPlatformOut(facebook=facebook, instagram=instagram),
-        sources=s.DashboardSourcesOut(instagram=ig is not None, facebook_ads=ads is not None, facebook_page=page is not None), notes=notes)
+        sources=s.DashboardSourcesOut(instagram=ig is not None, facebook_ads=ads is not None, facebook_page=page is not None), notes=notes,
+        signups_platform_unknown=ad("all", "signups_platform_unknown"))

@@ -4367,5 +4367,8 @@
   "People who want to become agents, from Facebook, Instagram and the Kiosk Application Form.": "Agent banna chahne wale log, Facebook, Instagram aur Kiosk Application Form se.",
   "{count} people applied on the form. Open a row to see the matched campaign on Website signups.": "{count} logon ne form par apply kiya. Matching campaign Website signups par dekhne ke liye koi row kholo.",
   "Possible lead": "Possible lead",
-  "Not labelled yet": "Abhi label nahi laga"
+  "Not labelled yet": "Abhi label nahi laga",
+  "Cost per sign-up": "Har sign-up par kharcha",
+  "Website sign-ups not known: {count}": "Website sign-ups, platform pata nahi: {count}",
+  "Sign-ups from Meta ads whose link did not say Facebook or Instagram (older links). They count in no platform.": "Meta ads se aaye woh sign-ups jinke link mein Facebook ya Instagram nahi likha tha (purane links). Yeh kisi platform mein nahi gine jaate."
 }

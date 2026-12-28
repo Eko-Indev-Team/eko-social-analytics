@@ -213,11 +213,14 @@ def campaign_ad_splits(db: Session, campaign_ids: list[str] | None = None) -> di
     if not ads:
         return {}
     leads = platform_split.lead_counts(db, [a.ad_id for a in ads])
+    signups = platform_split.load_signups(db)
     out = {}
     for campaign_id, metas in meta_campaigns.items():
         mine = [(a.ad_id, a.breakdowns) for a in ads if a.campaign_id in metas]
         if mine:
-            out[campaign_id] = platform_split.split(mine, leads)
+            # Website sign-ups whose link named one of these ads or Meta campaigns.
+            counts = platform_split.signup_counts(signups, ad_ids=[ad_id for ad_id, _ in mine], campaign_ids=metas)
+            out[campaign_id] = platform_split.split(mine, leads, counts)
     return out
 
 
