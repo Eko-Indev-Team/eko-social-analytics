@@ -6,6 +6,8 @@
     POST /messaging/conversations/{id}/read                 messages:read  · clear the unread count
     POST /messaging/conversations/{id}/messages             messages:reply · { text, idempotencyKey, origin } (human send)
     POST /messaging/conversations/{id}/draft                messages:reply · AI draft text (never sent; D-2 gate)
+    GET  /messaging/import                                  messages:read  · the latest import of old conversations
+    POST /messaging/import                                  messages:reply · queue an import of old conversations (reads only)
 
 Every send check lives in ``services.messaging.send``; this module only maps HTTP to it.
 """
@@ -29,7 +31,7 @@ from app.services.demo_policy import integration_read_only, is_demo_workspace
 from app.services.facebook.provider import FacebookClient
 from app.services.instagram.crypto import TokenCipher
 from app.services.instagram.provider import InstagramClient
-from app.services.messaging import drafts, send
+from app.services.messaging import drafts, history, send
 from app.services.messaging.window import reply_window
 
 router = APIRouter(prefix="/messaging", tags=["messaging"])
@@ -152,3 +154,29 @@ def draft(request: Request, db: DB, ctx: Ctx, conversation_id: ConversationId, _
         gateway.close()
     return commit(db, s.DraftOut(**{"text": out["text"], "uncertainty": out["uncertainty"],
                                     "injection_suspected": out["injectionSuspected"], "requires_human_send": True}))
+
+
+def _import_out(run, *, deduplicated: bool = False) -> s.ImportStatusOut:
+    return s.ImportStatusOut(run=None if run is None else s.ImportRunOut.model_validate(
+        {"id": run.id, "status": run.status, "queuedAt": run.queued_at, "startedAt": run.started_at, "finishedAt": run.finished_at,
+         "counts": run.counts or {}, "errorCode": run.error_code, "errorMessage": run.error_message}), deduplicated=deduplicated)
+
+
+@router.get("/import", response_model=s.ImportStatusOut, summary="The latest import of old conversations")
+def import_status(db: DB, ctx: Ctx, _perm=require("messages:read")):
+    return _import_out(history.latest(db, ctx.workspace_id))
+
+
+@router.post("/import", response_model=s.ImportStatusOut, status_code=202,
+             summary="Import old conversations from Meta (reads only; a queued or running import is returned instead)")
+def start_import(request: Request, db: DB, ctx: Ctx, _perm=require("messages:reply")):
+    settings = _settings(request)
+    history.ensure_allowed(db, settings, ctx.workspace_id)
+    dispatcher = getattr(request.app.state, "job_dispatcher", None)
+    if dispatcher is None:
+        raise history.ImportUnavailableError()
+    result = history.enqueue(db, settings, ctx.workspace_id, member_id=ctx.member_id)
+    db.commit()
+    if result.created:
+        dispatcher(result.run.id, 0.0)
+    return _import_out(result.run, deduplicated=not result.created)

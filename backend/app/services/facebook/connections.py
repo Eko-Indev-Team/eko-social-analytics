@@ -20,7 +20,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session, object_session
 
-from app.core.config import FACEBOOK_REQUIRED_SCOPES, Settings
+from app.core.config import FACEBOOK_OPTIONAL_SCOPES, FACEBOOK_REQUIRED_SCOPES, Settings
 from app.core.errors import ApiError, ConflictError, NotFoundError
 from app.core.tenancy import CROSS_WORKSPACE_OPTION, bind_workspace
 from app.models import FacebookPage, FacebookPageDaily, FacebookPost, InstagramOAuthState, TeamMember
@@ -68,10 +68,11 @@ def _digest(value: str) -> str:
 
 
 def missing_scopes(settings: Settings, granted: list[str] | None) -> list[str]:
-    """Configured permissions the Page was not granted (empty with a Login for Business config: Meta decides there)."""
+    """Configured permissions the Page was not granted (empty with a Login for Business config: Meta decides there).
+    Optional permissions (``pages_messaging``) are never reported: a Page works without them."""
     wanted = FACEBOOK_REQUIRED_SCOPES if settings.facebook_config_id else tuple(settings.facebook_oauth_scopes)
     have = set(granted or [])
-    return [scope for scope in dict.fromkeys(wanted) if scope not in have]
+    return [scope for scope in dict.fromkeys(wanted) if scope not in have and scope not in FACEBOOK_OPTIONAL_SCOPES]
 
 
 # ------------------------------------------------------------------------------------ connect

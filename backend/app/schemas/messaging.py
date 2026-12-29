@@ -20,6 +20,40 @@ class MessagingStatusOut(ApiModel):
     can_reply: bool
 
 
+class ImportAccountOut(ApiModel):
+    platform: str
+    account_ref: str
+    status: str  # imported | capped | scope_missing | unsupported_setup | token_* | permission_denied | provider_unavailable | not_configured
+    conversations: int = 0
+    messages_saved: int = 0
+
+
+class ImportCountsOut(ApiModel):
+    accounts: list[ImportAccountOut] = []
+    conversations: int = 0
+    messages_saved: int = 0
+    duplicates: int = 0
+    skipped: int = 0
+    capped: bool = False
+
+
+class ImportRunOut(ApiModel):
+    id: str
+    status: Literal["queued", "running", "succeeded", "failed"]
+    queued_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+    counts: ImportCountsOut
+    error_code: str | None
+    error_message: str | None
+
+
+class ImportStatusOut(ApiModel):
+    """The latest import of old conversations of this workspace (``run`` is null before the first one)."""
+    run: ImportRunOut | None
+    deduplicated: bool = False
+
+
 class ReplyWindowOut(ApiModel):
     open: bool
     tag: str | None

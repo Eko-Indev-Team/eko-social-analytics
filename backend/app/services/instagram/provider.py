@@ -68,7 +68,7 @@ logger = logging.getLogger("nadia.instagram")
 for _noisy in ("httpx", "httpcore"):
     logging.getLogger(_noisy).setLevel(logging.WARNING)
 
-RATE_LIMIT_CODES = {4, 17, 32, 613}
+RATE_LIMIT_CODES = {4, 17, 32, 613, 80006}  # 80006: too many Messenger / Instagram messaging calls to this Page or account
 TRANSIENT_CODES = {1, 2}
 PERMISSION_CODES = {10, *range(200, 300)}
 
@@ -499,6 +499,37 @@ class InstagramClient:
     def message(self, token: str, mid: str) -> dict:
         return self._graph("GET", mid, token, {"fields": "id,created_time,from,to,message,attachments"})
 
+    # Conversations API (old-conversation import; docs/MESSAGING.md): GET /<IG_ID>/conversations?platform=instagram,
+    # then GET /<CONVERSATION_ID>?fields=messages (newest first). Reads only.
+    def conversations_page(self, token: str, ig_user_id: str, *, limit: int = 25, after: str | None = None) -> tuple[list[dict], str | None]:
+        params = {"platform": "instagram", "fields": "id,updated_time", "limit": str(limit)}
+        if after:
+            params["after"] = after
+        return self._page(self._graph("GET", f"{ig_user_id}/conversations", token, params))
+
+    def linked_page(self, token: str, ig_user_id: str) -> tuple[str, str] | None:
+        """Unified login only: (Page id, Page access token) of the Page linked to ``ig_user_id``, from
+        ``GET /me/accounts?fields=id,access_token,instagram_business_account`` (Instagram Messaging via Facebook Login
+        needs that Page token). None when no listed Page is linked to the account. The token is returned, never logged."""
+        if not self.unified:
+            raise ProviderError("invalid_request")
+        after: str | None = None
+        for _ in range(MAX_ASSIGNED_ACCOUNTS // 25 + 1):
+            params = {"fields": "id,access_token,instagram_business_account{id}", "limit": "25"}
+            if after:
+                params["after"] = after
+            rows, after = self._page(self._graph("GET", "me/accounts", token, params))
+            for row in rows:
+                linked = row.get("instagram_business_account") or {}
+                if str(linked.get("id") or "") == ig_user_id and row.get("access_token"):
+                    return str(row["id"]), str(row["access_token"])
+            if after is None:
+                break
+        return None
+
+    def conversation_message_ids(self, token: str, conversation_id: str) -> list[str]:
+        return _message_ids(self._graph("GET", conversation_id, token, {"fields": "messages"}), ProviderError)
+
     def send_message(self, token: str, ig_user_id: str, recipient_id: str, text: str) -> str:
         """Never retried (a reply is never sent twice). Returns the mid."""
         _guard_write("instagram.send_message")
@@ -584,6 +615,17 @@ class InstagramClient:
                 raise last
         assert last is not None
         raise last
+
+
+def _message_ids(body: dict, error: type[ProviderError]) -> list[str]:
+    """Message ids of ``GET /<CONVERSATION_ID>?fields=messages``, newest first as Meta returns them."""
+    messages = body.get("messages")
+    if messages is None:
+        return []  # a conversation without messages has no "messages" field
+    rows = messages.get("data") if isinstance(messages, dict) else None
+    if not isinstance(rows, list):
+        raise error("bad_response")
+    return [str(row["id"]) for row in rows if isinstance(row, dict) and isinstance(row.get("id"), str) and row["id"]]
 
 
 def _shape(endpoint: str) -> str:

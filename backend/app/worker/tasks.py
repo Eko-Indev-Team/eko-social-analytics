@@ -21,10 +21,11 @@ from app.services import housekeeping
 from app.services import notifications as notifications_core
 from app.services.ads import sync as ads_sync
 from app.services.intelligence import jobs as ai_jobs
+from app.services.messaging import history as messaging_history
 from app.services.webhooks import processing as webhooks
 
 from .celery_app import TASK_MAINTENANCE, TASK_RUN_JOB, TASK_SCHEDULE, celery_app
-from .queue import TASK_AGENTS_EXECUTE, TASK_AGENTS_RUN, TASK_AGENTS_TICK, TASK_ADS_JOB, TASK_ADS_SCHEDULE, TASK_AI_JOB, TASK_AI_SCHEDULE, TASK_ADS_OPERATIONS, TASK_CREDENTIALS_CHECK, TASK_FB_SCHEDULE, TASK_FB_SYNC_PAGE, TASK_NOTIFY_EMAIL, TASK_PRIVACY, TASK_REPORT_NOTIFICATIONS, TASK_LIVE_REPORTS, TASK_PUBLISH, TASK_WEBHOOK_EVENT, task_for_job
+from .queue import TASK_AGENTS_EXECUTE, TASK_AGENTS_RUN, TASK_AGENTS_TICK, TASK_ADS_JOB, TASK_ADS_SCHEDULE, TASK_AI_JOB, TASK_AI_SCHEDULE, TASK_ADS_OPERATIONS, TASK_CREDENTIALS_CHECK, TASK_FB_SCHEDULE, TASK_FB_SYNC_PAGE, TASK_NOTIFY_EMAIL, TASK_PRIVACY, TASK_REPORT_NOTIFICATIONS, TASK_LIVE_REPORTS, TASK_MESSAGING_IMPORT, TASK_PUBLISH, TASK_WEBHOOK_EVENT, task_for_job
 
 logger = logging.getLogger("nadia.worker")
 
@@ -58,6 +59,15 @@ def run_ai_job(job_id: str) -> str:
     token = job_id_var.set(job_id)
     try:
         return ai_jobs.execute_ai_job(_session_factory(), get_settings(), dispatcher=celery_dispatcher, job_id=job_id)
+    finally:
+        job_id_var.reset(token)
+
+
+@celery_app.task(name=TASK_MESSAGING_IMPORT, ignore_result=True)
+def run_messaging_import(run_id: str) -> str:
+    token = job_id_var.set(run_id)
+    try:
+        return messaging_history.execute_run(_session_factory(), get_settings(), run_id)
     finally:
         job_id_var.reset(token)
 
@@ -179,9 +189,10 @@ def maintenance() -> dict:
         from app.services.facebook import jobs as fb_jobs
 
         reaped = (recovered + jobs.reap_stale_jobs(db) + ai_jobs.reap_stale_ai_jobs(db) + ads_sync.reap_stale_runs(db) + webhooks.reap_stale(db)
-                  + fb_jobs.reap_stale_jobs(db))
+                  + fb_jobs.reap_stale_jobs(db) + messaging_history.reap_stale_runs(db))
         dispatched = (jobs.dispatch_due_jobs(db, celery_dispatcher) + ai_jobs.dispatch_due_ai_jobs(db, celery_dispatcher)
-                      + ads_sync.dispatch_due_runs(db, celery_dispatcher) + webhooks.dispatch_due(db, celery_dispatcher))
+                      + ads_sync.dispatch_due_runs(db, celery_dispatcher) + webhooks.dispatch_due(db, celery_dispatcher)
+                      + messaging_history.dispatch_due_runs(db, celery_dispatcher))
         if get_settings().facebook_configured:
             dispatched += fb_jobs.dispatch_due_jobs(db, celery_dispatcher)
         if get_settings().instagram_enabled:

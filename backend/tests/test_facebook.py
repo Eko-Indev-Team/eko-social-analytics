@@ -319,7 +319,7 @@ def test_settings_are_off_by_default_and_validated():
     base = make_settings(UNREACHABLE_DB)
     assert base.facebook_configured is False
     assert base.facebook_missing_config == ["FACEBOOK_APP_ID", "FACEBOOK_APP_SECRET", "FACEBOOK_REDIRECT_URI", "INSTAGRAM_TOKEN_ENCRYPTION_KEY"]
-    assert base.facebook_graph_api_version == "v26.0" and base.facebook_oauth_scopes == ALL_SCOPES
+    assert base.facebook_graph_api_version == "v26.0" and base.facebook_oauth_scopes == [*ALL_SCOPES, "pages_messaging"]  # optional
     assert fb_settings(UNREACHABLE_DB).facebook_configured is True
     assert make_settings(UNREACHABLE_DB, facebook_graph_api_version="", facebook_oauth_scopes="").facebook_graph_api_version == "v26.0"
     with pytest.raises(ValidationError):
