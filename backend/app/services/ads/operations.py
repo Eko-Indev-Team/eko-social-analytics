@@ -481,6 +481,8 @@ def _reconcile_publish(db: Session, op: AdsOperation, draft: AdsStudioDraft | No
     ids = dict(op.provider_ids or {})
     step = op.request.get("pending_step") or next((s for s in PUBLISH_STEPS if s not in ids and s not in ("lead_form_id", "image_hash")), None)
     ref = op.provider_ref
+    if op.request.get("target_ad_set_id") and step in ("campaign_id", "ad_set_id"):
+        step = None  # ads added to an existing ad set create no campaign or ad set: never search for one
     if not ref or step in (None, "lead_form_id", "image_hash"):
         # No name reference (Unit 4 publishes), or a step Meta cannot be searched for by name: a person decides.
         _needs_person(op, f"no deterministic lookup for step {step or 'unknown'}", now)
@@ -492,8 +494,9 @@ def _reconcile_publish(db: Session, op: AdsOperation, draft: AdsStudioDraft | No
         rows = client.list_edge(f"/{ids['campaign_id']}/adsets", fields)
     elif step == "creative_id":
         rows = client.list_edge(f"/{client.account}/adcreatives", "id,name", filtering=[{"field": "name", "operator": "CONTAIN", "value": ref}])
-    elif step == "ad_id" and ids.get("ad_set_id"):
-        rows = client.list_edge(f"/{ids['ad_set_id']}/ads", fields)
+    elif step == "ad_id" and (ids.get("ad_set_id") or op.request.get("target_ad_set_id")):
+        # A new campaign's ad set, or the existing ad set new ads were added to (several ads, one budget).
+        rows = client.list_edge(f"/{ids.get('ad_set_id') or op.request['target_ad_set_id']}/ads", fields)
     else:
         _needs_person(op, f"parent of step {step} unknown", now)
         return ReconcileOutcome(op.state, False, "no_parent")
@@ -512,7 +515,7 @@ def _reconcile_publish(db: Session, op: AdsOperation, draft: AdsStudioDraft | No
     op.next_reconcile_at = None
     if draft is not None:
         draft.meta_ids = {**(draft.meta_ids or {}), step: found}
-    if step == "ad_id":
+    if step == "ad_id" and int(op.request.get("ads") or 1) <= 1:
         op.state = "confirmed"
         add_evidence(op, "provider_lookup", "confirmed", {"step": step, "id": found}, now=now)
         if draft is not None:
@@ -599,9 +602,11 @@ def resolve_manually(db: Session, op_id: str, *, member_id: str, member_name: st
     for key, value in ids.items():
         if not value.isdigit() or len(value) > 32:
             raise UnprocessableError(f"{key} must be the numeric Meta id shown in Ads Manager.", details={"field": key})
-    if op.operation == "publish" and outcome == "created_paused" and not all(ids.get(k) or (op.provider_ids or {}).get(k)
-                                                                           for k in ("campaign_id", "ad_set_id", "ad_id")):
-        raise UnprocessableError("Enter the campaign, ad set and ad ids you found in Ads Manager.", details={"field": "providerIds"})
+    # Ads added to an existing ad set create no campaign or ad set: only the ad id is needed.
+    required = ("ad_id",) if op.request.get("target_ad_set_id") else ("campaign_id", "ad_set_id", "ad_id")
+    if op.operation == "publish" and outcome == "created_paused" and not all(ids.get(k) or (op.provider_ids or {}).get(k) for k in required):
+        raise UnprocessableError("Enter the ad id you found in Ads Manager." if len(required) == 1 else
+                                 "Enter the campaign, ad set and ad ids you found in Ads Manager.", details={"field": "providerIds"})
     verification = None
     if ids:
         verification = verify_provider_ids(db, settings, op, ids, external=external, transport=transport)

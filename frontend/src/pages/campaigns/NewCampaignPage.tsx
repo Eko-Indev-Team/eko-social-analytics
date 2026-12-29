@@ -85,6 +85,9 @@ export default function NewCampaignPage() {
             <LinkButton to="/campaigns?view=drafts" icon="draft">
               {t('All drafts')}
             </LinkButton>
+            <LinkButton to="/campaigns/add-ads" icon="playlist_add">
+              {t('Add ads to an existing campaign')}
+            </LinkButton>
             {draftId && (
               <Button variant="primary" icon="add" onClick={() => navigate('/campaigns/new')}>
                 {t('New campaign')}

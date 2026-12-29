@@ -328,6 +328,23 @@ class AdsStudioDraft(WorkspaceOwned, TimestampMixin, Base):
     error: Mapped[str | None] = mapped_column(Text)
 
 
+class AdsStudioAdImage(WorkspaceOwned, TimestampMixin, Base):
+    """The picture of one extra ad of a multi-ad draft (ads 2–4 share the draft's ad set and budget). Ad 1's picture stays
+    on ``ads_studio_drafts.image``; an extra ad without its own picture uses ad 1's."""
+
+    __tablename__ = "ads_studio_ad_images"
+    __table_args__ = (
+        UniqueConstraint("draft_id", "position"),
+        CheckConstraint("position BETWEEN 2 AND 4", name="position_values"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    draft_id: Mapped[str] = mapped_column(ForeignKey("ads_studio_drafts.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(Integer)
+    image: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    image_content_type: Mapped[str] = mapped_column(String(32))
+
+
 # ------------------------------------------------------------------------------------- operation journal (P0-2 / ADS-R)
 # pending: recorded (durably, before anything is sent); may be sent at any moment.
 # in_progress: being sent in the current transaction (never observed durably on its own: a worker that dies leaves

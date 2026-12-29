@@ -8,7 +8,8 @@
    (an empty task list is refused: B8). The Instagram-token path is held to the same rules (B7).
 3. Is the target a NADIA object or an external one (created in Meta Ads Manager)? External targets need the workspace's
    ``external_ads_control`` (B3): ``off`` refuses everything, ``pause_only`` allows a pause, ``full`` allows pause,
-   resume, budget and rename. Nothing is ever deleted. Resume and budget increases still go through eligibility and the
+   resume, budget, rename and ``create_ad`` (new PAUSED ads added to an existing ad set under its own budget; the
+   campaign and ad set themselves are never edited by it). Nothing is ever deleted. Resume and budget increases still go through eligibility and the
    spending policy (callers do that), whatever this setting says.
 4. Is the person still allowed? (``ads:manage``, active, same workspace; for agent actions the approving member: B4)
 
@@ -28,9 +29,10 @@ from app.services.demo_policy import ensure_provider_writes_allowed
 ExternalControl = Literal["off", "pause_only", "full"]
 EXTERNAL_MODES: tuple[str, ...] = ("off", "pause_only", "full")
 # P1-13 "edit" and "copy" act only on objects NADIA created (never on external objects, whatever the external mode).
-ACTIONS = ("publish", "activate", "resume", "pause", "budget", "rename", "edit", "copy")
+# "create_ad": add new ads (PAUSED) to an existing ad set, under that ad set's own budget (several ads, one budget).
+ACTIONS = ("publish", "activate", "resume", "pause", "budget", "rename", "edit", "copy", "create_ad")
 PAUSE_ONLY = frozenset({"pause"})
-FULL = frozenset({"pause", "activate", "resume", "budget", "rename"})
+FULL = frozenset({"pause", "activate", "resume", "budget", "rename", "create_ad"})
 EXTERNAL_LABEL = "External campaign created in Ads Manager"
 
 
@@ -47,6 +49,13 @@ def draft_is_external(draft: AdsStudioDraft | None) -> bool:
 def classify(db: Session, *, draft: AdsStudioDraft | None = None, campaign_id: str | None = None, ad_id: str | None = None) -> str:
     """``nadia``: created by a NADIA operation (an Ad Studio draft published it). ``external``: anything else, including
     an object a person attached to a draft as external. Unknown ownership is external (the safe side)."""
+    if draft is not None and campaign_id is None and ad_id is None:
+        from .studio import multi
+
+        target = multi.target_of(draft)
+        if target is not None:
+            # Ads added to an existing ad set live in that ad set's campaign: they follow the campaign's ownership.
+            return classify(db, campaign_id=str(target.get("campaign_id") or "")) if target.get("campaign_id") else "external"
     if draft is None and (campaign_id or ad_id):
         from .controls import draft_for_meta_object
 
@@ -93,6 +102,13 @@ def check_external(db: Session, workspace_id: str, action: str, target: str) -> 
     mode = external_control(db, workspace_id)
     allowed = FULL if mode == "full" else PAUSE_ONLY if mode == "pause_only" else frozenset()
     if action not in allowed:
+        if action == "create_ad":
+            message = ("This ad set belongs to an external campaign created in Ads Manager. "
+                       + ("The workspace does not allow NADIA to change external campaigns (Owner setting: off)." if mode == "off" else
+                          "The workspace allows NADIA only to pause external campaigns, not to add ads to them (Owner setting: pause only).")
+                       + " The workspace Owner can allow it in Ad Studio, card 'Campaigns created in Ads Manager', setting Full.")
+            raise AdWriteRefused(message + " Nothing was sent.", details={"reason": "external_not_allowed", "externalAdsControl": mode,
+                                                                          "action": action, "target": "external"})
         message = ("This is an external campaign created in Ads Manager. The workspace does not allow NADIA to change external "
                    "campaigns (Owner setting: off)." if mode == "off" else
                    f"This is an external campaign created in Ads Manager. NADIA can {action} only ads it created itself."

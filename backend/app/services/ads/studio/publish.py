@@ -64,16 +64,21 @@ def instagram_only(body: dict, instagram_user_id: str, page_id: str | None) -> N
     """Turn the payload into an Instagram ad: the creative names the Instagram account (``instagram_user_id``) and the ad
     set runs only on Instagram placements. Meta's Instagram ads guide asks for a Facebook Page as well; without
     META_ADS_PAGE_ID the Page is left out, which Meta may reject (not verified against real Meta)."""
-    spec = body["ad_creative"]["object_story_spec"]
-    spec["instagram_user_id"] = instagram_user_id
-    if page_id:
-        spec["page_id"] = page_id
-    else:
-        spec.pop("page_id", None)
+    for spec in _specs(body):
+        spec["instagram_user_id"] = instagram_user_id
+        if page_id:
+            spec["page_id"] = page_id
+        else:
+            spec.pop("page_id", None)
     targeting = body["ad_set"]["targeting"]
     targeting["publisher_platforms"] = ["instagram"]
     for key in ("facebook_positions", "messenger_positions", "audience_network_positions"):
         targeting.pop(key, None)
+
+
+def _specs(body: dict) -> list[dict]:
+    """Every creative's ``object_story_spec``: ad 1's, then the extra ads' (several ads, one budget)."""
+    return [body["ad_creative"]["object_story_spec"], *(a["ad_creative"]["object_story_spec"] for a in body.get("ads") or [])]
 
 
 def platform_of(body: dict) -> str:
@@ -90,13 +95,15 @@ def tag_names(body: dict, ref: str | None) -> None:
     answer never arrived (lookup under its parent by name). Visible in Ads Manager as ``… [N…]``."""
     if not ref:
         return
-    for key in ("campaign", "ad_set", "ad_creative", "ad"):
-        if isinstance(body.get(key), dict) and body[key].get("name"):
-            body[key]["name"] = f"{body[key]['name']} [{ref}]"[:400]
+    for part in (body, *(body.get("ads") or [])):
+        for key in ("campaign", "ad_set", "ad_creative", "ad"):
+            if isinstance(part.get(key), dict) and part[key].get("name"):
+                part[key]["name"] = f"{part[key]['name']} [{ref}]"[:400]
 
 
 def publish(client: MetaStudioClient, payload: dict, *, image: bytes | None, image_content_type: str | None, unresolved: list[str],
-            instagram_user_id: str | None = None, ref: str | None = None) -> PublishOutcome:
+            instagram_user_id: str | None = None, ref: str | None = None,
+            extra_images: dict[int, tuple[bytes, str]] | None = None) -> PublishOutcome:
     """Create everything PAUSED. The payload's ``publisher_platforms`` decide the platform: Instagram-only with a connected
     Instagram account takes the existing Instagram-only path; Both with an account names it on the creative too."""
     out = PublishOutcome()
@@ -106,7 +113,8 @@ def publish(client: MetaStudioClient, payload: dict, *, image: bytes | None, ima
         if platform_of(body) == "instagram":
             instagram_only(body, instagram_user_id, client.cfg.page_id)
         else:
-            body["ad_creative"]["object_story_spec"]["instagram_user_id"] = instagram_user_id
+            for spec in _specs(body):
+                spec["instagram_user_id"] = instagram_user_id
     lead_form = body.pop("lead_form", None)
     try:
         # Resolve districts first: a typo must not leave a stray paused campaign behind.
@@ -123,8 +131,8 @@ def publish(client: MetaStudioClient, payload: dict, *, image: bytes | None, ima
             out.meta_ids["lead_form_id"] = client.create_lead_form(page_id, form_body)
             lead_form = {**form_body, "page_id": page_id}
             body["ad_set"]["promoted_object"] = {"page_id": page_id}
-            link_cta = body["ad_creative"]["object_story_spec"]["link_data"]["call_to_action"]
-            link_cta["value"] = {"lead_gen_form_id": out.meta_ids["lead_form_id"]}
+            for spec in _specs(body):
+                spec["link_data"]["call_to_action"]["value"] = {"lead_gen_form_id": out.meta_ids["lead_form_id"]}
 
         out.failed_step = "campaign_id"
         out.meta_ids["campaign_id"] = client.create("campaigns", body["campaign"])
@@ -148,6 +156,7 @@ def publish(client: MetaStudioClient, payload: dict, *, image: bytes | None, ima
         body["ad"]["creative"] = {"creative_id": out.meta_ids["creative_id"]}
         out.failed_step = "ad_id"
         out.meta_ids["ad_id"] = client.create("ads", body["ad"])
+        _create_extra_ads(client, body, out, extra_images or {}, ad_set_id=out.meta_ids["ad_set_id"])
         out.failed_step = None
     except MetaPublishError as exc:
         out.error = exc.safe_message
@@ -156,6 +165,77 @@ def publish(client: MetaStudioClient, payload: dict, *, image: bytes | None, ima
     body.pop("ad_image", None)
     if lead_form is not None:
         body["lead_form"] = lead_form
+    out.sent = body
+    return out
+
+
+def _create_extra_ads(client: MetaStudioClient, body: dict, out: PublishOutcome, extra_images: dict[int, tuple[bytes, str]], *,
+                      ad_set_id: str) -> None:
+    """Ads 2–4 of a multi-ad draft, each PAUSED in the same ad set (so under the same budget). An extra ad without its
+    own picture reuses ad 1's uploaded image hash. Steps are named ``image_hash_N`` / ``creative_id_N`` / ``ad_id_N``."""
+    page_id = client.cfg.page_id
+    for extra in body.get("ads") or []:
+        position = int(extra["position"])
+        link_data = extra["ad_creative"]["object_story_spec"]["link_data"]
+        if position in extra_images:
+            data, content_type = extra_images[position]
+            out.failed_step = f"image_hash_{position}"
+            out.meta_ids[f"image_hash_{position}"] = client.upload_image(data, content_type or "image/jpeg")
+            link_data["image_hash"] = out.meta_ids[f"image_hash_{position}"]
+            extra["image"] = "own"
+        elif out.meta_ids.get("image_hash"):
+            link_data["image_hash"] = out.meta_ids["image_hash"]
+            extra["image"] = "ad 1"
+        else:
+            link_data.pop("image_hash", None)
+        if page_id:
+            extra["ad_creative"]["object_story_spec"]["page_id"] = page_id
+        out.failed_step = f"creative_id_{position}"
+        out.meta_ids[f"creative_id_{position}"] = client.create("adcreatives", extra["ad_creative"])
+        extra["ad"]["adset_id"] = ad_set_id
+        extra["ad"]["creative"] = {"creative_id": out.meta_ids[f"creative_id_{position}"]}
+        out.failed_step = f"ad_id_{position}"
+        out.meta_ids[f"ad_id_{position}"] = client.create("ads", extra["ad"])
+
+
+EXISTING_AD_SET_FIELDS = ("id,name,campaign_id,status,effective_status,daily_budget,lifetime_budget,budget_remaining,end_time,"
+                          "optimization_goal,billing_event,bid_strategy,destination_type,promoted_object,targeting")
+
+
+def publish_existing(client: MetaStudioClient, payload: dict, *, image: bytes | None, image_content_type: str | None,
+                     ref: str | None = None, instagram_user_id: str | None = None,
+                     extra_images: dict[int, tuple[bytes, str]] | None = None) -> PublishOutcome:
+    """Add ads to an existing ad set: (image) → creative → ad for each, all PAUSED, ``adset_id`` the existing ad set. No
+    campaign or ad set is created or changed (no request to either is ever built here)."""
+    out = PublishOutcome()
+    body = _copy.deepcopy(payload)
+    tag_names(body, ref)
+    if instagram_user_id:
+        for spec in _specs(body):
+            spec["instagram_user_id"] = instagram_user_id
+    ad_set_id = str(body["ad"]["adset_id"])
+    try:
+        link_data = body["ad_creative"]["object_story_spec"]["link_data"]
+        if image:
+            out.failed_step = "image_hash"
+            out.meta_ids["image_hash"] = client.upload_image(image, image_content_type or "image/jpeg")
+            link_data["image_hash"] = out.meta_ids["image_hash"]
+        else:
+            link_data.pop("image_hash", None)
+        if client.cfg.page_id:
+            body["ad_creative"]["object_story_spec"]["page_id"] = client.cfg.page_id
+        out.failed_step = "creative_id"
+        out.meta_ids["creative_id"] = client.create("adcreatives", body["ad_creative"])
+        body["ad"]["creative"] = {"creative_id": out.meta_ids["creative_id"]}
+        out.failed_step = "ad_id"
+        out.meta_ids["ad_id"] = client.create("ads", body["ad"])
+        _create_extra_ads(client, body, out, extra_images or {}, ad_set_id=ad_set_id)
+        out.failed_step = None
+    except MetaPublishError as exc:
+        out.error = exc.safe_message
+        out.token_expired = exc.token_expired
+        out.ambiguous = exc.ambiguous
+    body.pop("ad_image", None)
     out.sent = body
     return out
 

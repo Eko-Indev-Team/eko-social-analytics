@@ -18,7 +18,11 @@ import type {
   DraftCreateInput,
   DraftInsights,
   DraftSummary,
+  AdCopyInput,
   Eligibility,
+  ExistingAdSet,
+  ExistingDraftInput,
+  ExistingTargets,
   ExternalControl,
   LiveEdit,
   SpendingPolicy,
@@ -563,6 +567,48 @@ export const adStudioService = {
         throw new ApiError('Sample data: this setting is changed in a live workspace.', 409, 'demo_workspace');
       },
       { method: 'put', path: '/ads/studio/external-control', body: { externalAdsControl: value, confirm: true } },
+    ),
+
+  /** Several ads, one budget: campaigns and ad sets new ads can be added to (from the last sync; sample data: none). */
+  existingTargets: () =>
+    fromSource<ExistingTargets>(() => ({ campaigns: [], externalAdsControl: 'off', maxAds: 4, recommendedMax: 4 }), '/ads/studio/existing-targets'),
+
+  /** One ad set read live from Meta (read-only; never in the demonstration workspace). */
+  existingTarget: (adSetId: string) =>
+    fromSource<ExistingAdSet>(() => {
+      throw new ApiError('Sample data: ad sets are read from Meta in a live workspace.', 409, 'demo_workspace');
+    }, `/ads/studio/existing-targets/${encodeURIComponent(adSetId)}`),
+
+  /** A dry-run draft adding 1–4 PAUSED ads to an existing ad set (its budget is shared and never changed). */
+  createExistingDraft: (body: ExistingDraftInput) =>
+    mutateSource<Draft>(
+      () => {
+        throw new ApiError('Sample data: ads are added to existing campaigns in a live workspace.', 409, 'demo_workspace');
+      },
+      { method: 'post', path: '/ads/studio/drafts/existing', body },
+    ),
+
+  /** Replace ads 2–4 of a dry-run draft (an empty list leaves only ad 1). */
+  setExtraAds: (id: string, ads: AdCopyInput[]) =>
+    mutateSource<Draft>(
+      () => {
+        throw new ApiError('Sample data: more ads are added in a live workspace.', 409, 'demo_workspace');
+      },
+      { method: 'put', path: `/ads/studio/drafts/${encodeURIComponent(id)}/ads`, body: { ads } },
+    ),
+
+  /** The picture of ad 2, 3 or 4 (without one, the ad uses ad 1's picture). */
+  uploadAdImage: (id: string, position: number, file: File) => {
+    if (config.dataSource === 'api') return apiClient.putBinary<Draft>(`/ads/studio/drafts/${encodeURIComponent(id)}/ads/${position}/image`, file, file.type);
+    return Promise.reject(new ApiError('Sample data: pictures are added in a live workspace.', 409, 'demo_workspace'));
+  },
+
+  removeAdImage: (id: string, position: number) =>
+    mutateSource<Draft>(
+      () => {
+        throw new ApiError('Sample data: pictures are changed in a live workspace.', 409, 'demo_workspace');
+      },
+      { method: 'delete', path: `/ads/studio/drafts/${encodeURIComponent(id)}/ads/${position}/image` },
     ),
 
   /** The Meta ad account's amount due with NADIA's GST estimate (read only; demo mode: sample figures). */

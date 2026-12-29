@@ -91,7 +91,8 @@ def normalize_url(url: str | None) -> str:
 
 
 def build(*, brief: dict, copy: dict, targeting: dict, destination: dict, page_id: str | None, pixel_id: str | None,
-          has_image: bool, platform: str = "both", lead_form: dict | None = None) -> dict:
+          has_image: bool, platform: str = "both", lead_form: dict | None = None, extra_ads: list[dict] | None = None,
+          extra_images: frozenset[int] | set[int] = frozenset()) -> dict:
     from . import compatibility, leadform, special_categories
 
     product = brief["product"]
@@ -192,4 +193,63 @@ def build(*, brief: dict, copy: dict, targeting: dict, destination: dict, page_i
     }
     if is_lead_form:
         body["ad"].pop("url_tags", None)  # no website click to tag
+    if extra_ads:
+        # Several ads, one budget: ads 2–4 go into the same ad set (same budget, link and URL parameters).
+        body["ads"] = extra_ad_bodies(body, extra_ads, extra_images, product=product, has_image=has_image)
+        body["review"]["ads_in_ad_set"] = 1 + len(body["ads"])
+    return body
+
+
+PLACEHOLDER_AD1_IMAGE = "<ad 1 image hash>"
+
+
+def extra_ad_bodies(body: dict, extra_ads: list[dict], extra_images: frozenset[int] | set[int], *, product: str,
+                    has_image: bool) -> list[dict]:
+    """One creative + ad per extra ad, cloned from ad 1's so link, Page, CTA value (lead form) and url_tags stay shared;
+    only the copy (and the picture, when the extra ad has its own) differ."""
+    import copy as _copy
+
+    out = []
+    for extra in extra_ads:
+        position = int(extra["position"])
+        creative = _copy.deepcopy(body["ad_creative"])
+        creative["name"] = f"{product} creative {position}"
+        link_data = creative["object_story_spec"]["link_data"]
+        link_data.update({"message": extra["primary_text"], "name": extra["headline"], "description": extra["description"]})
+        link_data["call_to_action"] = {**link_data["call_to_action"], "type": extra["cta"]}
+        own = position in extra_images
+        link_data["image_hash"] = PLACEHOLDER_IMAGE_HASH if own else (PLACEHOLDER_AD1_IMAGE if has_image else None)
+        ad = _copy.deepcopy(body["ad"])
+        ad["name"] = f"{product} - Ad {position}"
+        out.append({"position": position, "image": "own" if own else "ad 1", "ad_creative": creative, "ad": ad})
+    return out
+
+
+def build_existing(*, brief: dict, copy: dict, destination: dict, page_id: str | None, has_image: bool, target: dict,
+                   extra_ads: list[dict] | None = None, extra_images: frozenset[int] | set[int] = frozenset()) -> dict:
+    """Add ads to an existing ad set: creatives and ads only (PAUSED), ``adset_id`` = the existing ad set. No campaign or
+    ad set body exists, so nothing can change them or their budget."""
+    product = brief.get("product") or "Ad"
+    body: dict = {
+        "existing_ad_set": {k: target.get(k) for k in ("campaign_id", "campaign_name", "ad_set_id", "ad_set_name", "optimization_goal",
+                                                       "destination_type", "promoted_object", "budget")},
+        "ad_image": {"upload": "the draft's picture" if has_image else None},
+        "ad_creative": {
+            "name": f"{product} creative",
+            "object_story_spec": {
+                "page_id": page_id or "<META_ADS_PAGE_ID not set>",
+                "link_data": {"message": copy["primary_text"], "link": destination["url"], "name": copy["headline"],
+                              "description": copy["description"], "image_hash": PLACEHOLDER_IMAGE_HASH if has_image else None,
+                              "call_to_action": {"type": copy["cta"]}},
+            },
+        },
+        "ad": {"name": f"{product} - Ad 1", "adset_id": str(target["ad_set_id"]), "creative": {"creative_id": PLACEHOLDER_CREATIVE_ID},
+               "status": "PAUSED", "url_tags": rules.URL_TAGS},
+        "review": {"mode": "existing_ad_set", "budget_changed": False, "campaign_changed": False, "ad_set_changed": False,
+                   "shared_daily_budget": target.get("shared_daily_budget"), "budget_level": (target.get("budget") or {}).get("level"),
+                   "destination": "website", "platform": target.get("platform") or "both", "unresolved_districts": []},
+    }
+    if extra_ads:
+        body["ads"] = extra_ad_bodies(body, extra_ads, extra_images, product=product, has_image=has_image)
+    body["review"]["ads_in_ad_set"] = 1 + len(body.get("ads") or [])
     return body

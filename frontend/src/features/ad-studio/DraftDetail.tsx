@@ -18,6 +18,7 @@ import { formatDate } from '@/lib/format';
 import { adStudioService, newIdempotencyKey } from '@/services/adStudio';
 import type { Draft, StudioOptions } from '@/types/adStudio';
 import { CampaignChangeControls, CopyOnMetaControl, LiveEditControls, ComplianceCard, DeliveryControls, ExternalControlCard, OperationPanel, SpendingLimitCard } from './MetaControls';
+import { ExistingTargetCard, ExtraAdsCard } from './MultiAd';
 import { CopySourceBadge, DraftStatusBadges, inr } from './studioUi';
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
@@ -34,12 +35,18 @@ function PayloadSummary({ draft }: { draft: Draft }) {
   const [showJson, setShowJson] = useState(false);
   const p = draft.payload;
   const linkData = ((p.ad_creative.object_story_spec as Record<string, unknown> | undefined)?.link_data ?? {}) as Record<string, unknown>;
-  const adSet = p.ad_set as Record<string, unknown>;
+  const adSet = (p.ad_set ?? {}) as Record<string, unknown>;
+  const campaign = p.campaign ?? {};
+  const target = draft.existingTarget;
   return (
     <Card className="p-5 space-y-3">
       <CardHeader
         title={draft.mode === 'dry_run' ? t('What would be sent to Meta') : t('What was sent to Meta')}
-        subtitle={t('Campaign → Ad set → Picture → Creative → Ad. Everything is created paused.')}
+        subtitle={
+          target
+            ? t('Picture → Creative → Ad, in the existing ad set. The campaign and the ad set are not changed. New ads are created paused.')
+            : t('Campaign → Ad set → Picture → Creative → Ad. Everything is created paused.')
+        }
         actions={
           <Button size="xs" variant="ghost" icon="data_object" onClick={() => setShowJson((s) => !s)} aria-expanded={showJson}>
             {showJson ? t('Hide exact requests') : t('Show exact requests')}
@@ -47,10 +54,23 @@ function PayloadSummary({ draft }: { draft: Draft }) {
         }
       />
       <dl>
-        <Row label={t('Campaign')}>
-          {String(p.campaign.name ?? '')} · {String(p.campaign.objective ?? '')} · <Badge tone="paused">{String(p.campaign.status ?? 'PAUSED')}</Badge>
-        </Row>
-        {p.review.budget_type === 'lifetime' ? (
+        {target ? (
+          <>
+            <Row label={t('Adds to')}>
+              {target.campaignName ?? target.campaignId} → {target.adSetName ?? target.adSetId}
+            </Row>
+            <Row label={t('Shared budget')}>
+              <span data-testid="draft-shared-budget">{t('These ads share {amount}/day', { amount: inr(target.sharedDailyBudget) })}</span>
+            </Row>
+            <Row label={t('Ads in this draft')}>{draft.adCount ?? 1}</Row>
+            <Row label={t('Optimised for')}>{target.optimizationGoal ?? '-'}</Row>
+          </>
+        ) : (
+          <Row label={t('Campaign')}>
+            {String(campaign.name ?? '')} · {String(campaign.objective ?? '')} · <Badge tone="paused">{String(campaign.status ?? 'PAUSED')}</Badge>
+          </Row>
+        )}
+        {target ? null : p.review.budget_type === 'lifetime' ? (
           <Row label={t('Lifetime budget')}>
             {t('{total} in total (about {daily} a day)', { total: inr(Number(p.review.lifetime_budget ?? 0)), daily: inr(draft.dailyBudget) })}
           </Row>
@@ -59,9 +79,11 @@ function PayloadSummary({ draft }: { draft: Draft }) {
         )}
         <Row label={t('Budget set on')}>
           <span data-testid="draft-budget-level">
-            {p.review.budget_level === 'campaign' ? t('Campaign (Advantage campaign budget)') : t('Ad set')}
+            {(target ? target.budgetLevel : p.review.budget_level) === 'campaign' ? t('Campaign (Advantage campaign budget)') : t('Ad set')}
           </span>
         </Row>
+        {!target && (
+          <>
         <Row label={t('Schedule')}>
           <span data-testid="draft-schedule">
             {p.review.start_time || p.review.end_time
@@ -88,6 +110,8 @@ function PayloadSummary({ draft }: { draft: Draft }) {
         <Row label={t('Who')}>
           {draft.targeting.ageMin}-{draft.targeting.ageMax} · {draft.targeting.gender === 'all' ? t('Everyone') : draft.targeting.gender === 'male' ? t('Men') : t('Women')}
         </Row>
+          </>
+        )}
         <Row label={t('Headline')}>{String(linkData.name ?? draft.headline)}</Row>
         <Row label={t('Button')}>
           {draft.copy.ctaText} ({String((linkData.call_to_action as { type?: string } | undefined)?.type ?? draft.copy.cta)})
@@ -111,10 +135,12 @@ function PayloadSummary({ draft }: { draft: Draft }) {
         )}
         <Row label={t('Picture')}>{p.ad_image?.upload ?? (draft.hasImage ? t('Uploaded') : t('None yet'))}</Row>
         {p.review.call_whatsapp_number && <Row label={t('Call / WhatsApp')}>{p.review.call_whatsapp_number}</Row>}
-        {p.review.unresolved_districts.length > 0 && <Row label={t('Looked up on publish')}>{p.review.unresolved_districts.join(', ')}</Row>}
-        <Row label={t('Run length')}>
-          {t('{days} days', { days: p.review.schedule_days })} <span className="text-text-tertiary">· {p.review.schedule_note}</span>
-        </Row>
+        {(p.review.unresolved_districts ?? []).length > 0 && <Row label={t('Looked up on publish')}>{p.review.unresolved_districts.join(', ')}</Row>}
+        {!target && (
+          <Row label={t('Run length')}>
+            {t('{days} days', { days: p.review.schedule_days })} <span className="text-text-tertiary">· {p.review.schedule_note}</span>
+          </Row>
+        )}
       </dl>
       {showJson && (
         <pre className="text-[0.6875rem] leading-relaxed bg-slate-950 border border-border-strong rounded-lg p-3 overflow-auto max-h-96 custom-scrollbar text-slate-200">
@@ -196,7 +222,8 @@ function PublishCard({ draft, options }: { draft: Draft; options: StudioOptions 
   const manage = can('ads:manage');
   const serverAvailable = caps.livePublishMissing.length === 0;
   // An Instagram account's token only places ads on Instagram, so it is no choice for a Facebook-only draft.
-  const igAccounts = draft.platform === 'facebook' ? [] : (caps.instagramPublishAccounts ?? []);
+  // Ads added to an existing ad set are published with the server token only (the ad set belongs to that account).
+  const igAccounts = draft.platform === 'facebook' || draft.existingTarget ? [] : (caps.instagramPublishAccounts ?? []);
   const [publishWith, setPublishWith] = useState<string>(serverAvailable ? 'server' : igAccounts[0]?.id ?? '');
   const withAccount = igAccounts.find((a) => a.id === publishWith);
   const hasChoice = serverAvailable || igAccounts.length > 0;
@@ -222,6 +249,8 @@ function PublishCard({ draft, options }: { draft: Draft; options: StudioOptions 
   else if (draft.mode === 'dry_run' && !draft.hasImage) reason = t('Add a picture first.');
   else if (draft.compatibility && draft.compatibility.status !== 'supported') reason = draft.compatibility.reason ?? t('This objective and destination are not supported.');
   else if (draft.specialAdCategory?.status === 'undeclared') reason = t('Declare the special ad category first.');
+  else if (draft.existingTarget && !draft.existingTarget.createAllowed)
+    reason = t('The workspace Owner must set "Campaigns created in Ads Manager" to Full before new ads can be added here.');
 
   return (
     <Card className="p-5 space-y-3">
@@ -271,7 +300,7 @@ function PublishCard({ draft, options }: { draft: Draft; options: StudioOptions 
         </div>
       )}
       {draft.mode === 'live' && <DeliveryControls draft={draft} />}
-      {draft.mode === 'live' && <CampaignChangeControls draft={draft} />}
+      {draft.mode === 'live' && !draft.existingTarget && <CampaignChangeControls draft={draft} />}
       {draft.mode === 'live' && <LiveEditControls draft={draft} />}
       {draft.mode === 'live' && <CopyOnMetaControl draft={draft} />}
       {reason && draft.mode === 'dry_run' && <p className="text-body-sm text-text-secondary">{reason}</p>}
@@ -291,7 +320,22 @@ function PublishCard({ draft, options }: { draft: Draft; options: StudioOptions 
         }
       >
         <div className="space-y-2 text-body-sm text-text-secondary">
-          <p>{t('This creates a campaign, ad set, picture, creative and ad in your Meta ad account. Everything is created PAUSED: nothing is spent until you start it.')}</p>
+          {draft.existingTarget ? (
+            <p>
+              {t('This creates {count} new ads in the ad set "{adSet}". They are created PAUSED. The campaign, the ad set and its budget are not changed.', {
+                count: draft.adCount ?? 1,
+                adSet: draft.existingTarget.adSetName ?? draft.existingTarget.adSetId,
+              })}
+            </p>
+          ) : (
+            <p>
+              {(draft.adCount ?? 1) > 1
+                ? t('This creates a campaign, an ad set and {count} ads in your Meta ad account, all under one budget. Everything is created PAUSED: nothing is spent until you start it.', {
+                    count: draft.adCount ?? 1,
+                  })
+                : t('This creates a campaign, ad set, picture, creative and ad in your Meta ad account. Everything is created PAUSED: nothing is spent until you start it.')}
+            </p>
+          )}
           {withAccount && <p>{t('It is published with @{username}: the ad runs on Instagram only, in the ad account chosen when that account was connected.', { username: withAccount.username })}</p>}
           <p>{t('Live publishing has only been tested against a simulated Meta. Check the result in Meta Ads Manager.')}</p>
         </div>
@@ -521,8 +565,10 @@ export function DraftDetail({ draft, options, onDeleted }: { draft: Draft; optio
             )}
             <Badge tone="completed">{draft.copy.ctaText}</Badge>
           </Card>
+          <ExtraAdsCard draft={draft} options={options} />
         </div>
         <div className="space-y-4">
+          <ExistingTargetCard draft={draft} />
           <PayloadSummary draft={draft} />
           <OperationPanel draft={draft} />
           <PublishCard draft={draft} options={options} />

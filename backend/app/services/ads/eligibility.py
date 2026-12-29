@@ -184,7 +184,42 @@ def exposure_by_draft(db: Session) -> dict[str, float]:
         if running:
             requested = [float((o.request or {}).get("daily_budget") or 0) for o in ops if o.operation == "budget"]
             out[draft.id] = max([budget, *requested])
+    # Several ads, one budget: ads added to an existing ad set share that ad set's budget. When the ad set is a NADIA
+    # draft's own and that draft is already counted, the shared budget is not counted twice.
+    # Two such drafts on the same ad set count it once (the higher figure).
+    seen: dict[str, str] = {}
+    for draft in db.scalars(select(AdsStudioDraft).where(AdsStudioDraft.mode == "live", AdsStudioDraft.id.in_(list(out)))
+                            .order_by(AdsStudioDraft.id)):
+        target = (draft.brief or {}).get("target") or {}
+        if target.get("mode") != "existing_ad_set":
+            continue
+        ad_set = str(target.get("ad_set_id"))
+        owner = db.scalar(select(AdsStudioDraft.id).where(AdsStudioDraft.mode == "live", AdsStudioDraft.meta_ids["ad_set_id"].astext == ad_set))
+        if owner is not None and owner in out:
+            out.pop(draft.id, None)
+        elif ad_set in seen:
+            keep = seen[ad_set]
+            out[keep] = max(out[keep], out.pop(draft.id))
+        else:
+            seen[ad_set] = draft.id
     return out
+
+
+def shares_counted_budget(db: Session, draft: AdsStudioDraft) -> bool:
+    """Ads added to an existing ad set whose budget is already in the exposure through another running draft."""
+    target = (draft.brief or {}).get("target") or {}
+    if target.get("mode") != "existing_ad_set":
+        return False
+    ad_set = str(target.get("ad_set_id"))
+    counted = [k for k in exposure_by_draft(db) if k != draft.id]
+    if not counted:
+        return False
+    for other in db.scalars(select(AdsStudioDraft).where(AdsStudioDraft.id.in_(counted))):
+        if str((other.meta_ids or {}).get("ad_set_id")) == ad_set or (
+                ((other.brief or {}).get("target") or {}).get("mode") == "existing_ad_set"
+                and str(((other.brief or {}).get("target") or {}).get("ad_set_id")) == ad_set):
+            return True
+    return False
 
 
 def aggregate_check(db: Session, draft: AdsStudioDraft, daily_budget: float) -> Check:
@@ -193,6 +228,8 @@ def aggregate_check(db: Session, draft: AdsStudioDraft, daily_budget: float) -> 
     if limit is None:
         return Check("workspace_aggregate", BLOCKED, "No daily spending limit is set for this workspace. An Owner or Admin must set one first.")
     others = configured_exposure(db, exclude_draft_id=draft.id)
+    if shares_counted_budget(db, draft):
+        daily_budget = 0.0  # its ad set's budget is already counted (a NADIA draft's ad set, or other new ads in it)
     if others + daily_budget > limit + 0.005:
         return Check("workspace_aggregate", BLOCKED, f"Together with the ads already running (₹{others:g} a day), this ad (₹{daily_budget:g}) "
                      f"would exceed the workspace limit of ₹{limit:g} a day.")
@@ -366,11 +403,18 @@ def evaluate(db: Session, settings: Settings, draft: AdsStudioDraft | None, *, w
                 conn = db.get(InstagramConnection, snapshot.get("connection_id") or "")
                 add(Check("instagram_identity", OK if conn is not None else BLOCKED, "Connected Instagram account." if conn else
                           "The Instagram account is no longer connected."))
-            combo = compatibility.evaluate((draft.brief or {}).get("objective") or "leads", "lead_form" if lead_form else "website",
-                                           pixel_configured=bool(settings.meta_ads_pixel_id))
-            add(Check("objective", OK if combo.status == compatibility.SUPPORTED else BLOCKED,
-                      "Objective, optimisation and destination are a supported combination." if combo.status == compatibility.SUPPORTED
-                      else (combo.reason or "This combination is not supported.")))
+            target = (draft.brief or {}).get("target") or {}
+            if target.get("mode") == "existing_ad_set":
+                # New ads in an existing ad set keep its objective, optimisation and destination (checked when read).
+                add(Check("objective", OK if target.get("supported") else BLOCKED,
+                          "The new ads use the existing ad set's objective and destination; NADIA does not change them."
+                          if target.get("supported") else (target.get("reason") or "This ad set does not fit a website ad.")))
+            else:
+                combo = compatibility.evaluate((draft.brief or {}).get("objective") or "leads", "lead_form" if lead_form else "website",
+                                               pixel_configured=bool(settings.meta_ads_pixel_id))
+                add(Check("objective", OK if combo.status == compatibility.SUPPORTED else BLOCKED,
+                          "Objective, optimisation and destination are a supported combination." if combo.status == compatibility.SUPPORTED
+                          else (combo.reason or "This combination is not supported.")))
         decl = special_categories.declaration_of(draft.brief)
         if action in ("publish", "activate", "resume", "budget_increase"):
             if decl is None:
@@ -378,6 +422,11 @@ def evaluate(db: Session, settings: Settings, draft: AdsStudioDraft | None, *, w
             else:
                 problems = special_categories.violations(decl["categories"], ((draft.payload or {}).get("ad_set") or {}).get("targeting") or
                                                          (draft.targeting or {}).get("meta_targeting") or {})
+                if not problems:
+                    from .studio import existing
+
+                    mismatch = existing.category_mismatch(draft)
+                    problems = [{"message": mismatch}] if mismatch else []
                 add(Check("special_ad_category", BLOCKED if problems else OK,
                           problems[0]["message"] if problems else f"Declared: {', '.join(decl['categories'])} (by {decl.get('declared_by') or 'an Admin'})."))
         target = operations.draft_target(draft.id)

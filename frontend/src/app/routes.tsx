@@ -11,6 +11,7 @@ import { facebookRoutes } from '@/features/facebook/routes';
 const DashboardPage = lazy(() => import('@/pages/DashboardPage'));
 const CampaignsPage = lazy(() => import('@/pages/campaigns/CampaignsPage'));
 const NewCampaignPage = lazy(() => import('@/pages/campaigns/NewCampaignPage'));
+const AddAdsPage = lazy(() => import('@/pages/campaigns/AddAdsPage'));
 const CampaignDetailPage = lazy(() => import('@/pages/campaigns/CampaignDetailPage'));
 const ContentLibraryPage = lazy(() => import('@/pages/content/ContentLibraryPage'));
 const ReelAnalyticsPage = lazy(() => import('@/pages/content/ReelAnalyticsPage'));
@@ -109,6 +110,7 @@ export const routes: RouteObject[] = [
       { path: 'dashboard', element: <DashboardPage /> },
       { path: 'campaigns', element: <CampaignsPage /> },
       { path: 'campaigns/new', element: <NewCampaignPage /> },
+      { path: 'campaigns/add-ads', element: <AddAdsPage /> },
       { path: 'campaigns/:campaignId', element: <CampaignDetailPage /> },
       { path: 'content', element: <LiveOrSample live={<LiveContentLibrary />}><ContentLibraryPage /></LiveOrSample> },
       { path: 'content/:contentId', element: <LiveOrSample live={<LiveContentDetail />}><ReelAnalyticsPage /></LiveOrSample> },

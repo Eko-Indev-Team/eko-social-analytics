@@ -30,14 +30,14 @@ from sqlalchemy.orm import Session, undefer
 from app.core.config import Settings
 from app.core.tenancy import active_workspace
 from app.core.errors import ApiError, ConflictError, NotFoundError, UnprocessableError
-from app.models import AdsReferenceDataset, AdsStudioDraft, Campaign, InstagramConnection, InstagramToken, TeamMember
+from app.models import AdsReferenceDataset, AdsStudioAdImage, AdsStudioDraft, Campaign, InstagramConnection, InstagramToken, TeamMember
 from app.models.enums import IgConnectionStatus
 from app.services.ads import sync as ads_sync
 from app.services.facebook import business, connections as facebook
 from app.services.facebook.queries import connected_business_page
 from app.services.instagram.crypto import TokenCipher, TokenDecryptError
 
-from . import adcopy, audience, images, leadform, optimizer, payload as payload_builder, publish as publish_mod, rules, targeting as tg
+from . import adcopy, audience, images, leadform, multi, optimizer, payload as payload_builder, publish as publish_mod, rules, targeting as tg
 from .meta import MetaConfig, MetaPublishError, MetaStudioClient, parse_insights
 
 UNTESTED_LIVE_NOTE = ("Live publishing, activation and insights follow AdMarketer's Meta calls but have not been tested against real Meta "
@@ -184,7 +184,9 @@ def list_drafts(db: Session, limit: int = 50, *, platform: str | None = None, ca
     if campaign_id:
         query = query.where(AdsStudioDraft.campaign_id == campaign_id)
     if meta_ad_id:
-        query = query.where(AdsStudioDraft.meta_ids["ad_id"].astext == meta_ad_id)
+        from sqlalchemy import or_
+
+        query = query.where(or_(*(AdsStudioDraft.meta_ids[k].astext == meta_ad_id for k in multi.all_ad_keys())))
     return list(db.scalars(query))
 
 
@@ -243,19 +245,29 @@ def _rebuild_payload(draft: AdsStudioDraft, settings: Settings, db: Session | No
     spec = lead_form_of(draft)
     if spec is not None and not spec.get("privacy_policy_url") and settings.meta_ads_lead_form_privacy_url:
         spec = {**spec, "privacy_policy_url": settings.meta_ads_lead_form_privacy_url}
-    draft.payload = payload_builder.build(brief=draft.brief, copy=draft.copy, targeting=draft.targeting, destination=dest,
-                                          page_id=settings.meta_ads_page_id, pixel_id=settings.meta_ads_pixel_id,
-                                          has_image=draft.image_content_type is not None, platform=draft.platform or "both", lead_form=spec)
+    extras = multi.extra_ads(draft)
+    extra_images = {a["position"] for a in extras if a.get("has_image")}
+    target = multi.target_of(draft)
+    if target is not None:
+        draft.payload = payload_builder.build_existing(brief=draft.brief, copy=draft.copy, destination=dest, page_id=settings.meta_ads_page_id,
+                                                       has_image=draft.image_content_type is not None, target=target,
+                                                       extra_ads=extras, extra_images=extra_images)
+    else:
+        draft.payload = payload_builder.build(brief=draft.brief, copy=draft.copy, targeting=draft.targeting, destination=dest,
+                                              page_id=settings.meta_ads_page_id, pixel_id=settings.meta_ads_pixel_id,
+                                              has_image=draft.image_content_type is not None, platform=draft.platform or "both", lead_form=spec,
+                                              extra_ads=extras or None, extra_images=extra_images)
     # ADS-OAUTH-4: the preview names the workspace's chosen Instagram identity exactly as publish will (publish re-checks
     # it live against the selected Page and refuses if it is no longer linked).
     workspace_id = (draft.workspace_id or active_workspace(db)) if db is not None else None
     identity = business.ad_identity(db, workspace_id) if db is not None and workspace_id else None
     actor = identity["instagram_actor_id"] if identity and identity["page_id"] == settings.meta_ads_page_id else None
     if actor and (draft.platform or "both") != "facebook" and "ad_creative" in (draft.payload or {}):
-        if (draft.platform or "both") == "instagram":
+        if (draft.platform or "both") == "instagram" and target is None:
             publish_mod.instagram_only(draft.payload, actor, settings.meta_ads_page_id)
         else:
-            draft.payload["ad_creative"]["object_story_spec"]["instagram_user_id"] = actor
+            for spec_ in publish_mod._specs(draft.payload):
+                spec_["instagram_user_id"] = actor
 
 
 DELIVERY_KEYS = ("facebook_positions", "instagram_positions", "start_time", "end_time", "budget_type", "lifetime_budget", "bid_strategy",
@@ -292,9 +304,28 @@ def chosen_ad_account(db: Session, workspace_id: str, requested: str | None) -> 
     return business.resolve_ad_account(db, row, requested)
 
 
+def normalize_extra_ads(raw: list[dict] | None, *, angle: str, previous: list[dict] | None = None) -> list[dict]:
+    """Ads 2–4 of a multi-ad draft: each checked against the same locked creative rules as ad 1. Positions are 2, 3, 4 in
+    order; a picture already uploaded for a position is kept (``has_image``)."""
+    raw = list(raw or [])
+    if len(raw) > multi.MAX_EXTRA:
+        raise UnprocessableError(f"A draft holds at most {multi.MAX_ADS} ads (ad 1 and {multi.MAX_EXTRA} more).",
+                                 details={"field": "extraAds", "max": multi.MAX_EXTRA})
+    had = {a.get("position"): bool(a.get("has_image")) for a in previous or []}
+    out = []
+    for index, item in enumerate(raw):
+        position = multi.EXTRA_POSITIONS[index]
+        try:
+            copy = normalize_copy({**item, "angle": angle})
+        except UnprocessableError as exc:
+            raise UnprocessableError(f"Ad {position}: {exc.message}", details={**(exc.details or {}), "position": position}) from None
+        out.append({**copy, "position": position, "has_image": had.get(position, False)})
+    return out
+
+
 def create_draft(db: Session, settings: Settings, *, member_id: str, brief: dict, copy: dict, targeting_in: dict, destination: dict,
                  target_cpa: float | None, platform: str | None = None, campaign_id: str | None = None,
-                 lead_form: dict | None = None, ad_account_id: str | None = None) -> AdsStudioDraft:
+                 lead_form: dict | None = None, ad_account_id: str | None = None, extra_ads: list[dict] | None = None) -> AdsStudioDraft:
     campaign: Campaign | None = None
     if campaign_id:
         campaign = db.get(Campaign, campaign_id)
@@ -306,6 +337,8 @@ def create_draft(db: Session, settings: Settings, *, member_id: str, brief: dict
     brief.pop("destination", None)
     brief = adcopy.normalize_brief(brief)
     copy = normalize_copy({**copy, "angle": brief["angle"]})
+    if extra_ads:
+        copy["extra_ads"] = normalize_extra_ads(extra_ads, angle=brief["angle"])
     try:
         url = payload_builder.normalize_url(destination.get("url"))
     except ValueError as exc:
@@ -388,6 +421,95 @@ def generate_image(db: Session, settings: Settings, draft_id: str, *, transport=
     except images.ImageError as exc:
         raise ImageServiceError(exc.safe_message) from None
     return set_image(db, settings, draft_id, data, content_type, source="pollinations")
+
+
+# ------------------------------------------------------------------------------------- several ads, one budget
+def set_extra_ads(db: Session, settings: Settings, draft_id: str, ads: list[dict]) -> AdsStudioDraft:
+    """Replace ads 2–4 of a dry-run draft (copy only; pictures stay by position, a removed position's picture is deleted)."""
+    draft = get_draft(db, draft_id)
+    if draft.mode == "live":
+        raise ConflictError("This draft was already published to Meta; its ads can no longer be changed here.")
+    extras = normalize_extra_ads(ads, angle=(draft.brief or {}).get("angle") or "general_opportunity", previous=multi.extra_ads(draft))
+    kept = {a["position"] for a in extras}
+    for row in db.scalars(select(AdsStudioAdImage).where(AdsStudioAdImage.draft_id == draft.id)):
+        if row.position not in kept:
+            db.delete(row)
+    if multi.is_existing(draft):
+        _check_existing_count(draft, 1 + len(extras))
+    draft.copy = {**(draft.copy or {}), "extra_ads": extras}
+    _rebuild_payload(draft, settings, db)
+    db.flush()
+    return draft
+
+
+def _check_existing_count(draft: AdsStudioDraft, new_ads: int) -> None:
+    from . import existing
+
+    target = multi.target_of(draft) or {}
+    target = {**target, **existing.counts(int(target.get("active_ads") or 0), new_ads)}
+    draft.brief = {**(draft.brief or {}), "target": target}
+
+
+def _extra_position(draft: AdsStudioDraft, position: int) -> dict:
+    extra = next((a for a in multi.extra_ads(draft) if a["position"] == position), None)
+    if extra is None:
+        raise NotFoundError("Ad of this draft", str(position))
+    return extra
+
+
+def _mark_extra_image(draft: AdsStudioDraft, position: int, has_image: bool) -> None:
+    extras = [{**a, "has_image": has_image} if a["position"] == position else a for a in multi.extra_ads(draft)]
+    draft.copy = {**(draft.copy or {}), "extra_ads": extras}
+
+
+def set_ad_image(db: Session, settings: Settings, draft_id: str, position: int, data: bytes, declared_type: str | None) -> AdsStudioDraft:
+    draft = get_draft(db, draft_id)
+    _ensure_editable(draft)
+    _extra_position(draft, position)
+    try:
+        content_type = images.validate(data, declared_type)
+    except images.ImageError as exc:
+        raise UnprocessableError(exc.safe_message) from None
+    row = db.scalar(select(AdsStudioAdImage).where(AdsStudioAdImage.draft_id == draft.id, AdsStudioAdImage.position == position))
+    if row is None:
+        row = AdsStudioAdImage(draft_id=draft.id, position=position, image=data, image_content_type=content_type)
+        db.add(row)
+    else:
+        row.image, row.image_content_type = data, content_type
+    _mark_extra_image(draft, position, True)
+    _rebuild_payload(draft, settings, db)
+    db.flush()
+    return draft
+
+
+def clear_ad_image(db: Session, settings: Settings, draft_id: str, position: int) -> AdsStudioDraft:
+    draft = get_draft(db, draft_id)
+    _ensure_editable(draft)
+    _extra_position(draft, position)
+    row = db.scalar(select(AdsStudioAdImage).where(AdsStudioAdImage.draft_id == draft.id, AdsStudioAdImage.position == position))
+    if row is not None:
+        db.delete(row)
+    _mark_extra_image(draft, position, False)
+    _rebuild_payload(draft, settings, db)
+    db.flush()
+    return draft
+
+
+def ad_image_of(db: Session, draft_id: str, position: int) -> tuple[bytes, str]:
+    row = db.scalar(select(AdsStudioAdImage).options(undefer(AdsStudioAdImage.image))
+                    .where(AdsStudioAdImage.draft_id == draft_id, AdsStudioAdImage.position == position))
+    if row is None:
+        raise NotFoundError("Ad Studio picture", f"{draft_id}/{position}")
+    return row.image, row.image_content_type
+
+
+def extra_images_of(db: Session, draft: AdsStudioDraft) -> dict[int, tuple[bytes, str]]:
+    wanted = {a["position"] for a in multi.extra_ads(draft) if a.get("has_image")}
+    if not wanted:
+        return {}
+    rows = db.scalars(select(AdsStudioAdImage).options(undefer(AdsStudioAdImage.image))
+                      .where(AdsStudioAdImage.draft_id == draft.id, AdsStudioAdImage.position.in_(wanted)))
+    return {r.position: (r.image, r.image_content_type) for r in rows}
 
 
 def image_of(db: Session, draft_id: str) -> tuple[bytes, str]:

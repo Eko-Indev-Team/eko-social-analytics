@@ -163,16 +163,19 @@ def _read_back(client: MetaStudioClient, ids: dict) -> dict:
     the write is still confirmed by Meta's answer, but no status is invented."""
     state: dict[str, dict] = {}
     now = utcnow().isoformat(timespec="seconds")
-    for key in STATUS_OBJECTS:
+    from .studio import multi
+
+    for key in (*STATUS_OBJECTS, *(f"ad_id_{p}" for p in multi.EXTRA_POSITIONS)):
         node = ids.get(key)
         if not node:
             continue
+        name = key.removesuffix("_id") if key in STATUS_OBJECTS else key.replace("ad_id_", "ad_")  # ad_2 … ad_4: extra ads
         try:
             row = client.read_object(str(node), "id,status,effective_status")
-            state[key.removesuffix("_id")] = {"id": str(node), "status": row.get("status"), "effective_status": row.get("effective_status"),
+            state[name] = {"id": str(node), "status": row.get("status"), "effective_status": row.get("effective_status"),
                                               "read_at": now}
         except MetaPublishError:
-            state[key.removesuffix("_id")] = {"id": str(node), "status": None, "effective_status": None, "read_at": now, "read_error": True}
+            state[name] = {"id": str(node), "status": None, "effective_status": None, "read_at": now, "read_error": True}
     return state
 
 
@@ -206,7 +209,11 @@ def apply_manual_resolution(db: Session, draft: AdsStudioDraft, op: AdsOperation
                   "statement": (op.resolution or {}).get("statement"), "kind": "human"}
     if op.operation == "publish":
         if outcome == "created_paused":
-            draft.meta_ids = {**(draft.meta_ids or {}), **{k: v for k, v in (op.provider_ids or {}).items() if k != "image_hash"}}
+            from .studio import multi
+
+            # Ads added to an existing ad set never record that campaign / ad set as NADIA-created objects.
+            skip = {"image_hash", "campaign_id", "ad_set_id"} if multi.is_existing(draft) else {"image_hash"}
+            draft.meta_ids = {**(draft.meta_ids or {}), **{k: v for k, v in (op.provider_ids or {}).items() if k not in skip}}
             draft.status, draft.error = "built", None
         else:
             draft.status = "failed"
@@ -289,9 +296,13 @@ def _spending_or_raise(db: Session, draft: AdsStudioDraft, daily_budget: float |
 def _authorize(db: Session, draft: AdsStudioDraft, operation: str, actor: Actor | None, snapshot: dict,
                ad_account_id: str | None = None) -> None:
     """Wave 0 write policy for a draft's Meta objects (read-only mode, credential/account/task, external target, person)."""
+    from .studio import multi
+
     actor = actor or Actor(None)
+    # Adding ads to an existing ad set is its own action ("create_ad"), judged by the campaign the ad set is in.
+    action = "create_ad" if operation == "publish" and multi.is_existing(draft) else operation
     write_policy.authorize_ad_write(
-        db, workspace_id=draft.workspace_id, action=operation, target=write_policy.classify(db, draft=draft),
+        db, workspace_id=draft.workspace_id, action=action, target=write_policy.classify(db, draft=draft),
         credential_kind=snapshot.get("kind"), ad_account_id=ad_account_id or snapshot.get("ad_account_id"),
         member_id=actor.member_id, initiated_by=actor.initiated_by)
 
@@ -390,6 +401,7 @@ def publish(db: Session, settings: Settings, draft_id: str, *, instagram_account
     from app.services.ads import sync as ads_sync
     from app.services.facebook import business
 
+    from .studio import existing, multi
     from .studio import publish as publisher
     from .studio import service as studio
 
@@ -401,7 +413,10 @@ def publish(db: Session, settings: Settings, draft_id: str, *, instagram_account
             raise ConflictError("This draft was already published to Meta (paused). Use Activate, or duplicate it to publish a new ad.")
         if d.image_content_type is None:
             raise UnprocessableError("Add a picture (upload or generate) before publishing to Meta.")
-        _compliance_and_compatibility(settings, d)
+        if multi.is_existing(d):
+            _existing_compliance(d)
+        else:
+            _compliance_and_compatibility(settings, d)
         # Configuration is refused before any Meta read or journal entry: no credential at all → everything missing
         # (the pre-Unit 5 contract), then the Page / lead-form privacy link.
         if not instagram_account_id and credential_snapshot(db, settings, d).get("kind") is None:
@@ -412,7 +427,13 @@ def publish(db: Session, settings: Settings, draft_id: str, *, instagram_account
         page_id = (row.page_id if row is not None else settings.meta_ads_page_id) or ""
         studio._publish_preconditions(d, settings, page_id=page_id, via_instagram=bool(instagram_account_id))
 
-    request = {"platform": draft.platform, "via": "instagram" if instagram_account_id else "workspace"}
+    request = {"platform": draft.platform, "via": "instagram" if instagram_account_id else "workspace", "ads": multi.ad_count(draft)}
+    target = multi.target_of(draft)
+    if target is not None:
+        if instagram_account_id:
+            raise UnprocessableError("Ads for an existing ad set are published with the workspace's Facebook connection.")
+        # The existing ad set the new ads go into (reconciliation lists its ads; nothing about it is changed).
+        request.update(target_ad_set_id=target["ad_set_id"], target_campaign_id=target["campaign_id"])
     begun, _ = _prepare(db, settings, draft, operation="publish", request=request, idempotency_key=idempotency_key, actor=actor,
                         precheck=precheck, eligibility_action="publish", instagram_account_id=instagram_account_id, transport=transport,
                         intent={"action": "publish", "instagram_account_id": instagram_account_id})
@@ -463,9 +484,23 @@ def publish(db: Session, settings: Settings, draft_id: str, *, instagram_account
                 _abort(db, op, "not_sent", str(exc))
                 raise
         generation = connection.credential_generation if connection is not None else None
-        outcome = publisher.publish(client, draft.payload, image=draft.image, image_content_type=draft.image_content_type,
-                                    unresolved=draft.targeting.get("unresolved_districts") or [], instagram_user_id=instagram_user_id,
-                                    ref=op.provider_ref)
+        extra_images = studio.extra_images_of(db, draft)
+        target = multi.target_of(draft)
+        if target is not None:
+            try:
+                existing.verify_unchanged(client, target)  # read live again: same ad set, budget, destination
+            except MetaPublishError as exc:
+                _abort(db, op, "not_sent", exc.safe_message)
+                raise _meta_error(exc) from None
+            except ApiError as exc:
+                _abort(db, op, "not_sent", exc.message)
+                raise
+            outcome = publisher.publish_existing(client, draft.payload, image=draft.image, image_content_type=draft.image_content_type,
+                                                 ref=op.provider_ref, instagram_user_id=instagram_user_id, extra_images=extra_images)
+        else:
+            outcome = publisher.publish(client, draft.payload, image=draft.image, image_content_type=draft.image_content_type,
+                                        unresolved=draft.targeting.get("unresolved_districts") or [], instagram_user_id=instagram_user_id,
+                                        ref=op.provider_ref, extra_images=extra_images)
         ad_account = client.account
     op.ad_account_id = op.ad_account_id or ad_account.removeprefix("act_")
     draft.mode = "live"
@@ -491,7 +526,7 @@ def publish(db: Session, settings: Settings, draft_id: str, *, instagram_account
         operations.mark_draft_unresolved(draft, op, outcome.error or "")
         operations.notify_unresolved(db, op)
     elif outcome.error:
-        created = [k for k in outcome.meta_ids if k != "image_hash"]
+        created = [k for k in outcome.meta_ids if not k.startswith("image_hash")]
         operations.reject(op, "partial" if created else "provider_rejected", outcome.error, provider_ids=outcome.meta_ids)
         draft.status = "failed"
         left = ", ".join(k.replace("_id", "").replace("_", " ") for k in created)
@@ -504,8 +539,10 @@ def publish(db: Session, settings: Settings, draft_id: str, *, instagram_account
            "Ad Studio: published to Meta (paused)" if not outcome.error else "Ad Studio: publish failed",
            f"Ad Studio draft {draft.id}: " + ("Meta did not confirm the last step; NADIA will not resend it." if outcome.ambiguous else
                                               "created paused on Meta." if not outcome.error else "failed to publish."),
-           "Created PAUSED on Meta: nothing spends until someone activates it.",
-           extra={"platform": draft.platform, "via": f"@{connection.username}" if connection else (state.get("business") and "business") or "server"})
+           "Created PAUSED on Meta: nothing spends until someone activates it." + (
+               f" Added {multi.ad_count(draft)} ad(s) to the existing ad set {target['ad_set_id']}; its campaign, ad set and budget were "
+               "not changed." if target is not None else ""),
+           extra={"ads": multi.ad_count(draft), "targetAdSetId": (target or {}).get("ad_set_id"), "platform": draft.platform, "via": f"@{connection.username}" if connection else (state.get("business") and "business") or "server"})
     db.flush()
     return ControlResult(draft, op)
 
@@ -527,6 +564,23 @@ def _compliance_and_compatibility(settings: Settings, draft: AdsStudioDraft) -> 
         raise UnprocessableError(problems[0]["message"], details={"specialAdCategoryViolations": problems})
 
 
+def _existing_compliance(draft: AdsStudioDraft) -> None:
+    """Ads for an existing ad set: the person's special ad category declaration is still required, must match the
+    campaign's categories on Meta, and the ad set's live targeting must respect them. Objective and destination are the
+    ad set's own (checked by ``existing.fit`` when read and again at send time)."""
+    from .studio import existing
+
+    decl = special_categories.declaration_of(draft.brief)
+    if decl is None:
+        raise ComplianceDecisionRequired(special_categories.D12_NOTE, details={"decision": "D-12", "field": "specialAdCategory"})
+    mismatch = existing.category_mismatch(draft)
+    if mismatch:
+        raise UnprocessableError(mismatch, details={"field": "specialAdCategory", "reason": "category_mismatch"})
+    problems = special_categories.violations(decl["categories"], (draft.targeting or {}).get("meta_targeting") or {})
+    if problems:
+        raise UnprocessableError(problems[0]["message"], details={"specialAdCategoryViolations": problems})
+
+
 class UnsupportedCombination(UnprocessableError):
     code = "unsupported_combination"
 
@@ -540,7 +594,12 @@ def set_delivery(db: Session, settings: Settings, draft_id: str, *, status: str,
                  idempotency_key: str | None = None, actor: Actor | None = None) -> ControlResult:
     """``status`` ``active`` (activate the first time, resume afterwards) or ``paused``. Activation and resume enable
     spending: they need ``confirm_daily_budget`` equal to the ad's daily budget and full eligibility. Pausing is a safety
-    action and needs neither."""
+    action and needs neither.
+
+    Several ads, one budget: activate / resume set the campaign, the ad set and **every** ad of the draft ACTIVE; a pause
+    sets the campaign PAUSED, which stops all its ads. For ads added to an existing ad set only those new ads change (the
+    campaign and ad set are never touched), and ``confirm_daily_budget`` is the ad set's shared budget, re-read live first."""
+    from .studio import existing, multi
     from .studio import service as studio
 
     if status not in ("active", "paused"):
@@ -554,7 +613,7 @@ def set_delivery(db: Session, settings: Settings, draft_id: str, *, status: str,
     def precheck(d: AdsStudioDraft) -> None:
         if d.mode != "live":
             raise ConflictError("This is a dry run: nothing exists on Meta yet. Publish it first (paused).")
-        if not all((d.meta_ids or {}).get(k) for k in STATUS_OBJECTS):
+        if not multi.published_complete(d):
             raise ConflictError("This draft did not finish publishing, so its delivery cannot be changed.")
         if d.status == "unresolved":
             raise operations.OperationUnresolved("Meta has not confirmed an earlier change to this ad. Check with Meta first.")
@@ -568,9 +627,15 @@ def set_delivery(db: Session, settings: Settings, draft_id: str, *, status: str,
             if confirm_daily_budget is None or abs(float(confirm_daily_budget) - budget) > 0.005:
                 raise UnprocessableError(f"Confirm the daily budget of ₹{budget:g} to start spending.", details={"dailyBudget": budget})
             _compliance_status_check(d)
+            if multi.is_existing(d):
+                mismatch = existing.category_mismatch(d)
+                if mismatch:
+                    raise UnprocessableError(mismatch, details={"field": "specialAdCategory", "reason": "category_mismatch"})
 
-    objects = {k: str(draft.meta_ids[k]) for k in STATUS_OBJECTS if (draft.meta_ids or {}).get(k)}
-    target_ids = {"campaign_id": objects.get("campaign_id")} if operation == "pause" else objects
+    existing_target = multi.target_of(draft)
+    objects = {k: str(draft.meta_ids[k]) for k in multi.status_objects(draft)}
+    # A pause of a NADIA campaign pauses the campaign (all its ads stop); new ads in an existing ad set pause one by one.
+    target_ids = ({"campaign_id": objects.get("campaign_id")} if operation == "pause" and existing_target is None else objects)
     request = {"status": "PAUSED" if operation == "pause" else "ACTIVE", "previous_status": "ACTIVE" if operation == "pause" else "PAUSED",
                "objects": target_ids, "previous_draft_status": draft.status,
                **({"confirmed_daily_budget": budget} if operation != "pause" else {})}
@@ -585,8 +650,18 @@ def set_delivery(db: Session, settings: Settings, draft_id: str, *, status: str,
     target = request["status"]
     done: list[str] = []
     with client, provider_writes(db, draft.workspace_id, f"ads.{operation}"):
+        if existing_target is not None and operation != "pause":
+            try:
+                existing.verify_unchanged(client, existing_target)  # the shared budget the person confirmed is still the one on Meta
+            except (MetaPublishError, ApiError) as exc:
+                message = exc.safe_message if isinstance(exc, MetaPublishError) else exc.message
+                operations.reject(op, "not_sent", message, source="nadia")
+                db.commit()
+                if isinstance(exc, MetaPublishError):
+                    raise _meta_error(exc) from None
+                raise
         try:
-            for key in ("campaign_id", "ad_set_id", "ad_id"):
+            for key in ("campaign_id", "ad_set_id", *multi.all_ad_keys()):
                 if target_ids.get(key):
                     client.set_status(target_ids[key], target)
                     done.append(key)
@@ -626,8 +701,10 @@ def set_delivery(db: Session, settings: Settings, draft_id: str, *, status: str,
     verb = {"activate": "activated", "resume": "resumed", "pause": "paused"}[operation]
     _audit(db, draft, op, f"Ad Studio: ad {verb} on Meta",
            f"Ad Studio draft {draft.id} {verb} on Meta" + (f" with a daily budget of ₹{budget:g}." if target == "ACTIVE" else "."),
-           "Campaign, ad set and ad were set to ACTIVE on Meta and can now spend." if target == "ACTIVE" else
-           "The campaign was set to PAUSED on Meta: it stops spending.", extra={"dailyBudget": budget if target == "ACTIVE" else None})
+           (f"The {len(target_ids)} new ad(s) in the existing ad set were set to {target} on Meta; the campaign and ad set were not "
+            "changed." if existing_target is not None else
+            f"Campaign, ad set and {multi.ad_count(draft)} ad(s) were set to ACTIVE on Meta and can now spend." if target == "ACTIVE" else
+            "The campaign was set to PAUSED on Meta: it stops spending."), extra={"dailyBudget": budget if target == "ACTIVE" else None})
     db.flush()
     return ControlResult(draft, op)
 
@@ -653,6 +730,11 @@ def change_field(db: Session, settings: Settings, draft_id: str, *, name: str | 
     increase = daily_budget is not None and daily_budget > current + 0.005
 
     def precheck(d: AdsStudioDraft) -> None:
+        from .studio import multi
+
+        if multi.is_existing(d):
+            raise ConflictError("These ads were added to an existing ad set. NADIA never changes that campaign or ad set: change its "
+                                "budget or name in Ads Manager.", details={"reason": "existing_ad_set"})
         if d.mode != "live" or d.status not in ("built", "active") or not all((d.meta_ids or {}).get(k) for k in STATUS_OBJECTS):
             raise ConflictError("Only an ad that finished publishing can be edited here.", details={"status": d.status})
         if daily_budget is not None:
@@ -819,7 +901,14 @@ def canonical_target(db: Session, *, campaign_id: str | None, ad_id: str | None 
 def draft_for_meta_object(db: Session, *, ad_id: str | None = None, campaign_id: str | None = None) -> AdsStudioDraft | None:
     """The workspace's Ad Studio draft that published this Meta ad / campaign (tenant-scoped query)."""
     if ad_id:
-        return db.scalar(select(AdsStudioDraft).where(AdsStudioDraft.mode == "live", AdsStudioDraft.meta_ids["ad_id"].astext == str(ad_id)))
+        from sqlalchemy import or_
+
+        from .studio import multi
+
+        # Ad 1 (``ad_id``) or an extra ad of a multi-ad draft (``ad_id_2`` … ``ad_id_4``).
+        return db.scalar(select(AdsStudioDraft).where(AdsStudioDraft.mode == "live",
+                                                      or_(*(AdsStudioDraft.meta_ids[k].astext == str(ad_id) for k in multi.all_ad_keys())))
+                         .limit(1))
     if campaign_id:
         return db.scalar(select(AdsStudioDraft).where(AdsStudioDraft.mode == "live",
                                                       AdsStudioDraft.meta_ids["campaign_id"].astext == str(campaign_id)))
@@ -845,6 +934,11 @@ def duplicate_draft(db: Session, settings: Settings, draft_id: str, *, member_id
         meta_ids={}, created_by_member_id=member_id, error=None, image=source.image, image_content_type=source.image_content_type)
     studio._rebuild_payload(draft, settings, db)
     db.add(draft)
+    db.flush()
+    from app.models import AdsStudioAdImage
+
+    for position, (data, content_type) in studio.extra_images_of(db, source).items():  # ads 2–4 keep their own pictures
+        db.add(AdsStudioAdImage(draft_id=draft.id, position=position, image=data, image_content_type=content_type))
     db.flush()
     if campaign is not None:
         campaign.studio_draft_id = draft.id
