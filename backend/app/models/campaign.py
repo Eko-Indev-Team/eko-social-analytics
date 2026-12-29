@@ -18,6 +18,7 @@ class Campaign(WorkspaceOwned, TimestampMixin, DemoMixin, Base):
         CheckConstraint("budget_inr IS NULL OR budget_inr >= 0", name="budget_non_negative"),
         UniqueConstraint("workspace_id", "code"),
         CheckConstraint("platform IN ('facebook', 'instagram', 'both')", name="platform_values"),
+        CheckConstraint("account_id IS NULL OR instagram_connection_id IS NULL", name="one_instagram_account"),
     )
 
     id: Mapped[str] = mapped_column(String(80), primary_key=True)
@@ -31,7 +32,10 @@ class Campaign(WorkspaceOwned, TimestampMixin, DemoMixin, Base):
     # Where the campaign runs: 'facebook' | 'instagram' | 'both' (unified Facebook + Instagram flow of 2026-11-30).
     platform: Mapped[str] = mapped_column(String(16), server_default="instagram", index=True)
     # RESTRICT: an account with campaigns cannot be deleted by accident. NULL for a Facebook-only campaign.
+    # A sample account of the demo workspace (``instagram_accounts`` holds demo data only).
     account_id: Mapped[str | None] = mapped_column(ForeignKey("instagram_accounts.id", ondelete="RESTRICT"), index=True)
+    # A live workspace's connected Instagram account. At most one of the two is set; the API shows either as ``accountId``.
+    instagram_connection_id: Mapped[str | None] = mapped_column(ForeignKey("instagram_connections.id", ondelete="SET NULL"), index=True)
     # The Ad Studio draft (Meta ad) built for this campaign, if any.
     studio_draft_id: Mapped[str | None] = mapped_column(
         ForeignKey("ads_studio_drafts.id", ondelete="SET NULL", use_alter=True), index=True)

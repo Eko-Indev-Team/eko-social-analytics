@@ -23,6 +23,7 @@ from app.models import (
     ContentAnalytics,
     ContentItem,
     InstagramAccount,
+    InstagramConnection,
     Lead,
     SyncLog,
     TeamMember,
@@ -224,11 +225,16 @@ def campaign_ad_splits(db: Session, campaign_ids: list[str] | None = None) -> di
     return out
 
 
+def campaign_account_id(c: Campaign) -> str | None:
+    """The campaign's Instagram account as the API shows it (``accountId``): a demo sample account or a live connection."""
+    return c.account_id or c.instagram_connection_id
+
+
 def campaign_out(c: Campaign, ads_by_platform: dict | None = None, meta: dict | None = None) -> s.CampaignOut:
     by_period = {m.period: m for m in c.metrics}
     return s.CampaignOut(
         id=c.id, code=c.code, name=c.name, objective=ev(c.objective), focus=c.focus, status=ev(c.status),
-        start_date=iso_date(c.start_date), end_date=iso_date(c.end_date), platform=c.platform or "instagram", account_id=c.account_id,
+        start_date=iso_date(c.start_date), end_date=iso_date(c.end_date), platform=c.platform or "instagram", account_id=campaign_account_id(c),
         studio_draft_id=c.studio_draft_id, creatives_count=c.creatives_count,
         creatives_note=c.creatives_note, thumbnail_url=c.thumbnail_url, thumbnail_type=ev(c.thumbnail_type) if c.thumbnail_type else None,
         owner=c.owner, budget_inr=c.budget_inr, lead_goal=c.lead_goal, primary_age_group=c.primary_age_group,
@@ -267,7 +273,7 @@ def list_campaigns(db: Session, *, status: str | None = None, objective: str | N
     if objective:
         query = query.where(Campaign.objective == objective)
     if account_id:
-        query = query.where(Campaign.account_id == account_id)
+        query = query.where(or_(Campaign.account_id == account_id, Campaign.instagram_connection_id == account_id))
     if q:
         like = f"%{q.strip()}%"
         query = query.where(or_(Campaign.name.ilike(like), Campaign.code.ilike(like)))
@@ -345,16 +351,34 @@ EDITABLE_CAMPAIGN_FIELDS = tuple(k for k in CAMPAIGN_FIELD_LABELS if k != "statu
 PLATFORM_LABELS = {"facebook": "Facebook", "instagram": "Instagram", "both": "Facebook + Instagram"}
 
 
-def _campaign_account(db: Session, platform: str, account_id: str | None) -> str | None:
+NOT_CONNECTED = "Campaigns can only be planned for an account whose status is 'connected'"
+
+
+def resolve_instagram_account(db: Session, account_id: str, *, require_connected: bool = True) -> tuple[str | None, str | None]:
+    """``accountId`` → (sample account id, live connection id), exactly one set. The demo workspace plans campaigns on its
+    sample accounts (``instagram_accounts``, demo data only); a live workspace on its connected Instagram account
+    (``instagram_connections``). Both lookups are workspace-scoped, so another workspace's id is not found. A live
+    connection must be connected; a sample account only when ``require_connected`` (unchanged edit behaviour)."""
+    sample = db.scalar(select(InstagramAccount).where(InstagramAccount.id == account_id))
+    if sample is not None:
+        if require_connected and ev(sample.status) != "connected":
+            raise UnprocessableError(NOT_CONNECTED, details={"accountId": sample.id})
+        return sample.id, None
+    connection = db.scalar(select(InstagramConnection).where(InstagramConnection.id == account_id))
+    if connection is None:
+        raise NotFoundError("Instagram account", account_id)
+    if ev(connection.status) != "connected":
+        raise UnprocessableError(NOT_CONNECTED, details={"accountId": connection.id})
+    return None, connection.id
+
+
+def _campaign_account(db: Session, platform: str, account_id: str | None) -> tuple[str | None, str | None]:
     """Instagram / Both campaigns need a connected Instagram account; a Facebook-only campaign has none (any id is ignored)."""
     if platform == "facebook":
-        return None
+        return None, None
     if not account_id:
         raise UnprocessableError("Choose the Instagram account for an Instagram or Facebook + Instagram campaign.", details={"field": "accountId"})
-    account = get_account(db, account_id)
-    if ev(account.status) != "connected":
-        raise UnprocessableError("Campaigns can only be planned for an account whose status is 'connected'", details={"accountId": account.id})
-    return account.id
+    return resolve_instagram_account(db, account_id)
 
 
 def _link_draft(db: Session, campaign: Campaign, draft_id: str | None) -> None:
@@ -376,11 +400,12 @@ def _link_draft(db: Session, campaign: Campaign, draft_id: str | None) -> None:
 
 
 def create_campaign(db: Session, body: CampaignCreateIn) -> s.CampaignOut:
-    account_id = _campaign_account(db, body.platform, body.account_id)
+    account_id, connection_id = _campaign_account(db, body.platform, body.account_id)
     campaign = Campaign(
         id=f"cmp-{secrets.token_hex(4)}", code=_next_campaign_code(db), name=body.name.strip(), objective=body.objective,
         focus=body.objective, status=body.status, start_date=date.fromisoformat(body.start_date) if body.start_date else None,
-        end_date=date.fromisoformat(body.end_date) if body.end_date else None, platform=body.platform, account_id=account_id, creatives_count=0,
+        end_date=date.fromisoformat(body.end_date) if body.end_date else None, platform=body.platform, account_id=account_id,
+        instagram_connection_id=connection_id, creatives_count=0,
         creatives_note="Draft — no creatives yet" if body.status == "draft" else "Awaiting creatives", owner=session_member(db).name,
         budget_inr=body.budget_inr, lead_goal=body.lead_goal, primary_age_group=body.primary_age_group,
         target_regions=body.target_regions, hashtags=body.hashtags, health=None, position=next_position_first(db, Campaign.position),
@@ -424,15 +449,17 @@ def update_campaign(db: Session, campaign_id: str, body: CampaignPatchIn) -> s.C
     for key in ("start_date", "end_date"):
         if key in patch:
             patch[key] = date.fromisoformat(patch[key]) if patch[key] else None
-    for key in ("platform", "account_id", "studio_draft_id"):
-        if key in patch and patch[key] == getattr(campaign, key):
+    current_account = campaign_account_id(campaign)
+    for key, now in (("platform", campaign.platform), ("account_id", current_account), ("studio_draft_id", campaign.studio_draft_id)):
+        if key in patch and patch[key] == now:
             patch.pop(key)  # unchanged: no audit noise
     platform = patch.get("platform", campaign.platform or "instagram")
+    resolved_account: tuple[str | None, str | None] = (None, None)  # (sample account, live connection) when account_id changes
     if ("platform" in patch or "account_id" in patch) and ev(campaign.status) not in ("draft", "scheduled"):
         raise ConflictError("The platform and Instagram account can only be changed before a campaign starts.", details={"status": ev(campaign.status)})
     if platform == "facebook":
         # A Facebook-only campaign has no Instagram account (any id sent is ignored).
-        if campaign.account_id is not None:
+        if current_account is not None:
             patch["account_id"] = None
         else:
             patch.pop("account_id", None)
@@ -441,7 +468,7 @@ def update_campaign(db: Session, campaign_id: str, body: CampaignPatchIn) -> s.C
         if not wanted:
             raise UnprocessableError("Choose the Instagram account for an Instagram or Facebook + Instagram campaign.", details={"field": "accountId"})
         if "account_id" in patch:
-            get_account(db, wanted)
+            resolved_account = resolve_instagram_account(db, wanted, require_connected=False)
     if "studio_draft_id" in patch:
         before_draft = campaign.studio_draft_id
         _link_draft(db, campaign, patch["studio_draft_id"])
@@ -450,10 +477,14 @@ def update_campaign(db: Session, campaign_id: str, body: CampaignPatchIn) -> s.C
         return campaign_out(campaign)
 
     before = {k: getattr(campaign, k) for k in patch}
+    if "account_id" in patch:
+        before["account_id"] = current_account
     # Only explicitly editable fields are assigned (no mass assignment).
     for key in EDITABLE_CAMPAIGN_FIELDS:
-        if key in patch:
+        if key in patch and key != "account_id":
             setattr(campaign, key, patch[key])
+    if "account_id" in patch:
+        campaign.account_id, campaign.instagram_connection_id = resolved_account
     if campaign.start_date and campaign.end_date and campaign.end_date < campaign.start_date:
         raise UnprocessableError("endDate must be on or after startDate", details={"field": "endDate"})
     if "status" in patch and patch["status"] != ev(before.get("status")) and _meta_info(db, [campaign]):
@@ -505,7 +536,8 @@ def duplicate_campaign(db: Session, settings, campaign_id: str, *, member_id: st
     copy = Campaign(
         id=f"cmp-{secrets.token_hex(4)}", code=_next_campaign_code(db), name=f"{source.name} (Copy)"[:200], objective=source.objective,
         focus=source.focus, status="draft", start_date=source.start_date, end_date=source.end_date, platform=source.platform,
-        account_id=source.account_id, creatives_count=0, creatives_note="Draft — no creatives yet", owner=session_member(db).name,
+        account_id=source.account_id, instagram_connection_id=source.instagram_connection_id, creatives_count=0,
+        creatives_note="Draft — no creatives yet", owner=session_member(db).name,
         budget_inr=source.budget_inr, lead_goal=source.lead_goal, primary_age_group=source.primary_age_group,
         target_regions=list(source.target_regions or []), hashtags=list(source.hashtags or []), health=None,
         position=next_position_first(db, Campaign.position))
