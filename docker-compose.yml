@@ -27,6 +27,8 @@ x-backend: &backend
     # `web` overwrites X-Forwarded-For with the address it sees (frontend/deploy/nginx.conf); never let a client
     # reach `api` directly while this is "*".
     FORWARDED_ALLOW_IPS: "*"
+    # GST added to the Meta ad account's outstanding balance on the Ads dashboard (an estimate; default 18).
+    ADS_GST_PERCENT: ${ADS_GST_PERCENT:-18}
   read_only: true
   tmpfs:
     - /tmp

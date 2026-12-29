@@ -23,6 +23,7 @@
     GET    /ads/studio/operations/{id}                  read
     POST   /ads/studio/operations/{id}/reconcile        ads:manage · "Check with Meta": read-only reconciliation
     POST   /ads/studio/operations/{id}/resolve          ads:manage · an Owner/Admin records what Ads Manager shows
+    GET    /ads/studio/account-balance                  read   · the ad account's amount due + NADIA's GST estimate (live read)
     GET    /ads/studio/spending-policy                  read   · D-11 workspace daily spending limit
     PUT    /ads/studio/spending-policy                  ads:manage · set / remove it (explicit confirmation)
     GET    /ads/studio/external-control                 read   · B3 may NADIA change campaigns made in Ads Manager
@@ -47,7 +48,7 @@ from app.api.deps import DB, Ctx, commit, require
 from app.core.errors import ApiError, UnprocessableError
 from app.models import AdsStudioDraft
 from app.schemas import ads_studio as s
-from app.services.ads import controls, copies, edits, eligibility as ads_eligibility, operations as ads_operations, write_policy
+from app.services.ads import balance as ads_balance, controls, copies, edits, eligibility as ads_eligibility, operations as ads_operations, write_policy
 from app.services.ads.studio import adcopy, audience, compatibility, images, leadform, previews, rules, service, special_categories, targeting as tg
 from app.services.demo_policy import is_demo_workspace
 
@@ -526,6 +527,14 @@ def put_external_control(db: DB, ctx: Ctx, body: s.ExternalAdsControlIn):
     value = write_policy.set_external_control(db, workspace_id=ctx.workspace_id, member_id=ctx.member_id, role=ctx.role,
                                               value=body.external_ads_control)
     return commit(db, {"externalAdsControl": value, "canChange": True})
+
+
+# ------------------------------------------------------------------------------------------------ outstanding balance
+@router.get("/account-balance", response_model=s.AdAccountBalanceOut)
+def account_balance(request: Request, db: DB, ctx: Ctx):
+    """Read-only (GET on Meta): the selected ad account's amount due, NADIA's GST estimate and the total. Meta unreadable
+    ⇒ ``available: false`` with a reason, never 0. A demonstration workspace gets sample figures (``sample: true``)."""
+    return ads_balance.account_balance(db, _settings(request), workspace_id=ctx.workspace_id, transport=_meta_transport(request))
 
 
 # ------------------------------------------------------------------------------------------------ spending policy (D-11)

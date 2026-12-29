@@ -4392,5 +4392,22 @@
   "More conversations are left at Meta; run it again to continue.": "Meta પર હજી વધુ વાતચીત બાકી છે; ચાલુ રાખવા માટે તેને ફરી ચલાવો.",
   "{platform} account skipped: {reason}": "{platform} એકાઉન્ટ છોડી દેવાયું: {reason}",
   "Importing…": "ઇમ્પોર્ટ થઈ રહ્યું છે…",
-  "Import old conversations": "જૂની વાતચીત ઇમ્પોર્ટ કરો"
+  "Import old conversations": "જૂની વાતચીત ઇમ્પોર્ટ કરો",
+  "Outstanding balance": "બાકી રકમ",
+  "What this ad account owes Meta, with GST added by NADIA.": "આ જાહેરાત ખાતું Meta ને કેટલું ચૂકવવાનું છે, NADIA એ ઉમેરેલા GST સાથે.",
+  "Amount due (Meta)": "ચૂકવવાની રકમ (Meta)",
+  "GST": "GST",
+  "Total with GST": "GST સાથે કુલ",
+  "{percent}% of the amount due": "ચૂકવવાની રકમના {percent}%",
+  "Amount due plus GST": "ચૂકવવાની રકમ વત્તા GST",
+  "Spent so far: {amount}": "અત્યાર સુધી ખર્ચ: {amount}",
+  "Estimate: check your Meta invoice": "અંદાજ: તમારું Meta ઇન્વૉઇસ તપાસો",
+  "GST is estimated only for ad accounts billed in rupees (INR).": "GST નો અંદાજ ફક્ત રૂપિયા (INR) માં બિલ થતા જાહેરાત ખાતાઓ માટે જ લગાવાય છે.",
+  "Outstanding balance unavailable": "બાકી રકમ ઉપલબ્ધ નથી",
+  "Connect the Facebook business (Settings → Facebook) with an ad account to see the amount due.": "ચૂકવવાની રકમ જોવા માટે Facebook બિઝનેસ (Settings → Facebook) ને જાહેરાત ખાતા સાથે જોડો.",
+  "No ad account is selected for this workspace.": "આ વર્કસ્પેસ માટે કોઈ જાહેરાત ખાતું પસંદ કરેલું નથી.",
+  "Meta could not be read just now. Try again later; this is not a zero.": "હમણાં Meta માંથી વાંચી શકાયું નહીં. પછી ફરી પ્રયાસ કરો; આ શૂન્ય નથી.",
+  "Meta did not return the amount due. This is not a zero.": "Meta એ ચૂકવવાની રકમ આપી નથી. આ શૂન્ય નથી.",
+  "Could not load the outstanding balance": "બાકી રકમ લોડ થઈ શકી નહીં",
+  "Prepaid account": "પ્રીપેડ ખાતું"
 }

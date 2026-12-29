@@ -4361,5 +4361,22 @@
   "More conversations are left at Meta; run it again to continue.",
   "{platform} account skipped: {reason}",
   "Importing…",
-  "Import old conversations"
+  "Import old conversations",
+  "Outstanding balance",
+  "What this ad account owes Meta, with GST added by NADIA.",
+  "Amount due (Meta)",
+  "GST",
+  "Total with GST",
+  "{percent}% of the amount due",
+  "Amount due plus GST",
+  "Spent so far: {amount}",
+  "Estimate: check your Meta invoice",
+  "GST is estimated only for ad accounts billed in rupees (INR).",
+  "Outstanding balance unavailable",
+  "Connect the Facebook business (Settings → Facebook) with an ad account to see the amount due.",
+  "No ad account is selected for this workspace.",
+  "Meta could not be read just now. Try again later; this is not a zero.",
+  "Meta did not return the amount due. This is not a zero.",
+  "Could not load the outstanding balance",
+  "Prepaid account"
 ]

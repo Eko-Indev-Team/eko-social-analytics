@@ -912,6 +912,31 @@ Route: `GET /api/v1/ads/data/{level}/{id}` (`days`, `hierarchy.daily_series`). O
 | `AdsDataDayOut.cpl` | calculated | spend ÷ leads (`hierarchy.derived`) | `round(spend / leads, 2)` | One day | non-additive; ratio of sums | null when leads = 0 |
 | `AdsDataDayOut.reach` | actual | `ads_insights_daily` (`app/services/ads/hierarchy.py` `sync_insights`: `act_<id>/insights`, `level`, `time_increment=1`, `time_range`) `reach` | as reported | One day | non-additive (unique people) | null when Meta sent no reach |
 
+### AdAccountBalanceOut (outstanding balance)
+Route: `GET /api/v1/ads/studio/account-balance` (Ads dashboard, "Outstanding balance" card). One read-only Graph call when
+the card is loaded, nothing stored: `GET /act_<id>?fields=account_status,disable_reason,currency,spend_cap,amount_spent,name,balance,is_prepay_account`
+(`MetaStudioClient.account_health(billing=True)`, `app/services/ads/balance.py`), for the workspace's selected ad account.
+**Units are assumed:** Meta's ad-account reference gives `balance` ("Bill amount due for this Ad Account") and
+`amount_spent` as numeric strings without a unit; NADIA divides them by 100 as minor units (paise), like `spend_cap` in
+the same table. Not live verified. A demonstration workspace never calls Meta and gets fixed sample figures
+(`sample: true`, `source: "sample"`). When Meta cannot be read (no credential, no ad account, a failed read) every amount
+is null with `available: false` and a `reason`, never 0.
+
+None of this schema's field names match the naming rule of `test_metrics_doc.py` (`amountSpent` says "spent", not
+"spend"), so its amounts are documented here rather than as table rows (a row for a field the rule does not see fails
+the test as stale). Every amount is in `currency`, 2 decimals, for one ad account at `asOf`, never added across currencies:
+
+- `amountSpent` — **actual** (sample in a demonstration workspace): ad account `amount_spent ÷ 100` (minor units
+  assumed), account lifetime. Null: Meta not read, or the field was missing.
+- `outstandingBalance` — **actual** (sample in a demonstration workspace): ad account `balance ÷ 100` (minor units
+  assumed), 2 decimals, before GST, at `asOf`. Null: Meta not read, or `balance` missing (`reason: "balance_missing"`).
+- `gstPercent` — **setting**: `ADS_GST_PERCENT` (default 18; Indian GST on Meta ads is an unverified assumption). Null
+  when the account's currency is not INR (or unavailable).
+- `gstAmount` — **estimate**: `outstandingBalance × gstPercent ÷ 100`, rounded half-up to the paisa. Meta's reference
+  does not say whether `balance` includes tax; the card labels it "Estimate: check your Meta invoice". Null when not INR
+  or the balance is null.
+- `outstandingWithGst` — **estimate**: `outstandingBalance + gstAmount`. Null when `gstAmount` is null.
+
 ### Not metrics (ads)
 
 | Field | Why it is not a metric |

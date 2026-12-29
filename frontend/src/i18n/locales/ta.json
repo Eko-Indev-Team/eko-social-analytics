@@ -4392,5 +4392,22 @@
   "More conversations are left at Meta; run it again to continue.": "Meta-வில் இன்னும் உரையாடல்கள் உள்ளன; தொடர மீண்டும் இயக்கவும்.",
   "{platform} account skipped: {reason}": "{platform} கணக்கு தவிர்க்கப்பட்டது: {reason}",
   "Importing…": "இறக்குமதி செய்யப்படுகிறது…",
-  "Import old conversations": "பழைய உரையாடல்களை இறக்குமதி செய்"
+  "Import old conversations": "பழைய உரையாடல்களை இறக்குமதி செய்",
+  "Outstanding balance": "நிலுவைத் தொகை",
+  "What this ad account owes Meta, with GST added by NADIA.": "இந்த விளம்பரக் கணக்கு Meta-க்கு செலுத்த வேண்டியது, NADIA சேர்த்த GST உடன்.",
+  "Amount due (Meta)": "செலுத்த வேண்டிய தொகை (Meta)",
+  "GST": "GST",
+  "Total with GST": "GST உட்பட மொத்தம்",
+  "{percent}% of the amount due": "செலுத்த வேண்டிய தொகையின் {percent}%",
+  "Amount due plus GST": "செலுத்த வேண்டிய தொகை மற்றும் GST",
+  "Spent so far: {amount}": "இதுவரை செலவு: {amount}",
+  "Estimate: check your Meta invoice": "மதிப்பீடு: உங்கள் Meta விலைப்பட்டியலைச் சரிபார்க்கவும்",
+  "GST is estimated only for ad accounts billed in rupees (INR).": "ரூபாயில் (INR) பில் செய்யப்படும் விளம்பரக் கணக்குகளுக்கு மட்டுமே GST மதிப்பிடப்படுகிறது.",
+  "Outstanding balance unavailable": "நிலுவைத் தொகை கிடைக்கவில்லை",
+  "Connect the Facebook business (Settings → Facebook) with an ad account to see the amount due.": "செலுத்த வேண்டிய தொகையைப் பார்க்க Facebook வணிகத்தை (Settings → Facebook) ஒரு விளம்பரக் கணக்குடன் இணைக்கவும்.",
+  "No ad account is selected for this workspace.": "இந்த வொர்க்ஸ்பேஸுக்கு எந்த விளம்பரக் கணக்கும் தேர்ந்தெடுக்கப்படவில்லை.",
+  "Meta could not be read just now. Try again later; this is not a zero.": "இப்போது Meta-விலிருந்து படிக்க முடியவில்லை. பின்னர் மீண்டும் முயலவும்; இது பூஜ்ஜியம் அல்ல.",
+  "Meta did not return the amount due. This is not a zero.": "Meta செலுத்த வேண்டிய தொகையைத் தரவில்லை. இது பூஜ்ஜியம் அல்ல.",
+  "Could not load the outstanding balance": "நிலுவைத் தொகையை ஏற்ற முடியவில்லை",
+  "Prepaid account": "ப்ரீபெய்டு கணக்கு"
 }

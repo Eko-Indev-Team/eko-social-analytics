@@ -8,6 +8,7 @@ import { Card, CardHeader } from '@/components/ui/Card';
 import { SearchInput, Select } from '@/components/ui/Controls';
 import { EmptyState, ErrorState, QueryState, Skeleton } from '@/components/ui/States';
 import { useToast } from '@/components/ui/Toast';
+import { AdAccountBalanceCard } from '@/features/ads/AdAccountBalanceCard';
 import { AdDrawer } from '@/features/ads/AdDrawer';
 import { AdsKpis, AdsKpisSkeleton } from '@/features/ads/AdsKpis';
 import { AdsPeriodTotals } from '@/features/ads/AdsPeriodTotals';
@@ -109,6 +110,7 @@ export default function AdsDashboardPage() {
           s.adCount === 0 ? null : (
             <>
               <AdsKpis summary={s} />
+              <AdAccountBalanceCard />
               <AdsPeriodTotals />
               {s.byPlatform && <PlatformCostComparison split={s.byPlatform} />}
               <Card className="p-5 space-y-4">
