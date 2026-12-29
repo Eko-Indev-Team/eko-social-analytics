@@ -103,7 +103,7 @@ export function NewCampaignWizard({ options }: { options: StudioOptions }) {
   const navigate = useNavigate();
   const { can } = useAuth();
   const caps = options.capabilities;
-  const accountsQ = useQuery('accounts:list', accountService.list);
+  const accountsQ = useQuery('accounts:campaign-options', accountService.campaignOptions);
   const accounts = useMemo(() => accountsQ.data ?? [], [accountsQ.data]);
 
   const [step, setStep] = useState(0);

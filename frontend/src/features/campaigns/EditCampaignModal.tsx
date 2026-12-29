@@ -21,7 +21,7 @@ export function EditCampaignModal({ campaign, onClose }: { campaign: Campaign | 
 function EditForm({ campaign, onClose }: { campaign: Campaign; onClose: () => void }) {
   const t = useT();
   const toast = useToast();
-  const accountsQ = useQuery('accounts:list', accountService.list);
+  const accountsQ = useQuery('accounts:campaign-options', accountService.campaignOptions);
   // Keep the campaign's current account selectable even if it is no longer connected.
   const accounts = (accountsQ.data ?? []).map((a) => (a.id === campaign.accountId ? { ...a, status: 'connected' as const } : a));
   const [values, setValues] = useState<CampaignFormValues>(() => formFromCampaign(campaign));
