@@ -44,6 +44,8 @@ class CopyNotAllowed(ConflictError):
 
 def copy_blocker(db: Session, draft: AdsStudioDraft) -> str | None:
     ids = draft.meta_ids or {}
+    if ((draft.brief or {}).get("target") or {}).get("mode") == "existing_ad_set":
+        return "existing_ad_set"  # its campaign was not created by NADIA's draft: never deep-copied from here
     if draft.mode != "live" or not all(ids.get(k) for k in ("campaign_id", "ad_set_id", "ad_id")):
         return "not_published"
     if draft.status not in ("built", "active"):

@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 import re
 
-from fastapi import FastAPI, status
+from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -58,6 +58,52 @@ Backend for **Eko NADIA** (Instagram Campaign Intelligence Platform).
 """
 
 
+def health(request: Request) -> dict[str, str]:
+    return {"status": "ok", "environment": request.app.state.settings.app_env}
+
+
+def ready(request: Request) -> JSONResponse:
+    app = request.app
+    settings = app.state.settings
+    try:
+        check_connection(app.state.engine)
+    except Exception as exc:  # report unavailability without leaking connection details
+        logger.warning("Readiness check failed: %s", exc.__class__.__name__)
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={"status": "unavailable", "checks": {"database": "unreachable"}},
+        )
+    checks: dict = {"database": "ok"}
+    if settings.redis_url:  # only reported when background sync is configured (unchanged response otherwise)
+        checks["background"] = _background_status(app)
+    return JSONResponse(content={"status": "ready", "checks": checks})
+
+
+def _background_status(app_: FastAPI) -> dict:
+    """Informational (does not fail readiness): when the worker / scheduler last reported in."""
+    from sqlalchemy import select
+
+    from app.models import WorkerHeartbeat
+    from app.services.common import utcnow
+
+    settings = app_.state.settings
+    try:
+        with app_.state.session_factory() as db:
+            rows = {r.name: r.last_seen_at for r in db.scalars(select(WorkerHeartbeat))}
+    except Exception:  # noqa: BLE001
+        return {"configured": True, "worker": "unknown", "scheduler": "unknown"}
+    now = utcnow()
+
+    def age(name: str, stale_after: int) -> str:
+        seen = rows.get(name)
+        if seen is None:
+            return "never"
+        return "ok" if (now - seen).total_seconds() <= stale_after else "stale"
+
+    return {"configured": True, "worker": age("worker", 180),
+            "scheduler": age("scheduler", settings.instagram_scheduler_tick_seconds * 2 + 60)}
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(fmt=settings.log_format, level=settings.log_level)
@@ -100,48 +146,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(RequestContextMiddleware)
     register_error_handlers(app)
 
-    @app.get("/health", tags=["health"], summary="Liveness: the process is up (does not touch the database)")
-    def health() -> dict[str, str]:
-        return {"status": "ok", "environment": settings.app_env}
-
-    @app.get("/ready", tags=["health"], summary="Readiness: the database is reachable",
-             responses={503: {"description": "Database unreachable"}})
-    def ready() -> JSONResponse:
-        try:
-            check_connection(app.state.engine)
-        except Exception as exc:  # report unavailability without leaking connection details
-            logger.warning("Readiness check failed: %s", exc.__class__.__name__)
-            return JSONResponse(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                content={"status": "unavailable", "checks": {"database": "unreachable"}},
-            )
-        checks: dict = {"database": "ok"}
-        if settings.redis_url:  # only reported when background sync is configured (unchanged response otherwise)
-            checks["background"] = _background_status(app)
-        return JSONResponse(content={"status": "ready", "checks": checks})
-
-    def _background_status(app_: FastAPI) -> dict:
-        """Informational (does not fail readiness): when the worker / scheduler last reported in."""
-        from sqlalchemy import select
-
-        from app.models import WorkerHeartbeat
-        from app.services.common import utcnow
-
-        try:
-            with app_.state.session_factory() as db:
-                rows = {r.name: r.last_seen_at for r in db.scalars(select(WorkerHeartbeat))}
-        except Exception:  # noqa: BLE001
-            return {"configured": True, "worker": "unknown", "scheduler": "unknown"}
-        now = utcnow()
-
-        def age(name: str, stale_after: int) -> str:
-            seen = rows.get(name)
-            if seen is None:
-                return "never"
-            return "ok" if (now - seen).total_seconds() <= stale_after else "stale"
-
-        return {"configured": True, "worker": age("worker", 180),
-                "scheduler": age("scheduler", settings.instagram_scheduler_tick_seconds * 2 + 60)}
+    # Module-level handlers (they read the app from the request): FastAPI keeps endpoint callables in process-wide
+    # caches, so a closure here would keep every app built by create_app() alive (the test suite builds thousands).
+    app.add_api_route("/health", health, methods=["GET"], tags=["health"],
+                      summary="Liveness: the process is up (does not touch the database)")
+    app.add_api_route("/ready", ready, methods=["GET"], tags=["health"],
+                      summary="Readiness: the database is reachable",
+                      responses={503: {"description": "Database unreachable"}})
 
     app.include_router(api_router, prefix=settings.api_prefix)
     return app

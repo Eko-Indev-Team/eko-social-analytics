@@ -155,6 +155,23 @@ class DraftCreateIn(ApiModel):
     lead_form: LeadFormIn | None = None
     # P1-24: one of the workspace's selected ad accounts; omitted = the workspace default.
     ad_account_id: str | None = Field(default=None, pattern=r"^(act_)?[0-9]{1,32}$")
+    # Several ads, one budget: ads 2–4 (own copy; pictures uploaded per ad afterwards). Same ad set, budget and link.
+    extra_ads: list[AdCopyIn] = Field(default_factory=list, max_length=3)
+
+
+class ExtraAdsIn(ApiModel):
+    """Replace ads 2–4 of a dry-run draft (an empty list leaves only ad 1)."""
+    ads: list[AdCopyIn] = Field(default_factory=list, max_length=3)
+
+
+class ExistingDraftIn(ApiModel):
+    """Add 1–4 new ads (PAUSED) to an existing ad set, under its own budget. The ad set is read live from Meta first."""
+    campaign_id: str = Field(min_length=1, max_length=64, pattern=r"^[0-9]{1,64}$")
+    ad_set_id: str = Field(min_length=1, max_length=64, pattern=r"^[0-9]{1,64}$")
+    ads: list[AdCopyIn] = Field(min_length=1, max_length=4)
+    url: str | None = Field(default=None, max_length=500)
+    product: str | None = Field(default=None, max_length=200)
+    angle: Angle = "general_opportunity"
 
 
 class BusinessDraftUpdateIn(ApiModel):
@@ -526,6 +543,47 @@ class DraftSummaryOut(ApiModel):
     error: str | None
 
 
+class ExtraAdOut(ApiModel):
+    """One extra ad (2–4) of a multi-ad draft: its copy, picture and, once published, its Meta ids."""
+    position: int
+    headline: str
+    headline_line1: str
+    headline_line2: str
+    primary_text: str
+    description: str
+    cta_text: str
+    cta: str
+    has_image: bool
+    image_url: str | None
+    creative_id: str | None = None
+    ad_id: str | None = None
+
+
+class ExistingTargetOut(ApiModel):
+    """The existing ad set new ads go into (read live from Meta when the draft was made). Budgets are in rupees."""
+    campaign_id: str
+    campaign_name: str | None
+    ad_set_id: str
+    ad_set_name: str | None
+    optimization_goal: str | None
+    destination_type: str | None
+    promoted_object: dict[str, Any] = {}
+    special_ad_categories: list[str] = []
+    budget_level: Literal["ad_set", "campaign"] | None
+    budget_kind: Literal["daily", "lifetime"] | None
+    budget_amount: float | None
+    shared_daily_budget: float | None
+    active_ads: int
+    new_ads: int
+    ads_after: int
+    recommended_max: int
+    over_recommended: bool
+    campaign_owner: Literal["nadia", "external"]
+    external_ads_control: Literal["off", "pause_only", "full"]
+    create_allowed: bool
+    read_at: str | None
+
+
 class DraftOut(DraftSummaryOut):
     brief: dict[str, Any]
     copy_: AdCopyOut = Field(alias="copy")
@@ -560,6 +618,12 @@ class DraftOut(DraftSummaryOut):
     # P1-13: a PAUSED deep copy on Meta may be requested now (``copy_blocked``: why not, when not).
     can_copy: bool = False
     copy_blocked: str | None = None
+    # Several ads, one budget: ads 2–4 (ad 1 is ``copy`` + the draft picture) and how many ads the draft holds.
+    extra_ads: list[ExtraAdOut] = []
+    ad_count: int = 1
+    max_ads: int = 4
+    # Set when the draft adds ads to an existing ad set (its budget is shared, never changed).
+    existing_target: ExistingTargetOut | None = None
 
 
 class AdviceOut(ApiModel):
@@ -606,3 +670,67 @@ class DraftInsightsOut(ApiModel):
     metrics_window: Literal["maximum"] | None = None
     captured_at: str | None = None
     daily_check: DailyBudgetCheckOut | None = None
+
+
+class ExistingAdSetItemOut(ApiModel):
+    id: str
+    name: str
+    status: str | None
+    effective_status: str | None
+    optimization_goal: str | None
+    daily_budget: float | None
+    lifetime_budget: float | None
+    active_ads: int
+
+
+class ExistingCampaignOut(ApiModel):
+    id: str
+    name: str
+    status: str | None
+    effective_status: str | None
+    objective: str | None
+    account_id: str
+    currency: str | None
+    daily_budget: float | None
+    lifetime_budget: float | None
+    owner: Literal["nadia", "external"]
+    create_allowed: bool
+    ad_sets: list[ExistingAdSetItemOut]
+
+
+class ExistingTargetsOut(ApiModel):
+    """Synced campaigns and ad sets new ads can be added to (from the last sync; no Meta call)."""
+    campaigns: list[ExistingCampaignOut]
+    external_ads_control: Literal["off", "pause_only", "full"]
+    max_ads: int
+    recommended_max: int
+
+
+class ExistingAdSetOut(ApiModel):
+    """One ad set read live from Meta (read-only). Budgets in rupees; ``shared_daily_budget`` is what the new ads share a day."""
+    campaign_id: str
+    campaign_name: str | None
+    campaign_objective: str | None
+    campaign_status: str | None
+    ad_set_id: str
+    ad_set_name: str | None
+    ad_set_status: str | None
+    optimization_goal: str | None
+    billing_event: str | None
+    bid_strategy: str | None
+    destination_type: str | None
+    promoted_object: dict[str, Any] = {}
+    special_ad_categories: list[str]
+    budget_level: Literal["ad_set", "campaign"] | None
+    budget_kind: Literal["daily", "lifetime"] | None
+    budget_amount: float | None
+    shared_daily_budget: float | None
+    active_ads: int
+    recommended_max: int
+    platform: Platform
+    supported: bool
+    reason: str | None
+    campaign_owner: Literal["nadia", "external"]
+    external_ads_control: Literal["off", "pause_only", "full"]
+    create_allowed: bool
+    read_at: str

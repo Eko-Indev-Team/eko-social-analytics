@@ -70,6 +70,9 @@ def edit_options(db: Session, draft: AdsStudioDraft, *, now: datetime | None = N
     now = now or datetime.now(timezone.utc)
     ids = draft.meta_ids or {}
     out: dict[str, Any] = {"ad_set": [], "ad": [], "not_offered": dict(NOT_OFFERED), "reason": None}
+    if ((draft.brief or {}).get("target") or {}).get("mode") == "existing_ad_set":
+        out["reason"] = "existing_ad_set"  # ads added to an existing ad set: NADIA never edits that ad set
+        return out
     if draft.mode != "live" or not all(ids.get(k) for k in ("campaign_id", "ad_set_id", "ad_id")):
         out["reason"] = "not_published"
         return out

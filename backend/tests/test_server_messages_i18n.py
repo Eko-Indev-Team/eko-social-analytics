@@ -56,7 +56,8 @@ def _server_literals() -> set[str]:
 def test_every_listed_message_is_a_current_server_message():
     listed = _listed()
     assert listed, "serverMessages.ts lists no messages"
-    stale = [m for m in listed if m not in _server_literals()]
+    server = _server_literals()  # parse app/ once, not once per listed message
+    stale = [m for m in listed if m not in server]
     assert stale == [], f"listed messages the server no longer sends (update serverMessages.ts and translations): {stale}"
 
 

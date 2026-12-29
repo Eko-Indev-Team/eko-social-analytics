@@ -148,8 +148,12 @@ export interface DraftBrief {
 }
 
 export interface DraftPayload {
-  campaign: Record<string, unknown>;
-  ad_set: Record<string, unknown>;
+  /** Absent when the ads are added to an existing ad set (`existing_ad_set`): no campaign or ad set is created. */
+  campaign?: Record<string, unknown>;
+  ad_set?: Record<string, unknown>;
+  existing_ad_set?: { campaign_id: string; ad_set_id: string };
+  /** Ads 2–4 (same ad set, same link and URL parameters). */
+  ads?: { position: number; image: string; ad_creative: Record<string, unknown>; ad: Record<string, unknown> }[];
   ad_creative: Record<string, unknown>;
   ad: Record<string, unknown>;
   ad_image?: { upload: string | null };
@@ -210,6 +214,138 @@ export interface Draft extends DraftSummary {
   copyBlocked?: string | null;
   /** P1-24: the ad account this draft publishes to; null = the workspace default. */
   adAccountId?: string | null;
+  /** Several ads, one budget: ads 2–4 of this draft (ad 1 is `copy`); all go into the same ad set. */
+  extraAds?: ExtraAd[];
+  /** How many ads this draft holds (1–4) and the most it may hold. */
+  adCount?: number;
+  maxAds?: number;
+  /** Set when the ads are added to an existing ad set (its budget is shared and never changed). */
+  existingTarget?: ExistingTarget | null;
+}
+
+export type ExternalAdsControl = 'off' | 'pause_only' | 'full';
+
+/** One extra ad (2–4) of a multi-ad draft. */
+export interface ExtraAd {
+  position: 2 | 3 | 4;
+  headline: string;
+  headlineLine1: string;
+  headlineLine2: string;
+  primaryText: string;
+  description: string;
+  ctaText: string;
+  cta: string;
+  hasImage: boolean;
+  imageUrl: string | null;
+  creativeId?: string | null;
+  adId?: string | null;
+}
+
+/** The existing ad set a draft adds ads to, as read live from Meta when the draft was made (budgets in rupees). */
+export interface ExistingTarget {
+  campaignId: string;
+  campaignName: string | null;
+  adSetId: string;
+  adSetName: string | null;
+  optimizationGoal: string | null;
+  destinationType: string | null;
+  promotedObject: Record<string, unknown>;
+  specialAdCategories: string[];
+  budgetLevel: 'ad_set' | 'campaign' | null;
+  budgetKind: 'daily' | 'lifetime' | null;
+  budgetAmount: number | null;
+  sharedDailyBudget: number | null;
+  activeAds: number;
+  newAds: number;
+  adsAfter: number;
+  recommendedMax: number;
+  overRecommended: boolean;
+  campaignOwner: 'nadia' | 'external';
+  externalAdsControl: ExternalAdsControl;
+  createAllowed: boolean;
+  readAt: string | null;
+}
+
+export interface ExistingAdSetItem {
+  id: string;
+  name: string;
+  status: string | null;
+  effectiveStatus: string | null;
+  optimizationGoal: string | null;
+  dailyBudget: number | null;
+  lifetimeBudget: number | null;
+  activeAds: number;
+}
+
+export interface ExistingCampaign {
+  id: string;
+  name: string;
+  status: string | null;
+  effectiveStatus: string | null;
+  objective: string | null;
+  accountId: string;
+  currency: string | null;
+  dailyBudget: number | null;
+  lifetimeBudget: number | null;
+  owner: 'nadia' | 'external';
+  createAllowed: boolean;
+  adSets: ExistingAdSetItem[];
+}
+
+/** Synced campaigns and ad sets new ads can be added to (from the last sync; no Meta call). */
+export interface ExistingTargets {
+  campaigns: ExistingCampaign[];
+  externalAdsControl: ExternalAdsControl;
+  maxAds: number;
+  recommendedMax: number;
+}
+
+/** One ad set read live from Meta (read-only). */
+export interface ExistingAdSet {
+  campaignId: string;
+  campaignName: string | null;
+  campaignObjective: string | null;
+  campaignStatus: string | null;
+  adSetId: string;
+  adSetName: string | null;
+  adSetStatus: string | null;
+  optimizationGoal: string | null;
+  billingEvent: string | null;
+  bidStrategy: string | null;
+  destinationType: string | null;
+  promotedObject: Record<string, unknown>;
+  specialAdCategories: string[];
+  budgetLevel: 'ad_set' | 'campaign' | null;
+  budgetKind: 'daily' | 'lifetime' | null;
+  budgetAmount: number | null;
+  sharedDailyBudget: number | null;
+  activeAds: number;
+  recommendedMax: number;
+  platform: Platform;
+  supported: boolean;
+  reason: string | null;
+  campaignOwner: 'nadia' | 'external';
+  externalAdsControl: ExternalAdsControl;
+  createAllowed: boolean;
+  readAt: string;
+}
+
+/** The words of one ad (create or replace ads 2–4, or the ads added to an existing ad set). */
+export interface AdCopyInput {
+  headlineLine1: string;
+  headlineLine2?: string;
+  primaryText: string;
+  description?: string;
+  ctaText: string;
+  source?: CopySource;
+}
+
+export interface ExistingDraftInput {
+  campaignId: string;
+  adSetId: string;
+  ads: AdCopyInput[];
+  url?: string | null;
+  product?: string | null;
 }
 
 /** Operation states (journal). `unknown` / `reconciliation_required`: Meta did not confirm; never resent. */

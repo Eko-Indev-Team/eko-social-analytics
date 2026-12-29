@@ -12,6 +12,12 @@
     DELETE /ads/studio/drafts/{id}/image                write
     POST   /ads/studio/drafts/{id}/image/generate       write  · Pollinations, only when AD_STUDIO_IMAGE_PROVIDER=pollinations
     GET    /ads/studio/drafts/{id}/image                read
+    PUT    /ads/studio/drafts/{id}/ads                  write  · several ads, one budget: replace ads 2–4 (copy) of a dry run
+    PUT    /ads/studio/drafts/{id}/ads/{n}/image        write  · picture of ad n (2–4); DELETE removes it (ad 1's is used)
+    GET    /ads/studio/drafts/{id}/ads/{n}/image        read
+    GET    /ads/studio/existing-targets                 read   · synced campaigns + ad sets new ads can be added to (no Meta call)
+    GET    /ads/studio/existing-targets/{adSetId}       read   · that ad set read live from Meta (read-only; demo refused)
+    POST   /ads/studio/drafts/existing                  write  · dry-run draft adding 1–4 ads to an existing ad set (its budget)
     POST   /ads/studio/drafts/{id}/publish              ads:manage · LIVE: create Campaign/Ad Set/Ad on Meta, all PAUSED
     POST   /ads/studio/drafts/{id}/activate             ads:manage · LIVE: set ACTIVE (body confirms the daily budget)
     GET    /ads/studio/drafts/{id}/insights             read   · real Meta numbers for a live draft; dry run → no metrics
@@ -49,12 +55,14 @@ from app.core.errors import ApiError, UnprocessableError
 from app.models import AdsStudioDraft
 from app.schemas import ads_studio as s
 from app.services.ads import balance as ads_balance, controls, copies, edits, eligibility as ads_eligibility, operations as ads_operations, write_policy
-from app.services.ads.studio import adcopy, audience, compatibility, images, leadform, previews, rules, service, special_categories, targeting as tg
+from app.services.ads.studio import adcopy, audience, compatibility, existing, images, leadform, multi, previews, rules, service, special_categories, targeting as tg
 from app.services.demo_policy import is_demo_workspace
 
 router = APIRouter(prefix="/ads/studio", tags=["ads studio"])
 
 DraftId = Annotated[str, Path(min_length=5, max_length=64, pattern=r"^ads_[a-f0-9]+$")]
+AdPosition = Annotated[int, Path(ge=2, le=4)]
+MetaObjectId = Annotated[str, Path(min_length=1, max_length=64, pattern=r"^[0-9]{1,64}$")]
 OperationId = Annotated[str, Path(min_length=5, max_length=40, pattern=r"^aop_[a-z0-9_]+$")]
 IdempotencyKey = Annotated[str | None, Header(alias="Idempotency-Key", max_length=128)]
 
@@ -179,7 +187,8 @@ def _draft_out(request: Request, db, ctx, d: AdsStudioDraft) -> s.DraftOut:
         if (gap := leadform.missing_fields_note(spec)):
             notes.append(gap)
     brief = {**{k: v for k, v in (d.brief or {}).items() if k != "destination"}, "destination": dest.get("type", "website")}
-    meta_complete = all((d.meta_ids or {}).get(k) for k in ("campaign_id", "ad_set_id", "ad_id"))
+    meta_complete = multi.published_complete(d)
+    target_info = existing.info(db, d)
     demo = is_demo_workspace(db, ctx.workspace_id)
     manage = ctx.can("ads:manage")
     combo = compatibility.evaluate((d.brief or {}).get("objective") or "leads", dest.get("type", "website"),
@@ -192,6 +201,21 @@ def _draft_out(request: Request, db, ctx, d: AdsStudioDraft) -> s.DraftOut:
     if demo:
         notes.insert(0, "Demonstration workspace: NADIA never sends changes to Meta from here. The payload below is what would be "
                         "sent; nothing is published, started or paused.")
+    if target_info is not None:
+        tgt = (d.brief or {}).get("target") or {}
+        # The existing ad set's own objective and destination (checked when read and again before sending).
+        combo = compatibility.Combination(objective=(d.brief or {}).get("objective") or "leads", destination="website",
+                                          status=compatibility.SUPPORTED if tgt.get("supported") else compatibility.UNSUPPORTED,
+                                          reason=tgt.get("reason"), optimization_goal=tgt.get("optimization_goal"),
+                                          destination_type=tgt.get("destination_type"))
+        notes.insert(0, f"Adds {multi.ad_count(d)} ad(s) to the existing ad set \"{target_info['ad_set_name']}\". They share its budget; NADIA "
+                        "never changes that campaign or ad set.")
+        if target_info["over_recommended"]:
+            notes.append(f"With these, {target_info['ads_after']} ads would share this ad set's budget (more than "
+                         f"{target_info['recommended_max']}): each gets less of it to learn from.")
+        if not target_info["create_allowed"]:
+            notes.append("The workspace does not allow NADIA to add ads to campaigns created in Ads Manager. The Owner can set "
+                         "'Campaigns created in Ads Manager' to Full.")
     if d.mode == "dry_run" and combo.status != compatibility.SUPPORTED:
         notes.append("Cannot be published: " + (combo.reason or "unsupported objective and destination combination."))
     if d.mode == "dry_run" and declaration is None:
@@ -212,18 +236,32 @@ def _draft_out(request: Request, db, ctx, d: AdsStudioDraft) -> s.DraftOut:
         can_copy=copy_reason is None,
         copy_blocked=copy_reason,
         edit_options=s.EditOptionsOut(**_edit_options(db, d, manage=manage, demo=demo, open_op=open_op)),
+        extra_ads=_extra_ads_out(d), ad_count=multi.ad_count(d), max_ads=multi.MAX_ADS,
+        existing_target=s.ExistingTargetOut(**target_info) if target_info is not None else None,
         **_summary_fields(d, names), brief=brief, copy_=_copy_out(d.copy), targeting=_targeting_out(d.targeting),
         destination=s.DestinationOut(type=dest.get("type", "website"), url=dest["url"], number=dest.get("number")),
         lead_form=_lead_form_out(spec),
         guardrails=s.DraftGuardrailsOut(max_daily_spend=(d.guardrails or {}).get("max_daily_spend"), target_cpa=(d.guardrails or {}).get("target_cpa")),
         image_source=result.get("image_source"), payload=d.payload or {},
         can_publish=(d.mode == "dry_run" and live_ok and manage and d.image_content_type is not None and not demo
-                     and combo.status == compatibility.SUPPORTED and declaration is not None and not open_op),
+                     and combo.status == compatibility.SUPPORTED and declaration is not None and not open_op
+                     and (target_info is None or target_info["create_allowed"])),
         can_activate=(d.mode == "live" and d.status == "built" and meta_complete and live_ok and manage and not demo
                       and not activated_before and not open_op),
         published_with=(f"@{via['username']}" if (via := result.get("publish_via") or {}).get("username") else
                         ("server" if d.mode == "live" else None)),
         published_at=result.get("published_at"), activated_at=result.get("activated_at"), notes=notes)
+
+
+def _extra_ads_out(d: AdsStudioDraft) -> list[s.ExtraAdOut]:
+    ids = d.meta_ids or {}
+    return [s.ExtraAdOut(position=a["position"], headline=a.get("headline") or "", headline_line1=a.get("headline_line1") or "",
+                         headline_line2=a.get("headline_line2") or "", primary_text=a.get("primary_text") or "",
+                         description=a.get("description") or "", cta_text=a.get("cta_text") or "", cta=a.get("cta") or "",
+                         has_image=bool(a.get("has_image")),
+                         image_url=f"/api/v1/ads/studio/drafts/{d.id}/ads/{a['position']}/image" if a.get("has_image") else None,
+                         creative_id=ids.get(f"creative_id_{a['position']}"), ad_id=ids.get(f"ad_id_{a['position']}"))
+            for a in multi.extra_ads(d)]
 
 
 def _edit_options(db, d: AdsStudioDraft, *, manage: bool, demo: bool, open_op: bool) -> dict:
@@ -336,7 +374,42 @@ def create_draft(request: Request, db: DB, ctx: Ctx, body: s.DraftCreateIn):
     draft = service.create_draft(db, _studio_settings(request, db, ctx, account), ad_account_id=account, member_id=ctx.member_id, brief=body.brief.model_dump(), copy=body.copy_.model_dump(),
                                  targeting_in=body.targeting.model_dump(), destination=body.destination.model_dump(), target_cpa=body.target_cpa,
                                  platform=body.platform, campaign_id=body.campaign_id,
-                                 lead_form=body.lead_form.model_dump() if body.lead_form else None)
+                                 lead_form=body.lead_form.model_dump() if body.lead_form else None,
+                                 extra_ads=[a.model_dump() for a in body.extra_ads])
+    return commit(db, _draft_out(request, db, ctx, draft))
+
+
+# ------------------------------------------------------------------------------------------------ several ads, one budget
+@router.get("/existing-targets", response_model=s.ExistingTargetsOut)
+def existing_targets(db: DB, ctx: Ctx):
+    """Synced campaigns and their ad sets (from the last sync: no Meta call)."""
+    return s.ExistingTargetsOut(**existing.list_targets(db, ctx.workspace_id))
+
+
+@router.get("/existing-targets/{ad_set_id}", response_model=s.ExistingAdSetOut)
+def existing_target(request: Request, db: DB, ctx: Ctx, ad_set_id: MetaObjectId):
+    """The ad set read live from Meta with a read-only client (a demo workspace is refused before any Meta call)."""
+    target = existing.read_target(db, _settings(request), ctx.workspace_id, ad_set_id, transport=_meta_transport(request))
+    keys = s.ExistingAdSetOut.model_fields
+    return s.ExistingAdSetOut(**{k: v for k, v in target.items() if k in keys},
+                              budget_level=target["budget"]["level"], budget_kind=target["budget"]["kind"],
+                              budget_amount=target["budget"]["amount"], recommended_max=multi.RECOMMENDED_ACTIVE,
+                              **existing.control_info(db, ctx.workspace_id, target["campaign_id"]))
+
+
+@router.post("/drafts/existing", response_model=s.DraftOut, status_code=status.HTTP_201_CREATED, dependencies=[require("write")])
+def create_existing_draft(request: Request, db: DB, ctx: Ctx, body: s.ExistingDraftIn):
+    """A dry-run draft adding 1–4 ads to an existing ad set. Publishing it creates the ads PAUSED (``ads:manage``, write
+    policy ``create_ad``); nothing about the campaign or ad set changes."""
+    draft = existing.create_draft(db, _studio_settings(request, db, ctx), member_id=ctx.member_id, workspace_id=ctx.workspace_id,
+                                  campaign_id=body.campaign_id, ad_set_id=body.ad_set_id, ads=[a.model_dump() for a in body.ads],
+                                  url=body.url, product=body.product, angle=body.angle, transport=_meta_transport(request))
+    return commit(db, _draft_out(request, db, ctx, draft))
+
+
+@router.put("/drafts/{draft_id}/ads", response_model=s.DraftOut, dependencies=[require("write")])
+def set_extra_ads(request: Request, db: DB, ctx: Ctx, draft_id: DraftId, body: s.ExtraAdsIn):
+    draft = service.set_extra_ads(db, _studio_settings(request, db, ctx), draft_id, [a.model_dump() for a in body.ads])
     return commit(db, _draft_out(request, db, ctx, draft))
 
 
@@ -397,6 +470,38 @@ def generate_image(request: Request, db: DB, ctx: Ctx, draft_id: DraftId):
 @router.get("/drafts/{draft_id}/image")
 def get_image(db: DB, draft_id: DraftId):
     data, content_type = service.image_of(db, draft_id)
+    return Response(content=data, media_type=content_type,
+                    headers={"Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff"})
+
+
+@router.put("/drafts/{draft_id}/ads/{position}/image", response_model=s.DraftOut, dependencies=[require("write")],
+            openapi_extra={"requestBody": {"content": {t: {"schema": {"type": "string", "format": "binary"}} for t in images.ALLOWED_TYPES}}})
+async def upload_ad_image(request: Request, db: DB, ctx: Ctx, draft_id: DraftId, position: AdPosition):
+    length = request.headers.get("content-length")
+    if length and length.isdigit() and int(length) > images.MAX_IMAGE_BYTES:
+        raise PayloadTooLargeError(f"The picture is too large (max {images.MAX_IMAGE_BYTES // (1024 * 1024)} MB).")
+    data = bytearray()
+    async for chunk in request.stream():
+        data.extend(chunk)
+        if len(data) > images.MAX_IMAGE_BYTES:
+            raise PayloadTooLargeError(f"The picture is too large (max {images.MAX_IMAGE_BYTES // (1024 * 1024)} MB).")
+
+    def _store() -> s.DraftOut:
+        draft = service.set_ad_image(db, _studio_settings(request, db, ctx), draft_id, position, bytes(data), request.headers.get("content-type"))
+        return commit(db, _draft_out(request, db, ctx, draft))
+
+    return await run_in_threadpool(_store)
+
+
+@router.delete("/drafts/{draft_id}/ads/{position}/image", response_model=s.DraftOut, dependencies=[require("write")])
+def delete_ad_image(request: Request, db: DB, ctx: Ctx, draft_id: DraftId, position: AdPosition):
+    draft = service.clear_ad_image(db, _studio_settings(request, db, ctx), draft_id, position)
+    return commit(db, _draft_out(request, db, ctx, draft))
+
+
+@router.get("/drafts/{draft_id}/ads/{position}/image")
+def get_ad_image(db: DB, draft_id: DraftId, position: AdPosition):
+    data, content_type = service.ad_image_of(db, draft_id, position)
     return Response(content=data, media_type=content_type,
                     headers={"Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff"})
 
