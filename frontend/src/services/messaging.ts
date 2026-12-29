@@ -5,6 +5,7 @@ import { msg } from '@/i18n/I18nContext';
 import type {
   ConversationDetail,
   ConversationPage,
+  ImportStatus,
   MessagingPlatform,
   MessagingStatus,
   OpsStatus,
@@ -123,6 +124,14 @@ export const messagingService = {
 
   draft: (id: string) =>
     mutateSource<ReplyDraft>(demoRefusal, { method: 'post', path: `/messaging/conversations/${encodeURIComponent(id)}/draft` }),
+
+  /** The latest import of old conversations (demo: none, and starting one is refused like every demo write). */
+  importStatus: () => fromSource<ImportStatus>(() => ({ run: null, deduplicated: false }), '/messaging/import'),
+
+  startImport: () =>
+    mutateSource<ImportStatus>(() => {
+      throw new ApiError(msg('The demonstration workspace never reads conversations from Meta.'), 409, 'demo_workspace');
+    }, { method: 'post', path: '/messaging/import' }),
 
   // ------------------------------------------------------------------ P1-23 (Owner / Admin)
   webhookEvents: (f: WebhookEventFilters = {}) =>

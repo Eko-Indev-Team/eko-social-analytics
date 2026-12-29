@@ -945,6 +945,8 @@ Route: `GET /api/v1/ads/data/{level}/{id}` (`days`, `hierarchy.daily_series`). O
 |---|---|
 | `ConversationPageOut.total` | A pagination count: conversations matching the filters (`app/api/routes/messaging.py:97`). |
 | `ConversationPageOut.unreadTotal` | An inbox badge count: the sum of `conversations.unread_count` in the workspace (`app/api/routes/messaging.py:98`). |
+| `ImportAccountOut.messagesSaved` | An operational counter of the old-chat import: messages newly stored for one account in one import run (`app/services/messaging/history.py`). |
+| `ImportCountsOut.messagesSaved` | An operational counter of the old-chat import: messages newly stored across all accounts in one import run (`app/services/messaging/history.py`). |
 | `WebhookEventOut.attempts` | An operational counter: processing attempts for one webhook event (`meta_webhook_events.attempts`, `app/models/webhooks.py:52`). |
 | `WebhookEventPageOut.retentionDays` | A configuration value: `META_WEBHOOK_RETENTION_DAYS` (`app/api/routes/webhooks.py:170`). |
 | `WebhookEventPageOut.total` | A pagination count: webhook events matching the filters (`app/api/routes/webhooks.py:161`). |

@@ -25,7 +25,8 @@ ADS_SCOPE = "ads_read"
 
 
 FEATURE_SCOPES = REQUIRED_SCOPES | {ADS_SCOPE, "ads_management", "leads_retrieval", "pages_manage_ads", "pages_manage_engagement",
-                                    "pages_manage_metadata", "pages_manage_posts", "pages_read_user_content", "read_insights"}
+                                    "pages_manage_metadata", "pages_manage_posts", "pages_read_user_content", "read_insights",
+                                    "pages_messaging"}  # optional: the messaging inbox (docs/MESSAGING.md)
 
 
 def connection(db: Session, workspace_id: str, *, lock: bool = False) -> FacebookBusinessConnection | None:

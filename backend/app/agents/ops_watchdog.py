@@ -36,7 +36,7 @@ from typing import Any
 
 from sqlalchemy import func, select
 
-from app.core.config import FACEBOOK_REQUIRED_SCOPES
+from app.core.config import FACEBOOK_OPTIONAL_SCOPES, FACEBOOK_REQUIRED_SCOPES, INSTAGRAM_OPTIONAL_SCOPES
 from app.models import Agent as AgentRow, AdsMetaAd, AdsSyncRun, FacebookPage, InstagramConnection, InstagramSyncRun, WorkerHeartbeat
 from app.models.enums import IgConnectionStatus
 from app.services.ads import sync as ads_sync
@@ -136,7 +136,7 @@ class OpsWatchdog(Agent):
         db, settings, now = ctx.db, ctx.settings, ctx.now
         notes: list[str] = []
 
-        ig_wanted = set(settings.instagram_requested_scopes)
+        ig_wanted = set(settings.instagram_requested_scopes) - INSTAGRAM_OPTIONAL_SCOPES  # optional ones are never "missing"
         instagram = [{
             "id": c.id, "username": c.username, "status": _val(c.status), "tokenExpiresAt": _iso(c.token_expires_at),
             "credentialGeneration": c.credential_generation or 0,
@@ -152,7 +152,7 @@ class OpsWatchdog(Agent):
             "id": p.id, "name": p.name, "status": p.status, "lastSyncedAt": _iso(p.last_synced_at), "lastErrorCode": p.last_error_code,
             "credentialGeneration": p.credential_generation or 0,
             "lastError": (p.last_error or "")[:300] or None,
-            "missingScopes": [s for s in dict.fromkeys(fb_wanted) if s not in set(p.granted_scopes or [])],
+            "missingScopes": [s for s in dict.fromkeys(fb_wanted) if s not in set(p.granted_scopes or []) and s not in FACEBOOK_OPTIONAL_SCOPES],
         } for p in db.scalars(select(FacebookPage).where(FacebookPage.status != "disconnected").order_by(FacebookPage.id))]
         if not pages:
             notes.append("No Facebook Page connected: Facebook checks skipped.")

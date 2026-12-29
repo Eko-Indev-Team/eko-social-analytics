@@ -33,7 +33,7 @@ from urllib.parse import urlencode
 import httpx
 
 from app.core.config import Settings
-from app.services.instagram.provider import ProviderError, _classify
+from app.services.instagram.provider import ProviderError, _classify, _message_ids
 
 
 def _guard_write(operation: str) -> None:
@@ -278,6 +278,19 @@ class FacebookClient:
     def message(self, token: str, mid: str) -> dict[str, Any]:
         """``GET /<MESSAGE_ID>`` with the Page token: the message a webhook announced (the webhook log keeps no text)."""
         return self._get(mid, token, {"fields": MESSAGE_FIELDS})
+
+    def conversations_page(self, token: str, page_id: str, *, platform: str = "messenger", limit: int = 25,
+                           after: str | None = None) -> tuple[list[dict[str, Any]], str | None]:
+        """Conversations API (old-conversation import): ``GET /<PAGE_ID>/conversations?platform=messenger`` with the Page
+        token, most recently updated first, one cursor page at a time."""
+        params = {"platform": platform, "fields": "id,updated_time", "limit": str(limit)}
+        if after:
+            params["after"] = after
+        return self._page(self._get(f"{page_id}/conversations", token, params))
+
+    def conversation_message_ids(self, token: str, conversation_id: str) -> list[str]:
+        """``GET /<CONVERSATION_ID>?fields=messages``: message ids, newest first (details only for the 20 most recent)."""
+        return _message_ids(self._get(conversation_id, token, {"fields": "messages"}), FacebookError)
 
     def send_message(self, token: str, page_id: str, recipient_id: str, text: str, *, tag: str | None = None) -> str:
         """``POST /<PAGE_ID>/messages`` (Send API) as the Page; never retried, so a reply is never sent twice. Returns the mid.

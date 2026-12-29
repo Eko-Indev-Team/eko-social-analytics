@@ -26,15 +26,22 @@ INSTAGRAM_REQUIRED_ENV = (
 )
 # Read-only Instagram Login scopes this phase may request (publishing / messaging need separate reviews).
 INSTAGRAM_READ_SCOPES = frozenset({"instagram_business_basic", "instagram_business_manage_insights", "instagram_business_manage_comments"})
+# Optional Instagram Login permission for the messaging inbox (docs/MESSAGING.md): requested by default, but connecting works
+# without it (sending is then refused with scope_missing, and it is never reported as a missing permission).
+INSTAGRAM_OPTIONAL_SCOPES = frozenset({"instagram_business_manage_messages"})
 # Unified login: permissions are chosen in the dashboard configuration (not requested in the URL). These are the
-# read permissions NADIA uses; Meta's configuration may add more (e.g. instagram_manage_messages), unused here.
+# read permissions NADIA uses; Meta's configuration may add more. instagram_manage_messages (messaging inbox) is optional
+# and must be added to the dashboard configuration by hand (docs/MESSAGING.md).
 INSTAGRAM_UNIFIED_READ_SCOPES = ("instagram_basic", "instagram_manage_insights", "instagram_manage_comments")
 
 # Facebook Page permissions requested at login (Facebook Login for Business). pages_show_list + pages_read_engagement are
-# the minimum to connect; the others enable posting, comment moderation and insights.
+# the minimum to connect; the others enable posting, comment moderation, insights and (optional) the messaging inbox.
 FACEBOOK_DEFAULT_SCOPES = ("pages_show_list", "pages_read_engagement", "pages_manage_posts", "pages_manage_engagement", "read_insights",
-                           "pages_read_user_content")
+                           "pages_read_user_content", "pages_messaging")
 FACEBOOK_REQUIRED_SCOPES = ("pages_show_list", "pages_read_engagement")
+# Requested, but never reported missing: a Page connected without pages_messaging is still "connected" (the inbox
+# refuses to send with scope_missing). With a Login for Business config_id, add it to the configuration in Meta's dashboard.
+FACEBOOK_OPTIONAL_SCOPES = ("pages_messaging",)
 
 # Values that must never be used as a real signing secret.
 _PLACEHOLDER_MARKERS = ("change-me", "changeme", "placeholder", "example", "secret", "password")
@@ -158,7 +165,7 @@ class Settings(BaseSettings):
     # Legacy Instagram-login setup only: read-only scopes requested at login. instagram_business_basic is mandatory.
     # (Unified login ignores this — permissions are part of the dashboard configuration.)
     instagram_oauth_scopes: Annotated[list[str], NoDecode] = Field(
-        default_factory=lambda: ["instagram_business_basic", "instagram_business_manage_insights"]
+        default_factory=lambda: ["instagram_business_basic", "instagram_business_manage_insights", "instagram_business_manage_messages"]
     )
     # Fernet key (urlsafe base64, 32 bytes) used to encrypt access tokens at rest, and its version number.
     # Generate: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
@@ -264,6 +271,10 @@ class Settings(BaseSettings):
     # Messenger's HUMAN_AGENT tag (replies up to 7 days after the person's last message) needs Meta's Human Agent
     # permission for the app. Off until Eko confirms that approval; when off the window is 24 hours.
     messaging_human_agent_approved: bool = False
+    # Import of old conversations (POST /messaging/import): Meta's Conversations API returns details of only the 20 most
+    # recent messages of a conversation, so 20 is the ceiling per conversation. Bounded per run; reruns store nothing twice.
+    messaging_import_max_conversations: int = Field(default=100, ge=1, le=1000)
+    messaging_import_max_messages: int = Field(default=20, ge=1, le=20)
 
     # --- Privacy retention (P0-5, P0-6; docs/PRIVACY.md) -----------------------------------------
     # Global switch for destructive retention purges (time-based delete / anonymise). Off by default: with it off only
@@ -481,11 +492,12 @@ class Settings(BaseSettings):
     @field_validator("instagram_oauth_scopes")
     @classmethod
     def _read_only_scopes(cls, value: list[str]) -> list[str]:
-        unknown = [scope for scope in value if scope not in INSTAGRAM_READ_SCOPES]
+        allowed = INSTAGRAM_READ_SCOPES | INSTAGRAM_OPTIONAL_SCOPES
+        unknown = [scope for scope in value if scope not in allowed]
         if unknown:
             raise ValueError(
-                f"INSTAGRAM_OAUTH_SCOPES may only contain {', '.join(sorted(INSTAGRAM_READ_SCOPES))} "
-                f"(publishing and messaging are out of scope); got: {', '.join(unknown)}"
+                f"INSTAGRAM_OAUTH_SCOPES may only contain {', '.join(sorted(allowed))} "
+                f"(publishing is out of scope); got: {', '.join(unknown)}"
             )
         if "instagram_business_basic" not in value:
             raise ValueError("INSTAGRAM_OAUTH_SCOPES must include instagram_business_basic")

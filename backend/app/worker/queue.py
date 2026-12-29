@@ -29,6 +29,7 @@ TASK_REPORT_NOTIFICATIONS = "nadia.notifications.report_periods"
 TASK_LIVE_REPORTS = "nadia.reports.live_tick"  # P2-3: generate and deliver scheduled saved live reports
 TASK_ADS_OPERATIONS = "nadia.ads.operations.maintain"
 TASK_PRIVACY = "nadia.privacy.maintain"
+TASK_MESSAGING_IMPORT = "nadia.messaging.import_history"  # import old conversations (mir_ ids)
 PRIVACY_SECONDS = 3600.0
 ADS_OPERATIONS_SECONDS = 120.0
 AGENTS_TICK_SECONDS = 300.0
@@ -50,6 +51,8 @@ def task_for_job(job_id: str) -> str:
         return TASK_AGENTS_EXECUTE
     if job_id.startswith("mwh_"):  # an accepted Meta webhook event
         return TASK_WEBHOOK_EVENT
+    if job_id.startswith("mir_"):  # an import of old conversations
+        return TASK_MESSAGING_IMPORT
     return TASK_RUN_JOB
 
 

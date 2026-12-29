@@ -12,6 +12,40 @@ export interface MessagingStatus {
   canReply: boolean;
 }
 
+/** `/messaging/import`: the latest import of old conversations (Meta's Conversations API), `run` null before the first. */
+export type ImportRunStatus = 'queued' | 'running' | 'succeeded' | 'failed';
+
+export interface ImportAccountResult {
+  platform: MessagingPlatform;
+  accountRef: string;
+  status: string;
+  conversations: number;
+  messagesSaved: number;
+}
+
+export interface ImportRun {
+  id: string;
+  status: ImportRunStatus;
+  queuedAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  counts: {
+    accounts: ImportAccountResult[];
+    conversations: number;
+    messagesSaved: number;
+    duplicates: number;
+    skipped: number;
+    capped: boolean;
+  };
+  errorCode: string | null;
+  errorMessage: string | null;
+}
+
+export interface ImportStatus {
+  run: ImportRun | null;
+  deduplicated: boolean;
+}
+
 export interface ReplyWindow {
   open: boolean;
   tag: string | null;

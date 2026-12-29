@@ -52,11 +52,87 @@ or agent sends an AI reply; the lead follow-up agent's Instagram DM still needs 
   `instagram_login_dashboard`).
 - Facebook Page subscription stays on the Facebook Page screen; Instagram (unified) subscribe / unsubscribe is on the tab.
 
+## Messaging permissions at login (optional scopes)
+
+NADIA now asks for the messaging permissions too, but as **optional** ones: connecting works without them, and a
+connection without them shows no "missing permission" warning (`missing_scopes`, the ops watchdog). Without them, replies
+and the import are refused / skipped with `scope_missing`.
+
+| Login | What asks for the permission | Permission |
+|---|---|---|
+| Facebook Page, plain OAuth (no `FACEBOOK_CONFIG_ID`) | `FACEBOOK_DEFAULT_SCOPES` / `FACEBOOK_OAUTH_SCOPES` in code | `pages_messaging` |
+| Facebook Page, Facebook Login for Business (`FACEBOOK_CONFIG_ID`, app **Kiosk_ad_maker**) | the login **configuration** in the Meta dashboard | `pages_messaging` (+ `pages_manage_metadata`, already used for webhooks) |
+| Instagram, Instagram Login (legacy, no `INSTAGRAM_CONFIG_ID`) | `INSTAGRAM_OAUTH_SCOPES` default in code | `instagram_business_manage_messages` |
+| Instagram, unified login (`INSTAGRAM_CONFIG_ID`, app **SocialBoard**) | the login **configuration** in the Meta dashboard | `instagram_manage_messages` (+ `instagram_basic`, `pages_show_list`, `pages_manage_metadata`; the linked Facebook Page must be among the assets picked) |
+
+**Manual step for the owner (not code):** when a login uses a `config_id`, Meta takes the permissions from the
+configuration, not from NADIA's `scope` list. Add the permission to both configurations in the Meta App Dashboard
+(Facebook Login for Business → Configurations): Kiosk_ad_maker's Facebook Login for Business configuration needs
+`pages_messaging`; SocialBoard's Instagram (unified) configuration needs `instagram_manage_messages`, `instagram_basic`,
+`pages_show_list` and `pages_manage_metadata`, with the Facebook Page linked to each Instagram account selected as an
+asset (the import reads that Page's conversations). Then reconnect the
+Page / account so the new permission is granted. Advanced Access (App Review) is needed before people without a role
+on the app can be messaged or imported.
+
+## Import old conversations
+
+Webhooks only bring messages sent after the subscription. **Messages → Import old conversations** (`POST
+/messaging/import`, permission `messages:reply`; `GET /messaging/import` shows the latest run, `messages:read`) queues a
+background job (`services/messaging/history.py`, Celery task `nadia.messaging.import_history`, run ids `mir_…`, table
+`messaging_import_runs`, one queued / running run per workspace; a second click returns the same run).
+
+- Refused with 409 `messaging_disabled` while `MESSAGING_ENABLED` is off and 409 `demo_workspace` in the demonstration
+  workspace (checked when queued and again by the worker); 503 `messaging_import_unavailable` when the server has no job
+  queue. It only reads from Meta, so it runs in read-only integration mode.
+- Each message is stored through `store_fetched` (unique per workspace + message id, so a rerun or a message that also came
+  by webhook is stored once) with `count_unread=False`: old chats never raise the unread badge. No
+  `direct_message.received` event is emitted and the agents' `direct_messages` table is not written, so the DM Responder
+  never answers an old chat.
+- Caps: `MESSAGING_IMPORT_MAX_CONVERSATIONS` (default 100, 1–1000; conversations per run over all accounts) and
+  `MESSAGING_IMPORT_MAX_MESSAGES` (default 20, 1–20; newest messages per conversation). `counts.capped` says the cap
+  stopped it with more left at Meta.
+- Meta's rate limit (codes 4, 17, 32, 613, 80006) stops the run as `failed` / `rate_limited`; what was read is kept
+  (committed per conversation). Token / permission errors stop that account only (`token_invalid`, `permission_denied`).
+  A message Meta no longer serves (older than its 20 most recent) is counted as `skipped`.
+- Instagram connected through Facebook Login (unified): Meta serves those conversations only to the **linked Facebook
+  Page's access token**. The job lists the Pages of the stored token (`GET /me/accounts?fields=id,access_token,
+  instagram_business_account{id}`), takes the Page whose `instagram_business_account.id` is the account, and reads
+  `GET /<PAGE_ID>/conversations?platform=instagram` and the messages with that Page token on graph.facebook.com. The
+  Page token stays in memory for the run: it is never stored or logged.
+- Accounts skipped, with the reason in `counts.accounts[].status`: `scope_missing` (unified: no
+  `instagram_manage_messages`), `no_linked_page` (unified: no Page of the token is linked to the account),
+  `permission_denied` / `token_invalid`, `token_expired` / `token_unreadable`, `not_configured`.
+
+### Meta API used (verified against Meta's docs on 2026-12-28; not yet tried against a live app)
+
+- Facebook Page: `GET graph.facebook.com/<version>/<PAGE_ID>/conversations?platform=messenger&fields=id,updated_time&limit=&after=`
+  with the Page token — <https://developers.facebook.com/docs/messenger-platform/conversations>,
+  <https://developers.facebook.com/docs/graph-api/reference/page/conversations/> (params `platform`, `user_id`, `folder`;
+  "time-based pagination is not available", so paging is by `after` cursor; `limit` is Graph's generic cursor paging,
+  not listed on that page; errors 613 and 80006 are the rate limits).
+- Instagram (Instagram Login): `GET graph.instagram.com/<version>/<IG_ID>/conversations?platform=instagram` with the
+  account token — <https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/conversations-api>
+  (permissions `instagram_business_basic`, `instagram_business_manage_messages`).
+- Instagram (unified, Facebook Login): Page access token from `GET /me/accounts` (each Page with its `access_token`;
+  or `GET /<PAGE_ID>?fields=access_token`), then `GET graph.facebook.com/<version>/<PAGE_ID>/conversations?platform=instagram`
+  — <https://developers.facebook.com/documentation/business-messaging/instagram-messaging/get-started> ("you will need
+  to use the associated Page access token"; permissions `instagram_basic`, `instagram_manage_messages`,
+  `pages_manage_metadata`; the account must allow access to messages under Connected Tools),
+  <https://developers.facebook.com/docs/messenger-platform/conversations>. The docs do not name the Page-lookup field;
+  NADIA matches on the Page's `instagram_business_account` (already used for Facebook Pages). Business Integration
+  System User tokens reach only the assets the client picked —
+  <https://developers.facebook.com/docs/facebook-login/facebook-login-for-business>. Not yet tried against a live app.
+- Message ids: `GET /<CONVERSATION_ID>?fields=messages` (ids and `created_time`, newest first); details:
+  `GET /<MESSAGE_ID>?fields=id,created_time,from,to,message,attachments` (the same call the webhooks use).
+- **Limits Meta documents:** details only for the **20 most recent messages** of a conversation (older ones answer
+  "message has been deleted"); conversations in the Requests folder inactive for over **30 days** are not returned;
+  shares carry only the image / video URL; people without a role need Advanced Access.
+
 ## Before this can be used with real customers (not done; needs separate approval)
 
 1. Meta App Review for `pages_messaging` and `instagram_business_manage_messages` (and Human Agent, if wanted).
-   The login scopes requested by NADIA were **not** changed in Batch 8; until they are, every send is refused with
-   `scope_missing`. After approval: add the scopes, reconnect the Page / account, subscribe the `messages` field.
+   The scopes are now requested as optional ones (above); add them to the two Meta login configurations by hand,
+   reconnect the Page / account, subscribe the `messages` field.
 2. Set `MESSAGING_ENABLED=true` on the server; keep `MESSAGING_HUMAN_AGENT_APPROVED` off unless Meta granted it.
 3. Decide D-4 (Viewer access) and the `messages` retention policy.
 4. A live test with a test Page and a tester account.
@@ -71,7 +147,8 @@ or agent sends an AI reply; the lead follow-up agent's Instagram DM still needs 
 
 ## Known limitations
 
-- Messages arrive only if the Page / account is subscribed to `messages`; no history backfill.
+- New messages arrive only if the Page / account is subscribed to `messages`. Old ones come only from the import, and
+  only Meta's 20 most recent per conversation; a unified Instagram account is imported only through its linked Page.
 - Instagram accounts connected through Facebook Login cannot reply (`unsupported_setup`).
 - `HUMAN_AGENT` is Messenger only; Instagram has the 24-hour window only.
 - No attachments in replies; no read receipts or typing indicators sent to Meta.
