@@ -104,7 +104,7 @@ def to_signup(app: dict, known_campaigns: dict[str, str] | None = None) -> dict:
 
 # Further attribution evidence the form may send (services/lead_attribution.py). Kept only when present, in the row's
 # ``extra``; the click id itself is never stored, only that there was one.
-EVIDENCE_KEYS = ("utm_content", "utm_term", "utm_id", "ad_id", "placement", "referrer", "landing_path", "partner_bank")
+EVIDENCE_KEYS = ("utm_content", "utm_term", "utm_id", "ad_id", "placement", "site_source_name", "referrer", "landing_path", "partner_bank")
 
 
 def _evidence(app: dict) -> dict:

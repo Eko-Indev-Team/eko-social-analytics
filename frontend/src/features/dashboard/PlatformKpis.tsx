@@ -172,12 +172,17 @@ export function PlatformKpis({ summary, platform }: { summary: DashboardSummary;
               spend: summary.byPlatform.facebook.adSpendInr,
               leads: summary.byPlatform.facebook.adLeads,
               cpl: summary.byPlatform.facebook.costPerLeadInr,
+              websiteSignups: summary.byPlatform.facebook.websiteSignups,
+              costPerSignup: summary.byPlatform.facebook.costPerSignupInr,
             },
             instagram: {
               spend: summary.byPlatform.instagram.adSpendInr,
               leads: summary.byPlatform.instagram.adLeads,
               cpl: summary.byPlatform.instagram.costPerLeadInr,
+              websiteSignups: summary.byPlatform.instagram.websiteSignups,
+              costPerSignup: summary.byPlatform.instagram.costPerSignupInr,
             },
+            signupsPlatformUnknown: summary.signupsPlatformUnknown,
           }}
         />
       )}

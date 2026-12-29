@@ -23,11 +23,17 @@ class PlatformAdMetricsOut(ApiModel):
     # Lead-form leads Meta attributed to this platform; cpl = spend / leads (null without leads).
     leads: int
     cpl: float | None
+    # Kiosk website sign-ups from Meta ads shown on this platform (by their {{placement}} evidence, services/ads/
+    # platform_split.signup_platform); cost_per_signup = spend / website_signups (null without sign-ups).
+    website_signups: int | None = None
+    cost_per_signup: float | None = None
 
 
 class PlatformSplitOut(ApiModel):
     facebook: PlatformAdMetricsOut
     instagram: PlatformAdMetricsOut
+    # Meta-ad website sign-ups whose platform is not known (older links without placement): in no platform.
+    signups_platform_unknown: int | None = None
 
 
 class LeadAttributionOut(ApiModel):
@@ -136,6 +142,10 @@ class DashboardKpisOut(ApiModel):
     ad_spend_inr: float | None
     cost_per_lead_inr: float | None
     followers: int | None
+    # Kiosk website sign-ups from Meta ads on this platform (by their {{placement}} evidence; All = every Meta-ad sign-up,
+    # platform known or not) and ad spend / sign-ups. null = no synced Meta ads; cost null without sign-ups.
+    website_signups: int | None = None
+    cost_per_signup_inr: float | None = None
 
 
 class DashboardByPlatformOut(ApiModel):
@@ -155,3 +165,5 @@ class DashboardSummaryOut(ApiModel):
     by_platform: DashboardByPlatformOut
     sources: DashboardSourcesOut
     notes: list[str]
+    # Meta-ad website sign-ups whose platform is not known (no placement on the link); null = no synced Meta ads.
+    signups_platform_unknown: int | None = None

@@ -6,7 +6,9 @@ in the Facebook or Instagram tab.
 
 Evidence, most to least exact:
 
-* ``exact`` — Meta itself said it: a lead-form lead's ``platform`` (``fb`` / ``ig``), or ``utm_source`` filled in by
+* ``exact`` — Meta itself said it: a lead-form lead's ``platform`` (``fb`` / ``ig``), a ``placement`` filled in by Meta's
+  ``{{placement}}`` URL parameter (``Facebook_Mobile_Feed``, ``Instagram_Stories`` …), or ``utm_term`` (our Kiosk links) /
+  ``utm_source`` filled in by
   Meta's ``{{site_source_name}}`` URL parameter (``fb`` Facebook, ``ig`` Instagram, ``msg`` Messenger, ``an`` Audience
   Network, ``th`` Threads).
 * ``tagged`` — a hand-typed tag in the ad's link (``utm_source=facebook`` / ``instagram``). Meta does not change a typed
@@ -75,6 +77,22 @@ class Attribution:
         return self.placement if self.placement in ("facebook", "instagram") and self.certainty in ("exact", "tagged") else None  # type: ignore[return-value]
 
 
+# Meta's {{placement}} values, by their first word: "Facebook_Mobile_Feed", "Instagram_Stories", "Messenger_Home" (older
+# docs) or "facebook_feed", "instagram_reels" (newer). Messenger and Audience Network count under Facebook, Threads under
+# Instagram, as in the spend split.
+PLACEMENT_PREFIXES: tuple[tuple[str, Placement], ...] = (
+    ("facebook", "facebook"), ("fb_", "facebook"), ("messenger", "messenger"), ("audience_network", "audience_network"),
+    ("an_", "audience_network"), ("instagram", "instagram"), ("ig_", "instagram"), ("threads", "threads"))
+
+
+def placement_of(value: Any) -> Placement | None:
+    """A Meta ``{{placement}}`` value → the app it was shown in (None when empty, unfilled or not recognised). Case-insensitive."""
+    raw = re.sub(r"[\s\-+]+", "_", str(value or "").strip().lower())
+    if not raw or raw.startswith("{") or raw.startswith("<"):
+        return None
+    return next((placement for prefix, placement in PLACEMENT_PREFIXES if raw == prefix.rstrip("_") or raw.startswith(prefix)), None)
+
+
 def _norm(value: Any) -> str:
     return re.sub(r"\s+", " ", str(value or "").replace("+", " ").replace("_", " ").strip().lower())
 
@@ -116,7 +134,7 @@ def _campaign_of(utm_campaign: str, matched_name: str | None) -> str | None:
 def for_signup(*, utm_source: str | None, utm_medium: str | None, utm_campaign: str | None, attribution_tier: str | None,
                matched_campaign_name: str | None = None, extra: dict[str, Any] | None = None) -> Attribution:
     """A Kiosk Application Form applicant (``ads_website_signups``). ``extra`` may carry ``has_fbclid``, ``utm_content``,
-    ``utm_term``, ``referrer`` and ``placement`` when the form sends them."""
+    ``utm_term`` (``{{site_source_name}}`` on our Kiosk links), ``referrer`` and ``placement`` when the form sends them."""
     extra = extra or {}
     source = _norm(utm_source)
     campaign = _campaign_of(utm_campaign or "", matched_campaign_name)
@@ -127,17 +145,27 @@ def for_signup(*, utm_source: str | None, utm_medium: str | None, utm_campaign: 
     has_fbclid = bool(extra.get("has_fbclid")) or attribution_tier in ("campaign_matched", "fbclid_only")
     referrer = str(extra.get("referrer") or "").lower()
 
-    # 1. Meta's own {{site_source_name}} (also "fb facebook_feed" when {{placement}} was appended).
+    # 1. Meta's own {{site_source_name}} in utm_term (our Kiosk links: utm_term={{site_source_name}}, utm_source a typed "fb").
+    term = _norm(extra.get("utm_term"))
+    if term in SITE_SOURCE:
+        return _meta(SITE_SOURCE[term], "exact", f"utm_term={term}: filled in by Meta's {{{{site_source_name}}}}, so the "
+                     f"click happened on {PLACEMENT_LABEL[SITE_SOURCE[term]]}.", campaign, ad)
+    # 1b. Meta's own {{placement}}, when the form sends it.
+    shown_in = placement_of(extra.get("placement"))
+    if shown_in is not None:
+        return _meta(shown_in, "exact", f"placement={str(extra.get('placement')).strip()}: filled in by Meta's {{{{placement}}}}, so the "
+                     f"ad was shown on {PLACEMENT_LABEL[shown_in]}.", campaign, ad)
+    # 2. Meta's own {{site_source_name}} (also "fb facebook_feed" when {{placement}} was appended).
     if first in SITE_SOURCE:
         code = first
         return _meta(SITE_SOURCE[code], "exact", f"utm_source={code}: filled in by Meta's {{{{site_source_name}}}}, so the "
                      f"click happened on {PLACEMENT_LABEL[SITE_SOURCE[code]]}.", campaign, ad)
-    # 2. A typed platform name.
+    # 3. A typed platform name.
     if source in TAGGED_SOURCE:
         placement = TAGGED_SOURCE[source]
         return _meta(placement, "tagged", f"utm_source={source} was typed into the ad's link. Meta does not change a typed tag, "
                      "so if the ad also ran on other placements they are counted here too.", campaign, ad)
-    # 3. A Meta ad without its platform.
+    # 4. A Meta ad without its platform.
     if SAKHI.search(source) or SAKHI.search(utm_campaign or ""):
         return _meta(None, "unrecorded", "A Bank Sakhi lead. Bank Sakhi is the Facebook Page the Facebook and Instagram ads run "
                      "from, and the platform was not recorded, so it is counted under Facebook.", campaign, ad)
@@ -151,7 +179,7 @@ def for_signup(*, utm_source: str | None, utm_medium: str | None, utm_campaign: 
     if "facebook.com" in referrer or "fb.com" in referrer:
         return _meta("facebook", "tagged", "Arrived from facebook.com (referrer).", campaign, ad)
 
-    # 4. Not a Meta ad.
+    # 5. Not a Meta ad.
     channel = next((name for word, name in CHANNELS if word in source), None)
     if channel is None and source:
         channel = (utm_source or "").strip()

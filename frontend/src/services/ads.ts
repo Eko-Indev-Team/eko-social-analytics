@@ -94,6 +94,9 @@ export function countByStatus(leads: AdLead[]): QualificationCounts {
   return counts;
 }
 
+const DEMO_SIGNUPS = 64;
+const DEMO_SIGNUPS_UNKNOWN = 6;
+
 /**
  * Demo Facebook vs Instagram split: spend, impressions, reach and clicks follow each platform's share of the lead-form
  * leads (most on Facebook), and the two parts add up exactly to the totals.
@@ -111,7 +114,9 @@ function demoPlatformSplit(spend: number): PlatformCostSplit {
   const [fImp, iImp] = part(sum((a) => a.metrics.impressions ?? 0));
   const [fReach, iReach] = part(sum((a) => a.metrics.reach ?? 0));
   const [fClicks, iClicks] = part(sum((a) => a.metrics.clicks ?? 0));
-  const one = (s: number, imp: number, reach: number, clicks: number, leads: number) => ({
+  // Website sign-ups: the demo's DEMO_SIGNUPS, DEMO_SIGNUPS_UNKNOWN of them from older links without a platform.
+  const [fSignups, iSignups] = part(DEMO_SIGNUPS - DEMO_SIGNUPS_UNKNOWN);
+  const one = (s: number, imp: number, reach: number, clicks: number, leads: number, signups: number) => ({
     spend: s,
     impressions: imp,
     reach,
@@ -119,8 +124,14 @@ function demoPlatformSplit(spend: number): PlatformCostSplit {
     ctr: imp ? Math.round((clicks / imp) * 10000) / 100 : null,
     leads,
     cpl: leads ? Math.round((s / leads) * 100) / 100 : null,
+    websiteSignups: signups,
+    costPerSignup: signups ? Math.round((s / signups) * 100) / 100 : null,
   });
-  return { facebook: one(fSpend, fImp, fReach, fClicks, fb), instagram: one(iSpend, iImp, iReach, iClicks, ig) };
+  return {
+    facebook: one(fSpend, fImp, fReach, fClicks, fb, fSignups),
+    instagram: one(iSpend, iImp, iReach, iClicks, ig, iSignups),
+    signupsPlatformUnknown: DEMO_SIGNUPS_UNKNOWN,
+  };
 }
 
 function demoSummary(): AdsSummary {
@@ -139,7 +150,7 @@ function demoSummary(): AdsSummary {
     leads,
     pincodeQualifiedLeads: leadStore.filter((l) => l.pincodeQualified === true).length,
     qualifiedLeads: qualified,
-    websiteSignups: 64,
+    websiteSignups: DEMO_SIGNUPS,
     strongSignups: 19,
     adCount: adStore.length,
     activeAdCount: adStore.filter((a) => a.status === 'ACTIVE').length,

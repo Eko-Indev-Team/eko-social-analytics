@@ -95,7 +95,8 @@ def summary(db: Session) -> dict[str, Any]:
         "cost_per_lead": round(spend / leads, 2) if leads else None,
         "cost_per_qualified_lead": round(spend / qualified, 2) if qualified else None,
         "currency": "INR",
-        "by_platform": platform_split.split([(a["ad_id"], a.get("breakdowns")) for a in ads], platform_split.lead_counts(db)),
+        "by_platform": platform_split.split([(a["ad_id"], a.get("breakdowns")) for a in ads], platform_split.lead_counts(db),
+                                            platform_split.signup_counts(platform_split.load_signups(db))),
         "insights_complete": not missing,
         "insights_missing": missing,
     }
@@ -181,7 +182,8 @@ def _context(db: Session) -> tuple[dict, dict, set[str]]:
 
 
 def ad_row(rec: dict, creatives: dict, labels: dict, images: set[str], *, detail: bool = False,
-           platform_leads: dict[str, dict[str, int]] | None = None) -> dict[str, Any]:
+           platform_leads: dict[str, dict[str, int]] | None = None,
+           signups: list[platform_split.SignupRef] | None = None) -> dict[str, Any]:
     from .meta.all_ads import channel_for
 
     return {
@@ -193,14 +195,17 @@ def ad_row(rec: dict, creatives: dict, labels: dict, images: set[str], *, detail
         "metrics": _metrics_out(rec.get("metrics") or {}),
         "lead_counts": _lead_counts(rec.get("leads_data") or []),
         "targeting": _targeting_out(rec.get("targeting_summary") or {}, include_pincodes=detail),
-        "by_platform": platform_split.split([(rec["ad_id"], rec.get("breakdowns"))], platform_leads or {}),
+        # Website sign-ups of this ad: those whose link carried its ad id ({{ad.id}} in utm_content).
+        "by_platform": platform_split.split([(rec["ad_id"], rec.get("breakdowns"))], platform_leads or {},
+                                            platform_split.signup_counts(signups or [], ad_ids=[rec["ad_id"]])),
     }
 
 
 def list_ads(db: Session) -> list[dict]:
     creatives, labels, images = _context(db)
     leads = platform_split.lead_counts(db)
-    return [ad_row(rec, creatives, labels, images, platform_leads=leads) for rec in records.load_ad_records(db)]
+    signups = platform_split.load_signups(db)
+    return [ad_row(rec, creatives, labels, images, platform_leads=leads, signups=signups) for rec in records.load_ad_records(db)]
 
 
 def _breakdown_rows(rows: list[dict]) -> list[dict]:
@@ -223,7 +228,8 @@ def ad_detail(db: Session, ad_id: str) -> dict[str, Any]:
     if rec is None:
         raise NotFoundError("Ad", ad_id)
     creatives, labels, images = _context(db)
-    row = ad_row(rec, creatives, labels, images, detail=True, platform_leads=platform_split.lead_counts(db, [ad_id]))
+    row = ad_row(rec, creatives, labels, images, detail=True, platform_leads=platform_split.lead_counts(db, [ad_id]),
+                 signups=platform_split.load_signups(db))
     b = rec.get("breakdowns") or {}
     row["breakdowns"] = {"age_gender": _breakdown_rows(b.get("age_gender")), "platform": _breakdown_rows(b.get("platform")),
                          "region": _breakdown_rows(b.get("region"))}

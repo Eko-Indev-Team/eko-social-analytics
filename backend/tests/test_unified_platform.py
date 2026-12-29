@@ -436,7 +436,8 @@ def test_unified_leads_and_summary_need_a_session(anon_client):
 
 
 # ================================================================================ /dashboard/summary
-KPI_KEYS = {"reach", "impressions", "engagementRate", "leads", "qualifiedLeads", "adSpendInr", "costPerLeadInr", "followers", "adLeads"}  # adLeads: X-3
+KPI_KEYS = {"reach", "impressions", "engagementRate", "leads", "qualifiedLeads", "adSpendInr", "costPerLeadInr", "followers", "adLeads",
+            "websiteSignups", "costPerSignupInr"}  # adLeads: X-3
 
 
 def test_summary_with_no_sources_is_null_not_zero(empty_client):
@@ -542,11 +543,15 @@ def test_ads_list_detail_and_summary_split_cost_per_platform(split_ads, connecti
         owner = sign_in(app, c, connection, user_id="usr_test_usr-mansi")
         summary = owner.get(api("/ads/summary")).json()["byPlatform"]
         # M-16: reach from several ads or placements is not added up, so it is null here.
-        assert summary["facebook"] == {"spend": 225, "impressions": 2400, "reach": None, "clicks": 45, "ctr": 1.88, "leads": 1, "cpl": 225}
-        assert summary["instagram"] == {"spend": 120, "impressions": 1200, "reach": None, "clicks": 24, "ctr": 2.0, "leads": 1, "cpl": 120}
+        # No website sign-ups in this fixture: 0 per platform, so no cost per sign-up (tests/test_signup_platform_split.py has them).
+        assert summary["facebook"] == {"spend": 225, "impressions": 2400, "reach": None, "clicks": 45, "ctr": 1.88, "leads": 1, "cpl": 225,
+                                       "websiteSignups": 0, "costPerSignup": None}
+        assert summary["instagram"] == {"spend": 120, "impressions": 1200, "reach": None, "clicks": 24, "ctr": 2.0, "leads": 1, "cpl": 120,
+                                        "websiteSignups": 0, "costPerSignup": None}
+        assert summary["signupsPlatformUnknown"] == 0
         rows = {r["id"]: r for r in owner.get(api("/ads")).json()}
         assert rows["51002"]["byPlatform"]["facebook"] == {"spend": 75, "impressions": 800, "reach": None, "clicks": 15, "ctr": 1.88,
-                                                           "leads": 1, "cpl": 75}  # 9004 (fb); 9001 has no platform
+                                                           "leads": 1, "cpl": 75, "websiteSignups": 0, "costPerSignup": None}  # 9004 (fb); 9001 has no platform
         assert rows["51001"]["byPlatform"]["instagram"]["leads"] == 1 and rows["51001"]["byPlatform"]["instagram"]["cpl"] == 40
         assert rows["51003"]["byPlatform"]["facebook"]["cpl"] is None  # website ad: no lead-form leads
         assert owner.get(api("/ads/51002")).json()["byPlatform"] == rows["51002"]["byPlatform"]

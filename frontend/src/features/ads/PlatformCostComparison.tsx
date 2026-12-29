@@ -65,7 +65,8 @@ export function SpentSplitLine({ facebook, instagram, highlight }: { facebook: n
 }
 
 /**
- * Facebook vs Instagram ad cost side by side: spend (with its share of the total), ad leads and cost per lead.
+ * Facebook vs Instagram ad cost side by side: spend (with its share of the total), ad leads and cost per lead, and, when the
+ * server sends them, Kiosk website sign-ups and cost per sign-up (plus a "not known" note for sign-ups without a platform).
  * The cheaper cost per lead is marked. Unknown values show "—", never 0.
  */
 export function PlatformCostComparison({ split, title, subtitle, className }: { split: PlatformCostSplit; title?: string; subtitle?: string; className?: string }) {
@@ -76,6 +77,9 @@ export function PlatformCostComparison({ split, title, subtitle, className }: { 
   // Only mark a winner when the gap is real (over 2%); rounding-level differences would just mislead.
   const cheaper: LeadPlatform | null =
     fb !== null && ig !== null && Math.abs(fb - ig) / Math.max(fb, ig) > 0.02 ? (fb < ig ? 'facebook' : 'instagram') : null;
+  // Website sign-ups show only when the server sent them (older servers and callers without them keep the old card).
+  const showSignups = split.facebook.websiteSignups !== undefined || split.instagram.websiteSignups !== undefined;
+  const unknownSignups = split.signupsPlatformUnknown ?? 0;
 
   const column = (p: LeadPlatform) => {
     const c = split[p];
@@ -110,6 +114,18 @@ export function PlatformCostComparison({ split, title, subtitle, className }: { 
             </dt>
             <dd className={cn('font-heading text-[1.125rem] font-bold tnum', cheaper === p ? 'text-status-active' : 'text-text-primary')}>{inr(c.cpl)}</dd>
           </div>
+          {showSignups && (
+            <>
+              <div data-testid={`signups-${p}`}>
+                <dt className="text-[0.6875rem] text-text-tertiary">{t('Website signups')}</dt>
+                <dd className="font-heading text-[1.125rem] font-bold tnum text-text-primary">{c.websiteSignups == null ? '—' : formatNumber(c.websiteSignups)}</dd>
+              </div>
+              <div data-testid={`cps-${p}`}>
+                <dt className="text-[0.6875rem] text-text-tertiary">{t('Cost per sign-up')}</dt>
+                <dd className="font-heading text-[1.125rem] font-bold tnum text-text-primary">{inr(c.costPerSignup)}</dd>
+              </div>
+            </>
+          )}
         </dl>
         <div className="space-y-1">
           <div className="h-1.5 rounded-full bg-surface-card-subtle overflow-hidden">
@@ -140,6 +156,11 @@ export function PlatformCostComparison({ split, title, subtitle, className }: { 
         }
       />
       <div className="grid gap-3 md:grid-cols-2">{(['facebook', 'instagram'] as const).map(column)}</div>
+      {showSignups && unknownSignups > 0 && (
+        <p className="text-[0.75rem] text-text-tertiary" data-testid="signups-unknown" title={t('Sign-ups from Meta ads whose link did not say Facebook or Instagram (older links). They count in no platform.')}>
+          {t('Website sign-ups not known: {count}', { count: formatNumber(unknownSignups) })}
+        </p>
+      )}
     </Card>
   );
 }

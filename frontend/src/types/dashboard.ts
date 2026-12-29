@@ -45,6 +45,9 @@ export interface DashboardKpiSet {
   followers: number | null;
   /** Lead-form leads stored in NADIA for the synced ads (the Leads page's Ad form count); null when no ads are synced. */
   adLeads: number | null;
+  /** Kiosk website sign-ups from Meta ads on this platform (All = every one); null when no ads are synced. Absent on older servers. */
+  websiteSignups?: number | null;
+  costPerSignupInr?: number | null;
 }
 
 export interface DashboardSummary {
@@ -52,6 +55,8 @@ export interface DashboardSummary {
   kpis: DashboardKpiSet;
   byPlatform: { facebook: DashboardKpiSet; instagram: DashboardKpiSet };
   sources: { instagram: boolean; facebookAds: boolean; facebookPage: boolean };
+  /** Meta-ad website sign-ups whose platform is not known (in All only); null when no ads are synced. */
+  signupsPlatformUnknown?: number | null;
   /** Plain-language notes from the server (e.g. which period each source covers). */
   notes?: string[];
 }
