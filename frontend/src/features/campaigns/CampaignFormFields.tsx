@@ -3,7 +3,7 @@ import { Field, Select, TextInput } from '@/components/ui/Controls';
 import { Icon } from '@/components/ui/Icon';
 import { useT } from '@/i18n/I18nContext';
 import { cn } from '@/lib/format';
-import type { InstagramAccount } from '@/types/domain';
+import type { CampaignAccountOption } from '@/services/accounts';
 import { usesInstagram } from '@/types/platform';
 import { AGE_GROUP_OPTIONS, OBJECTIVE_LABEL, OBJECTIVES, parseHashtags, REGION_OPTIONS, type CampaignFormErrors, type CampaignFormValues } from './campaignUtils';
 
@@ -81,7 +81,7 @@ export function BasicsFields({ values, errors, onChange, autoFocus }: FieldsProp
 }
 
 /** Wizard account step / edit form: Instagram account (connected only, Instagram and Both campaigns) + tracking hashtags. */
-export function AccountFields({ values, errors, onChange, accounts }: FieldsProps & { accounts: InstagramAccount[] }) {
+export function AccountFields({ values, errors, onChange, accounts }: FieldsProps & { accounts: CampaignAccountOption[] }) {
   const t = useT();
   const id = useId();
   const tags = parseHashtags(values.hashtags);

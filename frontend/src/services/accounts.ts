@@ -1,7 +1,18 @@
 import { accounts, primaryAccountId } from '@/data/accounts';
 import { accountOverview, dailyTrends } from '@/data/overview';
 import { fromSource, mutateSource, NotFoundError } from '@/lib/api/source';
+import { config } from '@/lib/config';
 import type { InstagramAccount } from '@/types/domain';
+import { instagramService } from './instagram';
+
+/** An Instagram account a campaign can be planned on (the campaign form's "Instagram account" dropdown). */
+export interface CampaignAccountOption {
+  id: string;
+  displayName: string;
+  handle: string;
+  /** Only 'connected' can be picked; anything else is shown disabled. */
+  status: string;
+}
 
 const store: InstagramAccount[] = structuredClone(accounts);
 
@@ -16,6 +27,19 @@ export const accountService = {
     }, `/accounts/${id}`),
 
   primaryId: primaryAccountId,
+
+  /**
+   * Accounts a campaign can use: the demo workspace's sample accounts (`/accounts`) plus, in api mode, the live
+   * workspace's connected Instagram accounts (`/integrations/instagram/accounts`). A live workspace has no sample
+   * accounts and the demo workspace no connections, so each sees its own; the server accepts either id as `accountId`.
+   */
+  campaignOptions: async (): Promise<CampaignAccountOption[]> => {
+    const samples = await fromSource(() => store, '/accounts');
+    const options: CampaignAccountOption[] = samples.map((a) => ({ id: a.id, displayName: a.displayName, handle: a.handle, status: a.status }));
+    if (config.dataSource !== 'api') return options;
+    const live = await instagramService.accounts();
+    return [...options, ...live.map((c) => ({ id: c.id, displayName: c.name || c.username, handle: c.username, status: c.status }))];
+  },
 
   overview: () => fromSource(() => accountOverview, `/accounts/${primaryAccountId}/overview`),
 

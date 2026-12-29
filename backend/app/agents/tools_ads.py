@@ -40,7 +40,7 @@ import httpx
 from sqlalchemy import select
 
 from app.core.errors import ApiError, ConflictError
-from app.models import AdsMetaAd, AdsStudioDraft, Campaign, InstagramAccount, TeamMember
+from app.models import AdsMetaAd, AdsStudioDraft, Campaign, InstagramAccount, InstagramConnection, TeamMember
 from app.services.ads.studio import rules
 from app.services.ads.studio.meta import MetaConfig, MetaPublishError, MetaStudioClient
 
@@ -317,19 +317,25 @@ def _draft_fields(payload: dict[str, Any]) -> dict[str, Any]:
             "expectedCpl": payload.get("expectedCpl")}
 
 
-def _instagram_account(ctx: AgentContext, platform: str, wanted: Any) -> str | None:
+def _instagram_account(ctx: AgentContext, platform: str, wanted: Any) -> tuple[str | None, str | None]:
+    """(sample account id, live connection id) for the draft: the demo workspace's connected sample account, or a live
+    workspace's connected Instagram account (``instagram_connections``). Workspace-scoped like every query here."""
     if platform == "facebook":
-        return None
-    rows = list(ctx.db.scalars(select(InstagramAccount).order_by(InstagramAccount.id)))
-    connected = [a for a in rows if getattr(a.status, "value", a.status) == "connected"]
-    if wanted:
-        match = next((a for a in connected if a.id == wanted), None)
-        if match is not None:
-            return match.id
-    if not connected:
-        raise ToolError("An Instagram or Facebook + Instagram campaign needs a connected Instagram account. Connect one, or edit the "
-                        "platform to facebook.")
-    return connected[0].id
+        return None, None
+    samples = [a.id for a in ctx.db.scalars(select(InstagramAccount).order_by(InstagramAccount.id))
+               if getattr(a.status, "value", a.status) == "connected"]
+    connections = [c.id for c in ctx.db.scalars(select(InstagramConnection).order_by(InstagramConnection.connected_at))
+                   if getattr(c.status, "value", c.status) == "connected"]
+    if wanted in samples:
+        return wanted, None
+    if wanted in connections:
+        return None, wanted
+    if samples:
+        return samples[0], None
+    if connections:
+        return None, connections[0]
+    raise ToolError("An Instagram or Facebook + Instagram campaign needs a connected Instagram account. Connect one, or edit the "
+                    "platform to facebook.")
 
 
 def create_campaign_draft_dry_run(ctx: AgentContext, payload: dict[str, Any]) -> dict[str, Any]:
@@ -346,11 +352,12 @@ def create_campaign_draft_run(ctx: AgentContext, payload: dict[str, Any]) -> dic
 
     f = _draft_fields(payload)
     days = (f["end"] - f["start"]).days + 1
-    account_id = _instagram_account(ctx, f["platform"], payload.get("accountId"))
+    account_id, connection_id = _instagram_account(ctx, f["platform"], payload.get("accountId"))
     member = ctx.db.get(TeamMember, ctx.member_id) if ctx.member_id else None
     campaign = Campaign(
         id=f"cmp-{secrets.token_hex(4)}", code=_next_campaign_code(ctx.db), name=f["name"], objective="Lead Generation", focus="Lead Generation",
-        status="draft", start_date=f["start"], end_date=f["end"], platform=f["platform"], account_id=account_id, creatives_count=0,
+        status="draft", start_date=f["start"], end_date=f["end"], platform=f["platform"], account_id=account_id,
+        instagram_connection_id=connection_id, creatives_count=0,
         creatives_note="Draft from the Campaign planner agent", owner=member.name if member else "Campaign planner agent",
         budget_inr=int(round(f["dailyBudget"] * days)), lead_goal=f["leadGoal"] or None, primary_age_group=None,
         target_regions=f["districts"], hashtags=[], health=None, position=next_position_first(ctx.db, Campaign.position),

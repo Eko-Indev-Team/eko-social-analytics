@@ -177,6 +177,7 @@ def _copy_campaign_row(db: Session, source: AdsStudioDraft, new_id: str) -> Camp
     row = Campaign(
         id=f"cmp-{secrets.token_hex(4)}", code=_next_campaign_code(db), name=f"{base.name} (copy)"[:200], objective=base.objective,
         focus=base.focus, status=CampaignStatus("paused"), start_date=None, end_date=None, platform=base.platform, account_id=base.account_id,
+        instagram_connection_id=base.instagram_connection_id,
         creatives_count=base.creatives_count, creatives_note=base.creatives_note, owner=base.owner, budget_inr=base.budget_inr,
         lead_goal=base.lead_goal, primary_age_group=base.primary_age_group, target_regions=list(base.target_regions or []),
         hashtags=list(base.hashtags or []), health=None, position=next_position_first(db, Campaign.position))
