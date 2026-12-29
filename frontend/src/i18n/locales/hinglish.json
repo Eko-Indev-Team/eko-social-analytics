@@ -4392,5 +4392,22 @@
   "More conversations are left at Meta; run it again to continue.": "Meta par aur conversations baaki hain; continue karne ke liye ise phir se chalaayein.",
   "{platform} account skipped: {reason}": "{platform} account skip hua: {reason}",
   "Importing…": "Import ho raha hai…",
-  "Import old conversations": "Purani conversations import karein"
+  "Import old conversations": "Purani conversations import karein",
+  "Outstanding balance": "Outstanding balance",
+  "What this ad account owes Meta, with GST added by NADIA.": "Yeh ad account Meta ko kitna deta hai, NADIA ka joda hua GST milake.",
+  "Amount due (Meta)": "Amount due (Meta)",
+  "GST": "GST",
+  "Total with GST": "GST milake total",
+  "{percent}% of the amount due": "Amount due ka {percent}%",
+  "Amount due plus GST": "Amount due plus GST",
+  "Spent so far: {amount}": "Ab tak kharch: {amount}",
+  "Estimate: check your Meta invoice": "Andaaza: apna Meta invoice check karein",
+  "GST is estimated only for ad accounts billed in rupees (INR).": "GST ka andaaza sirf rupees (INR) mein bill hone wale ad accounts ke liye lagaya jaata hai.",
+  "Outstanding balance unavailable": "Outstanding balance abhi nahi dikh raha",
+  "Connect the Facebook business (Settings → Facebook) with an ad account to see the amount due.": "Amount due dekhne ke liye Facebook business (Settings → Facebook) ko ek ad account ke saath connect karein.",
+  "No ad account is selected for this workspace.": "Is workspace ke liye koi ad account select nahi hai.",
+  "Meta could not be read just now. Try again later; this is not a zero.": "Abhi Meta se padha nahi ja saka. Thodi der baad try karein; yeh zero nahi hai.",
+  "Meta did not return the amount due. This is not a zero.": "Meta ne amount due nahi bataya. Yeh zero nahi hai.",
+  "Could not load the outstanding balance": "Outstanding balance load nahi ho saka",
+  "Prepaid account": "Prepaid account"
 }

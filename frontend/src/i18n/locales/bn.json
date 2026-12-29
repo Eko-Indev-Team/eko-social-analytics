@@ -4392,5 +4392,22 @@
   "More conversations are left at Meta; run it again to continue.": "Meta-তে আরও কথোপকথন বাকি আছে; চালিয়ে যেতে আবার চালান।",
   "{platform} account skipped: {reason}": "{platform} অ্যাকাউন্ট বাদ দেওয়া হয়েছে: {reason}",
   "Importing…": "ইমপোর্ট হচ্ছে…",
-  "Import old conversations": "পুরোনো কথোপকথন ইমপোর্ট করুন"
+  "Import old conversations": "পুরোনো কথোপকথন ইমপোর্ট করুন",
+  "Outstanding balance": "বকেয়া পরিমাণ",
+  "What this ad account owes Meta, with GST added by NADIA.": "এই বিজ্ঞাপন অ্যাকাউন্ট Meta-কে কত দেবে, NADIA-র যোগ করা GST সহ।",
+  "Amount due (Meta)": "দেয় পরিমাণ (Meta)",
+  "GST": "GST",
+  "Total with GST": "GST সহ মোট",
+  "{percent}% of the amount due": "দেয় পরিমাণের {percent}%",
+  "Amount due plus GST": "দেয় পরিমাণ এবং GST",
+  "Spent so far: {amount}": "এখন পর্যন্ত খরচ: {amount}",
+  "Estimate: check your Meta invoice": "আনুমানিক: আপনার Meta ইনভয়েস দেখে নিন",
+  "GST is estimated only for ad accounts billed in rupees (INR).": "GST শুধু টাকায় (INR) বিল হওয়া বিজ্ঞাপন অ্যাকাউন্টের জন্যই অনুমান করা হয়।",
+  "Outstanding balance unavailable": "বকেয়া পরিমাণ পাওয়া যাচ্ছে না",
+  "Connect the Facebook business (Settings → Facebook) with an ad account to see the amount due.": "দেয় পরিমাণ দেখতে Facebook বিজনেস (Settings → Facebook) একটি বিজ্ঞাপন অ্যাকাউন্টের সাথে যুক্ত করুন।",
+  "No ad account is selected for this workspace.": "এই ওয়ার্কস্পেসের জন্য কোনো বিজ্ঞাপন অ্যাকাউন্ট বেছে নেওয়া হয়নি।",
+  "Meta could not be read just now. Try again later; this is not a zero.": "এখন Meta থেকে পড়া যায়নি। পরে আবার চেষ্টা করুন; এটি শূন্য নয়।",
+  "Meta did not return the amount due. This is not a zero.": "Meta দেয় পরিমাণ জানায়নি। এটি শূন্য নয়।",
+  "Could not load the outstanding balance": "বকেয়া পরিমাণ লোড করা যায়নি",
+  "Prepaid account": "প্রিপেইড অ্যাকাউন্ট"
 }

@@ -4392,5 +4392,22 @@
   "More conversations are left at Meta; run it again to continue.": "Meta 'ਤੇ ਹੋਰ ਗੱਲਬਾਤਾਂ ਬਾਕੀ ਹਨ; ਜਾਰੀ ਰੱਖਣ ਲਈ ਇਸਨੂੰ ਫਿਰ ਚਲਾਓ।",
   "{platform} account skipped: {reason}": "{platform} ਖਾਤਾ ਛੱਡਿਆ ਗਿਆ: {reason}",
   "Importing…": "ਇੰਪੋਰਟ ਹੋ ਰਿਹਾ ਹੈ…",
-  "Import old conversations": "ਪੁਰਾਣੀ ਗੱਲਬਾਤ ਇੰਪੋਰਟ ਕਰੋ"
+  "Import old conversations": "ਪੁਰਾਣੀ ਗੱਲਬਾਤ ਇੰਪੋਰਟ ਕਰੋ",
+  "Outstanding balance": "ਬਕਾਇਆ ਰਕਮ",
+  "What this ad account owes Meta, with GST added by NADIA.": "ਇਹ ਇਸ਼ਤਿਹਾਰ ਖਾਤਾ Meta ਨੂੰ ਕਿੰਨਾ ਦੇਣਾ ਹੈ, NADIA ਵੱਲੋਂ ਜੋੜੇ GST ਸਮੇਤ।",
+  "Amount due (Meta)": "ਦੇਣਯੋਗ ਰਕਮ (Meta)",
+  "GST": "GST",
+  "Total with GST": "GST ਸਮੇਤ ਕੁੱਲ",
+  "{percent}% of the amount due": "ਦੇਣਯੋਗ ਰਕਮ ਦਾ {percent}%",
+  "Amount due plus GST": "ਦੇਣਯੋਗ ਰਕਮ ਅਤੇ GST",
+  "Spent so far: {amount}": "ਹੁਣ ਤੱਕ ਖਰਚ: {amount}",
+  "Estimate: check your Meta invoice": "ਅੰਦਾਜ਼ਾ: ਆਪਣਾ Meta ਇਨਵੌਇਸ ਜਾਂਚੋ",
+  "GST is estimated only for ad accounts billed in rupees (INR).": "GST ਦਾ ਅੰਦਾਜ਼ਾ ਸਿਰਫ਼ ਰੁਪਏ (INR) ਵਿੱਚ ਬਿੱਲ ਹੋਣ ਵਾਲੇ ਇਸ਼ਤਿਹਾਰ ਖਾਤਿਆਂ ਲਈ ਲਾਇਆ ਜਾਂਦਾ ਹੈ।",
+  "Outstanding balance unavailable": "ਬਕਾਇਆ ਰਕਮ ਉਪਲਬਧ ਨਹੀਂ",
+  "Connect the Facebook business (Settings → Facebook) with an ad account to see the amount due.": "ਦੇਣਯੋਗ ਰਕਮ ਵੇਖਣ ਲਈ Facebook ਬਿਜ਼ਨਸ (Settings → Facebook) ਨੂੰ ਇੱਕ ਇਸ਼ਤਿਹਾਰ ਖਾਤੇ ਨਾਲ ਜੋੜੋ।",
+  "No ad account is selected for this workspace.": "ਇਸ ਵਰਕਸਪੇਸ ਲਈ ਕੋਈ ਇਸ਼ਤਿਹਾਰ ਖਾਤਾ ਨਹੀਂ ਚੁਣਿਆ ਗਿਆ।",
+  "Meta could not be read just now. Try again later; this is not a zero.": "ਹੁਣੇ Meta ਤੋਂ ਪੜ੍ਹਿਆ ਨਹੀਂ ਜਾ ਸਕਿਆ। ਬਾਅਦ ਵਿੱਚ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ; ਇਹ ਜ਼ੀਰੋ ਨਹੀਂ ਹੈ।",
+  "Meta did not return the amount due. This is not a zero.": "Meta ਨੇ ਦੇਣਯੋਗ ਰਕਮ ਨਹੀਂ ਦੱਸੀ। ਇਹ ਜ਼ੀਰੋ ਨਹੀਂ ਹੈ।",
+  "Could not load the outstanding balance": "ਬਕਾਇਆ ਰਕਮ ਲੋਡ ਨਹੀਂ ਹੋ ਸਕੀ",
+  "Prepaid account": "ਪ੍ਰੀਪੇਡ ਖਾਤਾ"
 }

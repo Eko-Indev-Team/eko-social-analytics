@@ -4392,5 +4392,22 @@
   "More conversations are left at Meta; run it again to continue.": "Meta पर और बातचीत बाकी है; जारी रखने के लिए इसे फिर से चलाएँ।",
   "{platform} account skipped: {reason}": "{platform} अकाउंट छोड़ा गया: {reason}",
   "Importing…": "इम्पोर्ट हो रहा है…",
-  "Import old conversations": "पुरानी बातचीत इम्पोर्ट करें"
+  "Import old conversations": "पुरानी बातचीत इम्पोर्ट करें",
+  "Outstanding balance": "बकाया राशि",
+  "What this ad account owes Meta, with GST added by NADIA.": "यह विज्ञापन खाता Meta को कितना देता है, NADIA द्वारा जोड़े गए GST के साथ।",
+  "Amount due (Meta)": "देय राशि (Meta)",
+  "GST": "GST",
+  "Total with GST": "GST सहित कुल",
+  "{percent}% of the amount due": "देय राशि का {percent}%",
+  "Amount due plus GST": "देय राशि और GST",
+  "Spent so far: {amount}": "अब तक खर्च: {amount}",
+  "Estimate: check your Meta invoice": "अनुमान: अपना Meta इनवॉइस देखें",
+  "GST is estimated only for ad accounts billed in rupees (INR).": "GST का अनुमान केवल रुपये (INR) में बिल होने वाले विज्ञापन खातों के लिए लगाया जाता है।",
+  "Outstanding balance unavailable": "बकाया राशि उपलब्ध नहीं है",
+  "Connect the Facebook business (Settings → Facebook) with an ad account to see the amount due.": "देय राशि देखने के लिए Facebook बिज़नेस (Settings → Facebook) को एक विज्ञापन खाते के साथ जोड़ें।",
+  "No ad account is selected for this workspace.": "इस वर्कस्पेस के लिए कोई विज्ञापन खाता नहीं चुना गया है।",
+  "Meta could not be read just now. Try again later; this is not a zero.": "अभी Meta से जानकारी नहीं पढ़ी जा सकी। बाद में फिर कोशिश करें; यह ज़ीरो नहीं है।",
+  "Meta did not return the amount due. This is not a zero.": "Meta ने देय राशि नहीं बताई। यह ज़ीरो नहीं है।",
+  "Could not load the outstanding balance": "बकाया राशि लोड नहीं हो सकी",
+  "Prepaid account": "प्रीपेड खाता"
 }

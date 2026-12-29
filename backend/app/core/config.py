@@ -364,6 +364,9 @@ class Settings(BaseSettings):
     meta_ads_sync_interval_minutes: int = Field(default=60, ge=5, le=7 * 24 * 60)
     meta_ads_http_timeout_seconds: float = Field(default=20.0, gt=0, le=120)
     meta_ads_max_concurrency: int = Field(default=6, ge=1, le=32)
+    # GST NADIA adds to Meta's ad-account bill on the Ads dashboard ("Outstanding balance" card). 18% is an assumption
+    # (Indian GST on Meta ads, not verified): the figure is labelled an estimate to check against the Meta invoice.
+    ads_gst_percent: float = Field(default=18.0, ge=0, le=100)
     # Lead-form screening questions are found by these (lower-case) substrings of the question label.
     ads_investment_question_marker: str = "invest minimum"
     ads_franchise_question_marker: str = "franchise background"  # display only (not part of qualification)

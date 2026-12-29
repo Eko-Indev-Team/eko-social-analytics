@@ -1,4 +1,4 @@
-import { APPROVED_CTAS, BANNED_PHRASES, DEFAULT_BULLETS, demoAnchors, demoStudioOptions, demoVillages } from '@/data/adStudio';
+import { APPROVED_CTAS, BANNED_PHRASES, DEFAULT_BULLETS, demoAccountBalance, demoAnchors, demoStudioOptions, demoVillages } from '@/data/adStudio';
 import { ApiError, apiClient } from '@/lib/api/client';
 import { config } from '@/lib/config';
 import { fromSource, mutateSource, mutateSourceAsync, NotFoundError } from '@/lib/api/source';
@@ -6,6 +6,7 @@ import { leadFormProblems } from '@/features/ad-studio/leadFormDefaults';
 import { linkDemoCampaignDraft } from '@/services/campaigns';
 import { matchesPlatform, type PlatformFilter } from '@/types/platform';
 import type {
+  AdAccountBalance,
   AdCopy,
   AdPreview,
   AudienceEstimate,
@@ -563,6 +564,9 @@ export const adStudioService = {
       },
       { method: 'put', path: '/ads/studio/external-control', body: { externalAdsControl: value, confirm: true } },
     ),
+
+  /** The Meta ad account's amount due with NADIA's GST estimate (read only; demo mode: sample figures). */
+  accountBalance: () => fromSource<AdAccountBalance>(demoAccountBalance, '/ads/studio/account-balance'),
 
   spendingPolicy: () =>
     fromSource<SpendingPolicy>(

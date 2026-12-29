@@ -174,6 +174,26 @@ class InterestOut(ApiModel):
     audience_upper: int | None = None
 
 
+class AdAccountBalanceOut(ApiModel):
+    """The selected Meta ad account's amount due, with NADIA's GST estimate (rupees). ``available`` false ⇒ every amount
+    is null with a ``reason`` (never 0). Non-INR accounts get no GST figures. ``sample`` ⇒ demonstration figures."""
+    available: bool
+    reason: Literal["not_connected", "no_ad_account", "meta_unavailable", "balance_missing"] | None = None
+    message: str | None = None
+    sample: bool
+    source: Literal["meta", "sample"] | None = None
+    outstanding_balance: float | None = None
+    gst_percent: float | None = None
+    gst_amount: float | None = None
+    outstanding_with_gst: float | None = None
+    amount_spent: float | None = None
+    currency: str | None = None
+    is_prepay: bool | None = None
+    ad_account_id: str | None = None
+    as_of: str
+    note: str
+
+
 class InterestSearchOut(ApiModel):
     """P1-10: Meta's targeting search relayed (ids and names only), or unavailable with a reason."""
     q: str

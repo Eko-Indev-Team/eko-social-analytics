@@ -236,6 +236,7 @@ before they are turned on; see the release-readiness document `docs/RELEASE_READ
 | `META_ADS_HTTP_TIMEOUT_SECONDS` | `20.0` |  |
 | `META_ADS_PREVIEW_ORIGINS` | `https://www.facebook.com` | Comma-separated https origins a Meta ad-preview iframe may come from (P1-12). Keep `frame-src` in `frontend/deploy/security-headers.conf` in step. |
 | `META_ADS_MAX_CONCURRENCY` | `6` |  |
+| `ADS_GST_PERCENT` | `18` | GST NADIA adds to the Meta ad account's outstanding balance on the Ads dashboard (0–100). 18% is an unverified assumption for Indian GST on Meta ads; the card labels the GST and total as an estimate to check against the Meta invoice. Applied only when the ad account's currency is INR. |
 | `ADS_INVESTMENT_QUESTION_MARKER` | `invest minimum` | Lead-form screening questions are found by these (lower-case) substrings of the question label. |
 | `ADS_FRANCHISE_QUESTION_MARKER` | `franchise background` | display only (not part of qualification) |
 | `ADS_EDUCATION_QUESTION_MARKER` | `education` | Qualification rules of 2026-11-18: highest-education question ("qualification" also matches) and ESAF question. |

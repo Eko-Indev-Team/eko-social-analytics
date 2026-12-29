@@ -4392,5 +4392,22 @@
   "More conversations are left at Meta; run it again to continue.": "Meta లో ఇంకా సంభాషణలు మిగిలి ఉన్నాయి; కొనసాగించడానికి మళ్లీ రన్ చేయండి.",
   "{platform} account skipped: {reason}": "{platform} ఖాతా దాటవేయబడింది: {reason}",
   "Importing…": "ఇంపోర్ట్ అవుతోంది…",
-  "Import old conversations": "పాత సంభాషణలను ఇంపోర్ట్ చేయండి"
+  "Import old conversations": "పాత సంభాషణలను ఇంపోర్ట్ చేయండి",
+  "Outstanding balance": "బకాయి మొత్తం",
+  "What this ad account owes Meta, with GST added by NADIA.": "ఈ ప్రకటన ఖాతా Meta కి చెల్లించాల్సినది, NADIA జోడించిన GST తో.",
+  "Amount due (Meta)": "చెల్లించాల్సిన మొత్తం (Meta)",
+  "GST": "GST",
+  "Total with GST": "GST తో కలిపి మొత్తం",
+  "{percent}% of the amount due": "చెల్లించాల్సిన మొత్తంలో {percent}%",
+  "Amount due plus GST": "చెల్లించాల్సిన మొత్తం మరియు GST",
+  "Spent so far: {amount}": "ఇప్పటివరకు ఖర్చు: {amount}",
+  "Estimate: check your Meta invoice": "అంచనా: మీ Meta ఇన్‌వాయిస్‌ను చూసుకోండి",
+  "GST is estimated only for ad accounts billed in rupees (INR).": "రూపాయలలో (INR) బిల్ అయ్యే ప్రకటన ఖాతాలకు మాత్రమే GST అంచనా వేయబడుతుంది.",
+  "Outstanding balance unavailable": "బకాయి మొత్తం అందుబాటులో లేదు",
+  "Connect the Facebook business (Settings → Facebook) with an ad account to see the amount due.": "చెల్లించాల్సిన మొత్తం చూడటానికి Facebook బిజినెస్‌ను (Settings → Facebook) ఒక ప్రకటన ఖాతాతో కనెక్ట్ చేయండి.",
+  "No ad account is selected for this workspace.": "ఈ వర్క్‌స్పేస్‌కు ఏ ప్రకటన ఖాతా ఎంచుకోలేదు.",
+  "Meta could not be read just now. Try again later; this is not a zero.": "ఇప్పుడు Meta నుండి చదవలేకపోయాం. తర్వాత మళ్లీ ప్రయత్నించండి; ఇది సున్నా కాదు.",
+  "Meta did not return the amount due. This is not a zero.": "Meta చెల్లించాల్సిన మొత్తాన్ని ఇవ్వలేదు. ఇది సున్నా కాదు.",
+  "Could not load the outstanding balance": "బకాయి మొత్తాన్ని లోడ్ చేయలేకపోయాం",
+  "Prepaid account": "ప్రీపెయిడ్ ఖాతా"
 }

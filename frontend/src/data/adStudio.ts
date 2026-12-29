@@ -3,7 +3,7 @@
  * locked rules (same as backend/app/services/ads/studio/rules.py); districts and villages are made up
  * ("Demo District A", "Demo Village 1"). Live publishing is never available in demo mode.
  */
-import type { StudioOptions, StudioVillage } from '@/types/adStudio';
+import type { AdAccountBalance, StudioOptions, StudioVillage } from '@/types/adStudio';
 
 export const APPROVED_CTAS: { text: string; metaType: string }[] = [
   { text: 'आज ही आवेदन करें', metaType: 'APPLY_NOW' },
@@ -112,3 +112,22 @@ export const demoAnchors: Record<string, { lat: number; lon: number; count: numb
   'Demo District A': { lat: 26.7, lon: 83.4, count: 3 },
   'Demo District B': { lat: 30.9, lon: 75.8, count: 2 },
 };
+
+/** Demo mode: the same sample figures a demonstration workspace gets from the API (synthetic, marked sample). */
+export const demoAccountBalance = (): AdAccountBalance => ({
+  available: true,
+  reason: null,
+  message: null,
+  sample: true,
+  source: 'sample',
+  outstandingBalance: 12450,
+  gstPercent: 18,
+  gstAmount: 2241,
+  outstandingWithGst: 14691,
+  amountSpent: 86320.5,
+  currency: 'INR',
+  isPrepay: false,
+  adAccountId: null,
+  asOf: new Date().toISOString(),
+  note: "Sample figures for the demonstration workspace, not a real Meta bill. GST is NADIA's estimate (18% of the amount due). Check it against your Meta invoice.",
+});

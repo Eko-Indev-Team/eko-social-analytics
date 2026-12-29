@@ -284,6 +284,26 @@ export interface Eligibility {
   blocking: string[];
 }
 
+/** GET /ads/studio/account-balance: the Meta ad account's amount due (rupees) with NADIA's GST estimate.
+ *  `available: false` ⇒ every amount is null with a reason (never 0); non-INR ⇒ no GST figures; `sample` ⇒ demo figures. */
+export interface AdAccountBalance {
+  available: boolean;
+  reason: 'not_connected' | 'no_ad_account' | 'meta_unavailable' | 'balance_missing' | null;
+  message: string | null;
+  sample: boolean;
+  source: 'meta' | 'sample' | null;
+  outstandingBalance: number | null;
+  gstPercent: number | null;
+  gstAmount: number | null;
+  outstandingWithGst: number | null;
+  amountSpent: number | null;
+  currency: string | null;
+  isPrepay: boolean | null;
+  adAccountId: string | null;
+  asOf: string;
+  note: string;
+}
+
 export interface SpendingPolicy {
   maxDailyBudget: number | null;
   currency: string;

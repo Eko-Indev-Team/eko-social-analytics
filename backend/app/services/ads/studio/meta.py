@@ -194,11 +194,15 @@ class MetaStudioClient:
         data = self._request("GET", path if path.startswith("/") else f"/{path}", params=params)
         return [row for row in data.get("data") or [] if isinstance(row, dict)]
 
-    def account_health(self) -> dict:
+    def account_health(self, *, billing: bool = False) -> dict:
         """Ad account fields Meta documents for spending eligibility (Marketing API ad-account reference). The caller
-        never fills in a missing field: absent means unknown."""
-        return self._request("GET", f"/{self.account}",
-                             params={"fields": "account_status,disable_reason,currency,spend_cap,amount_spent,name"})
+        never fills in a missing field: absent means unknown. ``billing`` adds ``balance`` (bill amount due) and
+        ``is_prepay_account`` for the outstanding-balance card, in the same read; eligibility checks leave it off so a
+        field the token may not see (``is_prepay_account`` needs the ADVERTISE or MANAGE task) can never block them."""
+        fields = "account_status,disable_reason,currency,spend_cap,amount_spent,name"
+        if billing:
+            fields += ",balance,is_prepay_account"
+        return self._request("GET", f"/{self.account}", params={"fields": fields})
 
     # ------------------------------------------------------------------ token assets
     def ad_accounts(self) -> list[dict]:
