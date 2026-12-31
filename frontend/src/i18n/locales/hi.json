@@ -4664,5 +4664,7 @@
   "Image, video or carousel": "तस्वीर, वीडियो या कैरोसेल",
   "The media was not uploaded": "मीडिया अपलोड नहीं हुआ",
   "Learn more": "और जानें",
-  "{n} cards": "{n} कार्ड"
+  "{n} cards": "{n} कार्ड",
+  "An ads sync was running": "एड्स सिंक चल रहा था",
+  "Nothing was changed. Connect Facebook again in a minute.": "कुछ नहीं बदला। एक मिनट बाद Facebook फिर से कनेक्ट करें।"
 }

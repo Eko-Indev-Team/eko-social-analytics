@@ -4664,5 +4664,7 @@
   "Image, video or carousel": "Image, video ya carousel",
   "The media was not uploaded": "Media upload nahi hua",
   "Learn more": "Aur jaanein",
-  "{n} cards": "{n} cards"
+  "{n} cards": "{n} cards",
+  "An ads sync was running": "Ads sync chal raha tha",
+  "Nothing was changed. Connect Facebook again in a minute.": "Kuch nahi badla. Ek minute baad Facebook dobara connect karein."
 }
