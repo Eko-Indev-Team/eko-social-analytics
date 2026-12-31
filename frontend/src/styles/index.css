@@ -152,3 +152,107 @@ html {
     animation: none !important;
   }
 }
+
+/* Dashboard card look (2026-12-31, from the approved sample): gradient 3D cards with white text, glass tiles inside.
+   Looks only: every card keeps its content. `.card3d` = radius + layered shadow; `.on-grad` re-points the theme's text,
+   border and inset tokens to white tints, so whatever a card holds stays readable on its gradient in both themes. */
+.card3d {
+  border-radius: 22px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 18px 34px -12px rgba(0, 0, 0, 0.7), 0 4px 10px rgba(0, 0, 0, 0.35);
+}
+:root[data-theme='light'] .card3d {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 18px 34px -12px rgba(8, 30, 38, 0.45), 0 4px 10px rgba(8, 30, 38, 0.18);
+}
+.glass {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 18px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 10px 24px rgba(0, 0, 0, 0.18);
+}
+.on-grad {
+  color: #ffffff;
+  --app-text: #ffffff;
+  --app-text-2: rgba(255, 255, 255, 0.9);
+  --app-muted: rgba(255, 255, 255, 0.86);
+  --app-subtle: rgba(255, 255, 255, 0.8);
+  --app-surface-2: rgba(255, 255, 255, 0.14);
+  --app-border: rgba(255, 255, 255, 0.16);
+  --app-border-strong: rgba(255, 255, 255, 0.22);
+  --app-link: #ffffff;
+}
+.on-grad .text-primary {
+  color: #ffffff;
+}
+.on-grad .text-status-active {
+  color: #bbf7d0;
+}
+.on-grad .bg-status-active-subtle {
+  background-color: rgba(255, 255, 255, 0.18);
+}
+/* Tooltips and menus opened inside a gradient card keep a normal dark panel. */
+.on-grad [role='tooltip'] {
+  --app-text: #f1f5f9;
+  --app-text-2: #cbd5e1;
+  background-color: #0f172a;
+  border-color: #334155;
+}
+.grad-chip {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 14px;
+  padding: 0.3rem 0.75rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: #ffffff;
+}
+.grad-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.18);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.grad-teal { background: linear-gradient(135deg, #0b5f59, #0b4a45); }
+.grad-emerald { background: linear-gradient(135deg, #05694b, #064e3b); }
+.grad-amber { background: linear-gradient(135deg, #984607, #78350f); }
+.grad-orange { background: linear-gradient(135deg, #ad390a, #8a2e0c); }
+.grad-fuchsia { background: linear-gradient(135deg, #a21caf, #701a75); }
+.grad-violet { background: linear-gradient(135deg, #6d28d9, #4c1d95); }
+.grad-blue { background: linear-gradient(135deg, #1d4ed8, #1e3a8a); }
+.grad-crimson { background: linear-gradient(135deg, #9f1239, #7f1d1d); }
+/* Platform cards (Instagram, Facebook Page, Meta ads): Eko's deep teal, with a brand-coloured icon chip. */
+.grad-panel {
+  background: linear-gradient(160deg, #12404f, #0b2e3a);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.brand-ig { background: linear-gradient(135deg, #f58529, #dd2a7b, #8134af); }
+.brand-fb { background: #1877f2; }
+.brand-ads { background: linear-gradient(135deg, #f59e0b, #d97706); }
+.panel-eyebrow {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #fbbf24;
+}
+.on-grad .text-error {
+  color: #fda4af;
+}
+/* KpiCard in the gradient / glass look keeps its own shadow on hover (the gradient card adds a glow of its colour). */
+.kpi-card.card3d:hover {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 22px 40px -12px color-mix(in srgb, var(--kpi-tone) 60%, rgba(0, 0, 0, 0.6)), 0 4px 10px rgba(0, 0, 0, 0.3);
+}
+.kpi-card.glass:hover {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 10px 24px rgba(0, 0, 0, 0.18);
+}
+/* Big numbers shrink with their card (container units), so "₹1,04,510" never spills out of a narrow card. */
+.kpi-fit {
+  container-type: inline-size;
+}
+.kpi-grad-value {
+  font-size: clamp(1.75rem, 18cqi, 2.75rem);
+}
+.kpi-glass-value {
+  font-size: clamp(1.25rem, 13cqi, 1.75rem);
+}

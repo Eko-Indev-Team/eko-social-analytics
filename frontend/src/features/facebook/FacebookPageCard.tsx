@@ -9,7 +9,8 @@ import { cn, formatCompact, formatNumber } from '@/lib/format';
 import { facebookService } from '@/services/facebook';
 import type { DashMetric } from '@/types/dashboard';
 import type { FacebookPage } from '@/types/facebook';
-import { FacebookMark, fbCardStyle, fbMix, pageStateMeta, useFacebookPage, type FacebookUiState } from './facebookMeta';
+import { GradientPanel, GradientPanelHeader } from '@/components/ui/GradientPanel';
+import { pageStateMeta, useFacebookPage, type FacebookUiState } from './facebookMeta';
 
 export interface FacebookPageCardProps {
   className?: string;
@@ -17,9 +18,9 @@ export interface FacebookPageCardProps {
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="min-w-0">
-      <p className="text-[0.6875rem] text-text-tertiary font-medium truncate">{label}</p>
-      <p className="font-heading text-[1.375rem] leading-7 font-bold text-text-primary tnum">{value}</p>
+    <div className="glass min-w-0 p-3.5">
+      <p className="text-[0.8125rem] text-text-secondary font-medium break-words">{label}</p>
+      <p className={cn('font-heading text-[1.75rem] leading-8 font-extrabold tnum', value === '—' ? 'text-slate-400' : 'text-white')}>{value}</p>
     </div>
   );
 }
@@ -35,7 +36,7 @@ function ConnectedStats({ page }: { page: FacebookPage }) {
   const partial = [m.engagements, m.views].some((x) => x.status === 'partial');
   return (
     <div className="space-y-1">
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
         <Stat label={t('Followers')} value={m.followers.value !== null ? show(m.followers) : formatCompact(page.followersCount)} />
         <Stat label={t('Engagements, 30 days')} value={show(m.engagements)} />
         <Stat label={t('Media views, 30 days')} value={show(m.views)} />
@@ -64,43 +65,32 @@ export function FacebookPageCard({ className }: FacebookPageCardProps) {
   const target = state === 'connected' ? '/facebook' : '/accounts';
 
   return (
-    <section
-      className={cn('relative overflow-hidden rounded-xl border shadow-card p-5 flex flex-col gap-4', className)}
-      style={fbCardStyle}
-      aria-labelledby="fb-card-title"
-    >
-      <span
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 h-[3px]"
-        style={{
-          background: `linear-gradient(90deg, ${fbMix(70, 'transparent')}, transparent)`,
-        }}
+    <GradientPanel className={className} aria-labelledby="fb-card-title">
+      <GradientPanelHeader
+        brand="facebook"
+        titleId="fb-card-title"
+        eyebrow={page && state === 'connected' ? t('Facebook Page') : undefined}
+        title={page && state === 'connected' ? page.name : t('Facebook Page')}
+        subtitle={
+          page && state === 'connected' && page.followersCount !== null
+            ? t('{count} followers', {
+                count: formatNumber(page.followersCount),
+              })
+            : undefined
+        }
+        addon={
+          (isDemoMode && state === 'connected') || (meta && state !== 'connected') ? (
+            <>
+              {isDemoMode && state === 'connected' && <DemoBadge />}
+              {meta && state !== 'connected' && (
+                <Badge tone={meta.tone} icon={meta.icon}>
+                  {t(meta.label)}
+                </Badge>
+              )}
+            </>
+          ) : undefined
+        }
       />
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-center gap-2 min-w-0">
-          <FacebookMark size={22} />
-          <div className="min-w-0">
-            <h2 id="fb-card-title" className="font-heading text-[1.0625rem] font-semibold text-text-primary truncate">
-              {page && state === 'connected' ? page.name : t('Facebook Page')}
-            </h2>
-            {page && state === 'connected' && page.followersCount !== null && (
-              <p className="text-[0.6875rem] text-text-tertiary">
-                {t('{count} followers', {
-                  count: formatNumber(page.followersCount),
-                })}
-              </p>
-            )}
-          </div>
-        </div>
-        <div className="flex items-center gap-1.5 shrink-0">
-          {isDemoMode && state === 'connected' && <DemoBadge />}
-          {meta && state !== 'connected' && (
-            <Badge tone={meta.tone} icon={meta.icon}>
-              {t(meta.label)}
-            </Badge>
-          )}
-        </div>
-      </div>
 
       {status.status === 'loading' ? (
         <Skeleton className="h-14" />
@@ -112,10 +102,10 @@ export function FacebookPageCard({ className }: FacebookPageCardProps) {
         <p className="text-body-sm text-text-secondary">{t(STATE_TEXT[state as Exclude<FacebookUiState, 'connected'>])}</p>
       ) : null}
 
-      <Link to={target} className="mt-auto inline-flex items-center gap-1 text-label-sm font-semibold text-text-primary hover:underline self-start">
+      <Link to={target} className="mt-auto inline-flex items-center gap-1 min-h-[44px] text-label-sm font-semibold text-white hover:underline self-start">
         {state === 'connected' ? t('Open') : state === 'not_configured' ? t('See accounts') : t('Go to accounts')}
         <Icon name="arrow_forward" className="text-[0.875rem]" />
       </Link>
-    </section>
+    </GradientPanel>
   );
 }

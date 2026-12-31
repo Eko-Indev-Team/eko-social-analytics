@@ -86,8 +86,9 @@ export function PlatformKpis({ summary, platform }: { summary: DashboardSummary;
         </Notice>
       )}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4" data-testid="platform-kpis">
-        <KpiCard label={msg('People reached')} icon="groups" tone={tone ?? 'igPink'} hint={reachHint} {...show('reach', k.reach, formatCompact)} />
+        <KpiCard variant="gradient" label={msg('People reached')} icon="groups" tone={tone ?? 'teal'} hint={reachHint} {...show('reach', k.reach, formatCompact)} />
         <KpiCard
+          variant="gradient"
           label={msg('Engagement')}
           icon="favorite"
           tone={tone ?? 'igPurple'}
@@ -95,17 +96,19 @@ export function PlatformKpis({ summary, platform }: { summary: DashboardSummary;
           {...show('engagementRate', k.engagementRate, (v) => formatPercent(v))}
         />
         <KpiCard
+          variant="gradient"
           label={platform === 'facebook' ? msg('Facebook leads') : platform === 'instagram' ? msg('Instagram leads') : msg('All leads')}
           icon="person_add"
           highlight
           onClick={() => navigate(leadsTo)}
           {...show('leads', k.leads, formatNumber)}
         />
-        <KpiCard label={followersLabel} icon="group_add" tone={tone ?? 'igOrange'} {...show('followers', k.followers, formatCompact)} />
+        <KpiCard variant="gradient" label={followersLabel} icon="group_add" tone={tone ?? 'igOrange'} {...show('followers', k.followers, formatCompact)} />
       </div>
       {platform === 'all' && (
         <div className="grid grid-cols-2 gap-4" data-testid="platform-leads">
           <KpiCard
+          variant="gradient"
             label={msg('Facebook leads')}
             icon="person_add"
             tone="facebook"
@@ -114,6 +117,7 @@ export function PlatformKpis({ summary, platform }: { summary: DashboardSummary;
             {...show('leads', summary.byPlatform.facebook.leads, formatNumber)}
           />
           <KpiCard
+          variant="gradient"
             label={msg('Instagram leads')}
             icon="person_add"
             tone="igPink"
@@ -125,6 +129,7 @@ export function PlatformKpis({ summary, platform }: { summary: DashboardSummary;
       )}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4" data-testid="ads-kpis">
         <KpiCard
+          variant="gradient"
           label={msg('Total spent')}
           icon="payments"
           tone="gold"
@@ -142,15 +147,17 @@ export function PlatformKpis({ summary, platform }: { summary: DashboardSummary;
             )
           }
         />
-        <KpiCard label={msg('Ad leads')} icon="assignment" tone={adTone} onClick={() => navigate(leadsTo)} {...show('adLeads', adLeads, formatNumber)} />
+        <KpiCard variant="gradient" label={msg('Ad leads')} icon="assignment" tone={adTone} onClick={() => navigate(leadsTo)} {...show('adLeads', adLeads, formatNumber)} />
         <KpiCard
+          variant="gradient"
           label={msg('Cost per ad lead')}
           icon="request_quote"
-          tone="teal"
+          tone="warning"
           hint={msg('Only ad leads count, because that is where the money is spent: total spent on ads divided by ad leads. Comment and DM leads are free.')}
           {...show('costPerLeadInr', ad.costPerLeadInr, inr)}
         />
         <KpiCard
+          variant="gradient"
           label={msg('Strongly qualified')}
           icon="verified"
           tone="success"
@@ -167,6 +174,7 @@ export function PlatformKpis({ summary, platform }: { summary: DashboardSummary;
       )}
       {platform === 'all' && summary.sources.facebookAds && (
         <PlatformCostComparison
+          gradient
           split={{
             facebook: {
               spend: summary.byPlatform.facebook.adSpendInr,

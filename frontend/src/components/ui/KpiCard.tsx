@@ -19,6 +19,23 @@ const TONE_HEX: Record<KpiTone, string> = {
   facebook: '#1877F2',
 };
 
+/** Gradient background of each tone in the `gradient` look (classes in styles/index.css). */
+const TONE_GRAD: Record<KpiTone, string> = {
+  teal: 'grad-teal',
+  gold: 'grad-amber',
+  success: 'grad-emerald',
+  ai: 'grad-violet',
+  warning: 'grad-orange',
+  igOrange: 'grad-orange',
+  igPink: 'grad-fuchsia',
+  igPurple: 'grad-violet',
+  facebook: 'grad-blue',
+};
+
+/** `tint`: the app's light-tinted tile. `gradient`: a 3D gradient card with white text. `glass`: a translucent tile
+ * for inside a gradient card. */
+export type KpiVariant = 'tint' | 'gradient' | 'glass';
+
 const mix = (pct: number, base = 'var(--app-surface)') => `color-mix(in srgb, var(--kpi-tone) ${pct}%, ${base})`;
 
 /**
@@ -37,6 +54,7 @@ export function KpiCard({
   highlight,
   className,
   onClick,
+  variant = 'tint',
 }: {
   label: string;
   value: ReactNode;
@@ -50,10 +68,66 @@ export function KpiCard({
   highlight?: boolean;
   className?: string;
   onClick?: () => void;
+  variant?: KpiVariant;
 }) {
   const t = useT();
   const positive = (delta ?? 0) >= 0;
   const Wrapper = onClick ? 'button' : 'div';
+  if (variant !== 'tint')
+    return (
+      <Wrapper
+        type={onClick ? 'button' : undefined}
+        onClick={onClick}
+        style={{ '--kpi-tone': highlight ? '#e11d48' : TONE_HEX[tone] } as CSSProperties}
+        className={cn(
+          'kpi-card kpi-fit group/kpi relative text-left flex flex-col min-w-0 on-grad',
+          variant === 'gradient'
+            ? cn('card3d p-5 gap-3 transition-transform duration-200 hover:-translate-y-1', highlight ? 'grad-crimson' : TONE_GRAD[tone])
+            : 'glass p-3.5 gap-1',
+          onClick && 'cursor-pointer',
+          className,
+        )}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span className={cn('flex items-center gap-1.5 min-w-0 leading-tight', variant === 'gradient' ? 'font-bold text-[1rem]' : 'text-[0.875rem] text-text-secondary break-words')}>
+            <span className="min-w-0">{t(label)}</span>
+            {hint &&
+              (onClick ? (
+                <span title={t(hint)} className="flex text-text-secondary">
+                  <Icon name="info" className="text-[1rem]" />
+                </span>
+              ) : (
+                <InfoTip text={t(hint)} className="[&>button]:text-text-secondary [&>button:hover]:text-white" />
+              ))}
+          </span>
+          {icon && variant === 'gradient' && (
+            <span aria-hidden className="grad-icon !w-10 !h-10">
+              <Icon name={icon} className="text-[1.375rem] text-white" />
+            </span>
+          )}
+        </div>
+        <span className={cn('font-heading font-extrabold leading-none tracking-tight tnum', variant === 'glass' && value === '—' ? 'text-slate-400' : 'text-white', variant === 'gradient' ? 'kpi-grad-value' : 'kpi-glass-value mt-0.5')}>
+          {value}
+        </span>
+        {(delta !== undefined || footnote) &&
+          (variant === 'gradient' ? (
+            <div className="flex flex-wrap gap-2">
+              {delta !== undefined && (
+                <span className="grad-chip inline-flex items-center gap-0.5" title={deltaLabel ? t(deltaLabel) : undefined}>
+                  <Icon name={positive ? 'arrow_upward' : 'arrow_downward'} className="text-[0.875rem]" />
+                  {Math.abs(delta).toFixed(1)}%
+                </span>
+              )}
+              {footnote && <span className="grad-chip">{footnote}</span>}
+            </div>
+          ) : (
+            <span className="text-[0.75rem] text-text-secondary">
+              {delta !== undefined && `${positive ? '▲' : '▼'} ${Math.abs(delta).toFixed(1)}% `}
+              {footnote}
+            </span>
+          ))}
+      </Wrapper>
+    );
   return (
     <Wrapper
       type={onClick ? 'button' : undefined}

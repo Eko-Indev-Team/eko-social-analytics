@@ -2,11 +2,11 @@ import { useState } from 'react';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useSearchParams } from 'react-router-dom';
 import { chartTooltipStyle } from '@/components/charts/chartTheme';
-import { Badge } from '@/components/ui/Badge';
 import { LinkButton } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { SegmentedControl } from '@/components/ui/Controls';
-import { KpiCard, type KpiTone } from '@/components/ui/KpiCard';
+import { GradientPanel, GradientPanelHeader } from '@/components/ui/GradientPanel';
+import { KpiCard, type KpiTone, type KpiVariant } from '@/components/ui/KpiCard';
 import { ImageWithFallback, Notice } from '@/components/ui/Misc';
 import { FacebookIcon, InstagramIcon } from '@/components/ui/Platform';
 import { EmptyState, ErrorState, QueryState, Skeleton } from '@/components/ui/States';
@@ -115,14 +115,14 @@ function useShow() {
   };
 }
 
-export function Kpi({ label, metric, format, icon, tone, hint, testId }: {
-  label: string; metric: DashMetric; format?: (v: number) => string; icon: string; tone?: KpiTone; hint?: string; testId: string;
+export function Kpi({ label, metric, format, icon, tone, hint, testId, variant }: {
+  label: string; metric: DashMetric; format?: (v: number) => string; icon: string; tone?: KpiTone; hint?: string; testId: string; variant?: KpiVariant;
 }) {
   const show = useShow();
   const { value, footnote, status } = show(metric, format);
   return (
     <div data-testid={testId} data-metric-status={status}>
-      <KpiCard label={label} icon={icon} tone={tone} hint={hint} value={value} footnote={footnote} />
+      <KpiCard label={label} icon={icon} tone={tone} hint={hint} value={value} footnote={footnote} variant={variant} />
     </div>
   );
 }
@@ -141,24 +141,24 @@ export function SourceCard({ s }: { s: OrganicSourceKpis }) {
   const ig = s.platform === 'instagram';
   const tone: KpiTone | undefined = ig ? undefined : 'facebook';
   return (
-    <Card className="p-4 space-y-3" data-testid={`dash-source-${s.platform}`}>
-      <CardHeader
-        icon={ig ? <InstagramIcon className="h-5 w-5" /> : <FacebookIcon className="h-5 w-5" />}
+    <GradientPanel data-testid={`dash-source-${s.platform}`}>
+      <GradientPanelHeader
+        brand={ig ? 'instagram' : 'facebook'}
+        eyebrow={ig ? t('Instagram') : t('Facebook Page')}
         title={s.name ?? (ig ? t('Instagram account') : t('Facebook Page'))}
-        subtitle={ig ? t('Instagram') : t('Facebook Page')}
       />
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
-        <Kpi testId="dash-followers" label={msg('Followers')} icon="group_add" tone={tone ?? 'igOrange'} metric={s.followers} format={formatCompact} />
-        <Kpi testId="dash-new-followers" label={msg('New followers')} icon="person_add" tone={tone ?? 'igOrange'} metric={s.newFollowers} />
-        <Kpi testId="dash-reach" label={msg('People reached')} icon="groups" tone={tone ?? 'igPink'} metric={s.reach} format={formatCompact}
+        <Kpi variant="glass" testId="dash-followers" label={msg('Followers')} icon="group_add" tone={tone ?? 'igOrange'} metric={s.followers} format={formatCompact} />
+        <Kpi variant="glass" testId="dash-new-followers" label={msg('New followers')} icon="person_add" tone={tone ?? 'igOrange'} metric={s.newFollowers} />
+        <Kpi variant="glass" testId="dash-reach" label={msg('People reached')} icon="groups" tone={tone ?? 'igPink'} metric={s.reach} format={formatCompact}
           hint={msg('Unique people in this period for this account only. Never added to another account or platform.')} />
-        <Kpi testId="dash-views" label={ig ? msg('Views') : msg('Views / impressions (Facebook)')} icon="visibility" tone={tone ?? 'igPurple'}
+        <Kpi variant="glass" testId="dash-views" label={ig ? msg('Views') : msg('Views / impressions (Facebook)')} icon="visibility" tone={tone ?? 'igPurple'}
           metric={s.views} format={formatCompact} hint={msg('Organic views of this account. Not added to ad impressions.')} />
-        <Kpi testId="dash-interactions" label={msg('Interactions')} icon="favorite" tone={tone ?? 'igPink'} metric={s.interactions} format={formatCompact} />
-        <Kpi testId="dash-engagement" label={msg('Engagement rate')} icon="percent" tone={tone ?? 'igPurple'} metric={s.engagementRate} format={pct}
+        <Kpi variant="glass" testId="dash-interactions" label={msg('Interactions')} icon="favorite" tone={tone ?? 'igPink'} metric={s.interactions} format={formatCompact} />
+        <Kpi variant="glass" testId="dash-engagement" label={msg('Engagement rate')} icon="percent" tone={tone ?? 'igPurple'} metric={s.engagementRate} format={pct}
           hint={msg('Interactions ÷ people reached, for this account and the same 28 days.')} />
       </div>
-    </Card>
+    </GradientPanel>
   );
 }
 
@@ -166,22 +166,23 @@ function AdsCard({ a }: { a: AdsCurrencyKpis }) {
   const t = useT();
   const fmt = money(a.currency);
   return (
-    <Card className="p-4 space-y-3" data-testid="dash-ads" data-currency={a.currency ?? 'unknown'}>
-      <CardHeader
+    <GradientPanel data-testid="dash-ads" data-currency={a.currency ?? 'unknown'}>
+      <GradientPanelHeader
+        brand="ads"
+        eyebrow={t('Lifetime')}
         title={a.currency ? t('Meta ads in {currency}', { currency: a.currency }) : t('Meta ads (currency not reported)')}
         subtitle={t('Lifetime totals at the last sync, not limited to this period · {count} ads', { count: a.ads })}
-        titleAddon={<Badge tone="neutral">{t('Lifetime')}</Badge>}
       />
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
-        <Kpi testId="dash-spend" label={msg('Spend')} icon="payments" tone="facebook" metric={a.spend} format={fmt} />
-        <Kpi testId="dash-impressions" label={msg('Ad impressions')} icon="visibility" tone="facebook" metric={a.impressions} format={formatCompact} />
-        <Kpi testId="dash-clicks" label={msg('Clicks (all)')} icon="ads_click" tone="facebook" metric={a.clicks} format={formatCompact} />
-        <Kpi testId="dash-ctr" label={msg('CTR (all clicks)')} icon="percent" tone="facebook" metric={a.ctrAllClicks} format={pct} />
-        <Kpi testId="dash-cpc" label={msg('CPC (all clicks)')} icon="price_change" tone="facebook" metric={a.cpcAllClicks} format={fmt} />
-        <Kpi testId="dash-cpl" label={msg('Cost per ad lead')} icon="person_add" tone="facebook" metric={a.costPerAdLead} format={fmt}
+        <Kpi variant="glass" testId="dash-spend" label={msg('Spend')} icon="payments" tone="facebook" metric={a.spend} format={fmt} />
+        <Kpi variant="glass" testId="dash-impressions" label={msg('Ad impressions')} icon="visibility" tone="facebook" metric={a.impressions} format={formatCompact} />
+        <Kpi variant="glass" testId="dash-clicks" label={msg('Clicks (all)')} icon="ads_click" tone="facebook" metric={a.clicks} format={formatCompact} />
+        <Kpi variant="glass" testId="dash-ctr" label={msg('CTR (all clicks)')} icon="percent" tone="facebook" metric={a.ctrAllClicks} format={pct} />
+        <Kpi variant="glass" testId="dash-cpc" label={msg('CPC (all clicks)')} icon="price_change" tone="facebook" metric={a.cpcAllClicks} format={fmt} />
+        <Kpi variant="glass" testId="dash-cpl" label={msg('Cost per ad lead')} icon="person_add" tone="facebook" metric={a.costPerAdLead} format={fmt}
           hint={msg('Spend of lead-form ads ÷ their leads. Spend of other ads is not included.')} />
       </div>
-    </Card>
+    </GradientPanel>
   );
 }
 
@@ -191,11 +192,11 @@ export function LeadsRow({ leads: l }: { leads: DashLeads }) {
   return (
     <div className="space-y-2">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3" data-testid="dash-leads">
-        <Kpi testId="dash-leads-total" label={msg('Leads')} icon="person_add" tone="success" metric={l.total}
+        <Kpi variant="gradient" testId="dash-leads-total" label={msg('Leads')} icon="person_add" tone="success" metric={l.total}
           hint={msg('Each person counted once per source. Instagram leads cannot be matched to form leads, so one person may appear in both.')} />
-        <Kpi testId="dash-leads-instagram" label={msg('Instagram leads')} icon="chat" tone="igPink" metric={l.instagramConversations} />
-        <Kpi testId="dash-leads-forms" label={msg('Lead-form people')} icon="assignment_ind" tone="facebook" metric={l.adLeadPeople} />
-        <Kpi testId="dash-leads-strong" label={msg('Strongly qualified')} icon="verified" tone="gold" metric={l.stronglyQualified} />
+        <Kpi variant="gradient" testId="dash-leads-instagram" label={msg('Instagram leads')} icon="chat" tone="igPink" metric={l.instagramConversations} />
+        <Kpi variant="gradient" testId="dash-leads-forms" label={msg('Lead-form people')} icon="assignment_ind" tone="facebook" metric={l.adLeadPeople} />
+        <Kpi variant="gradient" testId="dash-leads-strong" label={msg('Strongly qualified')} icon="verified" tone="gold" metric={l.stronglyQualified} />
       </div>
       <p className="text-body-sm text-text-tertiary">
         {dup > 0 && t('{count} repeat form submissions by the same people are counted once.', { count: dup })}{' '}
