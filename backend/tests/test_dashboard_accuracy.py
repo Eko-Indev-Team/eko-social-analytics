@@ -76,9 +76,9 @@ def _fb_day(s: Session, pid: str, day: date, *, followers=None, new_followers=No
 
 
 def _ad(s: Session, ad_id: str, *, account="act_1", currency: str | None = "INR", spend=0.0, impressions=0, clicks=0, reach=0,
-        lead_form: str | None = None, status="ok", platform_rows: list[dict] | None = None, seen=SYNC) -> None:
+        lead_form: str | None = None, status="ok", platform_rows: list[dict] | None = None, seen=SYNC, leads=0) -> None:
     metrics = {"impressions": impressions, "reach": reach, "clicks": clicks, "ctr": 0.0, "cpc": 0.0, "cpm": 0.0, "spend": spend,
-               "link_clicks": 0, "landing_page_views": 0, "leads": 0, "insights_status": status}
+               "link_clicks": 0, "landing_page_views": 0, "leads": leads, "insights_status": status}
     if currency is not None:
         metrics["account_currency"] = currency
     s.add(AdsMetaAd(workspace_id=DEV_WORKSPACE, ad_id=ad_id, account_id=account, account_name=f"Account {account}", campaign_id=f"c{ad_id}",
@@ -296,6 +296,21 @@ def test_cost_per_ad_lead_without_lead_ads_or_leads(client, live):
     assert _metrics(client)["ads"][0]["costPerAdLead"]["reason"] == "no_lead_ads"
     _seed(live, lambda s: _ad(s, "ad_lead", spend=100, impressions=10, clicks=1, lead_form="F9"))
     assert _metrics(client)["ads"][0]["costPerAdLead"]["reason"] == "no_leads"
+
+
+def test_cost_per_ad_lead_uses_meta_reported_leads_when_none_were_downloaded(client, live):
+    """Meta's lead download returned nothing in production (app mode / Leads Access) while insights counted 757 leads:
+    the dashboard then uses Meta's count instead of showing "No leads yet"."""
+    rows = [{"publisher_platform": "facebook", "spend": "300", "impressions": "3000", "clicks": "30",
+             "actions": [{"action_type": "lead", "value": "6"}, {"action_type": "onsite_conversion.lead_grouped", "value": "6"}]},
+            {"publisher_platform": "instagram", "spend": "100", "impressions": "1000", "clicks": "10",
+             "actions": [{"action_type": "lead", "value": "2"}]}]
+    _seed(live, lambda s: _ad(s, "ad_lead", spend=400, impressions=4000, clicks=40, lead_form="F1", leads=8, platform_rows=rows))
+    inr = _metrics(client)["ads"][0]
+    assert inr["adLeads"]["value"] == 8 and inr["costPerAdLead"]["value"] == 50.0
+    fb = _metrics(client, platform="facebook")["ads"][0]
+    assert fb["adLeads"]["value"] == 6 and fb["costPerAdLead"]["value"] == 50.0  # same lead under two action types: counted once
+    assert _metrics(client, platform="instagram")["ads"][0]["costPerAdLead"]["value"] == 50.0
 
 
 def test_platform_ads_come_from_the_placement_breakdown_and_missing_breakdowns_are_partial(client, live):

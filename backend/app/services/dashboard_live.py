@@ -32,6 +32,7 @@ from app.models import (AdsLead, AdsMetaAd, FacebookPage, FacebookPageDaily, Fac
                         InstagramConnection, InstagramMedia, InstagramMediaInsight, Lead)
 from app.models.enums import IgConnectionStatus
 from app.schemas import dashboard as s
+from app.services.ads.hierarchy import leads_of
 from app.services.ads.platform_split import PLATFORM_OF_PLACEMENT
 from app.services.common import bound_workspace
 from app.agents.funnel_roi import normalise_phone
@@ -253,22 +254,25 @@ class _AdTotals:
     has_lead_ads: bool = False
     missing: list[s.MissingSourceOut] = field(default_factory=list)
     seen: datetime | None = None
+    reported_leads: float = 0.0
 
 
 def _ad_values(ad: AdsMetaAd, platform: str) -> dict[str, float] | None:
     """Lifetime spend / impressions / clicks of one ad for ``platform`` (all = the ad's totals). None = not reported."""
     m = ad.metrics or {}
     if platform == "all":
-        return {k: _num(m.get(k)) or 0.0 for k in ("spend", "impressions", "clicks")}
+        return {k: _num(m.get(k)) or 0.0 for k in ("spend", "impressions", "clicks", "leads")}
     rows = (ad.breakdowns or {}).get("platform")
     if not rows:
         return None
-    out = {"spend": 0.0, "impressions": 0.0, "clicks": 0.0}
+    out = {"spend": 0.0, "impressions": 0.0, "clicks": 0.0, "leads": 0.0}
     for row in rows:
         if PLATFORM_OF_PLACEMENT.get(str(row.get("publisher_platform") or "").lower()) != platform:
             continue
-        for k in out:
+        for k in ("spend", "impressions", "clicks"):
             out[k] += _num(row.get(k)) or 0.0
+        actions = {str(a.get("action_type")): _num(a.get("value")) or 0.0 for a in (row.get("actions") or []) if isinstance(a, dict)}
+        out["leads"] += leads_of(actions)
     return out
 
 
@@ -294,6 +298,7 @@ def _ads(db: Session, ads: list[AdsMetaAd], platform: str, now: datetime) -> lis
             g.has_lead_ads = True
             g.lead_spend += values["spend"]
             g.lead_ad_ids.add(ad.ad_id)
+            g.reported_leads += values["leads"]
 
     out = []
     for currency, g in sorted(groups.items(), key=lambda kv: (kv[0] is None, kv[0] or "")):
@@ -316,6 +321,10 @@ def _ads(db: Session, ads: list[AdsMetaAd], platform: str, now: datetime) -> lis
         if platform != "all":
             lead_q = lead_q.where(AdsLead.platform == platform)
         leads = float(db.scalar(lead_q) or 0) if g.lead_ad_ids else 0.0
+        # Meta's lead download can return nothing (app mode / Leads Access) while its insights still count the leads:
+        # then the Meta-reported count is used, so cost per lead is not blank while leads exist on Meta.
+        if leads == 0 and g.reported_leads > 0:
+            leads = float(g.reported_leads)
         if not g.has_lead_ads:
             lead_spend = ad_leads = cpl = _unavailable("no_lead_ads")
         else:
