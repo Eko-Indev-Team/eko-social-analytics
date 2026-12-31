@@ -93,6 +93,10 @@ export interface StudioTargeting {
   villages: StudioVillage[];
   pincodes: string[];
   unresolvedDistricts: string[];
+  /** State targeting: the chosen states, those sent whole (Meta regions) and those narrowed to picked districts. */
+  states?: string[];
+  regionStates?: string[];
+  narrowedStates?: Record<string, string[]>;
   ageMin: number;
   ageMax: number;
   gender: StudioGender | string;
@@ -159,6 +163,8 @@ export interface DraftPayload {
   ad_image?: { upload: string | null };
   review: {
     unresolved_districts: string[];
+    /** State targeting: whole states go to Meta as regions (keys looked up on publish); narrowed states use their districts. */
+    states?: { chosen: string[]; whole_states: string[]; narrowed_to_districts: Record<string, string[]>; note?: string | null };
     placements: string;
     schedule_days: number;
     schedule_note: string;
@@ -644,6 +650,8 @@ export interface AudienceEstimate {
 }
 
 export interface TargetingInput extends DeliveryInput {
+  /** Whole Indian states / UTs (official names); sent to Meta as geo_locations.regions. */
+  states?: string[];
   districts: string[];
   villageCodes: string[];
   ageMin: number;

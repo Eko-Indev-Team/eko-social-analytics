@@ -163,6 +163,66 @@ When the setting is not Full, the add-ads page and the draft show the Owner's st
 
 Meta Marketing API pages read 2026-12-29: ad https://developers.facebook.com/docs/marketing-api/reference/adgroup/, creating ads (only ACTIVE or PAUSED at creation; 50 ads per ad set) https://developers.facebook.com/docs/marketing-api/reference/ad-account/ads/, ad set https://developers.facebook.com/docs/marketing-api/reference/ad-campaign/ (the page loaded truncated), campaign https://developers.facebook.com/docs/marketing-api/reference/ad-campaign-group/, an ad set's ads https://developers.facebook.com/docs/marketing-api/reference/ad-campaign/ads/, creative https://developers.facebook.com/docs/marketing-api/reference/ad-creative/. Not verified: `limit=100` on the ads edge; reading `targeting` from the ad set; INR budgets in paise (÷100); `url_tags` on the ad (kept from before; the docs list it as a creative field).
 
+## State targeting
+
+**What it does.** The Ad Studio "Where and who" step has a **States** picker with all 28 states and 8 union territories
+(official names, `INDIAN_STATES` in `app/services/ads/studio/targeting.py` and `frontend/src/features/ad-studio/states.ts`).
+The picker is a card with a search box, chips grouped by region (North, West, Central, East, North-East, South; each
+region can be picked whole), a picked count and a callout explaining the rule; the district chips are grouped under each
+chosen state with a "Whole state" or "Only picked districts" badge.
+In the New campaign wizard it starts from the campaign's target states (`targetRegions`, step "Audience"; names that are
+not Indian states, such as district names an agent saved there, are skipped) until someone changes it by hand. Before
+this, those states were stored on NADIA's campaign only and never reached Meta, and an ad with no district picked ran
+anywhere in India.
+
+**How states and districts combine.** Meta ORs the entries of `targeting.geo_locations` (a person matching any entry is
+reached), so sending a state and a district inside it would still reach the whole state. NADIA therefore:
+
+* sends a chosen state with **no** picked district or village PIN **whole**, as `geo_locations.regions`;
+* **narrows** a chosen state that has picked districts (or village PINs) to them: only their map anchors
+  (`custom_locations`), PINs (`zips`) or district look-ups (`cities`) are sent, not the state;
+* offers only districts inside the chosen states (filtered on each district option's `state`), and removes with a note
+  any district or village outside them (an old draft or an API caller); a district whose state is unknown is kept and
+  added on top;
+* sends `countries: ["IN"]` only when no state, district or village is chosen (as before).
+
+The picker says this in plain words, and the targeting preview, the wizard's review step, the draft page and the payload
+(`review.states`: `chosen`, `whole_states`, `narrowed_to_districts`) show which states go whole and which are narrowed.
+States are stored in the draft's existing `targeting` JSON (`states`, `region_states`, `narrowed_states`): no migration.
+
+**Region keys and failing closed.** Meta needs each region's numeric `key`. At publish, before anything is created,
+`MetaStudioClient.search_region` calls the targeting search `GET /search?type=adgeolocation&location_types=["region"]&country_code=IN&q=<state>`
+and accepts only a row of type `region` in India whose name is the state's official name or a known alias (for example
+Orissa → Odisha): never the first fuzzy hit or a same-named region of another country. If any state is not found the
+publish is refused ("Could not find these states on Meta: …. Nothing was published.") and the state is never dropped. An
+unknown state name is refused when the draft is saved (`422`).
+
+**Special ad categories.** Regions are allowed for restricted categories (they are neither a sub-city location type nor a
+radius); every existing restriction (age, gender, PINs, sub-city types, exclusions, radius, detailed targeting) still
+applies. **Adding ads to an existing campaign** is unchanged: it reuses the ad set's own targeting.
+
+Meta docs relied on: basic targeting, locations (`regions` by `key`)
+<https://developers.facebook.com/docs/marketing-api/audiences/reference/basic-targeting#location>; targeting search
+(`type=adgeolocation`, `location_types`, `country_code`)
+<https://developers.facebook.com/docs/marketing-api/audiences/reference/targeting-search>; special ad categories
+<https://developers.facebook.com/docs/marketing-api/audiences/special-ad-category/>. **Not verified against live Meta:**
+the region search parameters and response fields (`key`, `name`, `type`, `country_code`), Meta's spelling of each state
+(notably "Dadra and Nagar Haveli and Daman and Diu" and Ladakh, which may make those states unresolvable and so block a
+publish), and that regions are accepted with a declared special ad category in India. Tests use a mocked Meta only.
+
+## Ad link tags (Facebook or Instagram)
+
+Every Ad Studio website ad (ad 1 and ads 2–4) sends `url_tags`
+`utm_source=fb&utm_medium=paid&utm_campaign={{campaign.id}}&utm_content={{ad.id}}&utm_term={{site_source_name}}&placement={{placement}}`
+(`URL_TAGS`, `app/services/ads/studio/rules.py`). Meta fills the macros per click (URL dynamic parameters,
+<https://www.facebook.com/business/help/2360940870872492>): `utm_term` becomes the site source (`fb`, `ig`, `msg`, `an`)
+and `placement` the placement name, so `app/services/ads/platform_split.py` can count a sign-up as Facebook or Instagram
+(it reads `utm_term` first, then `placement`; the Kiosk form keeps `placement` but may drop `utm_term`, so both are sent).
+`utm_source=fb` is fixed text and says nothing about the platform. Meta appends the tags to the ad's link, and the link's
+own query stays (for example `https://kiosk.eko.in/signup?bank=esaf` keeps `bank=esaf`, so the Kiosk page opens with ESAF
+chosen). Lead-form ads have no website click and send no tags. Adding ads to an existing ad set uses the same tags. Not
+verified against live Meta: that both macros are filled on every placement.
+
 ## Not verified live
 
 Nothing in this unit was verified against the real Marketing API, and no real ad, budget or status was changed. (One read request with a synthetic test token reached `graph.facebook.com` from a test during development and was refused by Meta; the cause was fixed and the test suite now blocks every non-loopback connection: see the Unit 5 report.) To verify on a Meta test app and test ad account (staging): the `filtering` syntax on `/act_X/campaigns` and `/act_X/adcreatives`; status read-back fields; the ad-account health fields and `spend_cap` units; the compatibility table; `special_ad_categories: ["NONE"]`, `special_ad_category_country` and the restriction errors; the classification of timeouts after a write.

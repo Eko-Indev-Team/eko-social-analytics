@@ -124,6 +124,10 @@ export function NewCampaignWizard({ options }: { options: StudioOptions }) {
     if (first) setValues((v) => ({ ...v, accountId: first.id }));
   }, [accounts, values.accountId]);
 
+  // The ad's States picker starts from the campaign's target states (step "Audience") until someone changes it.
+  const { prefillStates } = form;
+  useEffect(() => prefillStates(values.targetRegions), [values.targetRegions, prefillStates]);
+
   // The ad's goal follows the campaign goal until someone changes it on the ad step.
   const { setObjective } = form;
   useEffect(() => setObjective(AD_OBJECTIVE[values.objective]), [values.objective, setObjective]);
@@ -476,7 +480,19 @@ export function NewCampaignWizard({ options }: { options: StudioOptions }) {
               {!skipAd && (
                 <>
                   <ReviewRow label={t('Ad words')}>{form.copy ? `${form.copy.headlineLine1} ${form.copy.headlineLine2}`.trim() : '—'}</ReviewRow>
-                  <ReviewRow label={t('Where')}>{form.districts.length ? form.districts.join(', ') : t('All of India')}</ReviewRow>
+                  <ReviewRow label={t('Where')}>
+                    {form.states.length > 0 && (
+                      <span className="block" data-testid="review-states">
+                        {form.stateSplit.whole.length > 0 && t('Whole state: {names}', { names: form.stateSplit.whole.join(', ') })}
+                        {Object.entries(form.stateSplit.narrowed).map(([st, ds]) => (
+                          <span key={st} className="block">
+                            {t('{state}: only {districts}', { state: st, districts: ds.join(', ') })}
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                    {form.states.length === 0 && (form.districts.length ? form.districts.join(', ') : t('All of India'))}
+                  </ReviewRow>
                   <ReviewRow label={t('Who')}>
                     {form.ageMin}-{form.ageMax} · {form.gender === 'all' ? t('Everyone') : form.gender === 'male' ? t('Men') : t('Women')}
                   </ReviewRow>

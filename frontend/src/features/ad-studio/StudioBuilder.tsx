@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { categoryConflicts, restrictionReason } from './specialCategory';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
 import { Checkbox, Field, Select, TextInput } from '@/components/ui/Controls';
 import { Icon } from '@/components/ui/Icon';
 import { Notice } from '@/components/ui/Misc';
@@ -34,6 +35,7 @@ import { defaultLeadForm, leadFormProblems } from './leadFormDefaults';
 import { LeadFormEditor } from './LeadFormEditor';
 import { AudiencePicker } from './AudiencePicker';
 import { CopySourceBadge, inr } from './studioUi';
+import { districtsInStates, knownStates, splitStates, STATE_REGIONS } from './states';
 
 /**
  * The Ad Studio building blocks, used by the New campaign flow (/campaigns/new):
@@ -58,6 +60,9 @@ export function useStudioForm(options: StudioOptions) {
   const [copy, setCopy] = useState<AdCopy | null>(null);
   const [edited, setEdited] = useState(false);
 
+  const [states, setStates] = useState<string[]>([]);
+  // Once someone changes the States picker, the campaign's target regions no longer overwrite it.
+  const [statesTouched, setStatesTouched] = useState(false);
   const [districts, setDistricts] = useState<string[]>([]);
   const [villageCodes, setVillageCodes] = useState<string[]>([]);
   const [ageMin, setAgeMin] = useState(d.targeting.ageMin);
@@ -92,7 +97,7 @@ export function useStudioForm(options: StudioOptions) {
   const brief = { product, description, objective, language, angle, tone: d.brief.tone, visualStyle: d.brief.visual_style, destination };
   const iso = (local: string) => (local ? new Date(local).toISOString() : null);
   const targetingInput: TargetingInput = {
-    districts, villageCodes, ageMin, ageMax, gender, dailyBudget, scheduleDays, placements,
+    states, districts, villageCodes, ageMin, ageMax, gender, dailyBudget, scheduleDays, placements,
     facebookPositions: placements === 'manual' && facebookPositions.length ? facebookPositions : null,
     instagramPositions: placements === 'manual' && instagramPositions.length ? instagramPositions : null,
     startTime: iso(startTime),
@@ -143,6 +148,41 @@ export function useStudioForm(options: StudioOptions) {
     setPreview(null);
     setDistricts((cur) => (cur.includes(name) ? cur.filter((x) => x !== name) : [...cur, name]));
   };
+
+  /** With states chosen, a picked district outside them is dropped (the list only offers districts inside them). */
+  const applyStates = (next: string[]) => {
+    setPreview(null);
+    setStates(next);
+    if (next.length) {
+      const inside = new Set(districtsInStates(options.districts, next).map((x) => x.name));
+      setDistricts((cur) => cur.filter((x) => inside.has(x)));
+    }
+  };
+  const toggleState = (name: string) => {
+    setStatesTouched(true);
+    applyStates(states.includes(name) ? states.filter((x) => x !== name) : [...states, name]);
+  };
+  const clearStates = () => {
+    setStatesTouched(true);
+    applyStates([]);
+  };
+  /** A region header picks all its states, or clears them when all are picked already. */
+  const toggleRegion = (names: readonly string[]) => {
+    setStatesTouched(true);
+    const all = names.every((n) => states.includes(n));
+    applyStates(all ? states.filter((x) => !names.includes(x)) : [...states, ...names.filter((n) => !states.includes(n))]);
+  };
+  /** Prefill from the campaign's target regions (Basics), until the States picker is changed by hand. */
+  const prefillStates = useCallback(
+    (regions: readonly string[]) => {
+      if (statesTouched) return;
+      const next = knownStates(regions);
+      setStates((cur) => (cur.length === next.length && cur.every((x, i) => x === next[i]) ? cur : next));
+    },
+    [statesTouched],
+  );
+  const visibleDistricts = useMemo(() => districtsInStates(options.districts, states), [options.districts, states]);
+  const stateSplit = useMemo(() => splitStates(states, districts, options.districts), [states, districts, options.districts]);
 
   const toggleVillage = (v: StudioVillage) => {
     setPreview(null);
@@ -198,6 +238,13 @@ export function useStudioForm(options: StudioOptions) {
     patchCopy,
     copyMut,
     brief,
+    states,
+    toggleState,
+    clearStates,
+    toggleRegion,
+    prefillStates,
+    visibleDistricts,
+    stateSplit,
     districts,
     toggleDistrict,
     villageCodes,
@@ -607,39 +654,205 @@ function DeliverySettings({ form }: { form: StudioForm }) {
   );
 }
 
+/** With states chosen, the district chips are grouped under each chosen state (in picking order); otherwise one group. */
+function districtGroups(form: StudioForm): { state: string | null; items: StudioForm['visibleDistricts'] }[] {
+  if (form.states.length === 0) return form.visibleDistricts.length ? [{ state: null, items: form.visibleDistricts }] : [];
+  return form.states
+    .map((state) => ({ state, items: form.visibleDistricts.filter((d) => d.state === state) }))
+    .filter((g) => g.items.length > 0);
+}
+
+/** State targeting: whole states, prefilled from the campaign's target regions; filters the district list. */
+export function StatesPicker({ form }: { form: StudioForm }) {
+  const t = useT();
+  const [search, setSearch] = useState('');
+  const { whole, narrowed } = form.stateSplit;
+  const q = search.trim().toLowerCase();
+  const groups = STATE_REGIONS.map((g) => ({ ...g, shown: g.states.filter((st) => !q || st.toLowerCase().includes(q)) })).filter((g) => g.shown.length > 0);
+  const count = form.states.length;
+  return (
+    <Card className="p-4 space-y-3 bg-gradient-to-br from-slate-900 via-slate-900 to-primary-container/10" data-testid="states-picker">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary-container/20 text-primary-container shadow-inner">
+            <Icon name="map" filled className="text-[1.125rem]" />
+          </span>
+          <h4 className="font-heading text-[0.9375rem] font-semibold text-text-primary">{t('States')}</h4>
+          <span
+            className={cn(
+              'rounded-full px-2 py-0.5 text-[0.6875rem] font-semibold tabular-nums transition-colors',
+              count ? 'bg-primary-container text-white shadow-sm' : 'bg-slate-800 text-text-tertiary',
+            )}
+            data-testid="states-count"
+          >
+            {count ? t('Picked: {count}', { count }) : t('No state picked.')}
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="relative">
+            <Icon name="search" className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[1rem] text-text-tertiary" />
+            <TextInput
+              aria-label={t('Search states')}
+              placeholder={t('Search states')}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="h-8 w-44 pl-7 text-[0.8125rem]"
+            />
+          </div>
+          {count > 0 && (
+            <Button size="xs" variant="ghost" onClick={form.clearStates}>
+              {t('Clear states')}
+            </Button>
+          )}
+        </div>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2 max-h-72 overflow-y-auto custom-scrollbar pr-1" role="group" aria-label={t('States')}>
+        {groups.map((g) => {
+          const picked = g.states.filter((st) => form.states.includes(st)).length;
+          return (
+            <div key={g.region} className="rounded-lg border border-slate-800 bg-slate-950/40 p-2.5">
+              <div
+                className="mb-1.5 flex w-full items-center gap-1.5 text-[0.6875rem] font-semibold uppercase tracking-wide text-text-tertiary"
+                data-testid={`states-region-${g.region}`}
+              >
+                <Icon name={g.icon} className="text-[0.9375rem] text-primary-container" />
+                <span>{t(g.region)}</span>
+                <span className="ml-auto flex items-center gap-1.5 normal-case tracking-normal">
+                  <span className="tabular-nums">{picked}/{g.states.length}</span>
+                  <button
+                    type="button"
+                    onClick={() => form.toggleRegion(g.states)}
+                    className="rounded-full border border-slate-700 px-2 py-0.5 text-[0.6875rem] text-text-secondary transition-colors hover:border-primary-container hover:text-text-primary"
+                  >
+                    {picked === g.states.length ? t('Clear') : t('{region}: pick all', { region: t(g.region) })}
+                  </button>
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {g.shown.map((st) => {
+                  const on = form.states.includes(st);
+                  return (
+                    <button
+                      key={st}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => form.toggleState(st)}
+                      className={cn(
+                        'rounded-full border px-2.5 py-0.5 text-[0.75rem] transition-all duration-150 active:scale-95',
+                        on
+                          ? 'border-primary-container bg-primary-container/20 text-text-primary font-semibold shadow-sm ring-1 ring-primary-container/40'
+                          : 'border-slate-700 text-text-secondary hover:-translate-y-px hover:border-slate-500 hover:text-text-primary',
+                      )}
+                    >
+                      {on && <Icon name="check" className="text-[0.875rem] mr-0.5 align-[-2px]" />}
+                      {st}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })}
+        {groups.length === 0 && <p className="text-body-sm text-text-tertiary">{t('No state matches your search.')}</p>}
+      </div>
+      <div className="flex gap-2.5 rounded-lg border border-sky-500/30 bg-sky-500/10 p-3" data-testid="states-rule">
+        <Icon name="lightbulb" filled className="text-[1.125rem] text-sky-400 shrink-0" />
+        <div className="text-[0.8125rem] text-text-secondary">
+          <p className="font-semibold text-text-primary">{t('How states and districts work')}</p>
+          <p>{t('A state with no district picked is targeted as a whole. Pick districts in a state to show the ad only in those districts of that state.')}</p>
+        </div>
+      </div>
+      {count > 0 && (
+        <ul className="flex flex-wrap gap-1.5 text-[0.75rem]" data-testid="states-summary">
+          {whole.length > 0 && (
+            <li className="flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-1 text-emerald-300">
+              <Icon name="public" className="text-[0.875rem]" />
+              {t('Whole state: {names}', { names: whole.join(', ') })}
+            </li>
+          )}
+          {Object.entries(narrowed).map(([st, ds]) => (
+            <li key={st} className="flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-1 text-amber-300">
+              <Icon name="pin_drop" className="text-[0.875rem]" />
+              {t('{state}: only {districts}', { state: st, districts: ds.join(', ') })}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
 export function StudioTargetingStep({ form }: { form: StudioForm }) {
   const t = useT();
   const { options, preview } = form;
   return (
     <div className="space-y-4">
       {!options.referenceDataLoaded && <Notice tone="warning">{t('Location reference data is not imported, so districts have no map points yet.')}</Notice>}
+      <StatesPicker form={form} />
       <fieldset>
         <legend className="text-label-sm font-semibold text-text-primary mb-1">{t('Districts')}</legend>
-        <div className="flex flex-wrap gap-2 max-h-56 overflow-y-auto custom-scrollbar">
-          {options.districts.map((dist) => {
-            const on = form.districts.includes(dist.name);
+        {form.states.length > 0 && (
+          <p className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-primary-container/15 px-2.5 py-1 text-[0.75rem] text-text-secondary" data-testid="district-filter-note">
+            <Icon name="filter_alt" className="text-[0.875rem] text-primary-container" />
+            {t('Showing {shown} of {total} districts: only those in your chosen states.', { shown: form.visibleDistricts.length, total: options.districts.length })}
+          </p>
+        )}
+        <div className="max-h-72 overflow-y-auto custom-scrollbar space-y-2.5 pr-1" data-testid="district-list">
+          {districtGroups(form).map(({ state, items }) => {
+            const picked = items.filter((d) => form.districts.includes(d.name)).length;
             return (
-              <button
-                key={dist.name}
-                type="button"
-                aria-pressed={on}
-                disabled={dist.excluded}
-                title={dist.excludedReason ?? (dist.state ? dist.state : undefined)}
-                onClick={() => form.toggleDistrict(dist.name)}
-                className={cn(
-                  'rounded-full border px-3 py-1 text-[0.75rem] transition-colors disabled:opacity-50 disabled:cursor-not-allowed disabled:line-through',
-                  on ? 'border-primary-container bg-status-completed-subtle text-text-primary font-semibold' : 'border-border-strong text-text-secondary hover:text-text-primary',
+              <div key={state ?? ''} className={cn(state !== null && 'rounded-lg border border-slate-800 bg-slate-950/30 p-2.5')}>
+                {state !== null && (
+                  <div className="mb-1.5 flex items-center gap-2 text-[0.75rem]">
+                    <Icon name="location_on" filled className="text-[0.9375rem] text-primary-container" />
+                    <span className="font-semibold text-text-primary">{state}</span>
+                    <span className="tabular-nums text-text-tertiary">{picked}/{items.length}</span>
+                    <span
+                      className={cn(
+                        'ml-auto rounded-full px-2 py-0.5 text-[0.6875rem] font-semibold',
+                        picked ? 'bg-amber-500/15 text-amber-300' : 'bg-emerald-500/15 text-emerald-300',
+                      )}
+                    >
+                      {picked ? t('Only picked districts') : t('Whole state')}
+                    </span>
+                  </div>
                 )}
-              >
-                {on && <Icon name="check" className="text-[0.875rem] mr-0.5 align-[-2px]" />}
-                {dist.name}
-                {dist.excluded && dist.excludedReason && <span className="ml-1 no-underline">({dist.excludedReason})</span>}
-              </button>
+                <div className="flex flex-wrap gap-2">
+                  {items.map((dist) => {
+                    const on = form.districts.includes(dist.name);
+                    return (
+                      <button
+                        key={dist.name}
+                        type="button"
+                        aria-pressed={on}
+                        disabled={dist.excluded}
+                        title={dist.excludedReason ?? (dist.state ? dist.state : undefined)}
+                        onClick={() => form.toggleDistrict(dist.name)}
+                        className={cn(
+                          'rounded-full border px-3 py-1 text-[0.75rem] transition-all duration-150 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:line-through',
+                          on ? 'border-primary-container bg-status-completed-subtle text-text-primary font-semibold shadow-sm' : 'border-border-strong text-text-secondary hover:-translate-y-px hover:text-text-primary',
+                        )}
+                      >
+                        {on && <Icon name="check" className="text-[0.875rem] mr-0.5 align-[-2px]" />}
+                        {dist.name}
+                        {dist.excluded && dist.excludedReason && <span className="ml-1 no-underline">({dist.excludedReason})</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             );
           })}
         </div>
-        {options.districts.length === 0 && <p className="text-body-sm text-text-tertiary">{t('No districts available.')}</p>}
-        {form.districts.length === 0 && <p className="text-[0.75rem] text-text-tertiary mt-1">{t('None picked: the ad can show anywhere in India.')}</p>}
+        {form.visibleDistricts.length === 0 &&
+          (form.states.length > 0 ? (
+            <p className="text-body-sm text-text-tertiary">{t('No districts with map points in the chosen states yet: the whole states are used.')}</p>
+          ) : (
+            <p className="text-body-sm text-text-tertiary">{t('No districts available.')}</p>
+          ))}
+        {form.districts.length === 0 && form.states.length === 0 && (
+          <p className="text-[0.75rem] text-text-tertiary mt-1">{t('None picked: the ad can show anywhere in India.')}</p>
+        )}
       </fieldset>
       <SpecialCategoryPicker form={form} />
       {form.restricted ? (
@@ -686,7 +899,9 @@ export function StudioTargetingStep({ form }: { form: StudioForm }) {
           <dl className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <div>
               <dt className="text-[0.75rem] text-text-tertiary">{t('Districts')}</dt>
-              <dd className="font-semibold text-text-primary">{preview.districts.length ? preview.districts.join(', ') : t('All of India')}</dd>
+              <dd className="font-semibold text-text-primary">
+                {preview.districts.length ? preview.districts.join(', ') : preview.states?.length ? t('Whole states') : t('All of India')}
+              </dd>
             </div>
             <div>
               <dt className="text-[0.75rem] text-text-tertiary">{t('Map points (radius)')}</dt>
@@ -704,6 +919,18 @@ export function StudioTargetingStep({ form }: { form: StudioForm }) {
               </dd>
             </div>
           </dl>
+          {(preview.states?.length ?? 0) > 0 && (
+            <div className="text-body-sm text-text-secondary space-y-0.5" data-testid="preview-states">
+              <p>
+                <span className="text-text-tertiary">{t('States')}: </span>
+                <span className="font-semibold text-text-primary">{preview.states!.join(', ')}</span>
+              </p>
+              {(preview.regionStates?.length ?? 0) > 0 && <p>{t('Whole state: {names}', { names: preview.regionStates!.join(', ') })}</p>}
+              {Object.entries(preview.narrowedStates ?? {}).map(([st, ds]) => (
+                <p key={st}>{t('{state}: only {districts}', { state: st, districts: ds.join(', ') })}</p>
+              ))}
+            </div>
+          )}
           {preview.removed.length > 0 && <p className="text-body-sm text-status-paused">{t('Removed: {names}', { names: preview.removed.join(', ') })}</p>}
           {preview.unresolvedDistricts.length > 0 && (
             <p className="text-body-sm text-text-secondary">

@@ -71,6 +71,8 @@ class DetailedTargetingIn(ApiModel):
 
 
 class TargetingIn(ApiModel):
+    # Whole Indian states / UTs (official names, see targeting.INDIAN_STATES); sent to Meta as geo_locations.regions.
+    states: list[str] = Field(default_factory=list, max_length=40)
     districts: list[str] = Field(default_factory=list, max_length=60)
     village_codes: list[str] = Field(default_factory=list, max_length=500)
     age_min: int = Field(default=21, ge=18, le=65)
@@ -100,6 +102,9 @@ class TargetingIn(ApiModel):
             value = getattr(self, name)
             if value is not None and value.tzinfo is None:
                 raise ValueError(f"{name} needs a timezone offset, for example 2027-01-05T09:00:00+05:30")
+        from app.services.ads.studio.targeting import normalize_states
+
+        self.states = normalize_states(self.states)  # unknown names refused (422), never dropped
         if self.end_time is not None:
             if self.end_time <= (self.start_time or datetime.now(timezone.utc)):
                 raise ValueError("The end time must be after the start time (and in the future).")
@@ -487,6 +492,9 @@ class TargetingOut(ApiModel):
     villages: list[VillageOut]
     pincodes: list[str]
     unresolved_districts: list[str]
+    states: list[str] = Field(default_factory=list)
+    region_states: list[str] = Field(default_factory=list)
+    narrowed_states: dict[str, list[str]] = Field(default_factory=dict)
     age_min: int
     age_max: int
     gender: str

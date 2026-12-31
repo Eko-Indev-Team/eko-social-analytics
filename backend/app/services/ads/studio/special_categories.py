@@ -10,6 +10,8 @@ audience restrictions with a hard error. Source: Marketing API "Special Ad Categ
 * location radius at least 15 miles (US/Canada) or 15 km (Europe). India is not named; NADIA applies the stricter
   15-mile (24.2 km) minimum;
 * no lookalike audiences and restricted detailed targeting (NADIA builds neither).
+* whole states / regions (``geo_locations.regions``) are allowed: they are not a sub-city location type and have no
+  radius. NADIA's State targeting relies on this (same Meta page; not verified against live Meta).
 
 **NADIA does not decide which category Eko's campaigns belong to.** Whether the SBI CSP / ESAF Banking Touch Point
 recruitment ads are financial products and services, employment, or neither is Eko's compliance decision (D-12,
@@ -68,6 +70,7 @@ def violations(categories: list[str], meta_targeting: dict) -> list[dict]:
     geo = meta_targeting.get("geo_locations") or {}
     if geo.get("zips"):
         out.append({"rule": "postal_code", "message": "A special ad category ad cannot target PIN codes; choose districts instead."})
+    # ``regions`` (whole states), ``countries`` and ``cities`` stay allowed; only the types below are refused.
     for kind in ("subcities", "neighborhoods", "metro_areas", "small_geo_areas", "electoral_districts"):
         if geo.get(kind):
             out.append({"rule": "location_type", "message": f"A special ad category ad cannot use {kind.replace('_', ' ')}."})

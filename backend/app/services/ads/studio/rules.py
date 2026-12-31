@@ -78,7 +78,14 @@ DEFAULT_BRIEF = {
     "angle": "general_opportunity",
 }
 DEFAULT_DESTINATION_URL = "https://kiosk.eko.in/signup"
-URL_TAGS = "utm_source=fb&utm_medium=paid&utm_campaign={{campaign.id}}&utm_content={{ad.id}}"
+# Meta fills these macros per click ("URL dynamic parameters": https://www.facebook.com/business/help/2360940870872492,
+# which lists {{campaign.id}}, {{ad.id}}, {{site_source_name}} and {{placement}}; not re-read against live Meta in this
+# change). utm_term carries the site source code (fb / ig / msg / an) and placement the placement name, so a website
+# sign-up can be told apart as Facebook or Instagram (app/services/ads/platform_split.py reads utm_term first, then
+# placement; the Kiosk form keeps placement but may drop utm_term, so both are sent). Meta appends url_tags to the ad's
+# link, so a query already in the link (for example ?bank=esaf) stays as it is.
+URL_TAGS = ("utm_source=fb&utm_medium=paid&utm_campaign={{campaign.id}}&utm_content={{ad.id}}"
+            "&utm_term={{site_source_name}}&placement={{placement}}")
 
 # Fields of an ad copy that end up in the ad and are therefore checked for banned wording.
 COPY_TEXT_FIELDS = ("headline_line1", "headline_line2", "subheading", "primary_text", "description", "headline")

@@ -500,7 +500,8 @@ def publish(db: Session, settings: Settings, draft_id: str, *, instagram_account
         else:
             outcome = publisher.publish(client, draft.payload, image=draft.image, image_content_type=draft.image_content_type,
                                         unresolved=draft.targeting.get("unresolved_districts") or [], instagram_user_id=instagram_user_id,
-                                        ref=op.provider_ref, extra_images=extra_images)
+                                        ref=op.provider_ref, extra_images=extra_images,
+                                        states=draft.targeting.get("region_states") or [])
         ad_account = client.account
     op.ad_account_id = op.ad_account_id or ad_account.removeprefix("act_")
     draft.mode = "live"

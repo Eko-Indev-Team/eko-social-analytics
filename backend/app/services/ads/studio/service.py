@@ -356,7 +356,10 @@ def create_draft(db: Session, settings: Settings, *, member_id: str, brief: dict
     extras = delivery_settings(targeting_in)
     if extras["budget_type"] == "lifetime":
         targeting_in["daily_budget"] = extras["daily_equivalent"]
-    targeting = tg.resolve(load_datasets(db), **targeting_in)
+    try:
+        targeting = tg.resolve(load_datasets(db), **targeting_in)
+    except ValueError as exc:  # an unknown state name: refused, never dropped
+        raise UnprocessableError(str(exc), details={"field": "states"}) from None
     targeting.update({k: v for k, v in extras.items() if k != "daily_equivalent"})
     audience.apply(targeting)
     draft = AdsStudioDraft(id=f"ads_{secrets.token_hex(8)}", brief=brief, copy=copy, targeting=targeting, mode="dry_run", status="built",

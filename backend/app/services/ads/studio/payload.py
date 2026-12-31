@@ -168,6 +168,12 @@ def build(*, brief: dict, copy: dict, targeting: dict, destination: dict, page_i
         },
         "review": {
             "unresolved_districts": targeting.get("unresolved_districts", []),
+            # State targeting: whole states become geo_locations.regions at publish (keys looked up on Meta then);
+            # a state with picked districts is narrowed to them (see targeting.py).
+            "states": {"chosen": targeting.get("states") or [], "whole_states": targeting.get("region_states") or [],
+                       "narrowed_to_districts": targeting.get("narrowed_states") or {},
+                       "note": ("Whole states are sent as Meta regions; their keys are looked up on Meta when you publish, and the "
+                                "publish is refused if a state cannot be found." if targeting.get("region_states") else None)},
             "placements": targeting.get("placements"),
             "schedule_days": targeting.get("schedule_days"),
             "schedule_note": ("The ad set runs between the chosen start and end times (sent in the ad account's timezone)."

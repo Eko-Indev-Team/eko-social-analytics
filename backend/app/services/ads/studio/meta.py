@@ -178,6 +178,26 @@ class MetaStudioClient:
                     return c
         return candidates[0]
 
+    def search_region(self, state: str) -> dict | None:
+        """One Indian state / UT as a Meta region (``{"key", "name", ...}``), or ``None`` when no region matches by name.
+
+        Targeting search with ``type=adgeolocation``, ``location_types=["region"]`` and ``country_code=IN``
+        (https://developers.facebook.com/docs/marketing-api/audiences/reference/targeting-search). Only an exact name
+        match (official name or a known alias, see ``targeting.canonical_state``) of type ``region`` in India is accepted:
+        never the first fuzzy hit, so "Punjab" can never become a region of another country. NOT verified against live
+        Meta: Meta's spelling of a few regions (for example the merged UT "Dadra and Nagar Haveli and Daman and Diu",
+        or Ladakh) may differ, in which case the publish is refused with that state named."""
+        from .targeting import canonical_state
+
+        data = self._request("GET", "/search", params={"type": "adgeolocation", "q": state, "location_types": '["region"]',
+                                                         "country_code": "IN", "limit": 10})
+        for row in data.get("data", []):
+            if not isinstance(row, dict) or row.get("country_code") != "IN" or row.get("type", "region") != "region":
+                continue
+            if row.get("key") and canonical_state(row.get("name")) == state:
+                return row
+        return None
+
     # ------------------------------------------------------------------ reads (reconciliation, eligibility; never write)
     def read_object(self, node_id: str, fields: str) -> dict:
         """``GET /{id}?fields=…`` for an object NADIA already knows (status read-back, budget, name)."""

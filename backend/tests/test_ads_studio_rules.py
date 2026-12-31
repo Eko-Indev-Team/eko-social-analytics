@@ -165,6 +165,21 @@ def test_payload_is_paused_with_budget_in_minor_units_and_utm_tags():
     assert "utm_campaign={{campaign.id}}" in p["ad"]["url_tags"]
 
 
+
+def test_url_tags_carry_the_facebook_or_instagram_source_and_keep_the_links_own_query():
+    # Meta fills {{site_source_name}} (fb / ig / ...) and {{placement}}; platform_split reads utm_term, then placement.
+    assert rules.URL_TAGS == ("utm_source=fb&utm_medium=paid&utm_campaign={{campaign.id}}&utm_content={{ad.id}}"
+                              "&utm_term={{site_source_name}}&placement={{placement}}")
+    brief = {**rules.DEFAULT_BRIEF, "objective": "traffic"}
+    t = tg.resolve(DATASETS, districts=["Testpur"], village_codes=[], **TARGETING)
+    url = payload.normalize_url("https://kiosk.eko.in/signup?bank=esaf")
+    p = payload.build(brief=brief, copy=rules.caption_to_copy(2), targeting=t, destination={"url": url, "number": None},
+                      page_id="123", pixel_id=None, has_image=True, extra_ads=[{**rules.caption_to_copy(3), "cta": "SIGN_UP", "position": 2}])
+    assert p["ad_creative"]["object_story_spec"]["link_data"]["link"] == "https://kiosk.eko.in/signup?bank=esaf"
+    assert p["ad"]["url_tags"] == rules.URL_TAGS and "bank=" not in p["ad"]["url_tags"]
+    assert [a["ad"]["url_tags"] for a in p["ads"]] == [rules.URL_TAGS]
+    assert p["ads"][0]["ad_creative"]["object_story_spec"]["link_data"]["link"] == "https://kiosk.eko.in/signup?bank=esaf"
+
 def test_leads_to_a_website_with_a_pixel_optimise_for_the_lead_event():
     # P0-9: the Lead-event optimisation belongs to the Leads objective (OUTCOME_LEADS + OFFSITE_CONVERSIONS + pixel).
     p = _payload(objective="leads", pixel="999")

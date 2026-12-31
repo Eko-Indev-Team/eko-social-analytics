@@ -110,7 +110,8 @@ class AdLauncher(Agent):
                 "draftId": draft.id, "campaignId": draft.campaign_id, "plannerActionId": action.id,
                 "approvedBy": action.decided_by, "name": (action.payload or {}).get("name") or draft.id,
                 "dailyBudget": targeting.get("daily_budget"), "days": targeting.get("schedule_days") or 1,
-                "hasTargeting": bool(targeting.get("districts") or targeting.get("geo_locations") or targeting.get("village_codes")),
+                "hasTargeting": bool(targeting.get("states") or targeting.get("districts") or targeting.get("geo_locations")
+                                     or targeting.get("village_codes")),
                 "leadForm": dest.get("type") == "lead_form", "destinationUrl": dest.get("url"), "urlTags": ad.get("url_tags"),
                 "hasImage": draft.image_content_type is not None, "complianceBlocks": blocks, "headline": copy.get("headline"),
                 "primaryText": copy.get("primary_text"),
@@ -152,7 +153,8 @@ class AdLauncher(Agent):
 
     def golden_cases(self) -> list[dict[str, Any]]:
         ready = {"draftId": "ads_eval1", "name": "Eval draft", "dailyBudget": 500, "days": 7, "hasTargeting": True, "leadForm": False,
-                 "urlTags": "utm_source=fb&utm_medium=paid&utm_campaign={{campaign.id}}", "hasImage": True, "complianceBlocks": []}
+                 "urlTags": "utm_source=fb&utm_medium=paid&utm_campaign={{campaign.id}}&utm_term={{site_source_name}}&placement={{placement}}",
+                 "hasImage": True, "complianceBlocks": []}
         return [
             {"name": "an approved draft that passes is proposed for launch",
              "input": {"drafts": [ready], "waitingForPermission": []},

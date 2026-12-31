@@ -5,6 +5,7 @@ import { fromSource, mutateSource, mutateSourceAsync, NotFoundError } from '@/li
 import { leadFormProblems } from '@/features/ad-studio/leadFormDefaults';
 import { linkDemoCampaignDraft } from '@/services/campaigns';
 import { matchesPlatform, type PlatformFilter } from '@/types/platform';
+import { knownStates, splitStates } from '@/features/ad-studio/states';
 import type {
   AdAccountBalance,
   AdCopy,
@@ -82,7 +83,10 @@ export function checkCopy(
 function buildTargeting(input: TargetingInput): StudioTargeting {
   if (input.ageMin > input.ageMax) throw new ApiError('Minimum age must not be above maximum age.', 422, 'validation_error');
   const excluded = new Set(demoStudioOptions.districts.filter((d) => d.excluded).map((d) => d.name));
-  const districts = input.districts.filter((d) => !excluded.has(d));
+  const states = knownStates(input.states ?? []);
+  const stateOf = new Map(demoStudioOptions.districts.map((d) => [d.name, d.state]));
+  // Same rule as the server: with states chosen, a district in another state is not used.
+  const districts = input.districts.filter((d) => !excluded.has(d) && !(states.length && stateOf.get(d) && !states.includes(stateOf.get(d)!)));
   const removed = input.districts.filter((d) => excluded.has(d));
   const allVillages = Object.values(demoVillages).flat();
   const villages = allVillages.filter((v) => input.villageCodes.includes(v.code));
@@ -117,7 +121,12 @@ function buildTargeting(input: TargetingInput): StudioTargeting {
   const notes: string[] = [];
   if (removed.length) notes.push(`Removed (already saturated): ${removed.join(', ')}.`);
   if (unresolvedDistricts.length) notes.push(`No reference locations for ${unresolvedDistricts.join(', ')}: a live publish would look them up with Meta location search (50 km).`);
-  return { ...input, districts, removed, anchors, villages, pincodes, unresolvedDistricts, metaTargeting, notes };
+  const split = splitStates(states, districts, demoStudioOptions.districts);
+  if (split.whole.length) {
+    delete (metaTargeting.geo_locations as Record<string, unknown>).countries;
+    notes.push(`Whole state: ${split.whole.join(', ')}. A live publish looks up each state on Meta and refuses to publish if one cannot be found.`);
+  }
+  return { ...input, states, regionStates: split.whole, narrowedStates: split.narrowed, districts, removed, anchors, villages, pincodes, unresolvedDistricts, metaTargeting, notes };
 }
 
 const drafts: Draft[] = [];
@@ -257,6 +266,7 @@ function demoCreateDraft(input: DraftCreateInput): Draft {
       ad: { name: `${brief.product} - Ad 1`, adset_id: '<ad set id from Meta>', creative: { creative_id: '<creative id from Meta>' }, status: 'PAUSED' },
       review: {
         unresolved_districts: targeting.unresolvedDistricts,
+        states: { chosen: targeting.states ?? [], whole_states: targeting.regionStates ?? [], narrowed_to_districts: targeting.narrowedStates ?? {} },
         placements: targeting.placements,
         schedule_days: targeting.scheduleDays,
         schedule_note: 'Run length is for your planning only: no end date is sent to Meta. Pause the ad when you are done.',

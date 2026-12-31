@@ -10,6 +10,19 @@ District targeting = lat/lon radius anchors (Meta ``custom_locations``), exactly
 Village targeting (new in NADIA) = the villages' PIN codes as Meta ``zips`` (``IN:<pincode>`` keys, the format
 AdMarketer read back from real ads). Districts without anchors stay ``unresolvedDistricts``; a live publish resolves
 them with Meta's location search (AdMarketer ``geo_resolver``) or refuses.
+
+State targeting (``states``): whole Indian states / union territories sent as Meta ``geo_locations.regions``. The
+region keys are looked up with Meta's targeting search at publish time (``MetaStudioClient.search_region``); a state
+that cannot be resolved blocks the publish (fail closed, never dropped). Because Meta ORs the entries of
+``geo_locations``, sending a state AND a district inside it would reach the whole state anyway, so:
+
+* a chosen state with no picked district (or village PIN) is sent whole, as a region;
+* a chosen state with picked districts is NARROWED: only those districts' anchors / PINs / city look-ups are sent;
+* when states are chosen, a picked district or village in another state is removed (with a note), never sent.
+
+Meta docs: https://developers.facebook.com/docs/marketing-api/audiences/reference/basic-targeting#location (regions
+by ``key``) and https://developers.facebook.com/docs/marketing-api/audiences/reference/targeting-search (location
+search, ``type=adgeolocation``). Not verified against live Meta.
 """
 
 from __future__ import annotations
@@ -33,6 +46,49 @@ REFERENCE_DATASETS = ("csp_geocoded", "punjab_haryana_tehsils_geocoded", "csp_vi
 MAX_VILLAGES = 500
 
 Datasets = dict[str, list]
+
+# The 28 states and 8 union territories of India (official names), the values the States picker offers.
+INDIAN_STATES = (
+    "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh", "Goa", "Gujarat", "Haryana", "Himachal Pradesh",
+    "Jharkhand", "Karnataka", "Kerala", "Madhya Pradesh", "Maharashtra", "Manipur", "Meghalaya", "Mizoram", "Nagaland", "Odisha",
+    "Punjab", "Rajasthan", "Sikkim", "Tamil Nadu", "Telangana", "Tripura", "Uttar Pradesh", "Uttarakhand", "West Bengal",
+    "Andaman and Nicobar Islands", "Chandigarh", "Dadra and Nagar Haveli and Daman and Diu", "Delhi", "Jammu and Kashmir", "Ladakh",
+    "Lakshadweep", "Puducherry",
+)
+# Other spellings seen in reference data or possibly in Meta's region names (old names, "&" for "and").
+STATE_ALIASES = {
+    "ORISSA": "Odisha", "PONDICHERRY": "Puducherry", "UTTARANCHAL": "Uttarakhand", "NCT OF DELHI": "Delhi", "NEW DELHI": "Delhi",
+    "NATIONAL CAPITAL TERRITORY OF DELHI": "Delhi", "ANDAMAN AND NICOBAR": "Andaman and Nicobar Islands",
+    "DADRA AND NAGAR HAVELI": "Dadra and Nagar Haveli and Daman and Diu", "DAMAN AND DIU": "Dadra and Nagar Haveli and Daman and Diu",
+}
+
+
+def canonical_state(name: str | None) -> str | None:
+    """Official state / UT name for a spelling, or ``None`` when it is not an Indian state or UT."""
+    key = _norm(str(name or "").replace("&", " and "))
+    if not key:
+        return None
+    for state in INDIAN_STATES:
+        if _norm(state) == key:
+            return state
+    return STATE_ALIASES.get(key)
+
+
+def normalize_states(states: list[str] | None) -> list[str]:
+    """Chosen states → official names, de-duplicated in order. Unknown names raise ``ValueError`` (never dropped)."""
+    out: list[str] = []
+    unknown: list[str] = []
+    for raw in states or []:
+        if not str(raw or "").strip():
+            continue
+        state = canonical_state(raw)
+        if state is None:
+            unknown.append(str(raw).strip())
+        elif state not in out:
+            out.append(state)
+    if unknown:
+        raise ValueError("Not an Indian state or union territory: " + ", ".join(unknown) + ".")
+    return out
 
 
 def _rows(datasets: Datasets, name: str) -> list[dict]:
@@ -86,10 +142,11 @@ def load_villages(datasets: Datasets) -> list[dict]:
 
 def _states(datasets: Datasets) -> dict[str, str]:
     states: dict[str, str] = {}
-    for name in ("district_level_geocoded", "punjab_haryana_tehsils_geocoded", "csp_villages_geocoded"):
+    for name in ("district_level_geocoded", "punjab_haryana_tehsils_geocoded", "csp_villages_geocoded", "csp_geocoded"):
         for row in _rows(datasets, name):
             if row.get("state") and row.get("district"):
-                states.setdefault(_norm(row["district"]), row["state"])
+                # Official spelling when it is a known state, so the States picker can filter on it.
+                states.setdefault(_norm(row["district"]), canonical_state(row["state"]) or row["state"])
     for district, state in DISTRICT_STATE_HINTS.items():
         states.setdefault(_norm(district), state)
     return states
@@ -124,9 +181,11 @@ GENDER_CODES = {"male": [1], "female": [2], "all": []}
 
 
 def resolve(datasets: Datasets, *, districts: list[str], village_codes: list[str], age_min: int, age_max: int, gender: str,
-            daily_budget: float, schedule_days: int, placements: str) -> dict:
-    """Targeting summary + the Meta ``targeting`` object it becomes (before any live-only district search)."""
+            daily_budget: float, schedule_days: int, placements: str, states: list[str] | None = None) -> dict:
+    """Targeting summary + the Meta ``targeting`` object it becomes (before any live-only district or state search)."""
     notes: list[str] = []
+    chosen_states = normalize_states(states)
+    state_of = _states(datasets)
     excluded_keys = {_norm(d) for d in rules.EXCLUDED_DISTRICTS}
     wanted: list[str] = []
     removed: list[str] = []
@@ -141,6 +200,14 @@ def resolve(datasets: Datasets, *, districts: list[str], village_codes: list[str
     if removed:
         notes.append(f"Removed saturated district(s): {', '.join(removed)}.")
 
+    outside: list[str] = []
+    if chosen_states:  # a district outside the chosen states is never sent (the picker only offers districts inside them)
+        keep = []
+        for d in wanted:
+            st = canonical_state(state_of.get(_norm(d)))
+            (outside if st is not None and st not in chosen_states else keep).append(d)
+        wanted = keep
+
     wanted_keys = {_norm(d) for d in wanted}
     anchors = [a for a in load_anchors(datasets) if _norm(a["district"]) in wanted_keys]
     covered = {_norm(a["district"]) for a in anchors}
@@ -153,6 +220,8 @@ def resolve(datasets: Datasets, *, districts: list[str], village_codes: list[str
             unknown_codes.append(code)
         elif _norm(v["district"]) in excluded_keys:
             removed.append(v["village"] or code)
+        elif chosen_states and canonical_state(v.get("state") or state_of.get(_norm(v["district"]))) not in (None, *chosen_states):
+            outside.append(v["village"] or code)
         else:
             villages.append(v)
     if unknown_codes:
@@ -169,15 +238,41 @@ def resolve(datasets: Datasets, *, districts: list[str], village_codes: list[str
         notes.append("No reference anchors for: " + ", ".join(unresolved) + ". A live publish looks these up with Meta's location "
                      "search (50 km around the district town); a dry run lists them unresolved.")
 
+    if outside:
+        notes.append("Removed because they are outside the chosen states: " + ", ".join(outside) + ".")
+
+    # Meta ORs geo_locations entries: a chosen state that has picked districts / village PINs is narrowed to them
+    # (the state itself is not sent); a chosen state with none is sent whole as a region.
+    narrowed: dict[str, list[str]] = {}
+    unknown_state: list[str] = []
+    if chosen_states:
+        placed = [a["district"] for a in anchors] + [v["district"] for v in villages if v["pincode"]] + unresolved
+        for d in dict.fromkeys(placed):
+            st = canonical_state(state_of.get(_norm(d)))
+            if st in chosen_states:
+                narrowed.setdefault(st, [])
+                if d not in narrowed[st]:
+                    narrowed[st].append(d)
+            elif st is None:
+                unknown_state.append(d)
+    region_states = [st for st in chosen_states if st not in narrowed]
+    if region_states:
+        notes.append("Whole state: " + ", ".join(region_states) + ". A live publish looks up each state on Meta and refuses to publish "
+                     "if one cannot be found.")
+    if narrowed:
+        notes.append("Narrowed to the picked districts: " + "; ".join(f"{st} ({', '.join(ds)})" for st, ds in narrowed.items()) + ".")
+    if unknown_state:
+        notes.append("State not known for: " + ", ".join(unknown_state) + ". These are targeted in addition to the chosen states.")
+
     geo_locations: dict = {}
     if anchors:
         geo_locations["custom_locations"] = [{"latitude": a["lat"], "longitude": a["lon"], "radius": a["radius_km"], "distance_unit": "kilometer"}
                                              for a in anchors]
     if pincodes:
         geo_locations["zips"] = [{"key": f"IN:{p}"} for p in pincodes]
-    if not geo_locations and not unresolved:
+    if not geo_locations and not unresolved and not region_states:
         geo_locations["countries"] = ["IN"]
-        notes.append("No district or village chosen: the ad would target all of India.")
+        notes.append("No state, district or village chosen: the ad would target all of India.")
 
     targeting = {"geo_locations": geo_locations, "age_min": age_min, "age_max": age_max,
                  # AdMarketer disabled Advantage Audience so Meta does not broaden beyond the chosen places.
@@ -188,7 +283,8 @@ def resolve(datasets: Datasets, *, districts: list[str], village_codes: list[str
 
     return {
         "districts": wanted, "removed": removed, "anchors": anchors, "villages": villages, "pincodes": pincodes,
-        "unresolved_districts": unresolved, "age_min": age_min, "age_max": age_max, "gender": gender,
+        "unresolved_districts": unresolved, "states": chosen_states, "region_states": region_states, "narrowed_states": narrowed,
+        "age_min": age_min, "age_max": age_max, "gender": gender,
         "daily_budget": daily_budget, "schedule_days": schedule_days, "placements": placements,
         "meta_targeting": targeting, "notes": notes,
     }
