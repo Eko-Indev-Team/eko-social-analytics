@@ -13,6 +13,10 @@
    spending policy (callers do that), whatever this setting says.
 4. Is the person still allowed? (``ads:manage``, active, same workspace; for agent actions the approving member: B4)
 
+``upload_media`` ("Preview on Meta"): upload a draft's pictures and videos to the ad account's media library
+(``/adimages``, ``/advideos``) and ask Meta for previews (``/generatepreviews``). It creates no campaign, ad set or ad and
+edits nothing that exists, so it is always judged as a NADIA target; checks 1, 2 and 4 apply as for any write.
+
 A refusal is :class:`AdWriteRefused` (409) with a ``reason``; nothing is sent.
 """
 
@@ -30,7 +34,8 @@ ExternalControl = Literal["off", "pause_only", "full"]
 EXTERNAL_MODES: tuple[str, ...] = ("off", "pause_only", "full")
 # P1-13 "edit" and "copy" act only on objects NADIA created (never on external objects, whatever the external mode).
 # "create_ad": add new ads (PAUSED) to an existing ad set, under that ad set's own budget (several ads, one budget).
-ACTIONS = ("publish", "activate", "resume", "pause", "budget", "rename", "edit", "copy", "create_ad")
+# "upload_media": put a draft's pictures / videos in the ad account's media library and render Meta previews (no ad objects).
+ACTIONS = ("publish", "activate", "resume", "pause", "budget", "rename", "edit", "copy", "create_ad", "upload_media")
 PAUSE_ONLY = frozenset({"pause"})
 FULL = frozenset({"pause", "activate", "resume", "budget", "rename", "create_ad"})
 EXTERNAL_LABEL = "External campaign created in Ads Manager"

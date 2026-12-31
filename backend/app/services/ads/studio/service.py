@@ -37,7 +37,7 @@ from app.services.facebook import business, connections as facebook
 from app.services.facebook.queries import connected_business_page
 from app.services.instagram.crypto import TokenCipher, TokenDecryptError
 
-from . import adcopy, audience, images, leadform, multi, optimizer, payload as payload_builder, publish as publish_mod, rules, targeting as tg
+from . import adcopy, audience, formats, images, leadform, media as media_store, multi, optimizer, payload as payload_builder, publish as publish_mod, rules, targeting as tg
 from .meta import MetaConfig, MetaPublishError, MetaStudioClient, parse_insights
 
 UNTESTED_LIVE_NOTE = ("Live publishing, activation and insights follow AdMarketer's Meta calls but have not been tested against real Meta "
@@ -216,9 +216,16 @@ def normalize_copy(raw: dict) -> dict:
     copy["headline_line2"] = copy.get("headline_line2") or ""
     copy["bullets"] = [b for b in (raw.get("bullets") or []) if b][:4]
     copy["headline"] = (copy.get("headline") or f"{copy['headline_line1'] or ''} {copy['headline_line2']}").strip()
+    try:
+        fmt = formats.normalize(raw)
+    except formats.FormatError as exc:
+        raise UnprocessableError(str(exc), details={"field": "format"}) from None
+    if fmt["format"] != "image":  # single-picture copy keeps exactly its earlier shape
+        copy.update(fmt)
     report = rules.check_copy(copy)
-    if not report.ok:
-        raise UnprocessableError("The ad copy breaks the locked creative rules.", details={"violations": report.violations})
+    card_violations = formats.violations(copy)
+    if not report.ok or card_violations:
+        raise UnprocessableError("The ad copy breaks the locked creative rules.", details={"violations": report.violations + card_violations})
     copy["cta"] = rules.CTA_TO_META_TYPE[copy["cta_text"]]
     copy["source"] = _verified_source(copy)
     if copy["source"] != "ai":
@@ -246,16 +253,18 @@ def _rebuild_payload(draft: AdsStudioDraft, settings: Settings, db: Session | No
     if spec is not None and not spec.get("privacy_policy_url") and settings.meta_ads_lead_form_privacy_url:
         spec = {**spec, "privacy_policy_url": settings.meta_ads_lead_form_privacy_url}
     extras = multi.extra_ads(draft)
-    extra_images = {a["position"] for a in extras if a.get("has_image")}
+    extra_images = {a["position"] for a in extras if a.get("has_image") and formats.format_of(a) == "image"}
     target = multi.target_of(draft)
+    # Ad 1's single picture counts only while ad 1 is a single-picture ad (a video / carousel ad keeps it unused).
+    has_image = draft.image_content_type is not None and formats.format_of(draft.copy) == "image"
     if target is not None:
         draft.payload = payload_builder.build_existing(brief=draft.brief, copy=draft.copy, destination=dest, page_id=settings.meta_ads_page_id,
-                                                       has_image=draft.image_content_type is not None, target=target,
+                                                       has_image=has_image, target=target,
                                                        extra_ads=extras, extra_images=extra_images)
     else:
         draft.payload = payload_builder.build(brief=draft.brief, copy=draft.copy, targeting=draft.targeting, destination=dest,
                                               page_id=settings.meta_ads_page_id, pixel_id=settings.meta_ads_pixel_id,
-                                              has_image=draft.image_content_type is not None, platform=draft.platform or "both", lead_form=spec,
+                                              has_image=has_image, platform=draft.platform or "both", lead_form=spec,
                                               extra_ads=extras or None, extra_images=extra_images)
     # ADS-OAUTH-4: the preview names the workspace's chosen Instagram identity exactly as publish will (publish re-checks
     # it live against the selected Page and refuses if it is no longer linked).
@@ -304,6 +313,9 @@ def chosen_ad_account(db: Session, workspace_id: str, requested: str | None) -> 
     return business.resolve_ad_account(db, row, requested)
 
 
+FORMAT_KEYS = ("format", "cards", "multi_share_optimized", "end_card")
+
+
 def normalize_extra_ads(raw: list[dict] | None, *, angle: str, previous: list[dict] | None = None) -> list[dict]:
     """Ads 2–4 of a multi-ad draft: each checked against the same locked creative rules as ad 1. Positions are 2, 3, 4 in
     order; a picture already uploaded for a position is kept (``has_image``)."""
@@ -312,9 +324,13 @@ def normalize_extra_ads(raw: list[dict] | None, *, angle: str, previous: list[di
         raise UnprocessableError(f"A draft holds at most {multi.MAX_ADS} ads (ad 1 and {multi.MAX_EXTRA} more).",
                                  details={"field": "extraAds", "max": multi.MAX_EXTRA})
     had = {a.get("position"): bool(a.get("has_image")) for a in previous or []}
+    before = {a.get("position"): a for a in previous or []}
     out = []
     for index, item in enumerate(raw):
         position = multi.EXTRA_POSITIONS[index]
+        if item.get("format") is None and position in before:
+            # Copy edits that do not name a format keep the ad's format and cards (they are changed with set_format).
+            item = {**item, **{k: before[position][k] for k in FORMAT_KEYS if k in before[position]}}
         try:
             copy = normalize_copy({**item, "angle": angle})
         except UnprocessableError as exc:
@@ -440,6 +456,7 @@ def set_extra_ads(db: Session, settings: Settings, draft_id: str, ads: list[dict
     if multi.is_existing(draft):
         _check_existing_count(draft, 1 + len(extras))
     draft.copy = {**(draft.copy or {}), "extra_ads": extras}
+    refresh_media(db, draft)
     _rebuild_payload(draft, settings, db)
     db.flush()
     return draft
@@ -520,6 +537,113 @@ def image_of(db: Session, draft_id: str) -> tuple[bytes, str]:
     if draft is None or draft.image is None or draft.image_content_type is None:
         raise NotFoundError("Ad Studio picture", draft_id)
     return draft.image, draft.image_content_type
+
+
+# ------------------------------------------------------------------------------------- video and carousel ads (media)
+def ad_copies(draft: AdsStudioDraft) -> list[tuple[int, dict]]:
+    """(position, copy) of every ad of the draft: ad 1, then ads 2–4."""
+    return [(1, draft.copy or {}), *((int(a["position"]), a) for a in multi.extra_ads(draft))]
+
+
+def _copy_at(draft: AdsStudioDraft, position: int) -> dict:
+    for p, copy in ad_copies(draft):
+        if p == position:
+            return copy
+    raise NotFoundError("Ad of this draft", str(position))
+
+
+def refresh_media(db: Session, draft: AdsStudioDraft) -> None:
+    """Keep media and copy in step: drop files no ad / card / format uses any more, and flag the carousel cards that have
+    a video (the payload names a card's ``video_id`` only then)."""
+    wanted = {(p, slot) for p, copy in ad_copies(draft) for slot in formats.slots_allowed(copy)}
+    media_store.prune(db, draft, wanted)
+    ready = media_store.ready_slots(db, draft.id)
+
+    def flagged(position: int, copy: dict) -> dict:
+        if formats.format_of(copy) != "carousel":
+            return copy
+        cards = [{**c, "has_video": (position, formats.card_slot(c["key"], True)) in ready} for c in copy.get("cards") or []]
+        return {**copy, "cards": cards}
+
+    new_copy = flagged(1, dict(draft.copy or {}))
+    if multi.extra_ads(draft):
+        new_copy["extra_ads"] = [flagged(int(a["position"]), a) for a in multi.extra_ads(draft)]
+    draft.copy = new_copy
+
+
+def set_format(db: Session, settings: Settings, draft_id: str, position: int, raw: dict) -> AdsStudioDraft:
+    """Choose one ad's format (single image / single video / carousel with its cards). Files of removed cards go."""
+    draft = get_draft(db, draft_id)
+    _ensure_editable(draft)
+    current = _copy_at(draft, position)
+    try:
+        fmt = formats.normalize(raw, platform=draft.platform or "both")
+    except formats.FormatError as exc:
+        raise UnprocessableError(str(exc), details={"field": "format", "position": position}) from None
+    found = formats.violations(fmt)
+    if found:
+        raise UnprocessableError("The ad copy breaks the locked creative rules.", details={"violations": found, "position": position})
+    updated = {k: v for k, v in current.items() if k not in ("format", "cards", "multi_share_optimized", "end_card")}
+    if fmt["format"] != "image":
+        updated.update(fmt)
+    if position == 1:
+        draft.copy = {**updated, **({"extra_ads": multi.extra_ads(draft)} if multi.extra_ads(draft) else {})}
+    else:
+        draft.copy = {**(draft.copy or {}), "extra_ads": [updated if a["position"] == position else a for a in multi.extra_ads(draft)]}
+    refresh_media(db, draft)
+    _rebuild_payload(draft, settings, db)
+    db.flush()
+    return draft
+
+
+def put_media_image(db: Session, settings: Settings, draft_id: str, position: int, slot: str, data: bytes,
+                    declared_type: str | None) -> AdsStudioDraft:
+    draft = get_draft(db, draft_id)
+    _ensure_editable(draft)
+    media_store.put_image(db, draft, _copy_at(draft, position), position, slot, data, declared_type)
+    refresh_media(db, draft)
+    _rebuild_payload(draft, settings, db)
+    db.flush()
+    return draft
+
+
+def start_media_video(db: Session, draft_id: str, position: int, slot: str, *, size: int, content_type: str):
+    draft = get_draft(db, draft_id)
+    _ensure_editable(draft)
+    return media_store.start_video(db, draft, _copy_at(draft, position), position, slot, size=size, content_type=content_type)
+
+
+def put_media_chunk(db: Session, draft_id: str, media_id: str, seq: int, data: bytes):
+    draft = get_draft(db, draft_id)
+    _ensure_editable(draft)
+    return media_store.put_chunk(db, media_store.get(db, draft.id, media_id), seq, data)
+
+
+def complete_media_video(db: Session, settings: Settings, draft_id: str, media_id: str) -> AdsStudioDraft:
+    draft = get_draft(db, draft_id)
+    _ensure_editable(draft)
+    media_store.complete_video(db, media_store.get(db, draft.id, media_id))
+    refresh_media(db, draft)
+    _rebuild_payload(draft, settings, db)
+    db.flush()
+    return draft
+
+
+def delete_media(db: Session, settings: Settings, draft_id: str, media_id: str) -> AdsStudioDraft:
+    draft = get_draft(db, draft_id)
+    _ensure_editable(draft)
+    media_store.remove(db, draft.id, media_id)
+    refresh_media(db, draft)
+    _rebuild_payload(draft, settings, db)
+    db.flush()
+    return draft
+
+
+def media_missing(db: Session, draft: AdsStudioDraft) -> list[str]:
+    """What each ad still needs before publish (picture, video + thumbnail, every card's picture). Empty = ready."""
+    return formats.missing(ad_copies(draft), media_store.ready_slots(db, draft.id), ad1_image=draft.image_content_type is not None,
+                           extra_images={a["position"] for a in multi.extra_ads(draft) if a.get("has_image")},
+                           platform=draft.platform or "both")
 
 
 # ------------------------------------------------------------------------------------------------- live

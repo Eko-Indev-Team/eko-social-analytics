@@ -12,8 +12,9 @@ Safety: Meta's HTML is never passed to the browser. NADIA extracts the iframe ``
 ``https``, on a configured preview origin (``META_ADS_PREVIEW_ORIGINS``, default ``https://www.facebook.com``) and on
 the documented path; the browser frames it in a sandboxed iframe whose origin the page CSP ``frame-src`` allows.
 
-Not built (blocker): a Meta preview *before* publishing. ``/act_X/generatepreviews`` needs a creative spec whose image
-is already on Meta (an image hash from ``/act_X/adimages``, a write); NADIA does not upload anything to preview.
+A Meta preview *before* publishing is "Preview on Meta" (``meta_preview.py``): ``/act_X/generatepreviews`` needs a
+creative spec whose media is already on Meta, so that action uploads the draft's media first (write-policy action
+``upload_media``, ``ads:manage``, audited) and reuses this module's ``safe_src`` rules. This module never uploads.
 Not established: whether the preview iframe renders inside a sandbox with these flags (verify live, Kind M).
 """
 

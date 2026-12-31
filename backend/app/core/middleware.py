@@ -128,9 +128,10 @@ async def _finalize_audit_status(scope: Scope, event_ids: list[str], status: int
         logger.warning("could not store the response status on %d audit row(s)", len(event_ids), exc_info=True)
 
 
-# Raw picture uploads (PUT with a binary body) may be larger than MAX_REQUEST_BYTES; their handlers enforce their own
-# per-endpoint limit (8 MB) while streaming. Matched on method + path suffix, so nothing else gains the larger limit.
-UPLOAD_PATH_SUFFIXES = ("/image", "/integrations/instagram/publish-assets")
+# Raw picture uploads and Ad Studio video parts (PUT with a binary body) may be larger than MAX_REQUEST_BYTES; their
+# handlers enforce their own per-endpoint limit (8 MB) while streaming. Matched on method + path suffix, so nothing else
+# gains the larger limit.
+UPLOAD_PATH_SUFFIXES = ("/image", "/chunk", "/integrations/instagram/publish-assets")
 UPLOAD_MAX_BYTES = 9 * 1024 * 1024
 
 

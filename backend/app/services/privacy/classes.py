@@ -176,7 +176,8 @@ CLASSES: tuple[DataClass, ...] = (
                    "on it uses the inbox copy), and is also removed after 30 days."),
     # ---- protected
     DataClass("advertising_journal", PROTECTED, "Advertising operations and drafts",
-              ("ads_operations", "ads_studio_drafts", "ads_studio_ad_images", "ads_sync_runs", "ads_spending_policies"),
+              ("ads_operations", "ads_studio_drafts", "ads_studio_ad_images", "ads_studio_media", "ads_studio_media_chunks", "ads_sync_runs",
+               "ads_spending_policies"),
               note="Unresolved operations (unknown, reconciliation_required) are the only proof of what Meta may have applied."),
     DataClass("credential_evidence", PROTECTED, "Revocation journal and credential health",
               ("credential_revocations", "credential_health"),

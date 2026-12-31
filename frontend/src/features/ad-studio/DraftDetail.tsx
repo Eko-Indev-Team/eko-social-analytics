@@ -18,6 +18,10 @@ import { formatDate } from '@/lib/format';
 import { adStudioService, newIdempotencyKey } from '@/services/adStudio';
 import type { Draft, StudioOptions } from '@/types/adStudio';
 import { CampaignChangeControls, CopyOnMetaControl, LiveEditControls, ComplianceCard, DeliveryControls, ExternalControlCard, OperationPanel, SpendingLimitCard } from './MetaControls';
+import { adViews, mockAdFor } from './media/draftMedia';
+import { MediaCard } from './media/MediaCard';
+import { AdMockup, PhoneFrame } from './media/PhoneMockup';
+import { allowedSrc, PlacementsCard } from './media/PlacementsCard';
 import { ExistingTargetCard, ExtraAdsCard } from './MultiAd';
 import { CopySourceBadge, DraftStatusBadges, inr } from './studioUi';
 
@@ -164,7 +168,7 @@ function PayloadSummary({ draft }: { draft: Draft }) {
   );
 }
 
-function PictureCard({ draft, options }: { draft: Draft; options: StudioOptions }) {
+function PictureCard({ draft, options, bare }: { draft: Draft; options: StudioOptions; bare?: boolean }) {
   const t = useT();
   const { can } = useAuth();
   const input = useRef<HTMLInputElement>(null);
@@ -185,9 +189,11 @@ function PictureCard({ draft, options }: { draft: Draft; options: StudioOptions 
   };
 
   const src = draft.imageUrl ? (draft.imageUrl.startsWith('blob:') ? draft.imageUrl : apiAssetUrl(draft.imageUrl)) : null;
+  const Wrap = bare ? 'div' : Card;
   return (
-    <Card className="p-5 space-y-3">
-      <CardHeader title={t('Picture')} subtitle={t('Used as-is: no text is drawn onto it.')} />
+    <Wrap className={bare ? 'space-y-3' : 'p-5 space-y-3'}>
+      {!bare && <CardHeader title={t('Picture')} subtitle={t('Used as-is: no text is drawn onto it.')} />}
+      {bare && <p className="text-body-sm text-text-tertiary">{t('Used as-is: no text is drawn onto it.')}</p>}
       {draft.hasImage && src ? (
         <ImageWithFallback src={src} alt={t('Ad picture')} className="w-full max-h-72 rounded-lg object-contain bg-surface-card-subtle" />
       ) : (
@@ -221,7 +227,7 @@ function PictureCard({ draft, options }: { draft: Draft; options: StudioOptions 
         </p>
       )}
       <p className="text-[0.6875rem] text-text-tertiary">{t('JPEG, PNG or WebP, up to {mb} MB.', { mb: Math.round(caps.maxImageBytes / 1048576) })}</p>
-    </Card>
+    </Wrap>
   );
 }
 
@@ -382,24 +388,13 @@ function EstimateCard({ draft }: { draft: Draft }) {
   );
 }
 
-/** The preview iframe URL only when it is https and on an origin the server allowed (defence in depth with the CSP). */
-function allowedSrc(src: string | null, origins: string[]): string | null {
-  if (!src) return null;
-  try {
-    const u = new URL(src);
-    return u.protocol === 'https:' && origins.includes(u.origin) ? u.toString() : null;
-  } catch {
-    return null;
-  }
-}
-
 /** P1-12: Meta's preview in a sandboxed iframe, or NADIA's mock-up clearly labelled "Not a Meta preview". */
-function PreviewCard({ draft }: { draft: Draft }) {
+function PreviewCard({ draft, options }: { draft: Draft; options: StudioOptions }) {
   const t = useT();
   const [platform, setPlatform] = useState<'facebook' | 'instagram'>(draft.platform === 'instagram' ? 'instagram' : 'facebook');
   const [format, setFormat] = useState<'feed' | 'story' | 'reels'>('feed');
   const q = useQuery(`ads:studio:preview:${draft.id}:${draft.mode}:${platform}:${format}`, () => adStudioService.preview(draft.id, platform, format), { isEmpty: () => false });
-  const picture = draft.imageUrl ? (draft.imageUrl.startsWith('blob:') ? draft.imageUrl : apiAssetUrl(draft.imageUrl)) : null;
+  const pageName = options.capabilities.facebookPage?.name || options.capabilities.instagramIdentity?.username || 'Eko';
   return (
     <Card className="p-5 space-y-3" data-testid="preview-card">
       <CardHeader title={t('Preview')} />
@@ -440,12 +435,9 @@ function PreviewCard({ draft }: { draft: Draft }) {
           return (
             <div className="space-y-2" data-testid="preview-mockup">
               <Badge tone="amber">{t('Not a Meta preview')}</Badge>
-              <div className="max-w-sm rounded-lg border border-border-subtle p-3 space-y-2">
-                <p className="text-label-md text-text-primary">{draft.copy.headlineLine1}</p>
-                {picture && <img src={picture} alt="" className="w-full rounded" />}
-                <p className="text-body-sm text-text-secondary whitespace-pre-line">{draft.copy.primaryText}</p>
-                <p className="text-label-sm text-text-primary">{draft.copy.ctaText}</p>
-              </div>
+              <PhoneFrame>
+                <AdMockup ad={mockAdFor(draft, adViews(draft)[0], pageName)} platform={platform} placement={format} />
+              </PhoneFrame>
               <p className="text-[0.75rem] text-text-tertiary">{p.note}</p>
             </div>
           );
@@ -564,7 +556,7 @@ export function DraftDetail({ draft, options, onDeleted }: { draft: Draft; optio
       </Card>
       <div className="grid gap-4 2xl:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
         <div className="space-y-4">
-          <PictureCard draft={draft} options={options} />
+          <MediaCard draft={draft} options={options} picture={<PictureCard draft={draft} options={options} bare />} />
           <Card className="p-5 space-y-2">
             <CardHeader title={t('The words')} />
             <p className="text-label-md font-semibold text-text-primary">{draft.copy.headline}</p>
@@ -589,7 +581,8 @@ export function DraftDetail({ draft, options, onDeleted }: { draft: Draft; optio
           <SpendingLimitCard options={options} />
           <ExternalControlCard options={options} />
           <EstimateCard draft={draft} />
-          <PreviewCard draft={draft} />
+          <PlacementsCard draft={draft} options={options} />
+          <PreviewCard draft={draft} options={options} />
           <InsightsCard draft={draft} />
         </div>
       </div>

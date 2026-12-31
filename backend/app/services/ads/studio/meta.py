@@ -152,6 +152,69 @@ class MetaStudioClient:
             raise MetaPublishError("Meta did not return an image hash for the uploaded picture.")
         return str(first["hash"])
 
+    def upload_video(self, *, size: int, read, content_type: str, chunk_bytes: int = 8 * 1024 * 1024) -> str:
+        """``POST /act_X/advideos`` (Marketing API ad-account advideos reference,
+        https://developers.facebook.com/docs/marketing-api/reference/ad-account/advideos/). A file up to one part is sent
+        as ``source`` (form data); a larger one with the documented resumable phases: ``upload_phase=start`` +
+        ``file_size`` → ``upload_session_id`` / ``video_id`` / ``start_offset`` / ``end_offset``; ``transfer`` with
+        ``video_file_chunk`` from each ``start_offset`` until start equals end; then ``finish``. ``read(offset, n)``
+        returns bytes of the stored file. Sent to graph.facebook.com like every other call (Meta's video guides also name
+        graph-video.facebook.com for uploads): not verified against live Meta."""
+        ext = "mov" if content_type == "video/quicktime" else "mp4"
+        if size <= chunk_bytes:
+            data = self._request("POST", f"/{self.account}/advideos", files={"source": (f"ad_video.{ext}", read(0, size), content_type)})
+            if not data.get("id"):
+                raise MetaPublishError("Meta did not return an id for the uploaded video.")
+            return str(data["id"])
+        started = self._request("POST", f"/{self.account}/advideos", data={"upload_phase": "start", "file_size": str(size)})
+        session, video_id = started.get("upload_session_id"), started.get("video_id")
+        if not session or not video_id:
+            raise MetaPublishError("Meta did not start the video upload.")
+        start, end = int(started.get("start_offset") or 0), int(started.get("end_offset") or 0)
+        guard = 0
+        while start < end:
+            guard += 1
+            if guard > 10_000:
+                raise MetaPublishError("The video upload did not finish.")
+            piece = read(start, end - start)
+            answer = self._request("POST", f"/{self.account}/advideos",
+                                   data={"upload_phase": "transfer", "upload_session_id": str(session), "start_offset": str(start)},
+                                   files={"video_file_chunk": (f"chunk.{ext}", piece, "application/octet-stream")})
+            start, end = int(answer.get("start_offset") or 0), int(answer.get("end_offset") or 0)
+        finished = self._request("POST", f"/{self.account}/advideos", data={"upload_phase": "finish", "upload_session_id": str(session)})
+        if finished.get("success") is False:
+            raise MetaPublishError("Meta did not accept the uploaded video.")
+        return str(video_id)
+
+    def video_status(self, video_id: str) -> dict:
+        """``GET /{video_id}?fields=status``: ``status.video_status`` (ready / processing / error) and
+        ``processing_progress`` (Graph API Video reference). Field names not verified live."""
+        status = self._request("GET", f"/{video_id}", params={"fields": "status"}).get("status")
+        return status if isinstance(status, dict) else {}
+
+    def wait_video_ready(self, video_id: str, *, timeout: float, sleep, poll: float = 3.0) -> None:
+        """Wait (bounded) until Meta has processed the video; a creative made earlier may be refused."""
+        waited = 0.0
+        while True:
+            status = self.video_status(video_id)
+            state = str(status.get("video_status") or "").lower()
+            if state == "ready":
+                return
+            if state == "error":
+                raise MetaPublishError("Meta could not process this video. Try another file (MP4, H.264).")
+            if waited >= timeout:
+                raise MetaPublishError("Meta is still processing the video. Nothing else was sent; try again in a minute (the upload is kept "
+                                       "and reused).")
+            sleep(poll)
+            waited += poll
+
+    def generate_preview(self, creative: dict, ad_format: str) -> dict:
+        """``GET /act_X/generatepreviews?creative=…&ad_format=…`` (a read; ad-account generatepreviews reference). The
+        answer's ``data[0].body`` is Meta's iframe HTML, valid for 24 hours."""
+        import json as _json
+
+        return self._request("GET", f"/{self.account}/generatepreviews", params={"creative": _json.dumps(creative), "ad_format": ad_format})
+
     def update_object(self, node_id: str, values: dict) -> None:
         self._request("POST", f"/{node_id}", json=values)
 

@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from urllib.parse import urlparse
 
-from . import rules
+from . import formats, rules
 
 PLACEHOLDER_CAMPAIGN_ID = "<campaign id from Meta>"
 PLACEHOLDER_ADSET_ID = "<ad set id from Meta>"
@@ -208,6 +208,8 @@ def build(*, brief: dict, copy: dict, targeting: dict, destination: dict, page_i
         # Several ads, one budget: ads 2–4 go into the same ad set (same budget, link and URL parameters).
         body["ads"] = extra_ad_bodies(body, extra_ads, extra_images, product=product, has_image=has_image)
         body["review"]["ads_in_ad_set"] = 1 + len(body["ads"])
+    # Single video / carousel ads (each ad its own format); single-picture ads are left exactly as built above.
+    formats.shape_body(body, copy, extra_ads, link=link, is_lead_form=is_lead_form)
     return body
 
 
@@ -263,4 +265,5 @@ def build_existing(*, brief: dict, copy: dict, destination: dict, page_id: str |
     if extra_ads:
         body["ads"] = extra_ad_bodies(body, extra_ads, extra_images, product=product, has_image=has_image)
     body["review"]["ads_in_ad_set"] = 1 + len(body.get("ads") or [])
+    formats.shape_body(body, copy, extra_ads, link=destination["url"], is_lead_form=False)
     return body

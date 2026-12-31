@@ -62,6 +62,54 @@ export interface AdCopy {
   aiModel: string | null;
   note: string | null;
   guardrails: CopyGuardrails;
+  /** Video / carousel ads (absent on old drafts = single image). */
+  format?: AdFormat;
+  cards?: CarouselCard[];
+  multiShareOptimized?: boolean;
+  endCard?: boolean;
+}
+
+/** Single image, single video (with thumbnail) or carousel (2–10 cards). */
+export type AdFormat = 'image' | 'video' | 'carousel';
+
+export interface CarouselCard {
+  /** Stable id (4–12 lowercase letters / digits): files stay with their card when cards are reordered. */
+  key: string;
+  headline: string;
+  description: string;
+  link: string | null;
+  hasVideo?: boolean;
+}
+
+/** One uploaded video / thumbnail / carousel picture of a draft. Slots: video, thumbnail, card-<key>, card-<key>-video. */
+export interface StudioMedia {
+  id: string;
+  position: number;
+  slot: string;
+  kind: 'image' | 'video';
+  contentType: string;
+  sizeBytes: number;
+  receivedBytes: number;
+  status: 'uploading' | 'ready';
+  durationMs: number | null;
+  url: string | null;
+  chunkBytes: number;
+}
+
+export interface AdFormatInput {
+  position: number;
+  format: AdFormat;
+  cards?: { key: string; headline: string; description?: string; link?: string | null }[];
+  multiShareOptimized?: boolean;
+  endCard?: boolean;
+}
+
+/** "Preview on Meta": Meta's own previews of a draft before publishing (its media uploaded to the ad account first). */
+export interface MetaPreviewResult {
+  previews: AdPreview[];
+  uploaded: string[];
+  reused: string[];
+  note: string;
 }
 
 export interface StudioVillage {
@@ -227,6 +275,10 @@ export interface Draft extends DraftSummary {
   maxAds?: number;
   /** Set when the ads are added to an existing ad set (its budget is shared and never changed). */
   existingTarget?: ExistingTarget | null;
+  /** Video / carousel media of every ad, what is still missing before publish, and whether "Preview on Meta" may be pressed. */
+  media?: StudioMedia[];
+  mediaMissing?: string[];
+  canPreviewOnMeta?: boolean;
 }
 
 export type ExternalAdsControl = 'off' | 'pause_only' | 'full';
@@ -245,6 +297,10 @@ export interface ExtraAd {
   imageUrl: string | null;
   creativeId?: string | null;
   adId?: string | null;
+  format?: AdFormat;
+  cards?: CarouselCard[];
+  multiShareOptimized?: boolean;
+  endCard?: boolean;
 }
 
 /** The existing ad set a draft adds ads to, as read live from Meta when the draft was made (budgets in rupees). */
@@ -565,6 +621,9 @@ export interface StudioOptions {
     imageUpload: boolean;
     maxImageBytes: number;
     acceptedImageTypes: string[];
+    maxVideoBytes?: number;
+    acceptedVideoTypes?: string[];
+    videoChunkBytes?: number;
     livePublish: boolean;
     livePublishMissing: string[];
     /** The Facebook Page ads are sent from (META_ADS_PAGE_ID), when the server reports it. */
