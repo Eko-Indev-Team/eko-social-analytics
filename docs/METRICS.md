@@ -963,6 +963,7 @@ the test as stale). Every amount is in `currency`, 2 decimals, for one ad accoun
 | `AwardsOut.mostResults` | A selected PerfRowOut record (most `results`, `app/services/ads/reports/performance.py:525`); its metrics are documented under PerfRowOut. |
 | `InterestSearchOut.results` | P1-10: interests/behaviours from Meta's targeting search (id, name, path; `audienceLower`/`audienceUpper` are Meta's size bounds for a behaviour, shown as-is and never summed or stored). Search rows, not measurements. |
 | `DraftGuardrailsOut.maxDailySpend` | A budget setting: the draft's `daily_budget` copied into `guardrails` (`app/services/ads/studio/service.py:260`, `app/api/routes/ads_studio.py:197`). |
+| `MetaPreviewOut.previews` | A list of Meta ad-preview links ("Preview on Meta": placement, format and a sandboxed iframe `src` from `generatepreviews`, `app/services/ads/studio/meta_preview.py`), not a count of views. |
 | `ExperimentsOut.signupsConfigured` | A configuration flag (`signups_configured(settings)`, `app/api/routes/ads_reports.py:30-33` `_flags`). |
 | `OverviewOut.signupsConfigured` | A configuration flag (`_flags`, `app/api/routes/ads_reports.py:30-33`). |
 | `PerformanceOut.minResults` | A threshold constant `MIN_RESULTS_FOR_COST_AWARD` = 10 (`app/services/ads/reports/performance.py:28,657`). |
