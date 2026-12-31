@@ -237,8 +237,11 @@ describe('Ads dashboard: totals for a date range (M-9)', () => {
     expect(await screen.findByText('Ads in a date range', undefined, { timeout: 15000 })).toBeInTheDocument();
     expect(await screen.findByTestId('ads-period-label')).toHaveTextContent(/both days included.*own calendar day/);
     expect(spy).toHaveBeenCalledWith({});
-    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-01' } });
-    await waitFor(() => expect(spy).toHaveBeenLastCalledWith({ since: '2026-12-01' }));
+    // The default From is today minus 30 days: pick a different day so the change is real whatever today is.
+    const from = screen.getByLabelText('From') as HTMLInputElement;
+    const since = from.value === '2026-11-20' ? '2026-11-21' : '2026-11-20';
+    fireEvent.change(from, { target: { value: since } });
+    await waitFor(() => expect(spy).toHaveBeenLastCalledWith({ since }));
     expect(await screen.findByRole('button', { name: 'Last 30 days' })).toBeInTheDocument();
     spy.mockRestore();
   }, 30000);

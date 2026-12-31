@@ -105,7 +105,8 @@ def _targeting_out(t: dict) -> s.TargetingOut:
     return s.TargetingOut(
         districts=t.get("districts", []), removed=t.get("removed", []),
         anchors=[s.AnchorOut(**a) for a in t.get("anchors", [])], villages=[s.VillageOut(**v) for v in t.get("villages", [])],
-        pincodes=t.get("pincodes", []), unresolved_districts=t.get("unresolved_districts", []), age_min=t["age_min"], age_max=t["age_max"],
+        pincodes=t.get("pincodes", []), unresolved_districts=t.get("unresolved_districts", []),
+        states=t.get("states") or [], region_states=t.get("region_states") or [], narrowed_states=t.get("narrowed_states") or {}, age_min=t["age_min"], age_max=t["age_max"],
         gender=t["gender"], daily_budget=t["daily_budget"], schedule_days=t["schedule_days"], placements=t["placements"],
         meta_targeting=t.get("meta_targeting", {}), notes=t.get("notes", []),
         detailed_targeting=[s.DetailedTargetingIn(**x) for x in t.get("detailed_targeting") or []])

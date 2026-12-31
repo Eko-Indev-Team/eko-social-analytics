@@ -374,3 +374,42 @@ def test_failed_live_publish_is_recorded_with_leftovers(studio, live_dev_workspa
     assert out["metaIds"]["campaignId"] == "id_campaigns" and out["metaIds"]["adId"] is None
     assert out["operation"]["state"] == "rejected" and out["operation"]["errorClass"] == "partial"
     assert owner.post(api(f"/ads/studio/drafts/{d['id']}/activate"), json={"confirmDailyBudget": 400}).status_code == 409
+
+
+# ------------------------------------------------------------------------------------------------ state targeting
+def test_targeting_preview_with_states(viewer_client, reference):
+    r = viewer_client.post(api("/ads/studio/targeting"), json={"states": ["Haryana", "gujarat"], "districts": ["Samplegarh", "Villagedist"]})
+    assert r.status_code == 200, r.text
+    t = r.json()
+    assert t["states"] == ["Haryana", "Gujarat"] and t["regionStates"] == ["Gujarat"] and t["narrowedStates"] == {"Haryana": ["Samplegarh"]}
+    assert t["districts"] == ["Samplegarh"] and any("outside the chosen states" in n for n in t["notes"])
+    bad = viewer_client.post(api("/ads/studio/targeting"), json={"states": ["Atlantis"]})
+    assert bad.status_code == 422 and "Atlantis" in bad.text
+
+
+def test_live_publish_sends_states_as_meta_regions(studio, reference, live_dev_workspace):
+    from .test_ads_studio_states import RegionMeta
+
+    meta = RegionMeta()
+    admin = studio("usr-rahul", meta=meta, **LIVE)
+    d = make_draft(admin, targeting={"states": ["Gujarat", "Haryana"], "districts": ["Samplegarh"], "villageCodes": [], "gender": "all"})
+    assert d["targeting"]["regionStates"] == ["Gujarat"] and d["payload"]["review"]["states"]["whole_states"] == ["Gujarat"]
+    admin.put(api(f"/ads/studio/drafts/{d['id']}/image"), content=PNG, headers={"content-type": "image/png"})
+    declare(admin, d["id"])
+    r = admin.post(api(f"/ads/studio/drafts/{d['id']}/publish"))
+    assert r.status_code == 200, r.text
+    adset = next(x[2] for x in meta.requests if x[1] == "act_42/adsets")
+    assert adset["targeting"]["geo_locations"]["regions"] == [{"key": "9001"}]
+    assert len(adset["targeting"]["geo_locations"]["custom_locations"]) == 1
+
+
+def test_live_publish_refuses_an_unresolvable_state(studio, reference, live_dev_workspace):
+    from .test_ads_studio_states import RegionMeta
+
+    meta = RegionMeta(missing=("Gujarat",))
+    admin = studio("usr-rahul", meta=meta, **LIVE)
+    d = make_draft(admin, targeting={"states": ["Gujarat"], "districts": [], "villageCodes": [], "gender": "all"})
+    admin.put(api(f"/ads/studio/drafts/{d['id']}/image"), content=PNG, headers={"content-type": "image/png"})
+    declare(admin, d["id"])
+    r = admin.post(api(f"/ads/studio/drafts/{d['id']}/publish"))
+    assert "Gujarat" in r.text and not writes(meta)

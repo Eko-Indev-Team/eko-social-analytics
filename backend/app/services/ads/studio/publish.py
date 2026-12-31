@@ -42,6 +42,27 @@ def _resolve_unresolved(client: MetaStudioClient, ad_set: dict, unresolved: list
     geo.pop("countries", None)
 
 
+def _resolve_states(client: MetaStudioClient, ad_set: dict, states: list[str]) -> None:
+    """Whole states → ``geo_locations.regions`` (``[{"key": ...}]``, Meta basic targeting:
+    https://developers.facebook.com/docs/marketing-api/audiences/reference/basic-targeting#location). Fail closed: a state
+    Meta's search does not return blocks the publish before anything is created; it is never dropped silently."""
+    if not states:
+        return
+    geo = ad_set["targeting"].setdefault("geo_locations", {})
+    regions, missing = [], []
+    for state in states:
+        match = client.search_region(state)
+        if match and match.get("key"):
+            regions.append({"key": str(match["key"])})
+        else:
+            missing.append(state)
+    if missing:
+        raise MetaPublishError(f"Could not find these states on Meta: {', '.join(missing)}. Nothing was published. Remove them, or pick "
+                               "districts inside them instead.")
+    geo["regions"] = regions
+    geo.pop("countries", None)
+
+
 def localize_schedule(client: MetaStudioClient, ad_set: dict) -> str | None:
     """P1-7: send ``start_time`` / ``end_time`` in the ad account's timezone (same instant, account-local offset). When
     the timezone cannot be read the stored offset is kept: the instant Meta receives is the same either way."""
@@ -103,7 +124,7 @@ def tag_names(body: dict, ref: str | None) -> None:
 
 def publish(client: MetaStudioClient, payload: dict, *, image: bytes | None, image_content_type: str | None, unresolved: list[str],
             instagram_user_id: str | None = None, ref: str | None = None,
-            extra_images: dict[int, tuple[bytes, str]] | None = None) -> PublishOutcome:
+            extra_images: dict[int, tuple[bytes, str]] | None = None, states: list[str] | None = None) -> PublishOutcome:
     """Create everything PAUSED. The payload's ``publisher_platforms`` decide the platform: Instagram-only with a connected
     Instagram account takes the existing Instagram-only path; Both with an account names it on the creative too."""
     out = PublishOutcome()
@@ -119,8 +140,9 @@ def publish(client: MetaStudioClient, payload: dict, *, image: bytes | None, ima
     try:
         # Resolve districts first: a typo must not leave a stray paused campaign behind.
         _resolve_unresolved(client, body["ad_set"], unresolved)
+        _resolve_states(client, body["ad_set"], list(states or []))
         if not body["ad_set"]["targeting"].get("geo_locations"):
-            raise MetaPublishError("No targetable locations: choose at least one district or village.")
+            raise MetaPublishError("No targetable locations: choose at least one state, district or village.")
         localize_schedule(client, body["ad_set"])
 
         if lead_form is not None:

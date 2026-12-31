@@ -104,9 +104,22 @@ function PayloadSummary({ draft }: { draft: Draft }) {
         </Row>
         <Row label={t('Optimised for')}>{String(adSet.optimization_goal ?? '-')}</Row>
         <Row label={t('Where')}>
-          {draft.targeting.districts.length ? draft.targeting.districts.join(', ') : t('All of India')}
+          {draft.targeting.districts.length ? draft.targeting.districts.join(', ') : draft.targeting.states?.length ? t('Whole states') : t('All of India')}
           {` · ${t('{count} map points', { count: draft.targeting.anchors.length })} · ${t('{count} PIN codes', { count: draft.targeting.pincodes.length })}`}
         </Row>
+        {(draft.targeting.states?.length ?? 0) > 0 && (
+          <Row label={t('States')}>
+            {draft.targeting.states!.join(', ')}
+            {(draft.targeting.regionStates?.length ?? 0) > 0 && (
+              <span className="block text-[0.75rem] text-text-tertiary">{t('Whole state: {names}', { names: draft.targeting.regionStates!.join(', ') })}</span>
+            )}
+            {Object.entries(draft.targeting.narrowedStates ?? {}).map(([st, ds]) => (
+              <span key={st} className="block text-[0.75rem] text-text-tertiary">
+                {t('{state}: only {districts}', { state: st, districts: ds.join(', ') })}
+              </span>
+            ))}
+          </Row>
+        )}
         <Row label={t('Who')}>
           {draft.targeting.ageMin}-{draft.targeting.ageMax} · {draft.targeting.gender === 'all' ? t('Everyone') : draft.targeting.gender === 'male' ? t('Men') : t('Women')}
         </Row>
