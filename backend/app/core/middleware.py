@@ -131,21 +131,27 @@ async def _finalize_audit_status(scope: Scope, event_ids: list[str], status: int
 # Raw picture uploads and Ad Studio video parts (PUT with a binary body) may be larger than MAX_REQUEST_BYTES; their
 # handlers enforce their own per-endpoint limit (8 MB) while streaming. Matched on method + path suffix, so nothing else
 # gains the larger limit.
-UPLOAD_PATH_SUFFIXES = ("/image", "/chunk", "/integrations/instagram/publish-assets")
+UPLOAD_PATH_SUFFIXES = ("/image", "/chunk", "/integrations/instagram/publish-assets", "/facebook/assets")
 UPLOAD_MAX_BYTES = 9 * 1024 * 1024
+# Facebook post videos are sent whole (PUT /facebook/videos); the handler enforces FACEBOOK_VIDEO_MAX_MB while streaming.
+VIDEO_PATH_SUFFIXES = ("/facebook/videos",)
 
 
 class BodySizeLimitMiddleware:
-    def __init__(self, app: ASGIApp, *, max_bytes: int) -> None:
-        self.app, self.max_bytes = app, max_bytes
+    def __init__(self, app: ASGIApp, *, max_bytes: int, video_max_bytes: int = 0) -> None:
+        self.app, self.max_bytes, self.video_max_bytes = app, max_bytes, video_max_bytes
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
         limit = self.max_bytes
-        if scope.get("method") == "PUT" and str(scope.get("path", "")).rstrip("/").endswith(UPLOAD_PATH_SUFFIXES):
-            limit = max(limit, UPLOAD_MAX_BYTES)
+        if scope.get("method") == "PUT":
+            path = str(scope.get("path", "")).rstrip("/")
+            if path.endswith(UPLOAD_PATH_SUFFIXES):
+                limit = max(limit, UPLOAD_MAX_BYTES)
+            elif path.endswith(VIDEO_PATH_SUFFIXES):
+                limit = max(limit, self.video_max_bytes + 1024 * 1024)  # the handler answers "too large" itself
         declared = dict(scope.get("headers") or []).get(b"content-length")
         if declared is not None and declared.isdigit() and int(declared) > limit:
             await _too_large(send, limit)
