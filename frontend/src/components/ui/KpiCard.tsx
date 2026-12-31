@@ -101,8 +101,8 @@ export function KpiCard({
               ))}
           </span>
           {icon && variant === 'gradient' && (
-            <span aria-hidden className="grad-icon !w-10 !h-10">
-              <Icon name={icon} className="text-[1.375rem] text-white" />
+            <span aria-hidden className="grad-icon grad-icon-gold !w-10 !h-10">
+              <Icon name={icon} className="text-[1.375rem] text-[#2a1700]" />
             </span>
           )}
         </div>

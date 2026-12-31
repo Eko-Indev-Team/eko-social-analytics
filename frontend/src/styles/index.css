@@ -165,7 +165,7 @@ html {
 }
 .glass {
   background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: 18px;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 10px 24px rgba(0, 0, 0, 0.18);
 }
@@ -213,17 +213,18 @@ html {
   place-items: center;
   flex-shrink: 0;
 }
-.grad-teal { background: linear-gradient(135deg, #0b5f59, #0b4a45); }
-.grad-emerald { background: linear-gradient(135deg, #05694b, #064e3b); }
-.grad-amber { background: linear-gradient(135deg, #984607, #78350f); }
-.grad-orange { background: linear-gradient(135deg, #ad390a, #8a2e0c); }
-.grad-fuchsia { background: linear-gradient(135deg, #a21caf, #701a75); }
-.grad-violet { background: linear-gradient(135deg, #6d28d9, #4c1d95); }
-.grad-blue { background: linear-gradient(135deg, #1d4ed8, #1e3a8a); }
-.grad-crimson { background: linear-gradient(135deg, #9f1239, #7f1d1d); }
+/* DISHA's colours: deep, left-to-right gradients that start dark and warm up (teal-navy, maroon to red, brown to orange). */
+.grad-teal { background: linear-gradient(100deg, #0f3a4b 0%, #1d5468 100%); }
+.grad-emerald { background: linear-gradient(100deg, #0d3a2f 0%, #1c6a50 100%); }
+.grad-amber { background: linear-gradient(100deg, #4a1e08 0%, #b8640f 100%); }
+.grad-orange { background: linear-gradient(100deg, #4a1e08 0%, #c46a10 100%); }
+.grad-fuchsia { background: linear-gradient(100deg, #3d1233 0%, #9c3474 100%); }
+.grad-violet { background: linear-gradient(100deg, #261d5c 0%, #5b45c4 100%); }
+.grad-blue { background: linear-gradient(100deg, #0f2c4f 0%, #24579a 100%); }
+.grad-crimson { background: linear-gradient(100deg, #3f1222 0%, #a1373b 100%); }
 /* Platform cards (Instagram, Facebook Page, Meta ads): Eko's deep teal, with a brand-coloured icon chip. */
 .grad-panel {
-  background: linear-gradient(160deg, #12404f, #0b2e3a);
+  background: linear-gradient(100deg, #0f3a4b 0%, #1a4d62 100%);
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
 .brand-ig { background: linear-gradient(135deg, #f58529, #dd2a7b, #8134af); }
@@ -234,7 +235,14 @@ html {
   font-weight: 700;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: #fbbf24;
+  color: #f6a81a;
+}
+/* DISHA's icon chip: solid Eko gold square, dark glyph. */
+.grad-icon-gold {
+  background: #f6a81a;
+  color: #2a1700;
+  border-radius: 10px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 6px rgba(0, 0, 0, 0.25);
 }
 .on-grad .text-error {
   color: #fda4af;
