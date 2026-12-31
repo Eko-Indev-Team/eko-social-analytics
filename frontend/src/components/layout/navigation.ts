@@ -25,6 +25,8 @@ export const mainNav: NavSection[] = [
     items: [
       { label: msg('Dashboard'), to: '/dashboard', icon: 'dashboard' },
       { label: msg('Campaigns'), to: '/campaigns', icon: 'campaign' },
+      // One composer for both: write once, post on Facebook, Instagram or both.
+      { label: msg('Create post'), to: '/publishing/create', icon: 'edit_square' },
       { label: msg('Leads'), to: '/leads', icon: 'contact_page', badge: { kind: 'count', key: 'leads' } },
       { label: msg('Comments'), to: '/comments', icon: 'chat_bubble', badge: { kind: 'count', key: 'comments' } },
       // P1-1: Messenger + Instagram Direct conversations (human replies only).
