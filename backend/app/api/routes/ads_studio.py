@@ -15,6 +15,12 @@
     PUT    /ads/studio/drafts/{id}/ads                  write  · several ads, one budget: replace ads 2–4 (copy) of a dry run
     PUT    /ads/studio/drafts/{id}/ads/{n}/image        write  · picture of ad n (2–4); DELETE removes it (ad 1's is used)
     GET    /ads/studio/drafts/{id}/ads/{n}/image        read
+    PUT    /ads/studio/drafts/{id}/format               write  · single image / single video / carousel (2–10 cards) for ad n
+    PUT    /ads/studio/drafts/{id}/media/{n}/{slot}/image write · thumbnail or carousel card picture (≤ 8 MB)
+    POST   /ads/studio/drafts/{id}/media/{n}/{slot}/video write · begin a video upload (MP4/MOV, ≤ 100 MB) in 8 MB parts:
+    PUT    /ads/studio/drafts/{id}/media/{mid}/chunk?seq=  write · one part · POST …/{mid}/complete checks and attaches it
+    GET    /ads/studio/drafts/{id}/media/{mid}          read   · the file (byte ranges) · DELETE removes it
+    POST   /ads/studio/drafts/{id}/meta-preview         ads:manage · upload media to the ad account, Meta's previews (6 placements)
     GET    /ads/studio/existing-targets                 read   · synced campaigns + ad sets new ads can be added to (no Meta call)
     GET    /ads/studio/existing-targets/{adSetId}       read   · that ad set read live from Meta (read-only; demo refused)
     POST   /ads/studio/drafts/existing                  write  · dry-run draft adding 1–4 ads to an existing ad set (its budget)
@@ -47,6 +53,7 @@ from __future__ import annotations
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Body, Header, Path, Query, Request, Response, status
+from sqlalchemy.orm import object_session
 from starlette.concurrency import run_in_threadpool
 
 from app.ai.service import AIGateway
@@ -55,7 +62,8 @@ from app.core.errors import ApiError, UnprocessableError
 from app.models import AdsStudioDraft
 from app.schemas import ads_studio as s
 from app.services.ads import balance as ads_balance, controls, copies, edits, eligibility as ads_eligibility, operations as ads_operations, write_policy
-from app.services.ads.studio import adcopy, audience, compatibility, existing, images, leadform, multi, previews, rules, service, special_categories, targeting as tg
+from app.services.ads.studio import adcopy, audience, compatibility, existing, formats, images, leadform, media as media_store, multi, previews, rules, service, special_categories, targeting as tg
+from app.services.ads.studio import meta_preview
 from app.services.demo_policy import is_demo_workspace
 
 router = APIRouter(prefix="/ads/studio", tags=["ads studio"])
@@ -98,7 +106,21 @@ def _copy_out(copy: dict) -> s.AdCopyOut:
         cta_text=copy["cta_text"], cta=copy["cta"], headline=copy.get("headline") or "", angle=copy.get("angle") or "general_opportunity",
         source=copy.get("source") or "custom", caption_index=copy.get("caption_index"), ai_model=copy.get("ai_model"), note=copy.get("note"),
         guardrails=s.CopyGuardrailsOut(ok=g.get("ok", True), violations=g.get("violations", []), removed_phrases=g.get("removed_phrases", []),
-                                       cta_replaced=g.get("cta_replaced", False)))
+                                       cta_replaced=g.get("cta_replaced", False)),
+        **_format_out(copy))
+
+
+def _format_out(copy: dict) -> dict:
+    return dict(format=formats.format_of(copy), cards=[s.CarouselCardOut(**{k: c.get(k) for k in ("key", "headline", "description", "link")},
+                                                                         has_video=bool(c.get("has_video"))) for c in copy.get("cards") or []],
+                multi_share_optimized=bool(copy.get("multi_share_optimized", True)), end_card=bool(copy.get("end_card", True)))
+
+
+def _media_out(d: AdsStudioDraft) -> list[s.MediaOut]:
+    return [s.MediaOut(id=m.id, position=m.position, slot=m.slot, kind=m.kind, content_type=m.content_type, size_bytes=m.size_bytes,
+                       received_bytes=m.received_bytes, status=m.status, duration_ms=m.duration_ms, chunk_bytes=media_store.CHUNK_BYTES,
+                       url=f"/api/v1/ads/studio/drafts/{d.id}/media/{m.id}" if m.status == "ready" else None)
+            for m in media_store.list_for(object_session(d), d.id)]
 
 
 def _targeting_out(t: dict) -> s.TargetingOut:
@@ -176,9 +198,11 @@ def _draft_out(request: Request, db, ctx, d: AdsStudioDraft) -> s.DraftOut:
         notes.append(service.UNTESTED_LIVE_NOTE)
         if d.status == "built":
             notes.append("Created PAUSED on Meta: nothing spends until you activate it.")
-    if d.image_content_type is None:
+    missing_media = service.media_missing(db, d) if d.mode == "dry_run" else []
+    if d.image_content_type is None and formats.format_of(d.copy) == "image":
         notes.append("No picture yet: upload one" + (" or generate one" if settings.ad_studio_image_provider == "pollinations" else "") +
                      " (required for a live publish).")
+    notes.extend(m for m in missing_media if not m.endswith("add a picture."))
     notes.append(service.COMPOSE_NOTE)
     dest = service.destination_of(d)
     spec = service.lead_form_of(d)
@@ -244,7 +268,9 @@ def _draft_out(request: Request, db, ctx, d: AdsStudioDraft) -> s.DraftOut:
         lead_form=_lead_form_out(spec),
         guardrails=s.DraftGuardrailsOut(max_daily_spend=(d.guardrails or {}).get("max_daily_spend"), target_cpa=(d.guardrails or {}).get("target_cpa")),
         image_source=result.get("image_source"), payload=d.payload or {},
-        can_publish=(d.mode == "dry_run" and live_ok and manage and d.image_content_type is not None and not demo
+        media=_media_out(d), media_missing=missing_media,
+        can_preview_on_meta=(d.mode == "dry_run" and live_ok and manage and not demo and not missing_media and not open_op),
+        can_publish=(d.mode == "dry_run" and live_ok and manage and not missing_media and not demo
                      and combo.status == compatibility.SUPPORTED and declaration is not None and not open_op
                      and (target_info is None or target_info["create_allowed"])),
         can_activate=(d.mode == "live" and d.status == "built" and meta_complete and live_ok and manage and not demo
@@ -261,7 +287,7 @@ def _extra_ads_out(d: AdsStudioDraft) -> list[s.ExtraAdOut]:
                          description=a.get("description") or "", cta_text=a.get("cta_text") or "", cta=a.get("cta") or "",
                          has_image=bool(a.get("has_image")),
                          image_url=f"/api/v1/ads/studio/drafts/{d.id}/ads/{a['position']}/image" if a.get("has_image") else None,
-                         creative_id=ids.get(f"creative_id_{a['position']}"), ad_id=ids.get(f"ad_id_{a['position']}"))
+                         creative_id=ids.get(f"creative_id_{a['position']}"), ad_id=ids.get(f"ad_id_{a['position']}"), **_format_out(a))
             for a in multi.extra_ads(d)]
 
 
@@ -315,6 +341,8 @@ def studio_options(request: Request, db: DB, ctx: Ctx):
             ai_copy=settings.ai_enabled, ai_provider=settings.ai_provider if settings.ai_enabled else None,
             image_generation=settings.ad_studio_image_provider == "pollinations", image_provider=settings.ad_studio_image_provider,
             image_upload=True, max_image_bytes=images.MAX_IMAGE_BYTES, accepted_image_types=list(images.ALLOWED_TYPES),
+            max_video_bytes=media_store.MAX_VIDEO_BYTES, accepted_video_types=list(media_store.VIDEO_TYPES),
+            video_chunk_bytes=media_store.CHUNK_BYTES,
             live_publish=not missing or bool(ig_accounts), live_publish_missing=missing,
             instagram_publish_accounts=[s.InstagramPublishAccountOut(id=c.id, username=c.username) for c in ig_accounts],
             can_edit=ctx.can("write"), can_publish=ctx.can("ads:manage"),
@@ -505,6 +533,123 @@ def get_ad_image(db: DB, draft_id: DraftId, position: AdPosition):
     data, content_type = service.ad_image_of(db, draft_id, position)
     return Response(content=data, media_type=content_type,
                     headers={"Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff"})
+
+
+# ------------------------------------------------------------------------------------------------ video and carousel
+MediaPosition = Annotated[int, Path(ge=1, le=4)]
+MediaSlot = Annotated[str, Path(min_length=5, max_length=40, pattern=r"^(video|thumbnail|card-[a-z0-9]{4,12}(-video)?)$")]
+MediaId = Annotated[str, Path(min_length=5, max_length=64, pattern=r"^med_[a-f0-9]+$")]
+
+
+async def _read_body(request: Request, limit: int, message: str) -> bytes:
+    length = request.headers.get("content-length")
+    if length and length.isdigit() and int(length) > limit:
+        raise PayloadTooLargeError(message)
+    data = bytearray()
+    async for chunk in request.stream():
+        data.extend(chunk)
+        if len(data) > limit:
+            raise PayloadTooLargeError(message)
+    return bytes(data)
+
+
+@router.put("/drafts/{draft_id}/format", response_model=s.DraftOut, dependencies=[require("write")])
+def set_format(request: Request, db: DB, ctx: Ctx, draft_id: DraftId, body: s.AdFormatIn):
+    """Single image / single video / carousel (2–10 cards) for ad ``position`` (1–4) of a dry-run draft."""
+    draft = service.set_format(db, _studio_settings(request, db, ctx), draft_id, body.position,
+                               body.model_dump(include={"format", "cards", "multi_share_optimized", "end_card"}))
+    return commit(db, _draft_out(request, db, ctx, draft))
+
+
+@router.put("/drafts/{draft_id}/media/{position}/{slot}/image", response_model=s.DraftOut, dependencies=[require("write")],
+            openapi_extra={"requestBody": {"content": {t: {"schema": {"type": "string", "format": "binary"}} for t in images.ALLOWED_TYPES}}})
+async def upload_media_image(request: Request, db: DB, ctx: Ctx, draft_id: DraftId, position: MediaPosition, slot: MediaSlot):
+    """A video's thumbnail or a carousel card's picture (raw JPEG / PNG / WebP body, ≤ 8 MB)."""
+    data = await _read_body(request, images.MAX_IMAGE_BYTES, f"The picture is too large (max {images.MAX_IMAGE_BYTES // (1024 * 1024)} MB).")
+
+    def _store() -> s.DraftOut:
+        draft = service.put_media_image(db, _studio_settings(request, db, ctx), draft_id, position, slot, data, request.headers.get("content-type"))
+        return commit(db, _draft_out(request, db, ctx, draft))
+
+    return await run_in_threadpool(_store)
+
+
+@router.post("/drafts/{draft_id}/media/{position}/{slot}/video", response_model=s.MediaOut, status_code=status.HTTP_201_CREATED,
+             dependencies=[require("write")])
+def start_video_upload(request: Request, db: DB, ctx: Ctx, draft_id: DraftId, position: MediaPosition, slot: MediaSlot, body: s.VideoUploadIn):
+    """Begin a video upload (MP4 / MOV). Send the parts with PUT …/media/{id}/chunk?seq=N, then POST …/complete."""
+    row = service.start_media_video(db, draft_id, position, slot, size=body.size, content_type=body.content_type)
+    out = s.MediaOut(id=row.id, position=row.position, slot=row.slot, kind=row.kind, content_type=row.content_type, size_bytes=row.size_bytes,
+                     received_bytes=0, status=row.status, chunk_bytes=media_store.CHUNK_BYTES)
+    return commit(db, out)
+
+
+@router.put("/drafts/{draft_id}/media/{media_id}/chunk", response_model=s.MediaOut, dependencies=[require("write")],
+            openapi_extra={"requestBody": {"content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}})
+async def upload_video_chunk(request: Request, db: DB, ctx: Ctx, draft_id: DraftId, media_id: MediaId, seq: int = Query(ge=0, le=10_000)):
+    data = await _read_body(request, media_store.CHUNK_BYTES, "Upload parts are at most 8 MB.")
+
+    def _store() -> s.MediaOut:
+        row = service.put_media_chunk(db, draft_id, media_id, seq, data)
+        return commit(db, s.MediaOut(id=row.id, position=row.position, slot=row.slot, kind=row.kind, content_type=row.content_type,
+                                     size_bytes=row.size_bytes, received_bytes=row.received_bytes, status=row.status,
+                                     chunk_bytes=media_store.CHUNK_BYTES))
+
+    return await run_in_threadpool(_store)
+
+
+@router.post("/drafts/{draft_id}/media/{media_id}/complete", response_model=s.DraftOut, dependencies=[require("write")])
+def complete_video_upload(request: Request, db: DB, ctx: Ctx, draft_id: DraftId, media_id: MediaId):
+    """Check the whole video (size, MP4/MOV signature, 1 s – 241 min) and attach it to the ad."""
+    try:
+        draft = service.complete_media_video(db, _studio_settings(request, db, ctx), draft_id, media_id)
+    except UnprocessableError:
+        db.commit()  # a rejected file is removed for good
+        raise
+    return commit(db, _draft_out(request, db, ctx, draft))
+
+
+@router.delete("/drafts/{draft_id}/media/{media_id}", response_model=s.DraftOut, dependencies=[require("write")])
+def delete_media(request: Request, db: DB, ctx: Ctx, draft_id: DraftId, media_id: MediaId):
+    draft = service.delete_media(db, _studio_settings(request, db, ctx), draft_id, media_id)
+    return commit(db, _draft_out(request, db, ctx, draft))
+
+
+@router.get("/drafts/{draft_id}/media/{media_id}")
+def get_media(db: DB, draft_id: DraftId, media_id: MediaId, range_: Annotated[str | None, Header(alias="Range", max_length=100)] = None):
+    """The file itself (videos support byte ranges, so the browser can seek and grab a thumbnail frame)."""
+    row = media_store.get(db, service.get_draft(db, draft_id).id, media_id)
+    if row.status != "ready":
+        raise UnprocessableError("This upload is not finished yet.")
+    headers = {"Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff", "Accept-Ranges": "bytes"}
+    start, end = 0, row.size_bytes - 1
+    partial = False
+    if range_ and range_.startswith("bytes="):
+        first, _, last = range_[6:].split(",")[0].strip().partition("-")
+        try:
+            if first:
+                start, end = int(first), (int(last) if last else row.size_bytes - 1)
+            elif last:
+                start, end = max(0, row.size_bytes - int(last)), row.size_bytes - 1
+            partial = True
+        except ValueError:
+            partial = False
+        # At most one stored part per answer: the browser asks for the next range itself.
+        end = min(end, row.size_bytes - 1, start + media_store.CHUNK_BYTES - 1)
+        if partial and (start > end or start >= row.size_bytes):
+            return Response(status_code=416, headers={"Content-Range": f"bytes */{row.size_bytes}"})
+    if partial:
+        headers["Content-Range"] = f"bytes {start}-{end}/{row.size_bytes}"
+    data = media_store.ChunkReader(db, row).read(start, end - start + 1)
+    return Response(content=data, status_code=206 if partial else 200, media_type=row.content_type, headers=headers)
+
+
+@router.post("/drafts/{draft_id}/meta-preview", response_model=s.MetaPreviewOut, dependencies=[require("ads:manage")])
+def preview_on_meta(request: Request, db: DB, ctx: Ctx, draft_id: DraftId, position: int = Query(default=1, ge=1, le=4)):
+    """Upload the draft's media to the ad account (reused at publish) and return Meta's own previews for Feed, Stories and
+    Reels on Facebook and Instagram. Audited; refused for demo workspaces and by the write policy like any Meta write."""
+    out = meta_preview.preview_on_meta(db, _settings(request), draft_id, position=position, transport=_meta_transport(request), actor=_actor(ctx))
+    return commit(db, out)
 
 
 # ------------------------------------------------------------------------------------------------ live

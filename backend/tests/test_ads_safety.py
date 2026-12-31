@@ -747,7 +747,7 @@ def test_migration_carries_unit4_evidence_and_refuses_rollback_over_open_operati
             command.downgrade(cfg, "a7c3e9d1f5b2")
         with engine.connect() as c:
             # Rolled back as a whole: still at the head, the merge revision of V1's and main's migration branches.
-            assert set(c.execute(text("SELECT version_num FROM alembic_version")).scalars()) == {"d4f6a8c0e2b5"}
+            assert set(c.execute(text("SELECT version_num FROM alembic_version")).scalars()) == {"d4f6b8c0e2a5"}
             assert c.execute(text("SELECT count(*) FROM ads_operations WHERE draft_id IN (:a, :b)"), {"a": unresolved, "b": resolved}).scalar() == 2
 
         # 2. Resolved (as the Owner/Admin workflow records it) → the downgrade runs and holds the journal.
@@ -773,7 +773,7 @@ def test_migration_carries_unit4_evidence_and_refuses_rollback_over_open_operati
             c.execute(text("DELETE FROM ads_studio_drafts WHERE id IN (:a, :b)"), {"a": unresolved, "b": resolved})
     command.check(cfg)
     with engine.connect() as c:
-        assert set(c.execute(text("SELECT version_num FROM alembic_version")).scalars()) == {"d4f6a8c0e2b5"}
+        assert set(c.execute(text("SELECT version_num FROM alembic_version")).scalars()) == {"d4f6b8c0e2a5"}
 
 
 # ======================================================================================= safety review (A, B, C)

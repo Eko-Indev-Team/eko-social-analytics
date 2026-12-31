@@ -345,6 +345,43 @@ class AdsStudioAdImage(WorkspaceOwned, TimestampMixin, Base):
     image_content_type: Mapped[str] = mapped_column(String(32))
 
 
+class AdsStudioMedia(WorkspaceOwned, TimestampMixin, Base):
+    """One video or picture of a video / carousel ad in a draft: ``slot`` is ``video``, ``thumbnail`` (the video's cover),
+    ``card-<key>`` (a carousel card's picture) or ``card-<key>-video`` (a card's optional video, Facebook only). The bytes
+    live in ``ads_studio_media_chunks`` (written in ~8 MB parts), so a video never travels as one huge value; both rows go
+    with the draft (and the workspace) on delete. ``sha256`` is set when the upload completes."""
+
+    __tablename__ = "ads_studio_media"
+    __table_args__ = (
+        UniqueConstraint("draft_id", "position", "slot"),
+        CheckConstraint("position BETWEEN 1 AND 4", name="position_values"),
+        CheckConstraint("kind IN ('image', 'video')", name="kind_values"),
+        CheckConstraint("status IN ('uploading', 'ready')", name="status_values"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    draft_id: Mapped[str] = mapped_column(ForeignKey("ads_studio_drafts.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(Integer)
+    slot: Mapped[str] = mapped_column(String(40))
+    kind: Mapped[str] = mapped_column(String(8))
+    content_type: Mapped[str] = mapped_column(String(32))
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    received_bytes: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
+    status: Mapped[str] = mapped_column(String(16), server_default="uploading")
+    sha256: Mapped[str | None] = mapped_column(String(64))
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+
+
+class AdsStudioMediaChunk(WorkspaceOwned, Base):
+    """The bytes of one :class:`AdsStudioMedia`, in order (``seq`` 0, 1, 2 …)."""
+
+    __tablename__ = "ads_studio_media_chunks"
+
+    media_id: Mapped[str] = mapped_column(ForeignKey("ads_studio_media.id", ondelete="CASCADE"), primary_key=True)
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True)
+    data: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+
+
 # ------------------------------------------------------------------------------------- operation journal (P0-2 / ADS-R)
 # pending: recorded (durably, before anything is sent); may be sent at any moment.
 # in_progress: being sent in the current transaction (never observed durably on its own: a worker that dies leaves

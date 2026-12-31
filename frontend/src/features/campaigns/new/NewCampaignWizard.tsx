@@ -34,7 +34,7 @@ import {
   type CampaignFormValues,
 } from '../campaignUtils';
 import { PlatformPicker } from '../PlatformPicker';
-import { PictureStep } from './PictureStep';
+import { MediaStep, emptyWizardMedia, wizardMediaInvalid, wizardMediaProblems, type WizardMedia } from './MediaStep';
 import { StepRail, type RailStep } from './StepRail';
 import { ComplianceNotice, useComplianceCheck } from '@/features/compliance/ComplianceFindings';
 
@@ -75,7 +75,7 @@ export const NEW_CAMPAIGN_STEPS = [
     label: msg('Where people land'),
     hint: msg('Website or Meta lead form'),
   },
-  { key: 'picture', label: msg('Picture'), hint: msg('The ad image') },
+  { key: 'picture', label: msg('Media'), hint: msg('Image, video or carousel') },
   {
     key: 'review',
     label: msg('Check and save'),
@@ -111,7 +111,8 @@ export function NewCampaignWizard({ options }: { options: StudioOptions }) {
   const [values, setValues] = useState<CampaignFormValues>(() => emptyCampaignForm());
   const [errors, setErrors] = useState<CampaignFormErrors>({});
   const [skipAd, setSkipAd] = useState(false);
-  const [picture, setPicture] = useState<File | null>(null);
+  const [media, setMedia] = useState<WizardMedia>(() => emptyWizardMedia());
+  const picture = media.format === 'image' ? media.picture : null;
   const [created, setCreated] = useState<Campaign | null>(null);
   const [confirmPublish, setConfirmPublish] = useState(false);
   const form = useStudioForm(options);
@@ -214,6 +215,10 @@ export function NewCampaignWizard({ options }: { options: StudioOptions }) {
       if (form.localViolations.length) return { message: t('Fix the wording problems first.') };
     }
     if (k === 'targeting' && (form.ageError || form.budgetError)) return { message: form.ageError ?? form.budgetError };
+    if (k === 'picture') {
+      const bad = wizardMediaInvalid(media);
+      if (bad) return { message: t(bad) };
+    }
     if (k === 'destination') {
       if (form.urlError) return { message: form.urlError };
       if (form.leadFormErrors.length) return { message: t(form.leadFormErrors[0]) };
@@ -262,9 +267,35 @@ export function NewCampaignWizard({ options }: { options: StudioOptions }) {
   else if (!caps.livePublish) publishBlocked = t('Live publishing is not set up. Missing in backend/.env: {missing}.', { missing: caps.livePublishMissing.join(', ') || '-' });
   else if (!canManage) publishBlocked = t('Only an Admin or Owner can publish ads.');
   else if (!serverAvailable && !igPublishAccount) publishBlocked = t('No way to publish this platform yet: the server Meta token is not set up.');
-  else if (!picture) publishBlocked = t('Add a picture first.');
+  else if (wizardMediaProblems(media).length) publishBlocked = t(wizardMediaProblems(media)[0]);
 
-  const saving = createCampaign.isPending || createDraft.isPending || upload.isPending || publish.isPending;
+  const [mediaBusy, setMediaBusy] = useState(false);
+  const saving = createCampaign.isPending || createDraft.isPending || upload.isPending || publish.isPending || mediaBusy;
+
+  /** Video / carousel: set the format, then upload the files. Returns false (after a toast) when something failed. */
+  const uploadMedia = async (draftId: string): Promise<boolean> => {
+    setMediaBusy(true);
+    try {
+      const cards = media.cards.map((c) => ({ key: c.key, headline: c.headline.trim(), description: c.description.trim(), link: c.link.trim() || null }));
+      await adStudioService.setFormat(draftId, {
+        position: 1,
+        format: media.format,
+        ...(media.format === 'carousel' ? { cards, multiShareOptimized: media.multiShareOptimized, endCard: media.endCard } : {}),
+      });
+      if (media.format === 'video') {
+        if (media.thumbnail) await adStudioService.uploadMediaImage(draftId, 1, 'thumbnail', media.thumbnail.blob, media.thumbnail.type);
+        if (media.video) await adStudioService.uploadVideo(draftId, 1, 'video', media.video);
+      } else {
+        for (const c of media.cards) if (c.file) await adStudioService.uploadMediaImage(draftId, 1, `card-${c.key}`, c.file, c.file.type);
+      }
+      return true;
+    } catch (e) {
+      toast({ tone: 'error', title: t('The media was not uploaded'), description: t('{error} Add it again on the draft.', { error: (e as Error).message }) });
+      return false;
+    } finally {
+      setMediaBusy(false);
+    }
+  };
 
   const save = async (andPublish: boolean) => {
     setConfirmPublish(false);
@@ -313,9 +344,14 @@ export function NewCampaignWizard({ options }: { options: StudioOptions }) {
       return;
     }
     let published = false;
-    if (picture) {
-      const withPicture = await upload.mutate(draft.id, picture);
-      if (withPicture && andPublish) published = !!(await publish.mutate(draft.id, serverAvailable ? undefined : igPublishAccount?.id));
+    const mediaReady = wizardMediaProblems(media).length === 0;
+    if (media.format === 'image') {
+      if (picture) {
+        const withPicture = await upload.mutate(draft.id, picture);
+        if (withPicture && andPublish) published = !!(await publish.mutate(draft.id, serverAvailable ? undefined : igPublishAccount?.id));
+      }
+    } else if (await uploadMedia(draft.id)) {
+      if (mediaReady && andPublish) published = !!(await publish.mutate(draft.id, serverAvailable ? undefined : igPublishAccount?.id));
     }
     invalidateQueries('ads:studio:');
     invalidateQueries('campaigns');
@@ -432,7 +468,20 @@ export function NewCampaignWizard({ options }: { options: StudioOptions }) {
 
         {key === 'targeting' && <StudioTargetingStep form={form} />}
         {key === 'destination' && <StudioDestinationStep form={form} />}
-        {key === 'picture' && <PictureStep options={options} file={picture} onChange={setPicture} />}
+        {key === 'picture' && (
+          <MediaStep
+            options={options}
+            value={media}
+            onChange={setMedia}
+            platform={platform}
+            preview={{
+              pageName: caps.facebookPage?.name || caps.instagramIdentity?.username || 'Eko',
+              primaryText: form.copy?.primaryText ?? '',
+              headline: form.copy ? `${form.copy.headlineLine1} ${form.copy.headlineLine2}`.trim() : '',
+              cta: form.copy?.ctaText ?? t('Learn more'),
+            }}
+          />
+        )}
 
         {key === 'review' && (
           <div className="space-y-4">
@@ -504,7 +553,15 @@ export function NewCampaignWizard({ options }: { options: StudioOptions }) {
                         })
                       : form.url}
                   </ReviewRow>
-                  <ReviewRow label={t('Picture')}>{picture ? picture.name : t('None yet')}</ReviewRow>
+                  <ReviewRow label={t('Media')}>
+                    {media.format === 'image'
+                      ? picture
+                        ? picture.name
+                        : t('None yet')
+                      : media.format === 'video'
+                        ? `${t('Single video')}: ${media.video ? media.video.name : t('None yet')}${media.thumbnail ? ` · ${t('Thumbnail')} ✓` : ''}`
+                        : `${t('Carousel')}: ${t('{n} cards', { n: media.cards.length })}`}
+                  </ReviewRow>
                 </>
               )}
             </dl>

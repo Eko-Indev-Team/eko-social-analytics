@@ -39,7 +39,7 @@ from app.services.common import utcnow
 from app.services.demo_policy import ensure_provider_writes_allowed, provider_writes
 
 from . import eligibility, operations, write_policy
-from .studio import compatibility, special_categories
+from .studio import compatibility, formats, special_categories
 from .studio.meta import MetaConfig, MetaPublishError, MetaStudioClient
 
 logger = logging.getLogger("nadia.ads.controls")
@@ -411,8 +411,11 @@ def publish(db: Session, settings: Settings, draft_id: str, *, instagram_account
     def precheck(d: AdsStudioDraft) -> None:
         if d.mode == "live":
             raise ConflictError("This draft was already published to Meta (paused). Use Activate, or duplicate it to publish a new ad.")
-        if d.image_content_type is None:
+        if d.image_content_type is None and formats.format_of(d.copy) == "image":
             raise UnprocessableError("Add a picture (upload or generate) before publishing to Meta.")
+        missing = studio.media_missing(db, d)
+        if missing:
+            raise UnprocessableError("Finish the ad's media before publishing to Meta: " + " ".join(missing), details={"missing": missing})
         if multi.is_existing(d):
             _existing_compliance(d)
         else:
@@ -485,6 +488,16 @@ def publish(db: Session, settings: Settings, draft_id: str, *, instagram_account
                 raise
         generation = connection.credential_generation if connection is not None else None
         extra_images = studio.extra_images_of(db, draft)
+        try:
+            # Videos, thumbnails and carousel pictures go to the ad account first (or are reused from "Preview on Meta"),
+            # and new videos must finish Meta's processing: a failure here leaves nothing created on Meta.
+            media_refs = _upload_media(db, client, draft, extra_images)
+        except MetaPublishError as exc:
+            _abort(db, op, "not_sent", exc.safe_message)
+            raise _meta_error(exc) from None
+        except ApiError as exc:
+            _abort(db, op, "not_sent", exc.message)
+            raise
         target = multi.target_of(draft)
         if target is not None:
             try:
@@ -496,11 +509,12 @@ def publish(db: Session, settings: Settings, draft_id: str, *, instagram_account
                 _abort(db, op, "not_sent", exc.message)
                 raise
             outcome = publisher.publish_existing(client, draft.payload, image=draft.image, image_content_type=draft.image_content_type,
-                                                 ref=op.provider_ref, instagram_user_id=instagram_user_id, extra_images=extra_images)
+                                                 ref=op.provider_ref, instagram_user_id=instagram_user_id, extra_images=extra_images,
+                                                 media_refs=media_refs)
         else:
             outcome = publisher.publish(client, draft.payload, image=draft.image, image_content_type=draft.image_content_type,
                                         unresolved=draft.targeting.get("unresolved_districts") or [], instagram_user_id=instagram_user_id,
-                                        ref=op.provider_ref, extra_images=extra_images,
+                                        ref=op.provider_ref, extra_images=extra_images, media_refs=media_refs,
                                         states=draft.targeting.get("region_states") or [])
         ad_account = client.account
     op.ad_account_id = op.ad_account_id or ad_account.removeprefix("act_")
@@ -527,7 +541,7 @@ def publish(db: Session, settings: Settings, draft_id: str, *, instagram_account
         operations.mark_draft_unresolved(draft, op, outcome.error or "")
         operations.notify_unresolved(db, op)
     elif outcome.error:
-        created = [k for k in outcome.meta_ids if not k.startswith("image_hash")]
+        created = [k for k in outcome.meta_ids if not k.startswith(("image_hash", "video_id"))]
         operations.reject(op, "partial" if created else "provider_rejected", outcome.error, provider_ids=outcome.meta_ids)
         draft.status = "failed"
         left = ", ".join(k.replace("_id", "").replace("_", " ") for k in created)
@@ -546,6 +560,23 @@ def publish(db: Session, settings: Settings, draft_id: str, *, instagram_account
            extra={"ads": multi.ad_count(draft), "targetAdSetId": (target or {}).get("ad_set_id"), "platform": draft.platform, "via": f"@{connection.username}" if connection else (state.get("business") and "business") or "server"})
     db.flush()
     return ControlResult(draft, op)
+
+
+def _upload_media(db: Session, client: MetaStudioClient, draft: AdsStudioDraft, extra_images: dict[int, tuple[bytes, str]]) -> dict[str, str]:
+    """Upload (or reuse) every video / thumbnail / carousel picture the payload names, and return the refs ("N:slot") plus
+    the single pictures "Preview on Meta" already uploaded to this ad account ("N:image"), so they are not sent twice."""
+    from .studio import media as media_store
+
+    uploader = media_store.Uploader(db, draft, client.account)
+    specs = [draft.payload["ad_creative"]] + [a["ad_creative"] for a in draft.payload.get("ads") or []]
+    needed = sorted({p for spec in specs for p in formats.placeholders_in(spec)})
+    refs = uploader.all_for(client, needed, single_images={}) if needed else {}
+    singles = {**({1: (draft.image, draft.image_content_type)} if draft.image and formats.format_of(draft.copy) == "image" else {}),
+               **extra_images}
+    for position, (data, _content_type) in singles.items():
+        if data and (ref := uploader.known(f"{position}:image", data)) is not None:
+            refs[f"{position}:image"] = ref
+    return refs
 
 
 def _compliance_and_compatibility(settings: Settings, draft: AdsStudioDraft) -> None:
@@ -943,6 +974,9 @@ def duplicate_draft(db: Session, settings: Settings, draft_id: str, *, member_id
     for position, (data, content_type) in studio.extra_images_of(db, source).items():  # ads 2–4 keep their own pictures
         db.add(AdsStudioAdImage(draft_id=draft.id, position=position, image=data, image_content_type=content_type))
     db.flush()
+    from .studio import media as media_store
+
+    media_store.copy_all(db, source.id, draft)  # videos, thumbnails and carousel card pictures
     if campaign is not None:
         campaign.studio_draft_id = draft.id
         db.flush()

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import ast
 import pathlib
+import re
 from types import SimpleNamespace
 
 import httpx
@@ -222,13 +223,15 @@ def test_the_provider_boundary_refuses_any_mutation_outside_a_live_scope():
 
 GUARDED = {"revoke", "subscribe_page", "unsubscribe_page", "create_feed_post", "create_photo_post", "delete_object", "reply_to_comment",
            "set_comment_hidden", "subscribe_webhooks", "unsubscribe_webhooks", "create_container", "publish_container", "set_status",
-           "update_object", "create", "create_lead_form", "upload_image",
+           "update_object", "create", "create_lead_form", "upload_image", "upload_video",
            # Post calendar: first comments, Facebook video / multi-photo posts and moving a scheduled post.
            "create_comment", "create_video_post", "upload_unpublished_photo", "reschedule_post"}
 RUNNER_SCOPED = {"app/agents/tools_engagement.py", "app/agents/tools_content.py", "app/agents/tools_ads.py", "app/agents/tools_leads.py"}
 # Helpers whose only caller opens the scope around them (checked below).
 SCOPED_HELPERS = {("app/services/instagram/publishing.py", "_create_containers"), ("app/services/instagram/publishing.py", "_check_and_publish"),
-                  ("app/services/facebook/actions.py", "_send_video"), ("app/services/facebook/actions.py", "_send_photos")}
+                  ("app/services/facebook/actions.py", "_send_video"), ("app/services/facebook/actions.py", "_send_photos"),
+                  # The Ad Studio media uploader: only used inside "ads.publish" and "ads.upload_media" scopes (checked below).
+                  ("app/services/ads/studio/media.py", "image"), ("app/services/ads/studio/media.py", "media")}
 CLIENT_MODULES = {"app/services/facebook/provider.py", "app/services/instagram/provider.py", "app/services/ads/studio/meta.py",
                   "app/services/ads/studio/publish.py"}
 
@@ -260,6 +263,17 @@ def test_every_provider_mutation_call_site_is_inside_a_live_scope():
     assert "_send_video(" in scoped and "_send_photos(" in scoped
     assert actions.count("_send_video(") == 2 and actions.count("_send_photos(") == 2  # the definition + the one scoped call
     assert publishing.count("_create_containers(") == 2 and publishing.count("_check_and_publish(") == 2  # definition + the one scoped call
+    # The media uploader's methods run only inside a provider_writes scope: publish calls _upload_media inside its
+    # "ads.publish" block, and Preview on Meta uses the uploader only inside its "ads.upload_media" block.
+    uploader_users = sorted(p.relative_to(BACKEND).as_posix() for p in (BACKEND / "app").rglob("*.py") if "Uploader(" in p.read_text(encoding="utf-8"))
+    assert uploader_users == ["app/services/ads/controls.py", "app/services/ads/studio/meta_preview.py"]
+    controls = (BACKEND / "app/services/ads/controls.py").read_text(encoding="utf-8")
+    assert controls.count("_upload_media(") == 2 and controls.count("Uploader(") == 1
+    scope = controls.index('provider_writes(db, draft.workspace_id, "ads.publish")')
+    assert scope < controls.index("media_refs = _upload_media(") < controls.index("def ", scope)
+    preview = (BACKEND / "app/services/ads/studio/meta_preview.py").read_text(encoding="utf-8")
+    opened = preview.index('provider_writes(db, draft.workspace_id, "ads.upload_media")')
+    assert all(m.start() > opened for m in re.finditer(r"uploader\.(all_for|image|media)\(", preview))
     for module in RUNNER_SCOPED:  # those modules' Meta-changing tools are flagged (the runner refuses them in demo)
         text_ = (BACKEND / module).read_text(encoding="utf-8")
         if any(f".{m}(" in text_ for m in ("reply_to_comment", "set_comment_hidden", "create_post", "set_delivery", "pause_synced_ad")):

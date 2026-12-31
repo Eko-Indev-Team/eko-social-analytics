@@ -15,6 +15,7 @@ from .base import ApiModel, optional
 Angle = Literal["general_opportunity", "women_first", "shop_owner"]
 Objective = Literal["leads", "sales", "traffic", "awareness", "engagement"]
 Gender = Literal["all", "male", "female"]
+AdFormat = Literal["image", "video", "carousel"]
 Placements = Literal["advantage", "manual"]
 # P1-9: Meta Marketing API position values offered for manual placements (Messenger / Audience Network are not offered).
 FacebookPosition = Literal["feed", "story", "facebook_reels", "marketplace", "video_feeds", "search", "right_hand_column", "instream_video"]
@@ -49,6 +50,14 @@ class CopyRequestIn(ApiModel):
     brief: BriefIn = Field(default_factory=BriefIn)
 
 
+class CarouselCardIn(ApiModel):
+    """One carousel card: its own headline, description and (optionally) link; its picture / video are uploaded per card."""
+    key: str = Field(pattern=r"^[a-z0-9]{4,12}$")
+    headline: str = Field(min_length=1, max_length=120)
+    description: str = Field(default="", max_length=200)
+    link: str | None = Field(default=None, max_length=500)
+
+
 class AdCopyIn(ApiModel):
     headline_line1: str = Field(min_length=1, max_length=120)
     headline_line2: str = Field(default="", max_length=120)
@@ -61,6 +70,39 @@ class AdCopyIn(ApiModel):
     source: CopySource = "custom"
     caption_index: int | None = Field(default=None, ge=1, le=5)
     ai_model: str | None = Field(default=None, max_length=120)
+    # Video / carousel ads. Omitted format on a copy edit keeps the ad's current format (single image for a new ad).
+    format: AdFormat | None = None
+    cards: list[CarouselCardIn] = Field(default_factory=list, max_length=10)
+    multi_share_optimized: bool = True
+    end_card: bool = True
+
+
+class AdFormatIn(ApiModel):
+    """Choose one ad's format: single image, single video (with thumbnail) or carousel (2–10 cards)."""
+    position: int = Field(default=1, ge=1, le=4)
+    format: AdFormat
+    cards: list[CarouselCardIn] = Field(default_factory=list, max_length=10)
+    multi_share_optimized: bool = True
+    end_card: bool = True
+
+
+class VideoUploadIn(ApiModel):
+    content_type: str = Field(min_length=5, max_length=40)
+    size: int = Field(gt=0, le=4 * 1024 * 1024 * 1024)
+
+
+class MediaOut(ApiModel):
+    id: str
+    position: int
+    slot: str
+    kind: str
+    content_type: str
+    size_bytes: int
+    received_bytes: int
+    status: str
+    duration_ms: int | None = None
+    url: str | None = None
+    chunk_bytes: int
 
 
 class DetailedTargetingIn(ApiModel):
@@ -251,6 +293,15 @@ class PreviewOut(ApiModel):
     note: str
 
 
+class MetaPreviewOut(ApiModel):
+    """Meta's own previews of a draft before publishing (media uploaded to the ad account first, then
+    ``/act_X/generatepreviews``), one per placement. ``src`` passes the same checks as published-ad previews."""
+    previews: list[PreviewOut]
+    uploaded: list[str] = []
+    reused: list[str] = []
+    note: str
+
+
 class EditOptionsOut(ApiModel):
     ad_set: list[str] = []
     ad: list[str] = []
@@ -367,6 +418,9 @@ class CapabilitiesOut(ApiModel):
     image_upload: bool
     max_image_bytes: int
     accepted_image_types: list[str]
+    max_video_bytes: int = 0
+    accepted_video_types: list[str] = []
+    video_chunk_bytes: int = 0
     live_publish: bool
     live_publish_missing: list[str]
     # Connected Instagram accounts (Meta Unified login, ads_management) that can publish ads with their own token.
@@ -455,6 +509,14 @@ class CopyGuardrailsOut(ApiModel):
     cta_replaced: bool
 
 
+class CarouselCardOut(ApiModel):
+    key: str
+    headline: str
+    description: str = ""
+    link: str | None = None
+    has_video: bool = False
+
+
 class AdCopyOut(ApiModel):
     headline_line1: str
     headline_line2: str
@@ -471,6 +533,10 @@ class AdCopyOut(ApiModel):
     ai_model: str | None
     note: str | None
     guardrails: CopyGuardrailsOut
+    format: AdFormat = "image"
+    cards: list[CarouselCardOut] = []
+    multi_share_optimized: bool = True
+    end_card: bool = True
 
 
 class AnchorOut(ApiModel):
@@ -565,6 +631,10 @@ class ExtraAdOut(ApiModel):
     image_url: str | None
     creative_id: str | None = None
     ad_id: str | None = None
+    format: AdFormat = "image"
+    cards: list[CarouselCardOut] = []
+    multi_share_optimized: bool = True
+    end_card: bool = True
 
 
 class ExistingTargetOut(ApiModel):
@@ -632,6 +702,11 @@ class DraftOut(DraftSummaryOut):
     max_ads: int = 4
     # Set when the draft adds ads to an existing ad set (its budget is shared, never changed).
     existing_target: ExistingTargetOut | None = None
+    # Video / carousel ads: the draft's uploaded videos and pictures, what is still missing before publish, and whether
+    # "Preview on Meta" (uploads the media to the ad account, then Meta renders the previews) may be pressed.
+    media: list[MediaOut] = []
+    media_missing: list[str] = []
+    can_preview_on_meta: bool = False
 
 
 class AdviceOut(ApiModel):

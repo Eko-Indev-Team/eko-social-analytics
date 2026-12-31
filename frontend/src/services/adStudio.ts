@@ -9,6 +9,12 @@ import { knownStates, splitStates } from '@/features/ad-studio/states';
 import type {
   AdAccountBalance,
   AdCopy,
+  AdFormat,
+  AdFormatInput,
+  CarouselCard,
+  ExtraAd,
+  MetaPreviewResult,
+  StudioMedia,
   AdPreview,
   AudienceEstimate,
   DetailedTargeting,
@@ -346,6 +352,38 @@ function seedDemoDrafts() {
 }
 seedDemoDrafts();
 
+/** Sample data: what each ad still needs before publish (the server's rules, in short). */
+function demoMediaMissing(d: Draft): string[] {
+  const has = new Set((d.media ?? []).filter((m) => m.status === 'ready').map((m) => `${m.position}:${m.slot}`));
+  const ads: [number, { format?: AdFormat; cards?: CarouselCard[] }][] = [[1, d.copy], ...(d.extraAds ?? []).map((a) => [a.position, a] as [number, ExtraAd])];
+  const out: string[] = [];
+  for (const [p, copy] of ads) {
+    const label = ads.length > 1 ? `Ad ${p}` : 'The ad';
+    if (copy.format === 'video') {
+      if (!has.has(`${p}:video`)) out.push(`${label}: upload the video.`);
+      if (!has.has(`${p}:thumbnail`)) out.push(`${label}: choose a thumbnail for the video.`);
+    } else if (copy.format === 'carousel') {
+      (copy.cards ?? []).forEach((c, i) => !has.has(`${p}:card-${c.key}`) && out.push(`${label}: card ${i + 1} needs a picture.`));
+    }
+  }
+  return out;
+}
+
+function demoPutMedia(id: string, position: number, slot: string, kind: 'image' | 'video', file: Blob, contentType: string): Draft {
+  const d = findDraft(id);
+  const row: StudioMedia = {
+    id: `med_${Math.random().toString(16).slice(2, 14)}`, position, slot, kind, contentType, sizeBytes: file.size, receivedBytes: file.size,
+    status: 'ready', durationMs: null, url: typeof URL.createObjectURL === 'function' ? URL.createObjectURL(file) : null, chunkBytes: 8 * 1024 * 1024,
+  };
+  d.media = [...(d.media ?? []).filter((m) => !(m.position === position && m.slot === slot)), row];
+  d.mediaMissing = demoMediaMissing(d);
+  return d;
+}
+
+function clone<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
 function findDraft(id: string): Draft {
   const d = drafts.find((x) => x.id === id);
   if (!d) throw new NotFoundError('Draft', id);
@@ -420,6 +458,73 @@ export const adStudioService = {
       { method: 'put', path: '' },
     );
   },
+
+  /** Single image / single video / carousel for ad `position` (1–4). Files of removed cards are dropped by the server. */
+  setFormat: (id: string, input: AdFormatInput) =>
+    mutateSource<Draft>(
+      () => {
+        const d = findDraft(id);
+        const cards = (input.cards ?? []).map((c) => ({ key: c.key, headline: c.headline, description: c.description ?? '', link: c.link ?? null, hasVideo: false }));
+        if (input.format === 'carousel' && (cards.length < 2 || cards.length > 10)) throw new ApiError('A carousel needs 2 to 10 cards.', 422, 'validation_error');
+        const fields = { format: input.format, cards: input.format === 'carousel' ? cards : [], multiShareOptimized: input.multiShareOptimized ?? true, endCard: input.endCard ?? true };
+        if (input.position === 1) Object.assign(d.copy, fields);
+        else Object.assign(d.extraAds?.find((a) => a.position === input.position) ?? {}, fields);
+        const keep = new Set(cards.flatMap((c) => [`card-${c.key}`, `card-${c.key}-video`]));
+        d.media = (d.media ?? []).filter((m) => m.position !== input.position || (input.format === 'video' ? ['video', 'thumbnail'].includes(m.slot) : keep.has(m.slot)));
+        d.mediaMissing = demoMediaMissing(d);
+        return d;
+      },
+      { method: 'put', path: `/ads/studio/drafts/${encodeURIComponent(id)}/format`, body: input },
+    ),
+
+  /** A video's thumbnail or a carousel card's picture (JPEG / PNG / WebP, ≤ 8 MB). */
+  uploadMediaImage: (id: string, position: number, slot: string, file: Blob, contentType: string) => {
+    const path = `/ads/studio/drafts/${encodeURIComponent(id)}/media/${position}/${encodeURIComponent(slot)}/image`;
+    if (config.dataSource === 'api') return apiClient.putBinary<Draft>(path, file, contentType);
+    return mutateSourceAsync<Draft>(async () => {
+      if (!demoStudioOptions.capabilities.acceptedImageTypes.includes(contentType)) throw new ApiError('Use a JPEG, PNG or WebP picture.', 422, 'validation_error');
+      return demoPutMedia(id, position, slot, 'image', file, contentType);
+    }, { method: 'put', path });
+  },
+
+  /**
+   * A video (MP4 / MOV) in the server's parts (8 MB each, one request per part, in order; a failed part is retried once),
+   * then checked and attached. `onProgress(0…1)` follows the bytes sent.
+   */
+  uploadVideo: async (id: string, position: number, slot: string, file: File, onProgress?: (fraction: number) => void): Promise<Draft> => {
+    const base = `/ads/studio/drafts/${encodeURIComponent(id)}/media`;
+    const types = demoStudioOptions.capabilities.acceptedVideoTypes ?? ['video/mp4', 'video/quicktime'];
+    const type = file.type || 'video/mp4';
+    if (!types.includes(type)) throw new ApiError('Upload an MP4 or MOV video.', 422, 'validation_error');
+    if (config.dataSource !== 'api') {
+      onProgress?.(1);
+      return clone(demoPutMedia(id, position, slot, 'video', file, type));
+    }
+    const row = await apiClient.post<StudioMedia>(`${base}/${position}/${encodeURIComponent(slot)}/video`, { contentType: type, size: file.size });
+    const step = row.chunkBytes;
+    for (let seq = 0, start = 0; start < file.size; seq += 1, start += step) {
+      const part = file.slice(start, Math.min(start + step, file.size));
+      const send = () => apiClient.putBinary<StudioMedia>(`${base}/${row.id}/chunk?seq=${seq}`, part, 'application/octet-stream');
+      await send().catch((err) => (err instanceof ApiError && err.status && err.status < 500 ? Promise.reject(err) : send()));
+      onProgress?.(Math.min(1, (start + part.size) / file.size));
+    }
+    return apiClient.post<Draft>(`${base}/${row.id}/complete`);
+  },
+
+  deleteMedia: (id: string, mediaId: string) =>
+    mutateSource<Draft>(
+      () => {
+        const d = findDraft(id);
+        d.media = (d.media ?? []).filter((m) => m.id !== mediaId);
+        d.mediaMissing = demoMediaMissing(d);
+        return d;
+      },
+      { method: 'delete', path: `/ads/studio/drafts/${encodeURIComponent(id)}/media/${encodeURIComponent(mediaId)}` },
+    ),
+
+  /** Upload the draft's media to the ad account (reused at publish) and get Meta's own previews; never in sample data. */
+  previewOnMeta: (id: string, position = 1) =>
+    metaWrite<MetaPreviewResult>(`/ads/studio/drafts/${encodeURIComponent(id)}/meta-preview?position=${position}`),
 
   removeImage: (id: string) =>
     mutateSource<Draft>(
