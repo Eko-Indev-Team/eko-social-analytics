@@ -168,8 +168,8 @@ export function AudienceFields({ values, onChange }: Omit<FieldsProps, 'errors'>
         <Select id={`${id}-age`} value={values.primaryAgeGroup} onChange={(e) => onChange({ primaryAgeGroup: e.target.value })} className="w-full">
           <option value="">{t('Not set')}</option>
           {AGE_GROUP_OPTIONS.map((o) => (
-            <option key={o} value={o}>
-              {t(o)}
+            <option key={o.value} value={o.value}>
+              {t(o.label)}
             </option>
           ))}
         </Select>

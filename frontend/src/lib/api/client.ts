@@ -22,6 +22,14 @@ export class ApiError extends Error {
   }
 }
 
+/** "Request validation failed: primaryAgeGroup: String should have at most 20 characters" from the first detail. */
+export function withFirstValidationDetail(message: string, details: unknown): string {
+  const first = Array.isArray(details) ? (details[0] as { location?: unknown; message?: unknown } | undefined) : undefined;
+  if (!first || typeof first.message !== 'string') return message;
+  const loc = Array.isArray(first.location) ? first.location.filter((p) => p !== 'body').join('.') : '';
+  return `${message}: ${loc ? `${loc}: ` : ''}${first.message}`;
+}
+
 /** Backend error envelope: {"error": {"code", "message", "details"}}. */
 export type ApiErrorBody = { error?: { code?: string; message?: string; details?: unknown } };
 
@@ -71,7 +79,9 @@ async function request<T>(method: Method, path: string, body?: unknown, init?: R
   if (!res.ok) {
     const envelope = (data as ApiErrorBody | undefined)?.error;
     // I18N-SRV-1: a fixed server refusal (exact English text, listed in i18n/serverMessages.ts) is shown translated.
-    const message = envelope?.message ? translateOutsideReact(envelope.message) : `Request failed: ${method} ${path} (${res.status})`;
+    let message = envelope?.message ? translateOutsideReact(envelope.message) : `Request failed: ${method} ${path} (${res.status})`;
+    // A 422 names the field and the reason, so "Request validation failed" never stands alone.
+    if (envelope?.code === 'validation_error') message = withFirstValidationDetail(message, envelope.details);
     if (res.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/auth/invitations')) {
       window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT, { detail: { code: envelope?.code, message } }));
     }

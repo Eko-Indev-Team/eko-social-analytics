@@ -124,6 +124,8 @@ def build(*, brief: dict, copy: dict, targeting: dict, destination: dict, page_i
         ad_set["promoted_object"] = {"pixel_id": pixel_id, "custom_event_type": "LEAD"}
     declaration = special_categories.declaration_of(brief)
     categories = declaration["categories"] if declaration else None
+    meta_targeting, widened = special_categories.widen_radii(categories, meta_targeting)
+    ad_set["targeting"] = meta_targeting
 
     link = destination["url"]
     call_to_action: dict = {"type": copy["cta"]}
@@ -195,6 +197,9 @@ def build(*, brief: dict, copy: dict, targeting: dict, destination: dict, page_i
             "special_ad_category": ({"status": "declared", "categories": categories} if categories else
                                     {"status": "undeclared", "note": special_categories.D12_NOTE}),
             "special_ad_category_violations": special_categories.violations(categories or [], meta_targeting),
+            "radius_widened": ({"count": widened, "radius_km": special_categories.MIN_RADIUS_KM,
+                                "note": f"{widened} district circle(s) widened to {special_categories.MIN_RADIUS_KM:g} km (15 miles): "
+                                        "Meta's minimum for special ad category ads."} if widened else None),
         },
     }
     if is_lead_form:

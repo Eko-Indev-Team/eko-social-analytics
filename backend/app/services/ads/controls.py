@@ -560,7 +560,9 @@ def _compliance_and_compatibility(settings: Settings, draft: AdsStudioDraft) -> 
     decl = special_categories.declaration_of(draft.brief)
     if decl is None:
         raise ComplianceDecisionRequired(special_categories.D12_NOTE, details={"decision": "D-12", "field": "specialAdCategory"})
-    problems = special_categories.violations(decl["categories"], (draft.targeting or {}).get("meta_targeting") or {})
+    # The payload widens district circles to the category minimum (special_categories.widen_radii); check what is sent.
+    sent, _ = special_categories.widen_radii(decl["categories"], (draft.targeting or {}).get("meta_targeting") or {})
+    problems = special_categories.violations(decl["categories"], sent)
     if problems:
         raise UnprocessableError(problems[0]["message"], details={"specialAdCategoryViolations": problems})
 

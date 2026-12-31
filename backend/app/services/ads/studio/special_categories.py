@@ -91,6 +91,32 @@ def violations(categories: list[str], meta_targeting: dict) -> list[dict]:
     return out
 
 
+def widen_radii(categories: list[str] | None, meta_targeting: dict) -> tuple[dict, int]:
+    """A restricted category needs every location circle at least ``MIN_RADIUS_KM`` wide. District anchors are drawn at
+    12–25 km, so they are widened to the minimum here (same centres) instead of the publish being refused. Returns the
+    targeting (a copy when changed) and how many circles were widened."""
+    if not restricted(categories or []):
+        return meta_targeting, 0
+    geo = meta_targeting.get("geo_locations") or {}
+    widened = 0
+    new_geo = dict(geo)
+    for kind in ("custom_locations", "cities"):
+        locs = []
+        for loc in geo.get(kind) or []:
+            radius = loc.get("radius")
+            unit = (loc.get("distance_unit") or "kilometer").lower()
+            km = float(radius) * (1.609344 if unit.startswith("mile") else 1.0) if radius is not None else None
+            if km is not None and km < MIN_RADIUS_KM - 1e-6:
+                loc = {**loc, "radius": MIN_RADIUS_KM, "distance_unit": "kilometer"}
+                widened += 1
+            locs.append(loc)
+        if kind in geo:
+            new_geo[kind] = locs
+    if not widened:
+        return meta_targeting, 0
+    return {**meta_targeting, "geo_locations": new_geo}, widened
+
+
 def campaign_fields(categories: list[str] | None) -> dict:
     """What the campaign body carries. Undeclared → ``[]`` with publishing blocked elsewhere (never sent undeclared)."""
     if not categories:
