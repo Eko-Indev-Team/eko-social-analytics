@@ -96,6 +96,11 @@ class FacebookPost(WorkspaceOwned, TimestampMixin, Base):
     scheduled_publish_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_by_member_id: Mapped[str | None] = mapped_column(ForeignKey("team_members.id", ondelete="SET NULL"))
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Post calendar: what NADIA sent (text | link | photo | photos | video; None = read from Meta) and its media
+    # ({"photoAssetIds": [...], "videoAssetId": ..., "thumbnailAssetId": ..., "title": ...}). A ``video`` row holds
+    # Meta's *video* id, which the Page feed lists do not return, so the sync never treats it as deleted.
+    media_kind: Mapped[str | None] = mapped_column(String(16))
+    media: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
 
 
 class FacebookComment(WorkspaceOwned, TimestampMixin, Base):

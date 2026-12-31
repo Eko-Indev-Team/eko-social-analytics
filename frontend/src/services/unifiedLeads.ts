@@ -122,6 +122,7 @@ export function demoUnifiedLeads(query: UnifiedLeadsQuery = {}): UnifiedLeadsPag
       facebookExact: n('facebook', 'exact'),
       facebookTagged: n('facebook', 'tagged'),
       facebookUnrecorded: n('facebook', 'unrecorded'),
+      facebookOrganic: n('facebook', 'organic'),
       instagramExact: n('instagram', 'exact'),
       instagramTagged: n('instagram', 'tagged'),
       instagramOrganic: n('instagram', 'organic'),

@@ -25,7 +25,7 @@ from app.services.messaging import history as messaging_history
 from app.services.webhooks import processing as webhooks
 
 from .celery_app import TASK_MAINTENANCE, TASK_RUN_JOB, TASK_SCHEDULE, celery_app
-from .queue import TASK_AGENTS_EXECUTE, TASK_AGENTS_RUN, TASK_AGENTS_TICK, TASK_ADS_JOB, TASK_ADS_SCHEDULE, TASK_AI_JOB, TASK_AI_SCHEDULE, TASK_ADS_OPERATIONS, TASK_CREDENTIALS_CHECK, TASK_FB_SCHEDULE, TASK_FB_SYNC_PAGE, TASK_NOTIFY_EMAIL, TASK_PRIVACY, TASK_REPORT_NOTIFICATIONS, TASK_LIVE_REPORTS, TASK_MESSAGING_IMPORT, TASK_PUBLISH, TASK_WEBHOOK_EVENT, task_for_job
+from .queue import TASK_AGENTS_EXECUTE, TASK_AGENTS_RUN, TASK_AGENTS_TICK, TASK_ADS_JOB, TASK_ADS_SCHEDULE, TASK_AI_JOB, TASK_AI_SCHEDULE, TASK_ADS_OPERATIONS, TASK_CREDENTIALS_CHECK, TASK_FB_SCHEDULE, TASK_FB_SYNC_PAGE, TASK_NOTIFY_EMAIL, TASK_PRIVACY, TASK_REPORT_NOTIFICATIONS, TASK_LIVE_REPORTS, TASK_MESSAGING_IMPORT, TASK_POST_CALENDAR, TASK_PUBLISH, TASK_WEBHOOK_EVENT, task_for_job
 
 logger = logging.getLogger("nadia.worker")
 
@@ -161,6 +161,19 @@ def maintain_privacy() -> dict:
 
     factory, settings = _session_factory(), get_settings()
     return {"receipts": reapply.run(factory, settings), "purge": retention.run_scheduled(factory, settings)}
+
+
+@celery_app.task(name=TASK_POST_CALENDAR, ignore_result=True)
+def run_post_calendar() -> dict:
+    """Repeating posts that came inside Meta's scheduling window become posts; first comments of posts that went live."""
+    from app.services.facebook.provider import FacebookClient
+    from app.services.post_calendar import tick
+
+    settings = get_settings()
+    return tick.run(_session_factory(), settings,
+                    facebook_client_factory=(lambda: FacebookClient(settings)) if settings.facebook_configured else None,
+                    instagram_client_factory=(lambda: InstagramClient(settings)) if settings.instagram_enabled else None,
+                    cipher_factory=lambda: TokenCipher.from_settings(settings))
 
 
 @celery_app.task(name=TASK_FB_SCHEDULE, ignore_result=True)

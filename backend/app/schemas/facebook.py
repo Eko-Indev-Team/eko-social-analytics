@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field
 
@@ -206,6 +206,9 @@ class FacebookPostOut(ApiModel):
     last_synced_at: datetime | None
     # B6: a post NADIA did not create needs the Owner setting and a typed confirmation before it can be deleted.
     created_in_nadia: bool = False
+    media_kind: str | None = None
+    # Why the website-link first comment could not be added (missing permission …); the post itself is fine.
+    first_comment_warning: str | None = None
 
 
 class PostsPageOut(ApiModel):
@@ -215,11 +218,29 @@ class PostsPageOut(ApiModel):
     page_size: int
 
 
+class FirstCommentIn(ApiModel):
+    """The website link as the post's first comment (``{link}`` = the tracked Kiosk link; added at the end when missing)."""
+    enabled: bool = False
+    text: str | None = Field(default=None, max_length=1000)
+
+
 class CreatePostIn(ApiModel):
     message: str | None = Field(default=None, max_length=63_206)
     link: str | None = Field(default=None, max_length=2048)
     image_asset_id: str | None = Field(default=None, max_length=64, pattern=r"^iga_[a-f0-9]+$")
     scheduled_at: datetime | None = None
+    # Post calendar: 2–10 photos in one post, or a video (``fbva_``) with an optional JPEG thumbnail and a title.
+    photo_asset_ids: list[Annotated[str, Field(max_length=64, pattern=r"^iga_[a-f0-9]+$")]] = Field(default_factory=list, max_length=10)
+    video_asset_id: str | None = Field(default=None, max_length=64, pattern=r"^fbva_[a-f0-9]+$")
+    thumbnail_asset_id: str | None = Field(default=None, max_length=64, pattern=r"^iga_[a-f0-9]+$")
+    title: str | None = Field(default=None, max_length=255)
+    first_comment: FirstCommentIn | None = None
+
+
+class VideoAssetOut(ApiModel):
+    id: str
+    byte_size: int
+    content_type: str
 
 
 class FacebookCommentOut(ApiModel):

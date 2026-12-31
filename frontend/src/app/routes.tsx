@@ -34,6 +34,7 @@ const ConnectAccountPage = lazy(() => import('@/pages/accounts/ConnectAccountPag
 const AccountDetailPage = lazy(() => import('@/pages/accounts/AccountDetailPage'));
 const LiveAccountDetailPage = lazy(() => import('@/pages/accounts/LiveAccountDetailPage'));
 const PublishPage = lazy(() => import('@/pages/instagram/PublishPage'));
+const CalendarPage = lazy(() => import('@/pages/publishing/CalendarPage'));
 const NotificationsPage = lazy(() => import('@/pages/NotificationsPage'));
 const ActivityLogPage = lazy(() => import('@/pages/ActivityLogPage'));
 const SettingsPage = lazy(() => import('@/pages/SettingsPage'));
@@ -137,6 +138,7 @@ export const routes: RouteObject[] = [
       // Sample account pages: demo build / demo workspace only; a live workspace has /accounts/live/:connectionId instead.
       { path: 'accounts/:accountId', element: <AccountDetailRoute /> },
       { path: 'instagram/publish', element: <PublishPage /> },
+      { path: 'publishing/calendar', element: <CalendarPage /> },
       { path: 'agents', element: <AgentsPage /> },
       { path: 'agents/inbox', element: <AgentsInboxPage /> },
       { path: 'agents/runs', element: <AgentsRunsPage /> },

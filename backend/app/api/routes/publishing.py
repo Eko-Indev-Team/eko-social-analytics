@@ -27,7 +27,7 @@ from sqlalchemy import select
 from app.services.demo_policy import READ_ONLY_MESSAGE, integration_read_only
 from app.api.deps import DB, Ctx, commit, require
 from app.api.routes.integrations import make_cipher, make_client
-from app.core.errors import ApiError, NotFoundError
+from app.core.errors import ApiError, NotFoundError, UnprocessableError
 from app.models import InstagramConnection, InstagramPublication, InstagramPublishAsset, TeamMember
 from app.models.enums import IgConnectionStatus
 from app.schemas import instagram as s
@@ -125,11 +125,19 @@ def create_publication(request: Request, db: DB, ctx: Ctx, body: s.PublicationCr
     dispatcher = _dispatcher(request)
     if dispatcher is None:
         raise pub_service.PublishingUnavailableError("Background jobs are not configured (REDIS_URL), so posts cannot be published.")
+    from app.services.post_calendar import first_comment as fc
+    from app.services.post_calendar.links import clean_comment
+
+    comment = clean_comment(db, body.first_comment.text) if body.first_comment and body.first_comment.enabled else None
+    if comment is not None and body.kind == "story":
+        raise UnprocessableError("A story cannot have comments. Turn off the website link comment.", details={"field": "firstComment"})
     p = pub_service.create_publication(
         db, settings, member_id=ctx.member_id, connection_id=body.account_id, kind=body.kind, caption=body.caption,
         items=[pub_service.ItemIn(type=i.type, url=i.url, asset_id=i.asset_id) for i in body.items], scheduled_at=body.scheduled_at,
         share_to_feed=body.share_to_feed, alt_text=body.alt_text, cover_url=body.cover_url)
+    warning = fc.attach_instagram(db, p, comment, ctx.member_id) if comment is not None else None
     out = _publication_out(db, p, can_publish=True)
+    out.first_comment_warning = warning
     db.commit()
     if p.status == "queued":
         dispatcher(p.id, 0.0)

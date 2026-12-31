@@ -88,9 +88,9 @@ def test_live_shaped_mix_reconciles():
     assert len(mix) == 367
     items = [("kiosk", sig(src, med, tier=tier)) for src, med, tier in mix]
     b = la.breakdown(items)
-    assert b == {"facebook_exact": 31, "facebook_tagged": 18, "facebook_unrecorded": 150, "instagram_exact": 4, "instagram_tagged": 0,
-                 "instagram_organic": 0, "kiosk_meta": 203, "kiosk_other": 164}
-    facebook = b["facebook_exact"] + b["facebook_tagged"] + b["facebook_unrecorded"]
+    assert b == {"facebook_exact": 31, "facebook_tagged": 18, "facebook_unrecorded": 150, "facebook_organic": 0, "instagram_exact": 4,
+                 "instagram_tagged": 0, "instagram_organic": 0, "kiosk_meta": 203, "kiosk_other": 164}
+    facebook = b["facebook_exact"] + b["facebook_tagged"] + b["facebook_unrecorded"] + b["facebook_organic"]
     instagram = b["instagram_exact"] + b["instagram_tagged"] + b["instagram_organic"]
     assert (facebook, instagram) == (199, 4) and facebook + instagram + b["kiosk_other"] == 367
 

@@ -163,7 +163,44 @@ describe('Instagram publishing page (api mode)', () => {
     expect(new Headers(post.init?.headers).get('X-CSRF-Token')).toBe('csrf-test-token');
     expect(JSON.parse(String(post.init?.body))).toEqual({
       accountId: 'igc_aa11', kind: 'image', caption: 'Hello #eko #csp', items: [{ type: 'image', url: 'https://cdn.example.com/a.jpg' }], scheduledAt: null, altText: 'A shop',
+      firstComment: { enabled: true }, // website-link first comment, on by default
     });
+  });
+
+  it('a weekly repeat goes to POST /publishing/series, and the first-comment box warns that Instagram links cannot be tapped', async () => {
+    const calls = mockFetch(
+      publishingApi([], (url, init) => {
+        if (url.endsWith('/publishing/series') && init?.method === 'POST')
+          return { status: 201, body: { id: 'pss_9', platform: 'instagram', status: 'active', rule: { frequency: 'weekly', weekdays: [0, 3], count: 4 }, timezone: 'Asia/Kolkata', createdAt: null, createdByName: null, byAgent: false, items: [1, 2, 3, 4].map((n) => ({ ref: `psi_${n}`, occurrence: n, status: 'scheduled' })) } };
+        return undefined;
+      }),
+    );
+    renderAt('/instagram/publish', <PublishPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add picture link' }));
+    fireEvent.change(screen.getByLabelText('Picture link 1'), { target: { value: 'https://cdn.example.com/a.jpg' } });
+    fireEvent.change(screen.getByLabelText('Caption'), { target: { value: 'Weekly tip #eko' } });
+    expect(screen.getByText(/Links in Instagram comments cannot be tapped/)).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Schedule'));
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const first = new Date(Date.now() + 3 * 86_400_000);
+    first.setHours(9, 30, 0, 0);
+    fireEvent.change(screen.getByLabelText('Date and time'), {
+      target: { value: `${first.getFullYear()}-${pad(first.getMonth() + 1)}-${pad(first.getDate())}T09:30` },
+    });
+    fireEvent.click(screen.getByRole('tab', { name: 'Weekly' }));
+    const days = screen.getByRole('group', { name: 'Days of the week' });
+    // Monday and Thursday; picking none shows the rule's problem first.
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule repeating post' }));
+    expect(await screen.findByText('Pick at least one day of the week.')).toBeInTheDocument();
+    fireEvent.click(within(days).getByRole('button', { name: 'Mon' }));
+    fireEvent.click(within(days).getByRole('button', { name: 'Thu' }));
+    fireEvent.change(screen.getByLabelText('Number of posts'), { target: { value: '4' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule repeating post' }));
+    expect(await screen.findByText('Repeating post scheduled')).toBeInTheDocument();
+    const body = JSON.parse(String(calls.find((c) => c.url.endsWith('/publishing/series'))!.init!.body));
+    expect(body).toMatchObject({ platform: 'instagram', repeat: { frequency: 'weekly', weekdays: [0, 3], count: 4 }, firstComment: { enabled: true } });
+    expect(body.instagram).toMatchObject({ accountId: 'igc_aa11', kind: 'image', caption: 'Weekly tip #eko' });
+    expect(body.instagram.scheduledAt).toMatch(/T09:30:00[+-]\d{2}:\d{2}$/);
   });
 
   it('sends a scheduled time with the browser offset', () => {

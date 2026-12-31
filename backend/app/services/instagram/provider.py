@@ -481,6 +481,18 @@ class InstagramClient:
             raise ProviderError("bad_response")
         return str(reply_id)
 
+    def create_comment(self, token: str, ig_media_id: str, message: str) -> str:
+        """Post calendar first comment: ``POST /<IG_MEDIA_ID>/comments`` with ``message`` as the account
+        (developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-media/comments, needs
+        instagram_manage_comments / instagram_business_manage_comments). Links in Instagram comments are not clickable.
+        Never retried, so the comment is never posted twice. Not yet verified against the live API."""
+        _guard_write("instagram.create_comment")
+        body = self._graph_post(f"{ig_media_id}/comments", token, {"message": message}, retry=False)
+        comment_id = body.get("id")
+        if not isinstance(comment_id, str | int) or not str(comment_id):
+            raise ProviderError("bad_response")
+        return str(comment_id)
+
     def set_comment_hidden(self, token: str, ig_comment_id: str, hidden: bool) -> None:
         _guard_write("instagram.set_comment_hidden")
         body = self._graph_post(ig_comment_id, token, {"hide": "true" if hidden else "false"}, retry=False)

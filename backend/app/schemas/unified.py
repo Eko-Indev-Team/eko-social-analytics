@@ -61,6 +61,7 @@ class LeadAttributionCountsOut(ApiModel):
     facebook_exact: int
     facebook_tagged: int
     facebook_unrecorded: int
+    facebook_organic: int
     instagram_exact: int
     instagram_tagged: int
     instagram_organic: int

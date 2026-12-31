@@ -18,6 +18,7 @@ from .instagram import (
     InstagramMediaInsight, InstagramOAuthState, InstagramSyncRun, InstagramToken, WorkerHeartbeat,
 )
 from .publishing import InstagramPublication, InstagramPublishAsset
+from .post_calendar import FacebookVideoAsset, PostFirstComment, PostSeries, PostSeriesItem
 from .privacy import DataRetentionPolicy, LegalHold
 from .credentials import CredentialHealth, CredentialRevocation
 from .facebook import FacebookComment, FacebookPage, FacebookPageDaily, FacebookPost, FacebookSyncJob
@@ -35,7 +36,7 @@ __all__ = [
     "AIAnalysisCache", "AIJob", "AIResponseCache", "AIUsageRecord", "CommentClassification", "LeadAISummary",
     "InstagramAccountInsight", "InstagramComment", "InstagramConnection", "InstagramDataDeletionRequest", "InstagramMedia", "InstagramMention",
     "InstagramMediaInsight", "InstagramOAuthState", "InstagramSyncRun", "InstagramToken", "WorkerHeartbeat",
-    "InstagramPublication", "InstagramPublishAsset", "DataRetentionPolicy", "LegalHold",
+    "InstagramPublication", "InstagramPublishAsset", "FacebookVideoAsset", "PostFirstComment", "PostSeries", "PostSeriesItem", "DataRetentionPolicy", "LegalHold",
     "CredentialHealth", "CredentialRevocation", "FacebookBusinessAsset", "FacebookBusinessConnection", "FacebookComment", "FacebookPage", "FacebookPageDaily", "FacebookPost", "FacebookSyncJob", "MetaWebhookEvent",
     "Conversation", "Message", "MessageAttachment", "MessagingImportRun",
     "AccountDailyMetric", "AccountKpi", "AccountReportingPeriod", "AccountTelemetry", "ActivityActor", "ActivityEvent",

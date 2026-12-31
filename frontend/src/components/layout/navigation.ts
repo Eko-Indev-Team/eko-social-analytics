@@ -43,6 +43,8 @@ export const mainNav: NavSection[] = [
     items: [
       { label: msg('Content'), to: '/content', icon: 'movie' },
       { label: msg('Publish'), to: '/instagram/publish', icon: 'send' },
+      // Facebook + Instagram posts, scheduled, repeating and published, in one calendar.
+      { label: msg('Calendar'), to: '/publishing/calendar', icon: 'calendar_month' },
       { label: msg('Audience'), to: '/audience', icon: 'group' },
     ],
   },

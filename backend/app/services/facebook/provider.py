@@ -44,6 +44,9 @@ def _guard_write(operation: str) -> None:
 
 
 GRAPH_HOST = "https://graph.facebook.com"
+# Video uploads go to Meta's video host (developers.facebook.com/docs/video-api/guides/publishing and
+# developers.facebook.com/docs/graph-api/reference/page/videos/). Not yet verified against the live API.
+GRAPH_VIDEO_HOST = "https://graph-video.facebook.com"
 DIALOG_HOST = "https://www.facebook.com"
 MAX_PAGES = 100
 
@@ -255,6 +258,49 @@ class FacebookClient:
         post_id = body.get("post_id")
         return str(post_id) if isinstance(post_id, str | int) and str(post_id) else self._id(body)
 
+    def upload_unpublished_photo(self, token: str, page_id: str, image: bytes, content_type: str = "image/jpeg", *,
+                                 temporary: bool = False) -> str:
+        """Multi-photo posts, step 1: ``POST /<PAGE_ID>/photos`` with ``published=false`` returns a photo id for
+        ``attached_media``. A photo used in a *scheduled* post must be uploaded with ``temporary=true``
+        (developers.facebook.com/docs/graph-api/reference/page/photos/). Unused unpublished photos are removed by Meta
+        after about 24 hours. Not yet verified against the live API."""
+        _guard_write("facebook.create_post")
+        data = {"published": "false"}
+        if temporary:
+            data["temporary"] = "true"
+        return self._id(self._post(f"{page_id}/photos", token, data, files={"source": ("photo.jpg", image, content_type)}))
+
+    def create_video_post(self, token: str, page_id: str, data: dict[str, str], video: bytes, content_type: str = "video/mp4",
+                          thumb: bytes | None = None) -> str:
+        """``POST /<PAGE_ID>/videos`` (non-resumable, ``source`` as form data) with ``description``, ``title``, and for a
+        scheduled post ``published=false`` + ``scheduled_publish_time``; ``thumb`` is the optional thumbnail picture
+        (developers.facebook.com/docs/graph-api/reference/page/videos/). Returns the *video* id. Not yet verified live."""
+        _guard_write("facebook.create_post")
+        files: dict = {"source": ("video.mp4", video, content_type)}
+        if thumb:
+            files["thumb"] = ("thumb.jpg", thumb, "image/jpeg")
+        url = f"{GRAPH_VIDEO_HOST}/{self._version}/{page_id}/videos"
+        return self._id(self._request("POST", url, params=self._auth(token), data=data, files=files, retry=False))
+
+    def reschedule_post(self, token: str, post_id: str, scheduled_publish_time: int, message: str | None = None) -> None:
+        """Move a scheduled Page post: ``POST /<PAGE_POST_ID>`` with ``scheduled_publish_time`` (and ``message``); Meta
+        answers ``{"success": true}``. Documented on developers.facebook.com/docs/graph-api/reference/page-post/
+        ("Updating"); only posts made by this app can be updated (developers.facebook.com/docs/pages-api/posts).
+        Not yet verified against the live API."""
+        _guard_write("facebook.edit_post")
+        data = {"scheduled_publish_time": str(scheduled_publish_time)}
+        if message is not None:
+            data["message"] = message
+        body = self._post(post_id, token, data)
+        if body.get("success") is not True:
+            raise FacebookError("bad_response")
+
+    def create_comment(self, token: str, object_id: str, message: str) -> str:
+        """Post calendar first comment: ``POST /<POST_ID>/comments`` as the Page (needs pages_manage_engagement;
+        developers.facebook.com/docs/graph-api/reference/object/comments/). Never retried. Not yet verified live."""
+        _guard_write("facebook.create_comment")
+        return self._id(self._post(f"{object_id}/comments", token, {"message": message}))
+
     def edit_post_message(self, token: str, post_id: str, message: str) -> None:
         """P1-21c: ``POST /<POST_ID>`` with ``message``; Meta answers ``{"success": true}``."""
         _guard_write("facebook.edit_post")
@@ -363,7 +409,7 @@ class FacebookClient:
             # webhook subscriptions, deletions), whichever method or caller reaches it.
             _guard_write(f"facebook.{method.lower()}")
         attempts = 1 + (self._settings.facebook_http_max_retries if retry else 0)
-        endpoint = _shape(url.split("?")[0].replace(GRAPH_HOST, "").replace(f"/{self._version}/", "/"))
+        endpoint = _shape(url.split("?")[0].replace(GRAPH_VIDEO_HOST, "").replace(GRAPH_HOST, "").replace(f"/{self._version}/", "/"))
         last: FacebookError | None = None
         for attempt in range(attempts):
             if attempt:

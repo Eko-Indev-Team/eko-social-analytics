@@ -23,6 +23,7 @@ import type {
   FacebookStatus,
   FacebookSummary,
   FacebookSyncQueued,
+  FacebookVideoAsset,
 } from '@/types/facebook';
 import type { DashMetric } from '@/types/dashboard';
 
@@ -42,6 +43,12 @@ export const FACEBOOK_MESSAGE_MAX = 63_206;
 export const FACEBOOK_IMAGE_MAX_BYTES = 8 * 1024 * 1024;
 /** Upload endpoint for a post picture (raw bytes; the returned id goes into `imageAssetId`). */
 export const FACEBOOK_ASSET_UPLOAD_PATH = '/facebook/assets';
+/** Upload endpoint for a post video (raw MP4 bytes; the returned id goes into `videoAssetId`). */
+export const FACEBOOK_VIDEO_UPLOAD_PATH = '/facebook/videos';
+/** NADIA's default cap (FACEBOOK_VIDEO_MAX_MB); the server's setting is final. */
+export const FACEBOOK_VIDEO_MAX_BYTES = 50 * 1024 * 1024;
+/** A multi-photo post takes 2 to 10 pictures. */
+export const FACEBOOK_PHOTOS_MAX = 10;
 
 const posts: FacebookPost[] = structuredClone(demoFacebookPosts);
 const comments: FacebookComment[] = structuredClone(demoFacebookComments);
@@ -222,7 +229,7 @@ export const facebookService = {
           message: body.message ?? null,
           permalink: null,
           createdTime: scheduled ? null : new Date().toISOString(),
-          type: body.imageAssetId ? 'photo' : body.link ? 'link' : 'status',
+          type: body.videoAssetId ? 'video' : body.photoAssetIds?.length ? 'photos' : body.imageAssetId ? 'photo' : body.link ? 'link' : 'status',
           mediaUrl: null,
           likes: scheduled ? null : 0,
           comments: scheduled ? null : 0,
@@ -269,6 +276,12 @@ export const facebookService = {
     if (config.dataSource === 'api') return apiClient.putBinary<FacebookAsset>(FACEBOOK_ASSET_UPLOAD_PATH, file, file.type || 'image/jpeg');
     const previewUrl = typeof URL.createObjectURL === 'function' ? URL.createObjectURL(file) : null;
     return { id: `fbasset_demo_${++nextId}`, previewUrl };
+  },
+
+  /** MP4 upload (api mode); sample mode keeps a local id only. */
+  uploadVideo: async (file: File): Promise<FacebookVideoAsset> => {
+    if (config.dataSource === 'api') return apiClient.putBinary<FacebookVideoAsset>(FACEBOOK_VIDEO_UPLOAD_PATH, file, file.type || 'video/mp4');
+    return { id: `fbva_demo${++nextId}`, byteSize: file.size, contentType: file.type || 'video/mp4' };
   },
 
   comments: async (id: string, status: FacebookCommentFilter = 'unreplied', pageNo = 1): Promise<FacebookPaged<FacebookComment>> => {

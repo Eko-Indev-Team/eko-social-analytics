@@ -67,6 +67,8 @@ Frontend build-time variables: `VITE_DATA_SOURCE` (`demo` | `api`) and `VITE_API
 | `FACEBOOK_WEBHOOK_VERIFY_TOKEN`, `INSTAGRAM_WEBHOOK_VERIFY_TOKEN` | Unset | Secret. Use different random values, each at least 16 characters. Leave unset to disable that receiver. |
 | `INSTAGRAM_WEBHOOK_APP_SECRET` | Unset | Secret. Optional event webhook signing secret. Defaults to `INSTAGRAM_APP_SECRET`. |
 | `FACEBOOK_SYNC_MAX_POSTS` | `200` | Page posts stored per sync (1–2000). The sync follows Meta's paging cursor, 100 posts per request (P1-21a). |
+| `FACEBOOK_VIDEO_MAX_MB` | `50` | Largest video (1–200 MB) accepted for a Facebook Page video post from the Post calendar. The file is kept in PostgreSQL until Facebook accepted it, then removed. |
+| `POST_FIRST_COMMENT_URL` | `https://kiosk.eko.in/` | The website the optional "first comment" on new Facebook and Instagram posts links to. NADIA adds `utm_source`, `utm_medium=organic`, `utm_campaign=nadia_post`, `utm_content` (the post) and `placement` (`facebook_organic` / `instagram_organic`). |
 | `META_WEBHOOK_MAX_RETRIES` | `5` | Retries after the initial attempt. |
 | `META_WEBHOOK_RETRY_BASE_SECONDS`, `META_WEBHOOK_RETRY_MAX_SECONDS` | `30`, `3600` | Exponential retry delay and cap. |
 | `META_WEBHOOK_RETENTION_DAYS` | `30` | Retention for finished events, measured from receipt. |

@@ -102,6 +102,25 @@ def _ig_item(payload: dict[str, Any]) -> tuple[str, str, str]:
     return ("reel" if media_type == "video" else "image"), media_type, url
 
 
+def _first_comment(ctx: AgentContext, *, instagram=None, facebook=None, client=None, cipher=None) -> str | None:
+    """The content scheduler's "website link as first comment" setting: ask for the comment on the post just scheduled.
+    A comment problem never fails the post (it comes back as a warning)."""
+    from app.agents.content_scheduler import first_comment_setting
+    from app.services.post_calendar import first_comment as fc
+    from app.services.post_calendar.links import clean_comment
+
+    setting = first_comment_setting(ctx.db)
+    if setting is None:
+        return None
+    try:
+        text = clean_comment(ctx.db, setting.get("text"))
+    except ApiError as exc:
+        return f"The website link comment was not added: {exc.message}"
+    if instagram is not None:
+        return fc.attach_instagram(ctx.db, instagram, text, ctx.member_id)
+    return fc.attach_facebook(ctx.db, ctx.settings, facebook, text, ctx.member_id, client, cipher)
+
+
 def ig_dry_run(ctx: AgentContext, payload: dict[str, Any]) -> dict[str, Any]:
     from app.services.instagram.publishing import _check_caption
 
@@ -128,7 +147,8 @@ def ig_run(ctx: AgentContext, payload: dict[str, Any]) -> dict[str, Any]:
         raise _api_error(exc) from None
     if created.status != "scheduled":  # never publish immediately from an agent action
         raise ToolError("The post was not scheduled.")
-    return {"publicationId": created.id, "status": created.status, "scheduledAt": when.isoformat(), "account": f"@{conn.username}",
+    warning = _first_comment(ctx, instagram=created)
+    return {**({"firstCommentWarning": warning} if warning else {}), "publicationId": created.id, "status": created.status, "scheduledAt": when.isoformat(), "account": f"@{conn.username}",
             "undo": {"publicationId": created.id}}
 
 
@@ -186,15 +206,17 @@ def fb_run(ctx: AgentContext, payload: dict[str, Any]) -> dict[str, Any]:
     body = _fb_body(ctx, payload)
     client = FACEBOOK_CLIENT_FACTORY(ctx.settings)
     try:
-        post = actions.create_post(ctx.db, client, TokenCipher.from_settings(ctx.settings), page=page, member_id=ctx.member_id,  # type: ignore[arg-type]
+        cipher = TokenCipher.from_settings(ctx.settings)
+        post = actions.create_post(ctx.db, client, cipher, page=page, member_id=ctx.member_id,  # type: ignore[arg-type]
                                    body=body)
+        warning = _first_comment(ctx, facebook=post, client=client, cipher=cipher)
     except ApiError as exc:
         raise _api_error(exc) from None
     finally:
         close = getattr(client, "close", None)
         if close:
             close()
-    return {"postId": post.id, "fbPostId": post.fb_post_id, "status": post.status, "page": page.name,
+    return {**({"firstCommentWarning": warning} if warning else {}), "postId": post.id, "fbPostId": post.fb_post_id, "status": post.status, "page": page.name,
             "scheduledAt": post.scheduled_publish_time.isoformat() if post.scheduled_publish_time else None, "undo": {"postId": post.id}}
 
 
