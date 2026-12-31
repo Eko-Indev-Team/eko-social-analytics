@@ -1170,3 +1170,27 @@ def test_edit_a_post_only_after_meta_confirms(synced, graph, connection, viewer)
     assert dict(parse_qsl(sent.content.decode()))["message"] == "New text"
     assert owner.patch(path, json={"message": ""}).status_code == 422
 
+
+
+def test_facebook_pictures_and_videos_larger_than_the_general_body_limit_upload(owner):
+    """A real phone photo is ~2 MB and a video tens of MB: the 1 MB request limit must not apply to these two uploads."""
+    big_jpeg = JPEG[:-2] + b"\x00" * 2_000_000 + b"\xff\xd9"
+    asset = owner.put(api("/facebook/assets"), content=big_jpeg, headers={"content-type": "image/jpeg"})
+    assert asset.status_code == 201, asset.text
+    big_mp4 = b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 3_000_000
+    video = owner.put(api("/facebook/videos"), content=big_mp4, headers={"content-type": "video/mp4"})
+    assert video.status_code == 201, video.text
+    too_big = JPEG[:-2] + b"\x00" * (9 * 1024 * 1024) + b"\xff\xd9"
+    assert owner.put(api("/facebook/assets"), content=too_big, headers={"content-type": "image/jpeg"}).status_code == 413
+    # Everything else keeps the 1 MB limit.
+    assert owner.put(api("/facebook/business/pixel"), content=b"{}" + b" " * 1_100_000,
+                     headers={"content-type": "application/json"}).status_code == 413
+
+
+def test_nginx_lets_facebook_post_uploads_through():
+    import pathlib
+
+    conf = (pathlib.Path(__file__).resolve().parents[2] / "frontend" / "deploy" / "nginx.conf").read_text(encoding="utf-8")
+    for path, size in (("/api/v1/facebook/assets", "9m"), ("/api/v1/facebook/videos", "51m")):
+        block = conf.split(f"location = {path} {{", 1)[1].split("}", 1)[0]
+        assert f"client_max_body_size {size};" in block and "proxy_pass http://api:8000;" in block
