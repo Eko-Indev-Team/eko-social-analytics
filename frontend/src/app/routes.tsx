@@ -9,6 +9,7 @@ import { isDemoMode } from '@/lib/config';
 import { facebookRoutes } from '@/features/facebook/routes';
 
 const DashboardPage = lazy(() => import('@/pages/DashboardPage'));
+const DashboardSamplesPage = lazy(() => import('@/pages/DashboardSamplesPage'));
 const CampaignsPage = lazy(() => import('@/pages/campaigns/CampaignsPage'));
 const NewCampaignPage = lazy(() => import('@/pages/campaigns/NewCampaignPage'));
 const AddAdsPage = lazy(() => import('@/pages/campaigns/AddAdsPage'));
@@ -109,6 +110,8 @@ export const routes: RouteObject[] = [
     children: [
       { index: true, element: <Navigate to="/dashboard" replace /> },
       { path: 'dashboard', element: <DashboardPage /> },
+      // Display samples for choosing the dashboard's look (not in the menu).
+      { path: 'dashboard/samples', element: <DashboardSamplesPage /> },
       { path: 'campaigns', element: <CampaignsPage /> },
       { path: 'campaigns/new', element: <NewCampaignPage /> },
       { path: 'campaigns/add-ads', element: <AddAdsPage /> },

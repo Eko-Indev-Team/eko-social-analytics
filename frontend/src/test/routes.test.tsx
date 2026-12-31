@@ -10,6 +10,7 @@ import { clearQueryCache } from '@/hooks/useQuery';
  */
 const ROUTES = [
   '/dashboard',
+  '/dashboard/samples',
   '/campaigns',
   '/campaigns/sbi-csp-october',
   '/campaigns/eko-kiosk-festival-drive',
