@@ -1,4 +1,5 @@
-import { useId, type CSSProperties, type ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
+import { Sparkline } from '@/components/charts/Sparkline';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Icon } from '@/components/ui/Icon';
 import { Notice } from '@/components/ui/Misc';
@@ -222,28 +223,6 @@ function TrendTiles({ data }: { data: Record<TrendMetric, TrendPoint[]> }) {
         );
       })}
     </div>
-  );
-}
-
-function Sparkline({ values, width = 112, height = 40 }: { values: number[]; width?: number; height?: number }) {
-  const id = `spark${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
-  if (values.length < 2) return null;
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const span = max - min || 1;
-  const pts = values.map((v, i) => [(i / (values.length - 1)) * width, height - 3 - ((v - min) / span) * (height - 6)] as const);
-  const line = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
-  return (
-    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden className="shrink-0 overflow-visible">
-      <defs>
-        <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={GOLD} stopOpacity="0.45" />
-          <stop offset="100%" stopColor={GOLD} stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      <path d={`${line} L${width},${height} L0,${height} Z`} fill={`url(#${id})`} />
-      <path d={line} fill="none" stroke={GOLD} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-    </svg>
   );
 }
 

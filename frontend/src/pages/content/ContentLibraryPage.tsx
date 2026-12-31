@@ -53,7 +53,7 @@ export default function ContentLibraryPage() {
       <LibraryHeader />
 
       <QueryState query={overviewQ} loading={<LibraryKpiSkeleton />}>
-        {(overview) => <LibraryKpiStrip overview={overview} content={contentQ.data} />}
+        {(overview) => <LibraryKpiStrip overview={overview} content={contentQ.data} trends={trendsQ.data} />}
       </QueryState>
 
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-5">

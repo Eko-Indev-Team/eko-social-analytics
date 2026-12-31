@@ -3,6 +3,7 @@ import { useT } from '@/i18n/I18nContext';
 import { cn } from '@/lib/format';
 import { Icon } from './Icon';
 import { InfoTip } from './InfoTip';
+import { Sparkline } from '@/components/charts/Sparkline';
 
 export type KpiTone = 'teal' | 'gold' | 'success' | 'ai' | 'warning' | 'igOrange' | 'igPink' | 'igPurple' | 'facebook';
 
@@ -38,8 +39,24 @@ export type KpiVariant = 'tint' | 'gradient' | 'glass';
 
 const mix = (pct: number, base = 'var(--app-surface)') => `color-mix(in srgb, var(--kpi-tone) ${pct}%, ${base})`;
 
+/** Progress-bar / icon colour of a glass tile (the "progress tiles" look): mint, sky, amber or pink by tone. */
+const TONE_TILE: Record<KpiTone, string> = {
+  teal: '#7dd3fc',
+  gold: '#fbbf24',
+  success: '#6ee7b7',
+  ai: '#f472b6',
+  warning: '#fbbf24',
+  igOrange: '#fbbf24',
+  igPink: '#f472b6',
+  igPurple: '#f472b6',
+  facebook: '#7dd3fc',
+};
+
 /**
- * Number tile: coloured icon circle, short label, big number and a small change pill.
+ * Number card. Default look (`gradient`, DISHA's colours): 3D gradient card, gold icon chip, big number, a green/red
+ * change chip with an arrow when there is a change, and a sparkline when the caller passes a real daily series.
+ * `glass`: a translucent tile for inside a gradient panel (icon + label, share % on the right and a thin bar when the
+ * caller passes a real share). `tint`: the older light tile.
  * `label` is English source text and is translated here; `hint` becomes an (i) tooltip instead of extra lines.
  */
 export function KpiCard({
@@ -54,7 +71,9 @@ export function KpiCard({
   highlight,
   className,
   onClick,
-  variant = 'tint',
+  variant = 'gradient',
+  trend,
+  share,
 }: {
   label: string;
   value: ReactNode;
@@ -69,63 +88,108 @@ export function KpiCard({
   className?: string;
   onClick?: () => void;
   variant?: KpiVariant;
+  /** Real daily values for this number (gradient look): drawn as a sparkline. Never pass a made-up series. */
+  trend?: number[];
+  /** Real share in percent (glass look): shown on the right with a thin bar. */
+  share?: number | null;
 }) {
   const t = useT();
   const positive = (delta ?? 0) >= 0;
   const Wrapper = onClick ? 'button' : 'div';
-  if (variant !== 'tint')
+  const hintEl =
+    hint &&
+    (onClick ? (
+      <span title={t(hint)} className="flex text-text-secondary">
+        <Icon name="info" className="text-[1rem]" />
+      </span>
+    ) : (
+      <InfoTip text={t(hint)} className="[&>button]:text-text-secondary [&>button:hover]:text-white" />
+    ));
+  if (variant === 'glass') {
+    const color = TONE_TILE[tone];
+    const hasShare = share !== undefined && share !== null && Number.isFinite(share);
+    return (
+      <Wrapper
+        type={onClick ? 'button' : undefined}
+        onClick={onClick}
+        style={{ '--kpi-tone': highlight ? '#e11d48' : TONE_HEX[tone] } as CSSProperties}
+        className={cn('kpi-card kpi-fit group/kpi relative text-left flex flex-col min-w-0 on-grad glass p-3.5 gap-1.5', onClick && 'cursor-pointer', className)}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span className="flex items-center gap-1.5 min-w-0 leading-tight text-[0.875rem] font-semibold text-text-secondary break-words">
+            {icon && (
+              <span aria-hidden className="flex shrink-0" style={{ color }}>
+                <Icon name={icon} className="text-[1.125rem]" />
+              </span>
+            )}
+            <span className="min-w-0">{t(label)}</span>
+            {hintEl}
+          </span>
+          {hasShare && (
+            <span className="font-bold tnum text-[0.875rem] shrink-0" style={{ color }}>
+              {share! < 10 ? share!.toFixed(1) : Math.round(share!)}%
+            </span>
+          )}
+        </div>
+        <span className={cn('font-heading font-extrabold leading-none tracking-tight tnum kpi-glass-value mt-0.5', value === '—' ? 'text-slate-400' : 'text-white')}>{value}</span>
+        {hasShare && (
+          <span aria-hidden className="block h-1.5 overflow-hidden rounded-[9999px] mt-1" style={{ background: 'rgba(255,255,255,0.15)' }}>
+            <span className="block h-full rounded-[9999px]" style={{ width: `${Math.min(100, Math.max(0, share!))}%`, background: color }} />
+          </span>
+        )}
+        {(delta !== undefined || footnote) && (
+          <span className="text-[0.75rem] text-text-secondary">
+            {delta !== undefined && `${positive ? '▲' : '▼'} ${Math.abs(delta).toFixed(1)}% `}
+            {footnote}
+          </span>
+        )}
+      </Wrapper>
+    );
+  }
+  if (variant === 'gradient')
     return (
       <Wrapper
         type={onClick ? 'button' : undefined}
         onClick={onClick}
         style={{ '--kpi-tone': highlight ? '#e11d48' : TONE_HEX[tone] } as CSSProperties}
         className={cn(
-          'kpi-card kpi-fit group/kpi relative text-left flex flex-col min-w-0 on-grad',
-          variant === 'gradient'
-            ? cn('card3d p-5 gap-3 transition-transform duration-200 hover:-translate-y-1', highlight ? 'grad-crimson' : TONE_GRAD[tone])
-            : 'glass p-3.5 gap-1',
+          'kpi-card kpi-fit group/kpi relative text-left flex flex-col min-w-0 on-grad card3d p-5 gap-3 transition-transform duration-200 hover:-translate-y-1',
+          highlight ? 'grad-crimson' : TONE_GRAD[tone],
           onClick && 'cursor-pointer',
           className,
         )}
       >
         <div className="flex items-center justify-between gap-2">
-          <span className={cn('flex items-center gap-1.5 min-w-0 leading-tight', variant === 'gradient' ? 'font-bold text-[1rem]' : 'text-[0.875rem] text-text-secondary break-words')}>
+          <span className="flex items-center gap-1.5 min-w-0 leading-tight font-bold text-[1rem]">
             <span className="min-w-0">{t(label)}</span>
-            {hint &&
-              (onClick ? (
-                <span title={t(hint)} className="flex text-text-secondary">
-                  <Icon name="info" className="text-[1rem]" />
-                </span>
-              ) : (
-                <InfoTip text={t(hint)} className="[&>button]:text-text-secondary [&>button:hover]:text-white" />
-              ))}
+            {hintEl}
           </span>
-          {icon && variant === 'gradient' && (
+          {icon && (
             <span aria-hidden className="grad-icon grad-icon-gold !w-10 !h-10">
               <Icon name={icon} className="text-[1.375rem] text-[#2a1700]" />
             </span>
           )}
         </div>
-        <span className={cn('font-heading font-extrabold leading-none tracking-tight tnum', variant === 'glass' && value === '—' ? 'text-slate-400' : 'text-white', variant === 'gradient' ? 'kpi-grad-value' : 'kpi-glass-value mt-0.5')}>
-          {value}
-        </span>
-        {(delta !== undefined || footnote) &&
-          (variant === 'gradient' ? (
-            <div className="flex flex-wrap gap-2">
-              {delta !== undefined && (
-                <span className="grad-chip inline-flex items-center gap-0.5" title={deltaLabel ? t(deltaLabel) : undefined}>
-                  <Icon name={positive ? 'arrow_upward' : 'arrow_downward'} className="text-[0.875rem]" />
-                  {Math.abs(delta).toFixed(1)}%
-                </span>
-              )}
-              {footnote && <span className="grad-chip">{footnote}</span>}
-            </div>
-          ) : (
-            <span className="text-[0.75rem] text-text-secondary">
-              {delta !== undefined && `${positive ? '▲' : '▼'} ${Math.abs(delta).toFixed(1)}% `}
-              {footnote}
-            </span>
-          ))}
+        <div className="flex items-end justify-between gap-3 min-w-0">
+          <span className="font-heading font-extrabold leading-none tracking-tight tnum text-white kpi-grad-value min-w-0">{value}</span>
+          {trend && trend.length > 1 && <Sparkline values={trend} width={104} height={38} />}
+        </div>
+        {(delta !== undefined || footnote) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {delta !== undefined && (
+              <span
+                className="inline-flex items-center gap-0.5 rounded-[14px] px-2.5 py-[0.3rem] text-[0.8125rem] font-semibold tnum"
+                style={positive ? { background: 'rgba(16,185,129,0.28)', color: '#bbf7d0' } : { background: 'rgba(244,63,94,0.3)', color: '#fecdd3' }}
+                title={deltaLabel ? t(deltaLabel) : undefined}
+              >
+                <Icon name={positive ? 'arrow_upward' : 'arrow_downward'} className="text-[0.875rem]" />
+                {Math.abs(delta).toFixed(1)}%
+                {deltaLabel && <span className="font-medium opacity-90 ml-1">{t(deltaLabel)}</span>}
+              </span>
+            )}
+            {footnote && <span className="grad-chip">{footnote}</span>}
+          </div>
+        )}
       </Wrapper>
     );
   return (

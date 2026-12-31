@@ -8,6 +8,7 @@ import { msg, useT } from '@/i18n/I18nContext';
 import { formatCompact, formatNumber, formatPercent } from '@/lib/format';
 import type { DashboardKpiSet, DashboardSummary } from '@/types/dashboard';
 import type { PlatformFilter } from '@/types/platform';
+import type { AccountOverview, TrendMetric, TrendPoint } from '@/types/domain';
 
 const inr = (v: number) => `₹${new Intl.NumberFormat('en-IN', { maximumFractionDigits: v < 1000 ? 2 : 0 }).format(v)}`;
 
@@ -34,8 +35,21 @@ const SOURCE_LABEL: Record<Source, string> = {
  * selected a Facebook vs Instagram cost comparison follows.
  * Numbers the server could not get (source not connected) say so instead of showing 0.
  */
-export function PlatformKpis({ summary, platform }: { summary: DashboardSummary; platform: PlatformFilter }) {
+export function PlatformKpis({ summary, platform, overview, trends }: {
+  summary: DashboardSummary;
+  platform: PlatformFilter;
+  /** Instagram account totals and their day-by-day series (the growth chart's data). With Instagram selected, reach and
+   * engagement are those same totals, so their cards show the change vs last month and a sparkline. */
+  overview?: AccountOverview;
+  trends?: Record<TrendMetric, TrendPoint[]>;
+}) {
   const t = useT();
+  const igSeries = (m: TrendMetric, total: number | null | undefined, own: number | undefined) =>
+    platform === 'instagram' && overview && trends?.[m]?.length && total !== null && total !== undefined && total === own
+      ? { trend: trends[m].map((p) => p.current) }
+      : {};
+  const reachTrend = igSeries('reach', summary.kpis.reach, overview?.reach.value);
+  const engagementTrend = igSeries('engagement', summary.kpis.engagementRate, overview?.engagementRate.value);
   const navigate = useNavigate();
   const k = summary.kpis;
   // Ad cost always comes from the platform's own split (byPlatform), or the totals for All.
@@ -86,7 +100,7 @@ export function PlatformKpis({ summary, platform }: { summary: DashboardSummary;
         </Notice>
       )}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4" data-testid="platform-kpis">
-        <KpiCard variant="gradient" label={msg('People reached')} icon="groups" tone={tone ?? 'teal'} hint={reachHint} {...show('reach', k.reach, formatCompact)} />
+        <KpiCard variant="gradient" label={msg('People reached')} icon="groups" tone={tone ?? 'teal'} hint={reachHint} {...show('reach', k.reach, formatCompact)} {...reachTrend} delta={reachTrend.trend ? overview?.reach.delta : undefined} deltaLabel={reachTrend.trend ? msg('vs last month') : undefined} />
         <KpiCard
           variant="gradient"
           label={msg('Engagement')}
@@ -94,6 +108,9 @@ export function PlatformKpis({ summary, platform }: { summary: DashboardSummary;
           tone={tone ?? 'igPurple'}
           hint={msg('Likes, comments, shares and saves as a share of people reached.')}
           {...show('engagementRate', k.engagementRate, (v) => formatPercent(v))}
+          {...engagementTrend}
+          delta={engagementTrend.trend ? overview?.engagementRate.delta : undefined}
+          deltaLabel={engagementTrend.trend ? msg('vs last month') : undefined}
         />
         <KpiCard
           variant="gradient"

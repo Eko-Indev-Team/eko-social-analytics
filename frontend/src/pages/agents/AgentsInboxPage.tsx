@@ -45,23 +45,36 @@ const SHORTCUTS: [string, string][] = [
 ];
 const DAY = 24 * 3600_000;
 
+/** Accent stripe class → DISHA gradient of the card (gradient card look). */
+const ACCENT_GRAD: Record<string, string> = {
+  'bg-gold': 'grad-amber',
+  'bg-amber-400': 'grad-orange',
+  'bg-emerald-400': 'grad-emerald',
+  'bg-rose-400': 'grad-crimson',
+  'bg-red-400': 'grad-crimson',
+  'bg-sky-400': 'grad-blue',
+  'bg-violet-400': 'grad-violet',
+};
+
 function Kpi({ icon, label, value, hint, accent, onClick, active }: { icon: string; label: string; value: number; hint?: string; accent: string; onClick?: () => void; active?: boolean }) {
   return (
     <button
       type="button"
       onClick={onClick}
       className={cn(
-        'relative overflow-hidden text-left rounded-2xl border bg-slate-900 shadow-card p-4 transition-all hover:-translate-y-px hover:shadow-lg',
-        active ? 'border-gold ring-2 ring-amber-400/25' : 'border-slate-800 hover:border-slate-700',
+        'relative text-left card3d on-grad p-4 flex flex-col gap-2 min-w-0 transition-transform hover:-translate-y-1',
+        ACCENT_GRAD[accent] ?? 'grad-teal',
+        active && 'ring-2 ring-[#f6a81a] ring-offset-2 ring-offset-[var(--app-bg)]',
       )}
     >
-      <span className={cn('absolute inset-x-0 top-0 h-1', accent)} aria-hidden="true" />
-      <span className="flex items-center gap-2 text-[0.75rem] font-semibold text-text-secondary">
-        <Icon name={icon} className="text-[1.1rem] text-text-tertiary" />
-        {label}
+      <span className="flex items-center justify-between gap-2">
+        <span className="font-bold text-[0.9375rem] leading-tight min-w-0">{label}</span>
+        <span aria-hidden className="grad-icon grad-icon-gold !w-9 !h-9">
+          <Icon name={icon} className="text-[1.2rem] text-[#2a1700]" />
+        </span>
       </span>
-      <span className="block mt-1.5 font-heading text-[2rem] leading-9 font-bold text-text-primary tnum">{value}</span>
-      {hint && <span className="block text-[0.6875rem] text-text-tertiary">{hint}</span>}
+      <span className="block font-heading text-[2rem] leading-none font-extrabold text-white tnum">{value}</span>
+      {hint && <span className="block text-[0.6875rem] text-text-secondary">{hint}</span>}
     </button>
   );
 }

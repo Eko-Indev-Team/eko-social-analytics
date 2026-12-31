@@ -16,10 +16,16 @@ export interface FacebookPageCardProps {
   className?: string;
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+/** Glass tile in the progress-tiles look: coloured icon + label, big number (no bar: these numbers have no real share). */
+function Stat({ label, value, icon, color }: { label: string; value: string; icon: string; color: string }) {
   return (
     <div className="glass min-w-0 p-3.5">
-      <p className="text-[0.8125rem] text-text-secondary font-medium break-words">{label}</p>
+      <p className="flex items-center gap-1.5 text-[0.875rem] text-text-secondary font-semibold break-words">
+        <span aria-hidden className="flex shrink-0" style={{ color }}>
+          <Icon name={icon} className="text-[1.125rem]" />
+        </span>
+        <span className="min-w-0">{label}</span>
+      </p>
       <p className={cn('font-heading text-[1.75rem] leading-8 font-extrabold tnum', value === '—' ? 'text-slate-400' : 'text-white')}>{value}</p>
     </div>
   );
@@ -37,9 +43,9 @@ function ConnectedStats({ page }: { page: FacebookPage }) {
   return (
     <div className="space-y-1">
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-        <Stat label={t('Followers')} value={m.followers.value !== null ? show(m.followers) : formatCompact(page.followersCount)} />
-        <Stat label={t('Engagements, 30 days')} value={show(m.engagements)} />
-        <Stat label={t('Media views, 30 days')} value={show(m.views)} />
+        <Stat icon="group_add" color="#6ee7b7" label={t('Followers')} value={m.followers.value !== null ? show(m.followers) : formatCompact(page.followersCount)} />
+        <Stat icon="favorite" color="#f472b6" label={t('Engagements, 30 days')} value={show(m.engagements)} />
+        <Stat icon="visibility" color="#7dd3fc" label={t('Media views, 30 days')} value={show(m.views)} />
       </div>
       {partial && <p className="text-[0.6875rem] text-text-tertiary">{t('* Some days are not synced yet.')}</p>}
     </div>

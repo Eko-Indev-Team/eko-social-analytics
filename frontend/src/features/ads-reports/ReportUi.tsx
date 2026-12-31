@@ -9,7 +9,7 @@ import { isDemoMode } from '@/lib/config';
 import { cn } from '@/lib/format';
 import type { MissingInsights } from '@/types/ads';
 import type { Confidence, ExperimentVerdict, ReportCell, ReportColumn, StatusCounts } from '@/types/adsReports';
-import { CONFIDENCE_LABEL, formatCell, STATUS_LABEL, STATUS_ORDER, STATUS_TONE, VERDICT_ICON, VERDICT_TONE } from './reportFormat';
+import { CONFIDENCE_LABEL, formatCell, STATUS_LABEL, STATUS_ORDER, VERDICT_ICON, VERDICT_TONE } from './reportFormat';
 
 const VERDICT_LABEL: Record<ExperimentVerdict, string> = {
   worked: msg('Clear result'),
@@ -110,23 +110,49 @@ export function ConfidenceBadge({ confidence, why }: { confidence: Confidence; w
   );
 }
 
-/** The five lead statuses as a row of small count tiles. "Strongly qualified" = SBI + ESAF. */
+/** Bar colour per status in the progress-tiles look (mint, sky, amber, pink, slate). */
+const STATUS_BAR: Record<keyof StatusCounts, string> = {
+  sbiStrong: '#6ee7b7',
+  esafStrong: '#7dd3fc',
+  esafPitch: '#fbbf24',
+  needsInfo: '#f472b6',
+  notQualified: '#cbd5e1',
+};
+
+/**
+ * The five lead statuses as a row of small count tiles. "Strongly qualified" = SBI + ESAF.
+ * Progress-tiles look: glass tiles on a deep-teal panel, each with its share of all leads and a thin bar.
+ */
 export function StatusCountsStrip({ counts, className, compact }: { counts: StatusCounts; className?: string; compact?: boolean }) {
   const t = useT();
   const total = STATUS_ORDER.reduce((a, k) => a + (counts[k] ?? 0), 0);
   return (
-    <div className={cn('grid gap-2', compact ? 'grid-cols-2 sm:grid-cols-5' : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5', className)}>
-      {STATUS_ORDER.map((k) => (
-        <div key={k} className="rounded-lg border border-border-strong bg-surface-card-subtle px-3 py-2">
-          <Badge tone={STATUS_TONE[k]} dot>
-            {t(STATUS_LABEL[k])}
-          </Badge>
-          <p className="font-heading text-[1.25rem] font-bold text-text-primary tnum mt-1">
-            {counts[k] ?? 0}
-            {total > 0 && <span className="text-[0.75rem] font-medium text-text-tertiary ml-1.5">{Math.round(((counts[k] ?? 0) * 100) / total)}%</span>}
-          </p>
-        </div>
-      ))}
+    <div className={cn('grad-panel card3d on-grad p-3 grid gap-2', compact ? 'grid-cols-2 sm:grid-cols-5' : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5', className)}>
+      {STATUS_ORDER.map((k) => {
+        const n = counts[k] ?? 0;
+        const pct = total > 0 ? Math.round((n * 100) / total) : null;
+        return (
+          <div key={k} className="glass min-w-0 px-3 py-2.5 flex flex-col gap-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 min-w-0 text-[0.8125rem] font-semibold text-text-secondary">
+                <span aria-hidden className="inline-block h-2 w-2 shrink-0 rounded-[9999px]" style={{ background: STATUS_BAR[k] }} />
+                <span className="min-w-0 break-words">{t(STATUS_LABEL[k])}</span>
+              </span>
+              {pct !== null && (
+                <span className="text-[0.75rem] font-bold tnum shrink-0" style={{ color: STATUS_BAR[k] }}>
+                  {pct}%
+                </span>
+              )}
+            </div>
+            <p className="font-heading text-[1.375rem] font-extrabold text-white tnum leading-none">{n}</p>
+            {pct !== null && (
+              <span aria-hidden className="block h-1 overflow-hidden rounded-[9999px]" style={{ background: 'rgba(255,255,255,0.15)' }}>
+                <span className="block h-full rounded-[9999px]" style={{ width: `${pct}%`, background: STATUS_BAR[k] }} />
+              </span>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }

@@ -50,6 +50,8 @@ export default function DashboardPage() {
   const overview = useQuery('accounts:overview', accountService.overview, { enabled: showInstagram && sampleViews });
   // The sample summary is for the demo only: a live workspace reads /dashboard/metrics (the server refuses the summary there).
   const summary = useQuery(`dashboard:summary:${platform}`, () => dashboardService.summary(platform), { isEmpty: () => false, enabled: sampleViews });
+  // The growth chart's series (already loaded for it when Instagram is shown): sparklines on Instagram's own cards.
+  const trends = useQuery('accounts:trends', accountService.trends, { enabled: platform === 'instagram' && sampleViews });
   const campaigns = useQuery(platform === 'all' ? 'campaigns:list' : `campaigns:list:${platform}`, () => campaignService.list(platform));
 
   const setPlatform = (p: PlatformFilter) =>
@@ -89,7 +91,7 @@ export default function DashboardPage() {
           loading={<PlatformKpisSkeleton rows={2} />}
           error={(err, retry) => <ErrorState title={t('Could not load your numbers')} error={err} onRetry={retry} />}
         >
-          {(s) => <PlatformKpis summary={s} platform={platform} />}
+          {(s) => <PlatformKpis summary={s} platform={platform} overview={overview.data} trends={trends.data} />}
         </QueryState>
       ) : (
         <LiveDashboardKpis platform={platform} days={days} />
