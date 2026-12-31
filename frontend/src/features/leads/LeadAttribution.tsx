@@ -156,6 +156,7 @@ export function AttributionOverview({
           <Row dot={FACEBOOK_BLUE} label={t('Meta said Facebook')} value={breakdown.facebookExact} tip={t('Meta filled in the platform itself: utm_source=fb (also Messenger and Audience Network), or the lead form said Facebook.')} />
           <Row dot="#7aa7f7" label={t('Tagged "facebook" in the ad link')} value={breakdown.facebookTagged} tip={t('Someone typed utm_source=facebook into the ad link. Meta does not change a typed tag, so Instagram placements of the same ad are counted here too.')} />
           <Row dot={GOLD} label={t('Meta ad, platform not recorded')} value={breakdown.facebookUnrecorded} tip={t('Bank Sakhi leads and links with only Facebook\'s click id (fbclid). They came from a Meta ad on Facebook or Instagram; the ads run from the Bank Sakhi Facebook Page, so they are counted under Facebook.')} />
+          <Row dot="#4f8ef7" label={t('Website link under a post (organic)')} value={breakdown.facebookOrganic ?? 0} tip={t('Kiosk sign-ups from the website link NADIA adds as the first comment of a Facebook post. Not from ads.')} />
         </OverviewCard>
         <OverviewCard
           edge="instagram"

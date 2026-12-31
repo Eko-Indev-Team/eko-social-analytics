@@ -198,12 +198,15 @@ def test_the_provider_boundary_refuses_any_mutation_outside_a_live_scope():
     fb = FacebookClient(fb_settings("postgresql+psycopg://u:p@127.0.0.1:1/x"), transport=transport)
     for call in (lambda: fb.reply_to_comment("t", "1", "x"), lambda: fb.set_comment_hidden("t", "1", True), lambda: fb.delete_object("t", "1"),
                  lambda: fb.create_feed_post("t", "1", {"message": "x"}), lambda: fb.subscribe_page("t", "1", include_leads=False),
-                 lambda: fb.unsubscribe_page("t", "1")):
+                 lambda: fb.unsubscribe_page("t", "1"), lambda: fb.create_comment("t", "1_2", "x"),
+                 lambda: fb.reschedule_post("t", "1_2", 1900000000), lambda: fb.upload_unpublished_photo("t", "1", b"\xff\xd8"),
+                 lambda: fb.create_video_post("t", "1", {"published": "false"}, b"\x00")):
         with pytest.raises(demo_policy.ProviderWriteUnscoped):
             call()
     ig = InstagramClient(fb_settings("postgresql+psycopg://u:p@127.0.0.1:1/x"), transport=transport)
     for call in (lambda: ig.create_container("t", "1", {}), lambda: ig.publish_container("t", "1", "2"),
-                 lambda: ig.reply_to_comment("t", "1", "x"), lambda: ig.set_comment_hidden("t", "1", True)):
+                 lambda: ig.reply_to_comment("t", "1", "x"), lambda: ig.set_comment_hidden("t", "1", True),
+                 lambda: ig.create_comment("t", "1", "x")):
         with pytest.raises(demo_policy.ProviderWriteUnscoped):
             call()
     # Low-level helpers too (the agent DM path posts through them): every non-GET request needs a live scope.
@@ -219,10 +222,13 @@ def test_the_provider_boundary_refuses_any_mutation_outside_a_live_scope():
 
 GUARDED = {"revoke", "subscribe_page", "unsubscribe_page", "create_feed_post", "create_photo_post", "delete_object", "reply_to_comment",
            "set_comment_hidden", "subscribe_webhooks", "unsubscribe_webhooks", "create_container", "publish_container", "set_status",
-           "update_object", "create", "create_lead_form", "upload_image"}
+           "update_object", "create", "create_lead_form", "upload_image",
+           # Post calendar: first comments, Facebook video / multi-photo posts and moving a scheduled post.
+           "create_comment", "create_video_post", "upload_unpublished_photo", "reschedule_post"}
 RUNNER_SCOPED = {"app/agents/tools_engagement.py", "app/agents/tools_content.py", "app/agents/tools_ads.py", "app/agents/tools_leads.py"}
 # Helpers whose only caller opens the scope around them (checked below).
-SCOPED_HELPERS = {("app/services/instagram/publishing.py", "_create_containers"), ("app/services/instagram/publishing.py", "_check_and_publish")}
+SCOPED_HELPERS = {("app/services/instagram/publishing.py", "_create_containers"), ("app/services/instagram/publishing.py", "_check_and_publish"),
+                  ("app/services/facebook/actions.py", "_send_video"), ("app/services/facebook/actions.py", "_send_photos")}
 CLIENT_MODULES = {"app/services/facebook/provider.py", "app/services/instagram/provider.py", "app/services/ads/studio/meta.py",
                   "app/services/ads/studio/publish.py"}
 
@@ -248,6 +254,11 @@ def test_every_provider_mutation_call_site_is_inside_a_live_scope():
     publishing = (BACKEND / "app/services/instagram/publishing.py").read_text(encoding="utf-8")
     worker = publishing[publishing.index("def execute_publication"):publishing.index("def _check_and_publish")]
     assert 'provider_writes(db, pub.workspace_id, "instagram.publish")' in worker and "_create_containers(" in worker
+    actions = (BACKEND / "app/services/facebook/actions.py").read_text(encoding="utf-8")
+    create = actions[actions.index("def create_post"):actions.index("def _send_video")]
+    scoped = create[create.index('with provider_writes(db, page.workspace_id, "facebook.create_post"):'):create.index("except FacebookError")]
+    assert "_send_video(" in scoped and "_send_photos(" in scoped
+    assert actions.count("_send_video(") == 2 and actions.count("_send_photos(") == 2  # the definition + the one scoped call
     assert publishing.count("_create_containers(") == 2 and publishing.count("_check_and_publish(") == 2  # definition + the one scoped call
     for module in RUNNER_SCOPED:  # those modules' Meta-changing tools are flagged (the runner refuses them in demo)
         text_ = (BACKEND / module).read_text(encoding="utf-8")

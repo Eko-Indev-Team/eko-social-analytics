@@ -6,7 +6,8 @@ Authenticated (mounted with ``require_auth``; tenant-scoped):
     DELETE /facebook/pages/{id}                     accounts:manage  · disconnect: deletes the token and fetched data
     GET    /facebook/pages/{id}/summary?days=30     read
     GET    /facebook/pages/{id}/posts?status=&page=&pageSize=      read
-    POST   /facebook/pages/{id}/posts               facebook:publish · { message, link?, imageAssetId?, scheduledAt? } → 201
+    POST   /facebook/pages/{id}/posts               facebook:publish · { message, link?, imageAssetId?, photoAssetIds?, videoAssetId?,
+                                                                       thumbnailAssetId?, title?, scheduledAt?, firstComment? } → 201
     POST   /facebook/pages/{id}/sync                facebook:publish · queue a background Page sync → 202
     DELETE /facebook/posts/{postId}                 facebook:publish
     POST   /facebook/posts/{postId}/sync            facebook:publish · refresh one post (fields, insights, comments) now
@@ -15,6 +16,7 @@ Authenticated (mounted with ``require_auth``; tenant-scoped):
     POST   /facebook/comments/{id}/hide             facebook:publish · { hidden }
     DELETE /facebook/comments/{id}                  facebook:publish
     PUT    /facebook/assets                         facebook:publish · raw JPEG body (≤ 8 MB) → { id, previewUrl, … }
+    PUT    /facebook/videos                         facebook:publish · raw MP4/MOV body (≤ FACEBOOK_VIDEO_MAX_MB) → { id, byteSize }
 
     PUT    /facebook/business/assets                accounts:manage  · { pageId, adAccountId? } (no ad account = Page only)
     GET    /facebook/business/instagram-identities  accounts:manage  · Instagram account linked to the selected Page (live)
@@ -373,11 +375,45 @@ def list_comments(db: DB, page_id: PageId, status_filter: Annotated[Literal["unr
 @router.post("/pages/{page_id}/posts", response_model=s.FacebookPostOut, status_code=status.HTTP_201_CREATED,
              summary="Publish a post now, or schedule it on Facebook (published=false + scheduled_publish_time)")
 def create_post(request: Request, db: DB, ctx: Ctx, page_id: PageId, body: s.CreatePostIn, _perm=require("facebook:publish")):
+    from app.services.post_calendar import first_comment as fc
+    from app.services.post_calendar.links import clean_comment
+
     page = conn.usable_page(db, page_id)
+    comment = clean_comment(db, body.first_comment.text) if body.first_comment and body.first_comment.enabled else None
+    warning = None
     with _Provider(request) as p:
         post = actions.create_post(db, p.client, p.cipher, page=page, member_id=ctx.member_id, body=actions.NewPost(
-            message=body.message, link=body.link, image_asset_id=body.image_asset_id, scheduled_at=body.scheduled_at))
-    return commit(db, q.post_out(post))
+            message=body.message, link=body.link, image_asset_id=body.image_asset_id, scheduled_at=body.scheduled_at,
+            photo_asset_ids=list(body.photo_asset_ids or []), video_asset_id=body.video_asset_id,
+            thumbnail_asset_id=body.thumbnail_asset_id, title=body.title))
+        if comment is not None:
+            warning = fc.attach_facebook(db, request.app.state.settings, post, comment, ctx.member_id, p.client, p.cipher)
+    out = q.post_out(post)
+    out.first_comment_warning = warning
+    return commit(db, out)
+
+
+@router.put("/videos", response_model=s.VideoAssetOut, status_code=status.HTTP_201_CREATED,
+            openapi_extra={"requestBody": {"content": {"video/mp4": {"schema": {"type": "string", "format": "binary"}}}}},
+            summary="Upload an MP4 or MOV for a Facebook video post (raw body, at most FACEBOOK_VIDEO_MAX_MB)")
+async def upload_video(request: Request, db: DB, ctx: Ctx, _perm=require("facebook:publish")):
+    limit_mb = request.app.state.settings.facebook_video_max_mb
+    limit = limit_mb * 1024 * 1024
+    length = request.headers.get("content-length")
+    if length and length.isdigit() and int(length) > limit:
+        raise PayloadTooLargeError(f"The video is too large (max {limit_mb} MB).")
+    data = bytearray()
+    async for chunk in request.stream():
+        data.extend(chunk)
+        if len(data) > limit:
+            raise PayloadTooLargeError(f"The video is too large (max {limit_mb} MB).")
+
+    def _store() -> s.VideoAssetOut:
+        video = actions.store_video(db, member_id=ctx.member_id, data=bytes(data), declared_type=request.headers.get("content-type"),
+                                    max_bytes=limit)
+        return commit(db, s.VideoAssetOut(id=video.id, byte_size=video.byte_size, content_type=video.content_type))
+
+    return await run_in_threadpool(_store)
 
 
 @router.delete("/posts/{post_id}", response_model=s.OkOut, summary="Delete a post on Facebook")

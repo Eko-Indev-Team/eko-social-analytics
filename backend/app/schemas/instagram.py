@@ -236,6 +236,12 @@ class DataDeletionOut(ApiModel):
 
 
 # ------------------------------------------------------------------------------------------- publishing
+class FirstCommentIn(ApiModel):
+    """The website link as the post's first comment (Instagram shows comment links as plain text: not clickable)."""
+    enabled: bool = False
+    text: str | None = Field(default=None, max_length=1000)
+
+
 class PublicationItemIn(ApiModel):
     type: Literal["image", "video"]
     url: str | None = Field(default=None, max_length=2000)
@@ -252,6 +258,7 @@ class PublicationCreateIn(ApiModel):
     share_to_feed: bool = True
     alt_text: str | None = Field(default=None, max_length=1100)
     cover_url: str | None = Field(default=None, max_length=2000)
+    first_comment: FirstCommentIn | None = None
 
 
 class PublicationItemOut(ApiModel):
@@ -282,6 +289,8 @@ class PublicationOut(ApiModel):
     created_at: datetime
     created_by_name: str | None
     can_cancel: bool
+    # Why the website-link first comment will not be added (missing permission …); the post itself is fine.
+    first_comment_warning: str | None = None
 
 
 class PublishAssetOut(ApiModel):

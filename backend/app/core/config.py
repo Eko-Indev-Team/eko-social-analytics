@@ -230,6 +230,11 @@ class Settings(BaseSettings):
     facebook_sync_interval_minutes: int = Field(default=60, ge=5, le=7 * 24 * 60)  # posts + comments; insights once a day
     facebook_sync_max_posts: int = Field(default=1000, ge=1, le=10000)  # read 50 per call, newest first
     facebook_sync_max_post_insights: int = Field(default=25, ge=0, le=100)
+    # Post calendar: largest Facebook video NADIA accepts for a Page video post (MB). Videos are kept in PostgreSQL until
+    # Facebook accepted them, so the cap stays small; Meta documents no lower limit for /{page-id}/videos.
+    facebook_video_max_mb: int = Field(default=50, ge=1, le=200)
+    # Post calendar: the website the "first comment" link opens (source tags are added per post).
+    post_first_comment_url: str = Field(default="https://kiosk.eko.in/", max_length=300)
     facebook_sync_comment_posts: int = Field(default=15, ge=0, le=100)
     # SYNC-1: durable Facebook Page sync jobs (one active job per Page, leases, bounded retries).
     facebook_job_max_retries: int = Field(default=3, ge=0, le=10)

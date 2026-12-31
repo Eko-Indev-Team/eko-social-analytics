@@ -607,7 +607,41 @@ describe('Facebook posts and comments (api mode)', () => {
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Yes, publish' }));
     expect(await screen.findByText('Post published on Facebook')).toBeInTheDocument();
     const body = JSON.parse(String(calls.find((c) => c.init?.method === 'POST')!.init!.body));
-    expect(body).toEqual({ imageAssetId: 'iga_1' });
+    // The website-link first comment is on by default; the default text is the server's, so only `enabled` goes.
+    expect(body).toEqual({ imageAssetId: 'iga_1', firstComment: { enabled: true } });
+  });
+
+  it('a daily repeat sends one POST /publishing/series with the rule, the post and a custom first comment', async () => {
+    const calls = mockFetch(
+      api([], (url, init) => {
+        if (url.endsWith('/publishing/series') && init?.method === 'POST')
+          return { status: 201, body: { id: 'pss_1', platform: 'facebook', status: 'active', rule: { frequency: 'daily', count: 3 }, timezone: 'Asia/Kolkata', createdAt: null, createdByName: null, byAgent: false, items: [1, 2, 3].map((n) => ({ ref: `psi_${n}`, occurrence: n, status: 'scheduled' })) } };
+        return undefined;
+      }),
+      EDITOR,
+    );
+    renderAt('/facebook/posts', <FacebookPostsPage />);
+    fireEvent.change(await screen.findByLabelText('Text'), { target: { value: 'Become an Eko Kiosk operator' } });
+    fireEvent.click(screen.getByLabelText('Schedule'));
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const localInput = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    const first = new Date(Date.now() + 2 * 86_400_000);
+    first.setHours(10, 0, 0, 0);
+    fireEvent.change(screen.getByLabelText('Date and time'), { target: { value: localInput(first) } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Daily' }));
+    fireEvent.change(screen.getByLabelText('Number of posts'), { target: { value: '3' } });
+    expect(await screen.findByText(/3 posts, the last on/)).toBeInTheDocument();
+    // The first-comment box is on by default; the text is edited.
+    const comment = within(screen.getByTestId('first-comment-control')).getByRole('textbox');
+    fireEvent.change(comment, { target: { value: 'Apply now: {link}' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule repeating post' }));
+    expect(await screen.findByText('Repeating post scheduled')).toBeInTheDocument();
+    const sent = calls.find((c) => c.url.endsWith('/publishing/series'))!;
+    const body = JSON.parse(String(sent.init!.body));
+    expect(body).toMatchObject({ platform: 'facebook', pageId: 'fbp_1', repeat: { frequency: 'daily', count: 3 }, firstComment: { enabled: true, text: 'Apply now: {link}' } });
+    expect(body.facebook).toMatchObject({ message: 'Become an Eko Kiosk operator' });
+    expect(body.facebook.scheduledAt).toMatch(/T10:00:00[+-]\d{2}:\d{2}$/);
+    expect(calls.some((c) => c.url.endsWith('/facebook/pages/fbp_1/posts') && c.init?.method === 'POST')).toBe(false);
   });
 
   it('a 409 facebook_token_expired reloads the status so the screen shows "expired"', async () => {

@@ -17,7 +17,9 @@ Evidence, most to least exact:
   a Bank Sakhi lead (Bank Sakhi is the Facebook Page the Facebook *and* Instagram ads run from), or a Meta lead-form lead
   whose platform Meta did not report. Counted under **Facebook** (owner's decision, 2026-12-24: the ads run from the
   Bank Sakhi Facebook Page) and labelled "Facebook or Instagram (not recorded)".
-* ``organic`` — NADIA's own Instagram leads (comments, DMs, bio link): Instagram, not an ad.
+* ``organic`` — NADIA's own Instagram leads (comments, DMs, bio link), and Kiosk website sign-ups from the link NADIA
+  adds as the first comment of a Facebook or Instagram post (``utm_medium=organic``, ``placement=facebook_organic`` /
+  ``instagram_organic``; ``services/post_calendar/links.py``): that platform, not an ad.
 * ``none`` — no Meta evidence (Google Ads, WhatsApp, untagged visits …): only in All and Kiosk form.
 
 Messenger and Audience Network count under Facebook and Threads under Instagram, as in the ad-spend split
@@ -93,6 +95,24 @@ def placement_of(value: Any) -> Placement | None:
     return next((placement for prefix, placement in PLACEMENT_PREFIXES if raw == prefix.rstrip("_") or raw.startswith(prefix)), None)
 
 
+ORGANIC_PLACEMENTS: dict[str, Tab] = {"facebook_organic": "facebook", "instagram_organic": "instagram"}
+
+
+def organic_platform(utm_medium: Any, placement: Any) -> Tab | None:
+    """``facebook`` / ``instagram`` for a sign-up from NADIA's first-comment link on a post (``placement`` =
+    ``facebook_organic`` / ``instagram_organic``, which that link always carries), else None. A ``utm_medium`` of
+    ``organic`` alone (no such placement) is not enough to name a platform."""
+    raw = str(placement or "").strip().lower()
+    if raw in ORGANIC_PLACEMENTS:
+        return ORGANIC_PLACEMENTS[raw]
+    return None
+
+
+def is_organic(utm_medium: Any, placement: Any) -> bool:
+    """A sign-up that did not come from a paid ad: NADIA's post link, or any link tagged ``utm_medium=organic``."""
+    return organic_platform(utm_medium, placement) is not None or str(utm_medium or "").strip().lower() == "organic"
+
+
 def _norm(value: Any) -> str:
     return re.sub(r"\s+", " ", str(value or "").replace("+", " ").replace("_", " ").strip().lower())
 
@@ -145,6 +165,13 @@ def for_signup(*, utm_source: str | None, utm_medium: str | None, utm_campaign: 
     has_fbclid = bool(extra.get("has_fbclid")) or attribution_tier in ("campaign_matched", "fbclid_only")
     referrer = str(extra.get("referrer") or "").lower()
 
+    # 0. NADIA's first-comment link on a Facebook / Instagram post: organic, never a paid ad.
+    organic = organic_platform(utm_medium, extra.get("placement"))
+    if organic is not None:
+        label = PLACEMENT_LABEL[organic]
+        return Attribution(certainty="organic", placement=organic, tab=organic, chip=f"{label} · organic post", campaign=campaign, ad=None,
+                           evidence=f"Clicked the website link NADIA added as the first comment of a {label} post (not an ad).",
+                           extra={"post": ad} if ad else {})
     # 1. Meta's own {{site_source_name}} in utm_term (our Kiosk links: utm_term={{site_source_name}}, utm_source a typed "fb").
     term = _norm(extra.get("utm_term"))
     if term in SITE_SOURCE:
@@ -190,7 +217,7 @@ def for_signup(*, utm_source: str | None, utm_medium: str | None, utm_campaign: 
                        evidence=f"utm_source={(utm_source or '').strip()}: not a Meta ad.")
 
 
-BREAKDOWN_KEYS = ("facebook_exact", "facebook_tagged", "facebook_unrecorded", "instagram_exact", "instagram_tagged",
+BREAKDOWN_KEYS = ("facebook_exact", "facebook_tagged", "facebook_unrecorded", "facebook_organic", "instagram_exact", "instagram_tagged",
                   "instagram_organic", "kiosk_meta", "kiosk_other")
 
 
@@ -202,5 +229,6 @@ def breakdown(items: list[tuple[str, Attribution]]) -> dict[str, int]:
         if a.tab is not None:
             out[f"{a.tab}_{a.certainty}"] += 1
         if kind == "kiosk":
-            out["kiosk_meta" if a.meta_ad else "kiosk_other"] += 1
+            # kiosk_meta = Kiosk applicants that came from Facebook or Instagram (a Meta ad, or a NADIA post's link).
+            out["kiosk_meta" if a.meta_ad or a.tab is not None else "kiosk_other"] += 1
     return out

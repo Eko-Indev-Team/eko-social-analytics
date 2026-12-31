@@ -532,6 +532,18 @@ Routes: `GET /api/v1/accounts/sync-logs`, `/accounts/{account_id}/sync-logs` →
 |---|---|---|---|---|---|---|
 | `SyncLogOut.comments` | sample | `sync_logs.comments` (seeded number of comments "processed" by a fictional sync) | None | Per seeded sync run | Count per run | Omitted when null. An empty list in live |
 
+### CalendarItemOut, CalendarMetricsOut
+Route: `GET /api/v1/publishing/calendar` → `app/services/post_calendar/calendar.py`. The numbers are the ones the Posts
+pages already show, copied per calendar entry; nothing new is fetched from Meta.
+
+| Field | Status | Source | Calculation | Period | Aggregation | Null means |
+|---|---|---|---|---|---|---|
+| `CalendarMetricsOut.likes` | actual (live only) | Facebook: `facebook_posts.likes` (as `FacebookPostOut.likes`). Instagram: `instagram_media.like_count` | None | Value at the last sync | Additive; not summed | NULL = Meta did not return it |
+| `CalendarMetricsOut.comments` | actual (live only) | Facebook: `facebook_posts.comments`. Instagram: `instagram_media.comments_count` | None | Value at the last sync | Additive; not summed | NULL = Meta did not return it |
+| `CalendarMetricsOut.shares` | actual (live only) | Facebook: `facebook_posts.shares` (as `FacebookPostOut.shares`) | None | Value at the last sync | Additive; not summed | Always NULL for Instagram. For Facebook, as `FacebookPostOut.shares` (0 shares shows as null) |
+| `CalendarMetricsOut.reach` | actual (live only) | Facebook: `facebook_posts.reach` (as `FacebookPostOut.reach`) | None | Lifetime | Non-additive unique | Always NULL for Instagram; for Facebook, not returned |
+| `CalendarItemOut.organicSignups` | count | `ads_website_signups` rows whose `extra.utm_content` is the NADIA post id and whose placement is `facebook_organic` / `instagram_organic` (the first-comment link, `organic_signups`) | `COUNT(*)` per post | All time | Additive count per post; summed in the page banner | NULL = the post is not published yet. 0 = nobody signed up from its link |
+
 ### UnifiedLeadsOut
 Route: `GET /api/v1/leads/unified` → `app/services/unified.py:126-153`
 

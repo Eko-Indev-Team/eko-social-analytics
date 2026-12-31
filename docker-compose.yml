@@ -29,6 +29,9 @@ x-backend: &backend
     FORWARDED_ALLOW_IPS: "*"
     # GST added to the Meta ad account's outstanding balance on the Ads dashboard (an estimate; default 18).
     ADS_GST_PERCENT: ${ADS_GST_PERCENT:-18}
+    # Post calendar: Facebook video cap (MB) and the website the first-comment link opens.
+    FACEBOOK_VIDEO_MAX_MB: ${FACEBOOK_VIDEO_MAX_MB:-50}
+    POST_FIRST_COMMENT_URL: ${POST_FIRST_COMMENT_URL:-https://kiosk.eko.in/}
   read_only: true
   tmpfs:
     - /tmp

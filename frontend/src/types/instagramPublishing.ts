@@ -56,6 +56,8 @@ export interface Publication {
   permalink: string | null;
   errorCode: string | null;
   errorMessage: string | null;
+  /** Set when the website-link comment cannot be added (the post itself is fine). */
+  firstCommentWarning?: string | null;
   createdAt: string;
   createdByName: string | null;
   canCancel: boolean;
@@ -76,6 +78,8 @@ export interface PublicationCreateInput {
   shareToFeed?: boolean;
   altText?: string | null;
   coverUrl?: string | null;
+  /** The website link as the post's first comment (not for stories). */
+  firstComment?: { enabled: boolean; text?: string | null };
 }
 
 export interface PublishAsset {

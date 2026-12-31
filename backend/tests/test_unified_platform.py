@@ -347,7 +347,7 @@ def test_unified_leads_counts_masking_and_filters(client, viewer_client, ad_lead
     # 10 Instagram leads + 1 Instagram lead-form lead; Facebook = 1 Facebook lead-form lead + 1 whose platform Meta did not
     # report (counted under Facebook, the ads run from the Bank Sakhi Facebook Page).
     assert body["counts"] == {"all": 13, "facebook": 2, "instagram": 11, "kiosk": 0}
-    assert body["attributionCounts"] == {"facebookExact": 1, "facebookTagged": 0, "facebookUnrecorded": 1, "instagramExact": 1,
+    assert body["attributionCounts"] == {"facebookExact": 1, "facebookTagged": 0, "facebookUnrecorded": 1, "facebookOrganic": 0, "instagramExact": 1,
                                          "instagramTagged": 0, "instagramOrganic": 10, "kioskMeta": 0, "kioskOther": 0}
     fb = client.get(api("/leads/unified?platform=facebook")).json()
     assert fb["total"] == 2 and fb["counts"]["all"] == 13

@@ -302,8 +302,8 @@ def sync_page(db: Session, settings: Settings, client: FacebookClient, token: st
     result.posts = len(rows)
     oldest = min((p.created_time for p in posts if p.created_time), default=None)
     for stored in db.scalars(select(FacebookPost).where(FacebookPost.page_id == page.id, FacebookPost.status == "published")):
-        if stored.fb_post_id in seen or stored.created_time is None:
-            continue
+        if stored.fb_post_id in seen or stored.created_time is None or stored.media_kind == "video":
+            continue  # a video row holds Meta's video id, which the posts list does not return
         if complete or (oldest is not None and stored.created_time >= oldest):
             stored.status = "deleted"  # no longer on the Page
 
@@ -321,6 +321,8 @@ def sync_page(db: Session, settings: Settings, client: FacebookClient, token: st
             post = upsert_post(db, page, data, now=now)
             scheduled_ids.add(post.fb_post_id)
         for stored in db.scalars(select(FacebookPost).where(FacebookPost.page_id == page.id, FacebookPost.status == "scheduled")):
+            if stored.media_kind == "video":
+                continue  # scheduled videos are not listed by /scheduled_posts as feed posts (not verified live)
             if stored.fb_post_id not in scheduled_ids and stored.fb_post_id not in seen and \
                     (stored.scheduled_publish_time is None or stored.scheduled_publish_time > now):
                 stored.status = "deleted"  # cancelled on Facebook

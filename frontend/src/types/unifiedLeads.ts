@@ -37,6 +37,8 @@ export interface LeadAttributionCounts {
   facebookExact: number;
   facebookTagged: number;
   facebookUnrecorded: number;
+  /** Kiosk sign-ups from the website link NADIA adds under a Facebook post (organic, never ad spend). */
+  facebookOrganic: number;
   instagramExact: number;
   instagramTagged: number;
   instagramOrganic: number;

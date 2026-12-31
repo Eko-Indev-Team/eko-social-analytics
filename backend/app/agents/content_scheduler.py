@@ -68,7 +68,23 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     ],
     # Public https picture/video links the team has approved for Instagram drafts: [{"url": "https://…", "type": "image"|"video"}].
     "mediaLibrary": [],
+    # After each post goes live, the Kiosk website link (tagged with the platform and the post) as its first comment.
+    # ``{link}`` is the tracked link. Instagram shows comment links as plain text (not clickable).
+    "firstComment": {"enabled": True, "text": "Want to run your own Eko Kiosk and serve people in your area? Apply here: {link}"},
 }
+
+
+def first_comment_setting(db: Any) -> dict[str, Any] | None:
+    """The content scheduler's first-comment setting ({enabled, text}), or None when it is off."""
+    from sqlalchemy import select
+
+    from app.models import Agent as AgentRow
+
+    row = db.scalar(select(AgentRow).where(AgentRow.key == "content_scheduler"))
+    value = settings_of(row).get("firstComment")
+    if not isinstance(value, dict) or not value.get("enabled"):
+        return None
+    return value
 
 
 # --------------------------------------------------------------------------------------------- helpers

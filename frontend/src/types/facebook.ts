@@ -210,6 +210,10 @@ export interface FacebookPost {
   lastSyncedAt?: string | null;
   /** B6: false = created outside NADIA (deleting it needs the Owner setting and typing DELETE). */
   createdInNadia?: boolean;
+  /** text | photo | photos | video | link (posts made in NADIA). */
+  mediaKind?: string | null;
+  /** Set when the website-link comment could not be added (the post itself is fine). */
+  firstCommentWarning?: string | null;
 }
 
 export interface FacebookPaged<T> {
@@ -227,7 +231,22 @@ export interface FacebookPostInput {
   message?: string;
   link?: string;
   imageAssetId?: string;
+  /** 2–10 pictures from PUT /facebook/assets: one post with several photos. */
+  photoAssetIds?: string[];
+  /** MP4 from PUT /facebook/videos (with an optional JPEG thumbnail and title). */
+  videoAssetId?: string;
+  thumbnailAssetId?: string;
+  title?: string;
   scheduledAt?: string;
+  /** The website link as the post's first comment. */
+  firstComment?: { enabled: boolean; text?: string | null };
+}
+
+/** Video uploaded for a post (its id goes into `videoAssetId`). */
+export interface FacebookVideoAsset {
+  id: string;
+  byteSize: number;
+  contentType: string;
 }
 
 /** Picture uploaded for a post (its id goes into `imageAssetId`). */

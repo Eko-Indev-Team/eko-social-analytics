@@ -207,8 +207,10 @@ CLASSES: tuple[DataClass, ...] = (
                "agent_knowledge"),
               note="May hold derived text about leads or comments in outputs; not yet classified for purge (open item)."),
     DataClass("publishing", PROTECTED, "Posts NADIA published",
-              ("instagram_publications", "instagram_publish_assets"),
-              note="The business's own published content and its media; retained."),
+              ("instagram_publications", "instagram_publish_assets", "post_series", "post_series_items", "post_first_comments",
+               "facebook_video_assets"),
+              note="The business's own published content and its media (incl. repeating posts, first-comment links and "
+                   "Facebook video uploads); retained."),
     DataClass("deletion_receipts", PROTECTED, "Deletion receipts", ("instagram_data_deletion_requests",),
               note="Proof that a request was handled; a hash, counts and codes only."),
     DataClass("privacy_controls", PROTECTED, "Policies and legal holds", ("data_retention_policies", "legal_holds"),

@@ -30,6 +30,8 @@ TASK_LIVE_REPORTS = "nadia.reports.live_tick"  # P2-3: generate and deliver sche
 TASK_ADS_OPERATIONS = "nadia.ads.operations.maintain"
 TASK_PRIVACY = "nadia.privacy.maintain"
 TASK_MESSAGING_IMPORT = "nadia.messaging.import_history"  # import old conversations (mir_ ids)
+TASK_POST_CALENDAR = "nadia.publishing.calendar_tick"  # repeating posts into Meta's window, first comments, video cleanup
+POST_CALENDAR_SECONDS = 120.0
 PRIVACY_SECONDS = 3600.0
 ADS_OPERATIONS_SECONDS = 120.0
 AGENTS_TICK_SECONDS = 300.0
@@ -95,6 +97,8 @@ def build_celery(redis_url: str | None, *, tick_seconds: int = 300, concurrency:
             "ads-operations-maintain": {"task": TASK_ADS_OPERATIONS, "schedule": ADS_OPERATIONS_SECONDS},
             # P0-5 / P0-6: re-apply pending deletion receipts; retention purges only when PRIVACY_PURGE_ENABLED=true.
             "privacy-maintain": {"task": TASK_PRIVACY, "schedule": PRIVACY_SECONDS},
+            # Post calendar: repeating-post dates that came inside Meta's window, first comments of posts that went live.
+            "publishing-calendar-tick": {"task": TASK_POST_CALENDAR, "schedule": POST_CALENDAR_SECONDS},
         },
     )
     return app

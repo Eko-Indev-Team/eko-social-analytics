@@ -9,12 +9,16 @@ import { ImageWithFallback, Notice } from '@/components/ui/Misc';
 import { Modal } from '@/components/ui/Overlay';
 import { useToast } from '@/components/ui/Toast';
 import { apiAssetUrl } from '@/features/ads-reports/reportFormat';
+import { FirstCommentControl, firstCommentBody, RepeatControl } from '@/features/calendar/RepeatFields';
+import { emptyRepeat, repeatProblems, toRule, type RepeatDraft } from '@/features/calendar/repeat';
 import { useMutation } from '@/hooks/useMutation';
 import { useQuery } from '@/hooks/useQuery';
 import { msg, useT } from '@/i18n/I18nContext';
 import { ApiError } from '@/lib/api/client';
 import { cn } from '@/lib/format';
 import { instagramPublishingService } from '@/services/instagramPublishing';
+import { DEFAULT_FIRST_COMMENT, postCalendarService } from '@/services/postCalendar';
+import type { FirstCommentInput } from '@/types/postCalendar';
 import type { PublicationCreateInput, PublicationItemType, PublicationKind, PublishingStatus } from '@/types/instagramPublishing';
 
 const textareaCls =
@@ -89,6 +93,9 @@ export function PublishComposer({ status, accountId, onAccountChange }: { status
   const [serverError, setServerError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const [repeat, setRepeat] = useState<RepeatDraft>(emptyRepeat);
+  const [firstComment, setFirstComment] = useState<FirstCommentInput>({ enabled: true, text: DEFAULT_FIRST_COMMENT });
+  const repeating = when === 'schedule' && kind !== 'story' && repeat.frequency !== 'off';
 
   const account = status.accounts.find((a) => a.id === accountId);
   const anyPublishable = status.accounts.some((a) => a.canPublish);
@@ -160,6 +167,7 @@ export function PublishComposer({ status, accountId, onAccountChange }: { status
       if (Number.isNaN(at)) out.push(t('Choose a date and time.'));
       else if (at < Date.now() + 60_000) out.push(t('Choose a time in the future.'));
       else if (at > Date.now() + L.scheduleMaxDays * 86_400_000) out.push(t('Posts can be scheduled at most {days} days ahead.', { days: L.scheduleMaxDays }));
+      if (!Number.isNaN(at) && kind !== 'story') out.push(...repeatProblems(repeat, new Date(at)).map((p) => t(p)));
     }
     return out;
   };
@@ -172,10 +180,12 @@ export function PublishComposer({ status, accountId, onAccountChange }: { status
     scheduledAt: when === 'schedule' ? localToIsoWithOffset(scheduledLocal) : null,
     ...(kind === 'reel' ? { shareToFeed, coverUrl: coverUrl.trim() || null } : {}),
     ...(kind === 'image' ? { altText: altText.trim() || null } : {}),
+    // Stories take no comments.
+    ...(kind !== 'story' ? { firstComment: firstCommentBody(firstComment) } : {}),
   });
 
   const create = useMutation(instagramPublishingService.create, {
-    invalidate: ['ig:publish:list', `ig:publish:limit:${accountId}`],
+    invalidate: ['ig:publish:list', `ig:publish:limit:${accountId}`, 'calendar'],
     onSuccess: (p) => {
       setConfirm(false);
       setItems([]);
@@ -184,12 +194,28 @@ export function PublishComposer({ status, accountId, onAccountChange }: { status
       setCoverUrl('');
       setScheduledLocal('');
       setWhen('now');
+      setRepeat(emptyRepeat());
       toast({ tone: 'success', title: p.status === 'scheduled' ? t('Post scheduled') : t('Post sent to Instagram') });
+      if (p.firstCommentWarning) toast({ tone: 'warning', title: t('The website link was not added'), description: p.firstCommentWarning });
     },
     onError: (e) => {
       setConfirm(false);
       setServerError(e instanceof ApiError || e instanceof Error ? e.message : String(e));
     },
+  });
+
+  const createSeries = useMutation(postCalendarService.createSeries, {
+    invalidate: ['ig:publish:list', 'calendar'],
+    onSuccess: (series) => {
+      setItems([]);
+      setCaption('');
+      setScheduledLocal('');
+      setWhen('now');
+      setRepeat(emptyRepeat());
+      toast({ tone: 'success', title: t('Repeating post scheduled'), description: t('{n} posts are on the calendar.', { n: series.items.length }) });
+      if (series.firstCommentWarning) toast({ tone: 'warning', title: t('The website link was not added'), description: series.firstCommentWarning });
+    },
+    onError: (e) => setServerError(e instanceof Error ? e.message : String(e)),
   });
 
   const submit = () => {
@@ -198,7 +224,10 @@ export function PublishComposer({ status, accountId, onAccountChange }: { status
     setErrors(found);
     if (found.length) return;
     if (when === 'now') setConfirm(true);
-    else void create.mutate(buildBody());
+    else if (repeating) {
+      const { firstComment: fc, ...instagram } = buildBody();
+      void createSeries.mutate({ platform: 'instagram', instagram: { ...instagram, scheduledAt: instagram.scheduledAt! }, repeat: toRule(repeat)!, firstComment: fc });
+    } else void create.mutate(buildBody());
   };
 
   const now = new Date();
@@ -374,6 +403,17 @@ export function PublishComposer({ status, accountId, onAccountChange }: { status
           {when === 'schedule' && <p className="text-[0.6875rem] text-text-tertiary">{t('Your local time. Up to {days} days ahead.', { days: L.scheduleMaxDays })}</p>}
         </div>
 
+        {when === 'schedule' && kind !== 'story' && (
+          <RepeatControl
+            value={repeat}
+            onChange={setRepeat}
+            first={scheduledLocal && !Number.isNaN(new Date(scheduledLocal).getTime()) ? new Date(scheduledLocal) : null}
+            windowDays={L.scheduleMaxDays}
+            accent="#d62976"
+          />
+        )}
+        {kind !== 'story' && <FirstCommentControl value={firstComment} onChange={setFirstComment} platform="instagram" accent="#d62976" />}
+
         {errors.length > 0 && (
           <ul role="alert" className="space-y-0.5 text-[0.75rem] text-error">
             {errors.map((e) => (
@@ -387,8 +427,8 @@ export function PublishComposer({ status, accountId, onAccountChange }: { status
           </p>
         )}
         <div className="flex justify-end">
-          <Button variant="primary" icon={when === 'now' ? 'send' : 'schedule'} loading={create.isPending && !confirm} onClick={submit}>
-            {when === 'now' ? t('Publish') : t('Schedule post')}
+          <Button variant="primary" icon={when === 'now' ? 'send' : 'schedule'} loading={(create.isPending && !confirm) || createSeries.isPending} onClick={submit}>
+            {when === 'now' ? t('Publish') : repeating ? t('Schedule repeating post') : t('Schedule post')}
           </Button>
         </div>
       </fieldset>

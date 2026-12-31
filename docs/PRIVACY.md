@@ -192,7 +192,7 @@ The callback response (`url`, `confirmation_code`) is unchanged.
 | Application logs | yes (format), no (retention) | access logs redact `signed_request`, `code`, `state` and tokens; signed requests, secrets and tokens are never logged; log retention belongs to the host |
 | Excel exports and downloads | no | files already downloaded by staff are outside NADIA |
 | Temporary files | yes | none are written by these features |
-| Stored media (`instagram_publish_assets`) | yes | business content; retained |
+| Stored media (`instagram_publish_assets`, `facebook_video_assets`) | yes | business content; retained (video bytes are emptied once Facebook accepted the video) |
 | External AI providers | no | NADIA sends no customer data unless `AI_CUSTOMER_DATA_APPROVED`; nothing in Unit 8 calls an AI provider |
 | Meta's own systems | no | NADIA cannot delete Meta's copies; receipts say so |
 
@@ -335,6 +335,10 @@ Generated from the models and the registry (87 tables after migration `b8d2f4a6c
 | `instagram_media` | platform_content | yes | business's own captions | media id | low | workspace (cascade); connection_id→instagram_connections (cascade) | deleted on Instagram disconnect and deletion | until disconnect | delete on deletion (Instagram: always; Facebook: policy); not purged by age | — |
 | `instagram_media_insights` | platform_content | yes | aggregates | — | low | workspace (cascade); media_id→instagram_media (cascade) | cascade with media | until disconnect | delete on deletion (Instagram: always; Facebook: policy); not purged by age | — |
 | `instagram_oauth_states` | operational | yes | state hash, user id | — | medium | workspace (cascade); member_id→team_members (cascade); session_id→auth_sessions (cascade); user_id→users (cascade) | housekeeping | 1 day after expiry / use | existing fixed windows | — |
+| `post_series` | publishing | yes | post text; author member | — | low | workspace (cascade); created_by_member_id→team_members (set null) | none (kept until workspace deletion) | indefinite | retained | — |
+| `post_series_items` | publishing | yes | a text changed for one date | — | low | workspace (cascade); series_id→post_series (cascade); facebook_post_id→facebook_posts (set null); instagram_publication_id→instagram_publications (set null) | deleted with its series | indefinite | retained | — |
+| `post_first_comments` | publishing | yes | the website-link comment text; author member | comment id | low | workspace (cascade); facebook_post_id→facebook_posts (cascade); instagram_publication_id→instagram_publications (cascade); created_by_member_id→team_members (set null) | deleted with its post | indefinite | retained | — |
+| `facebook_video_assets` | publishing | yes | uploaded videos (bytes emptied once Facebook accepted them and no pending date needs them) | — | low | workspace (cascade); created_by_member_id→team_members (set null) | bytes released after use; row kept | indefinite | retained | — |
 | `instagram_publications` | publishing | yes | captions; author member | media id | low | workspace (cascade); connection_id→instagram_connections (cascade); created_by_member_id→team_members (set null) | none (kept until workspace deletion) | indefinite | retained | — |
 | `instagram_publish_assets` | publishing | yes | uploaded images | — | low | workspace (cascade); created_by_member_id→team_members (set null) | none (kept until workspace deletion) | indefinite | retained | — |
 | `instagram_sync_runs` | operational | yes | none expected | — | low | workspace (cascade); connection_id→instagram_connections (cascade); triggered_by_member_id→team_members (set null) | none (kept until workspace deletion) | indefinite | existing fixed windows | — |

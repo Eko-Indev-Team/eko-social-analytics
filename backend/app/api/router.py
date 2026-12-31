@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends
 
 from app.api.deps import require_auth
-from app.api.routes import agents, agents_funnel, ai, auth, connections, core, engagement, facebook, integrations, messaging, ops, publishing, revocations, webhooks
+from app.api.routes import agents, agents_funnel, ai, auth, connections, core, engagement, facebook, integrations, messaging, ops, post_calendar, publishing, revocations, webhooks
 
 api_router = APIRouter()
 
@@ -16,7 +16,7 @@ api_router.include_router(webhooks.public)  # Meta webhooks: verify token (GET) 
 
 # Every workspace route requires a valid session. Mounting the dependency here (not per route) means a
 # newly added route cannot accidentally be served anonymously; per-route ``require(...)`` adds role checks.
-for router in [*core.routers, *engagement.routers, integrations.router, integrations.sync_jobs, publishing.router, facebook.router, ai.ai, ai.analytics_router, ops.ops, agents_funnel.router, agents.router, connections.router,
+for router in [*core.routers, *engagement.routers, integrations.router, integrations.sync_jobs, publishing.router, post_calendar.router, facebook.router, ai.ai, ai.analytics_router, ops.ops, agents_funnel.router, agents.router, connections.router,
                messaging.router, webhooks.router]:
     api_router.include_router(router, dependencies=[Depends(require_auth)])
 

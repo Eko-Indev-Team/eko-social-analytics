@@ -6,15 +6,16 @@ refused. Provider failures become clear API errors; a rejected token also marks 
 
 from __future__ import annotations
 
+import json
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.core.errors import ApiError, ConflictError, NotFoundError, UnprocessableError
-from app.models import FacebookComment, FacebookPage, FacebookPost, InstagramPublishAsset
+from app.models import FacebookComment, FacebookPage, FacebookPost, FacebookVideoAsset, InstagramPublishAsset
 from app.services.common import utcnow
 from app.services.demo_policy import ensure_provider_writes_allowed, provider_writes
 from app.services.instagram.crypto import TokenCipher, TokenDecryptError
@@ -27,6 +28,8 @@ MAX_MESSAGE = 63_206  # Facebook's post length limit
 MAX_COMMENT = 8_000
 SCHEDULE_MIN = timedelta(minutes=10)
 SCHEDULE_MAX = timedelta(days=30)
+PHOTOS_MIN, PHOTOS_MAX = 2, 10   # a multi-photo post (NADIA's own cap; Meta documents no number)
+MAX_VIDEO_TITLE = 255
 
 
 class FacebookActionError(ApiError):
@@ -70,6 +73,61 @@ class NewPost:
     link: str | None
     image_asset_id: str | None
     scheduled_at: datetime | None
+    # Post calendar: several photos in one post, or a video (with an optional JPEG thumbnail and title).
+    photo_asset_ids: list[str] = field(default_factory=list)
+    video_asset_id: str | None = None
+    thumbnail_asset_id: str | None = None
+    title: str | None = None
+
+
+@dataclass
+class PostMedia:
+    kind: str  # text | link | photo | photos | video
+    photos: list[InstagramPublishAsset] = field(default_factory=list)
+    video: FacebookVideoAsset | None = None
+    thumbnail: InstagramPublishAsset | None = None
+    title: str | None = None
+
+
+def validate_media(db: Session, body: NewPost, *, link: str | None) -> PostMedia:
+    """The photos / video of a post (the single picture is checked by ``validate_post``)."""
+    photo_ids = list(dict.fromkeys(body.photo_asset_ids or []))
+    if photo_ids and (body.video_asset_id or body.image_asset_id or link):
+        raise UnprocessableError("A post can have several photos, or one picture, a video or a link, not a mix.")
+    if body.video_asset_id and (body.image_asset_id or link):
+        raise UnprocessableError("A video post cannot also have a link or a picture.")
+    if body.thumbnail_asset_id and not body.video_asset_id:
+        raise UnprocessableError("A thumbnail can only be added to a video.")
+    title = (body.title or "").strip() or None
+    if title and not body.video_asset_id:
+        raise UnprocessableError("A title can only be added to a video.")
+    if title and len(title) > MAX_VIDEO_TITLE:
+        raise UnprocessableError(f"The video title is too long (max {MAX_VIDEO_TITLE} characters).")
+    if photo_ids:
+        if not PHOTOS_MIN <= len(photo_ids) <= PHOTOS_MAX:
+            raise UnprocessableError(f"A multi-photo post needs {PHOTOS_MIN} to {PHOTOS_MAX} pictures.")
+        photos = []
+        for asset_id in photo_ids:
+            asset = db.get(InstagramPublishAsset, asset_id)  # tenant-filtered
+            if asset is None:
+                raise NotFoundError("Picture", asset_id)
+            photos.append(asset)
+        return PostMedia(kind="photos", photos=photos)
+    if body.video_asset_id:
+        video = db.get(FacebookVideoAsset, body.video_asset_id)
+        if video is None:
+            raise NotFoundError("Video", body.video_asset_id)
+        if video.released_at is not None:
+            raise UnprocessableError("This video was already used and removed from NADIA. Upload it again.")
+        thumb = None
+        if body.thumbnail_asset_id:
+            thumb = db.get(InstagramPublishAsset, body.thumbnail_asset_id)
+            if thumb is None:
+                raise NotFoundError("Thumbnail", body.thumbnail_asset_id)
+        return PostMedia(kind="video", video=video, thumbnail=thumb, title=title)
+    if body.image_asset_id:
+        return PostMedia(kind="photo")
+    return PostMedia(kind="link" if link else "text")
 
 
 def validate_post(db: Session, body: NewPost, *, now: datetime) -> tuple[str | None, InstagramPublishAsset | None, datetime | None]:
@@ -86,7 +144,7 @@ def validate_post(db: Session, body: NewPost, *, now: datetime) -> tuple[str | N
         asset = db.get(InstagramPublishAsset, body.image_asset_id)  # tenant-filtered: another workspace's id is 404
         if asset is None:
             raise NotFoundError("Picture", body.image_asset_id)
-    if not message and not link and asset is None:
+    if not message and not link and asset is None and not body.photo_asset_ids and not body.video_asset_id:
         raise UnprocessableError("Write some text, or add a link or a picture.")
     scheduled = body.scheduled_at
     if scheduled is not None:
@@ -103,6 +161,7 @@ def create_post(db: Session, client: FacebookClient, cipher: TokenCipher, *, pag
     now = utcnow()
     message, asset, scheduled = validate_post(db, body, now=now)
     link = (body.link or "").strip() or None
+    media = validate_media(db, body, link=link)
     token = _token(db, cipher, page)
     data: dict[str, str] = {}
     if message:
@@ -112,7 +171,11 @@ def create_post(db: Session, client: FacebookClient, cipher: TokenCipher, *, pag
         data["scheduled_publish_time"] = str(int(scheduled.timestamp()))
     try:
         with provider_writes(db, page.workspace_id, "facebook.create_post"):
-            if asset is not None:
+            if media.kind == "video":
+                fb_post_id = _send_video(db, client, token, page, data, media)
+            elif media.kind == "photos":
+                fb_post_id = _send_photos(db, client, token, page, data, media, scheduled=scheduled is not None)
+            elif asset is not None:
                 db.refresh(asset, ["data"])
                 fb_post_id = client.create_photo_post(token, page.page_id, data, asset.data, asset.content_type)
             else:
@@ -133,12 +196,123 @@ def create_post(db: Session, client: FacebookClient, cipher: TokenCipher, *, pag
     post.created_time = post.created_time or now
     post.status = "scheduled" if scheduled else "published"
     post.scheduled_publish_time = scheduled
-    post.type = "added_photos" if asset is not None else ("shared_story" if link else "mobile_status_update")
-    if scheduled is None:  # best effort: permalink, picture and timestamps as Facebook stored them
+    post.type = {"video": "added_video", "photos": "added_photos", "photo": "added_photos", "link": "shared_story"}.get(media.kind, "mobile_status_update")
+    post.media_kind = media.kind
+    post.media = _media_record(media, asset)
+    if scheduled is None and media.kind != "video":  # best effort: permalink, picture and timestamps as Facebook stored them
         try:
             sync.apply_post(post, client.post(token, fb_post_id), now=now)
         except FacebookError:
             pass
+    db.flush()
+    return post
+
+
+def _media_record(media: PostMedia, asset: InstagramPublishAsset | None) -> dict:
+    record: dict = {}
+    if asset is not None:
+        record["photoAssetIds"] = [asset.id]
+    if media.photos:
+        record["photoAssetIds"] = [a.id for a in media.photos]
+    if media.video is not None:
+        record["videoAssetId"] = media.video.id
+    if media.thumbnail is not None:
+        record["thumbnailAssetId"] = media.thumbnail.id
+    if media.title:
+        record["title"] = media.title
+    return record
+
+
+def _send_video(db: Session, client: FacebookClient, token: str, page: FacebookPage, data: dict[str, str], media: PostMedia) -> str:
+    """A video post: ``POST /<PAGE_ID>/videos`` with ``description`` (not ``message``), ``title`` and the schedule fields
+    (developers.facebook.com/docs/graph-api/reference/page/videos/). Returns Meta's video id."""
+    assert media.video is not None
+    db.refresh(media.video, ["data"])
+    if not media.video.data:
+        raise UnprocessableError("This video was already used and removed from NADIA. Upload it again.")
+    fields = {k: v for k, v in data.items() if k != "message"}
+    if data.get("message"):
+        fields["description"] = data["message"]
+    if media.title:
+        fields["title"] = media.title
+    thumb = None
+    if media.thumbnail is not None:
+        db.refresh(media.thumbnail, ["data"])
+        thumb = media.thumbnail.data
+    return client.create_video_post(token, page.page_id, fields, media.video.data, media.video.content_type, thumb=thumb)
+
+
+def _send_photos(db: Session, client: FacebookClient, token: str, page: FacebookPage, data: dict[str, str], media: PostMedia, *,
+                 scheduled: bool) -> str:
+    """A multi-photo post: each photo uploaded with ``published=false`` (``temporary=true`` for a scheduled post), then
+    ``attached_media[i]={"media_fbid": …}`` on ``/<PAGE_ID>/feed``; a scheduled one also sends
+    ``unpublished_content_type=SCHEDULED`` (developers.facebook.com/docs/graph-api/reference/page/photos/)."""
+    fields = dict(data)
+    for index, photo in enumerate(media.photos):
+        db.refresh(photo, ["data"])
+        photo_id = client.upload_unpublished_photo(token, page.page_id, photo.data, photo.content_type, temporary=scheduled)
+        fields[f"attached_media[{index}]"] = json.dumps({"media_fbid": photo_id})
+    if scheduled:
+        fields["unpublished_content_type"] = "SCHEDULED"
+    return client.create_feed_post(token, page.page_id, fields)
+
+
+VIDEO_TYPES = {"video/mp4": "video/mp4", "video/quicktime": "video/quicktime"}
+
+
+def store_video(db: Session, *, member_id: str | None, data: bytes, declared_type: str | None, max_bytes: int) -> FacebookVideoAsset:
+    """A video for a Facebook Page video post (MP4 or MOV, ``FACEBOOK_VIDEO_MAX_MB``)."""
+    if not data:
+        raise UnprocessableError("The video is empty.")
+    if len(data) > max_bytes:
+        raise UnprocessableError(f"The video is too large (max {max_bytes // (1024 * 1024)} MB).")
+    content_type = VIDEO_TYPES.get((declared_type or "").split(";")[0].strip().lower())
+    if content_type is None or data[4:8] != b"ftyp":
+        raise UnprocessableError("Upload the video as an MP4 or MOV file.")
+    video = FacebookVideoAsset(id=f"fbva_{secrets.token_hex(8)}", content_type=content_type, byte_size=len(data), data=data,
+                               created_by_member_id=member_id)
+    db.add(video)
+    db.flush()
+    return video
+
+
+def reschedule_post(db: Session, client: FacebookClient, cipher: TokenCipher, post: FacebookPost, *, scheduled_at: datetime,
+                    message: str | None = None) -> FacebookPost:
+    """Move (and optionally re-word) a post that is still scheduled on Facebook: ``POST /<POST_ID>`` with
+    ``scheduled_publish_time``. Only posts NADIA made (Meta lets an app update only its own posts); never videos (Meta
+    documents no update for a scheduled video)."""
+    if post.status != "scheduled":
+        raise ConflictError("Only a scheduled post can be moved.", details={"reason": "not_scheduled"})
+    if post.created_by_member_id is None:
+        raise ConflictError("This post was scheduled outside NADIA; Facebook lets an app change only the posts it made.",
+                            details={"reason": "external"})
+    if post.media_kind == "video":
+        raise ConflictError("Facebook does not offer a way to move a scheduled video. Delete it and schedule it again.",
+                            details={"reason": "video"})
+    now = utcnow()
+    if scheduled_at.tzinfo is None:
+        scheduled_at = scheduled_at.replace(tzinfo=timezone.utc)
+    if scheduled_at < now + SCHEDULE_MIN or scheduled_at > now + SCHEDULE_MAX:
+        raise UnprocessableError("Facebook can schedule a post between 10 minutes and 30 days from now.",
+                                 details={"minMinutes": 10, "maxDays": 30})
+    text = None
+    if message is not None:
+        text = message.strip()
+        if not text:
+            raise UnprocessableError("Write the text of the post.", details={"field": "message"})
+        if len(text) > MAX_MESSAGE:
+            raise UnprocessableError(f"The post text is too long (max {MAX_MESSAGE} characters).")
+    ensure_provider_writes_allowed(db, post.workspace_id, "facebook.edit_post")
+    page = conn.usable_page(db, post.page_id)
+    token = _token(db, cipher, page)
+    try:
+        with provider_writes(db, page.workspace_id, "facebook.edit_post"):
+            client.reschedule_post(token, post.fb_post_id, int(scheduled_at.timestamp()), text)
+    except FacebookError as exc:
+        raise _fail(db, page, exc) from None
+    post.scheduled_publish_time = scheduled_at
+    if text is not None:
+        post.message = text
     db.flush()
     return post
 

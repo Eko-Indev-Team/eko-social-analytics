@@ -67,6 +67,16 @@ evidence location (private).
 - [ ] **Publishing:** Instagram image, carousel and video; Facebook post and edit (P1-21 partial). The quota deferral
       is observed.
 - [ ] **Comment moderation:** reply, hide and delete on Facebook and Instagram.
+- [ ] **Content calendar and repeats (`docs/PUBLISHING.md`):** move a scheduled Facebook post (`POST /{post-id}` with
+      `scheduled_publish_time`); a daily repeat whose later dates wait in NADIA and reach Meta through
+      `post_calendar.tick`; cancel a series.
+- [ ] **Facebook video and photos:** a scheduled video on `graph-video.facebook.com/{page-id}/videos` with a
+      thumbnail, then deleted; the feed sync finds the video's post; a multi-photo post (`attached_media`) published
+      and scheduled (`temporary=true` photos).
+- [ ] **Website-link first comment:** added on a Facebook post (`pages_manage_engagement`) and an Instagram post
+      (`instagram_business_manage_comments`), also for a scheduled post once live and for a scheduled video; without
+      the permission the post goes out and the comment is skipped with a warning. Check that the Kiosk site keeps
+      `placement=facebook_organic|instagram_organic` and that the sign-up shows as organic on the right platform.
 - [ ] **Ads (sandbox ad account):** publish (all objects paused) → activate → pause → edit → duplicate, with **no real
       spend** (or an approved amount). The spending limit is enforced. An unanswered write stays `unconfirmed` and is
       never resent.

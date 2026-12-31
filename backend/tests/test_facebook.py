@@ -123,7 +123,8 @@ class FakeGraph:
                 if isinstance(item, Exception):
                     raise item
                 return item
-        assert request.url.host == "graph.facebook.com" and path.startswith("/v26.0/"), path
+        assert request.url.host in ("graph.facebook.com", "graph-video.facebook.com") and path.startswith("/v26.0/"), path
+        assert request.url.host == "graph.facebook.com" or path.endswith("/videos"), "only video uploads use graph-video"
         params = dict(request.url.params)
         parts = path.split("/")[2:]
         if parts == ["oauth", "access_token"]:
@@ -158,6 +159,8 @@ class FakeGraph:
                 return httpx.Response(200, json={"id": f"{parts[0]}_9001"})
             if parts[-1] == "photos":
                 return httpx.Response(200, json={"id": "photo-1", "post_id": f"{parts[0]}_9002"})
+            if parts[-1] == "videos":
+                return httpx.Response(200, json={"id": "video-77"})
             if parts[-1] == "comments":
                 return httpx.Response(200, json={"id": f"{parts[0]}-reply"})
             return httpx.Response(200, json={"success": True})

@@ -124,9 +124,12 @@ def _meta_id(value: Any) -> str | None:
 
 
 def signup_ref(*, utm_source: Any, utm_campaign: Any, matched_campaign_id: Any, attribution_tier: Any,
-               extra: dict | None) -> SignupRef | None:
-    """A stored sign-up → its ``SignupRef``, or None when it did not come from a Meta ad (no Meta evidence at all)."""
+               extra: dict | None, utm_medium: Any = None) -> SignupRef | None:
+    """A stored sign-up → its ``SignupRef``, or None when it did not come from a Meta ad (no Meta evidence at all, or an
+    organic post link: ``utm_medium=organic`` / ``placement=facebook_organic|instagram_organic``, never ad spend)."""
     extra = extra or {}
+    if la.is_organic(utm_medium, extra.get("placement")):
+        return None
     platform = signup_platform(extra.get("placement"), extra.get("site_source_name"), utm_source, extra.get("utm_term"))
     if platform is None and attribution_tier not in ("campaign_matched", "fbclid_only"):
         return None
@@ -136,10 +139,10 @@ def signup_ref(*, utm_source: Any, utm_campaign: Any, matched_campaign_id: Any, 
 
 def load_signups(db: Session) -> list[SignupRef]:
     """Every Meta-ad website sign-up of the workspace (reads only the attribution columns, never name / phone / address)."""
-    rows = db.execute(select(AdsWebsiteSignup.utm_source, AdsWebsiteSignup.utm_campaign, AdsWebsiteSignup.matched_campaign_id,
-                             AdsWebsiteSignup.attribution_tier, AdsWebsiteSignup.extra))
+    rows = db.execute(select(AdsWebsiteSignup.utm_source, AdsWebsiteSignup.utm_medium, AdsWebsiteSignup.utm_campaign,
+                             AdsWebsiteSignup.matched_campaign_id, AdsWebsiteSignup.attribution_tier, AdsWebsiteSignup.extra))
     refs = (signup_ref(utm_source=r.utm_source, utm_campaign=r.utm_campaign, matched_campaign_id=r.matched_campaign_id,
-                       attribution_tier=r.attribution_tier, extra=r.extra) for r in rows)
+                       attribution_tier=r.attribution_tier, extra=r.extra, utm_medium=r.utm_medium) for r in rows)
     return [r for r in refs if r is not None]
 
 
