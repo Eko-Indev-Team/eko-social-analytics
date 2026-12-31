@@ -39,7 +39,18 @@ export const REGION_OPTIONS = [
   'Punjab',
 ];
 
-export const AGE_GROUP_OPTIONS = [msg('25–34 (Highest operator conversion)'), msg('18–44 (Broad distribution)'), msg('18–24 (Students / first job)'), msg('35–44 (Established retailers)')];
+/** The saved value is the short range (the server keeps at most 20 characters); the label explains it. */
+export const AGE_GROUP_OPTIONS = [
+  { value: '25–34', label: msg('25–34 (Highest operator conversion)') },
+  { value: '18–44', label: msg('18–44 (Broad distribution)') },
+  { value: '18–24', label: msg('18–24 (Students / first job)') },
+  { value: '35–44', label: msg('35–44 (Established retailers)') },
+];
+
+/** The label for a saved age group; a value from before the short ranges is shown as it is. */
+export function ageGroupLabel(value: string): string {
+  return AGE_GROUP_OPTIONS.find((o) => o.value === value)?.label ?? value;
+}
 
 /** Report detail export (rep-2024-884) covers the SBI CSP campaigns. */
 export const SBI_CSP_REPORT_ID = 'rep-2024-884';
@@ -138,7 +149,7 @@ export interface CampaignFormValues {
 export type CampaignFormErrors = Partial<Record<keyof CampaignFormValues, string>>;
 
 export function emptyCampaignForm(accountId = '', platform: Platform = 'both'): CampaignFormValues {
-  return { platform, name: '', objective: 'Lead Generation', startDate: '', endDate: '', accountId, targetRegions: [], hashtags: '', budget: '', leadGoal: '', primaryAgeGroup: AGE_GROUP_OPTIONS[0] };
+  return { platform, name: '', objective: 'Lead Generation', startDate: '', endDate: '', accountId, targetRegions: [], hashtags: '', budget: '', leadGoal: '', primaryAgeGroup: AGE_GROUP_OPTIONS[0].value };
 }
 
 export function formFromCampaign(c: Campaign): CampaignFormValues {

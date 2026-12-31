@@ -413,3 +413,45 @@ def test_live_publish_refuses_an_unresolvable_state(studio, reference, live_dev_
     declare(admin, d["id"])
     r = admin.post(api(f"/ads/studio/drafts/{d['id']}/publish"))
     assert "Gujarat" in r.text and not writes(meta)
+
+
+def test_new_campaign_wizard_save_and_publish_like_the_esaf_campaign(studio, reference, live_dev_workspace):
+    """The New campaign wizard's calls in order, with the shape of the 31 Dec 2026 ESAF campaign (synthetic places):
+    the plan with an age group, then the ad draft (both platforms, states + districts, ₹1,000 a day on the ad set,
+    the website link with ?bank=esaf), then publish paused to a mocked Meta with the financial category declared."""
+    from .test_ads_studio_states import RegionMeta
+
+    meta = RegionMeta()
+    admin = studio("usr-rahul", meta=meta, **LIVE)
+    plan = {"name": "ESAF_Banking_Agent_Hindi_Ad_02", "objective": "Lead Generation", "startDate": "2026-12-31", "endDate": "2027-01-07",
+            "platform": "facebook", "targetRegions": ["Gujarat", "Haryana"], "hashtags": [], "budgetInr": 1000, "leadGoal": 150, "status": "draft"}
+    # The age group the wizard now saves (the short range) is accepted ...
+    r = admin.post(api("/campaigns"), json={**plan, "primaryAgeGroup": "25–34"})
+    assert r.status_code in (200, 201), r.text
+    campaign = r.json()
+    assert campaign["primaryAgeGroup"] == "25–34"
+    # ... and a refused value names the field, so the screen can say which one.
+    bad = admin.post(api("/campaigns"), json={**plan, "primaryAgeGroup": "25–34 (Highest operator conversion)"})
+    assert bad.status_code == 422 and bad.json()["error"]["details"][0]["location"][-1] == "primaryAgeGroup"
+
+    d = make_draft(admin, campaignId=campaign["id"], platform="both",
+                   targeting={"states": ["Gujarat", "Haryana"], "districts": ["Samplegarh"], "villageCodes": [], "gender": "all",
+                              "ageMin": 18, "ageMax": 65, "dailyBudget": 1000, "budgetLevel": "ad_set"},
+                   destination={"url": "https://kiosk.eko.in/?bank=esaf", "number": None})
+    ad = d["payload"]["ad"]
+    link = str({k: v for k, v in d["payload"].items() if k != "review"})
+    assert "bank=esaf" in link and "kiosk.eko.in" in link
+    assert "placement={{placement}}" in ad["url_tags"] and "utm_term={{site_source_name}}" in ad["url_tags"]
+    admin.put(api(f"/ads/studio/drafts/{d['id']}/image"), content=PNG, headers={"content-type": "image/png"})
+    declare(admin, d["id"], categories=("FINANCIAL_PRODUCTS_SERVICES",))
+    r = admin.post(api(f"/ads/studio/drafts/{d['id']}/publish"))
+    assert r.status_code == 200, r.text
+    assert r.json()["error"] is None
+    adset = next(x[2] for x in meta.requests if x[1] == "act_42/adsets")
+    assert adset["targeting"]["geo_locations"]["regions"] == [{"key": "9001"}]
+    assert adset["targeting"]["age_min"] == 18 and adset["targeting"]["age_max"] == 65
+    # Financial ads need circles of at least 15 miles: the district circle (20 km) went out widened to 24.2 km.
+    circles = adset["targeting"]["geo_locations"]["custom_locations"]
+    assert circles and all(c["radius"] >= 24.2 for c in circles)
+    assert admin.get(api(f"/ads/studio/drafts/{d['id']}")).json()["payload"]["review"]["radius_widened"]["count"] == len(circles)
+    assert all(x[2]["status"] == "PAUSED" for x in meta.requests if x[2] and "status" in x[2])

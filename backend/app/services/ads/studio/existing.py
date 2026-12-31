@@ -126,9 +126,9 @@ def category_mismatch(draft: AdsStudioDraft) -> str | None:
     """The person's declaration must match the special ad categories the campaign already has on Meta (NONE = empty)."""
     from .special_categories import declaration_of
 
-    target = multi.target_of(draft) or {}
+    target = multi.target_of(draft)
     decl = declaration_of(draft.brief)
-    if decl is None:
+    if decl is None or target is None:  # a new campaign is created with the declared categories: nothing to match
         return None
     live = sorted(target.get("special_ad_categories") or ["NONE"])
     if sorted(decl["categories"]) != live:

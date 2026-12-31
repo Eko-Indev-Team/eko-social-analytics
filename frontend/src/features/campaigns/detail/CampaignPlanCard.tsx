@@ -4,7 +4,7 @@ import { Icon } from '@/components/ui/Icon';
 import { useT } from '@/i18n/I18nContext';
 import { formatDate, formatNumber } from '@/lib/format';
 import type { Campaign, InstagramAccount } from '@/types/domain';
-import { campaignDurationLabel, OBJECTIVE_LABEL } from '../campaignUtils';
+import { ageGroupLabel, campaignDurationLabel, OBJECTIVE_LABEL } from '../campaignUtils';
 import { SectionCard } from './SectionCard';
 
 /** Shown on campaigns that have not started (scheduled / draft): what was planned, plus "no numbers yet". */
@@ -35,7 +35,7 @@ export function CampaignPlanCard({ campaign, account }: { campaign: Campaign; ac
           </Row>
           <Row label={t('Owner')}>{campaign.owner}</Row>
           <Row label={t('States')}>{campaign.targetRegions.length ? campaign.targetRegions.join(', ') : t('All states')}</Row>
-          <Row label={t('Age group')}>{campaign.primaryAgeGroup ? t(campaign.primaryAgeGroup) : t('Not set')}</Row>
+          <Row label={t('Age group')}>{campaign.primaryAgeGroup ? t(ageGroupLabel(campaign.primaryAgeGroup)) : t('Not set')}</Row>
           <Row label={t('Hashtags')}>{campaign.hashtags.length ? campaign.hashtags.join(' ') : t('None')}</Row>
           <Row label={t('Posts ready')}>{campaign.creativesNote ?? formatNumber(campaign.creativesCount)}</Row>
           <Row label={t('Budget')}>{campaign.budgetInr !== undefined ? `₹${formatNumber(campaign.budgetInr)}` : t('Not set')}</Row>
