@@ -34,3 +34,9 @@ export function seriesChange(points: Array<{ current: number; previous: number }
   if (!prev) return null;
   return rate ? ((cur / points.length - prev / points.length) / (prev / points.length)) * 100 : ((cur - prev) / prev) * 100;
 }
+
+/** The current period's total of a series (sum, or mean for a rate). */
+export function seriesTotal(points: Array<{ current: number }>, rate = false): number {
+  const sum = points.reduce((a, p) => a + p.current, 0);
+  return rate ? sum / (points.length || 1) : sum;
+}

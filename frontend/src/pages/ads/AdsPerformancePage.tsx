@@ -1,8 +1,11 @@
 import { PageHeader } from '@/components/layout/PageHeader';
+import { KpiCard } from '@/components/ui/KpiCard';
 import { EmptyState, QueryState } from '@/components/ui/States';
+import { TrendRow } from '@/components/ui/TrendTile';
 import { AdsTabs } from '@/features/ads/AdsTabs';
 import { AwardsSection, ChannelCompare, DeliverySection, GroupTables, PincodesSection, RankedAdsTable, StatesSection, VerdictsSection } from '@/features/ads-reports/PerformanceSections';
 import { DemoTitleBadge, InsightsMissingNotice, ReportSection, SourceNotice, StatusCountsStrip } from '@/features/ads-reports/ReportUi';
+import { count, money } from '@/features/ads-reports/reportFormat';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useQuery } from '@/hooks/useQuery';
 import { useT } from '@/i18n/I18nContext';
@@ -44,6 +47,12 @@ export default function AdsPerformancePage() {
                 title={t('Lead Form leads by status')}
                 subtitle={t('"Strongly qualified" means SBI strong or ESAF strong. Pitch ESAF: missed SBI, ESAF not offered yet.')}
               >
+                {/* The two chosen looks: trend tiles for the Lead Form's spend, leads and cost, a progress panel for the statuses. */}
+                <TrendRow cols={3}>
+                  <KpiCard label="Spend" icon="payments" tone="gold" value={money(data.channels.leadForm.spend)} />
+                  <KpiCard label="Leads" icon="assignment" tone="teal" value={count(data.channels.leadForm.results)} />
+                  <KpiCard label="Cost per result" icon="price_check" tone="ai" value={money(data.channels.leadForm.costPerResult)} />
+                </TrendRow>
                 <StatusCountsStrip counts={data.channels.leadForm.statusCounts} />
               </ReportSection>
               <ChannelCompare data={data} />

@@ -1,20 +1,26 @@
-import { useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import { KpiCard } from '@/components/ui/KpiCard';
+import { ProgressPanel, ProgressTile, shareOf } from '@/components/ui/ProgressPanel';
+import { TrendRow } from '@/components/ui/TrendTile';
 import { msg, useT } from '@/i18n/I18nContext';
 import { cn, formatCompact, formatNumber, formatPercent } from '@/lib/format';
 import type { AudiencePageData } from './model';
 
-/** Four headline numbers; two more open with "More numbers". With "compare" off, the change pills are hidden. */
+/**
+ * Audience numbers in the two chosen looks: trend tiles (reach, followers with its day-by-day follower series, new
+ * followers, engagement) and a progress panel (people who interacted and non-followers, each as a share of people
+ * reached). With "compare" off, the change chips are hidden.
+ */
 export function AudienceKpis({ data, compare }: { data: AudiencePageData; compare: boolean }) {
   const t = useT();
-  const [more, setMore] = useState(false);
   const { summary, intel, overview } = data;
   const d = (v: number | undefined) => (compare ? (v ?? 0) : undefined);
+  const followerSeries = intel.followerGrowth?.length ? intel.followerGrowth.map((p) => p.current) : undefined;
+  const reachedCaption = t('Share of people reached');
 
   return (
-    <div className="space-y-3">
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+    <div className="space-y-4">
+      <TrendRow>
         <KpiCard
           label={msg('People reached')}
           icon="visibility"
@@ -31,6 +37,7 @@ export function AudienceKpis({ data, compare }: { data: AudiencePageData; compar
           value={formatCompact(summary.followers)}
           delta={d(summary.followerGrowthPct)}
           deltaLabel={msg('vs last month')}
+          trend={followerSeries}
           footnote={t('{count} more this month', { count: formatNumber(summary.netNewFollowers) })}
         />
         <KpiCard
@@ -52,38 +59,27 @@ export function AudienceKpis({ data, compare }: { data: AudiencePageData; compar
           deltaLabel={msg('vs last month')}
           hint={msg('Likes, comments, shares and saves as a share of people reached.')}
         />
-      </section>
-      {more && (
-        <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <KpiCard
-            label={msg('People who interacted')}
-            icon="touch_app"
-            tone="teal"
-            value={formatCompact(summary.engagedAudience)}
-            delta={d(intel.kpis.engagedAudienceDeltaPct)}
-            deltaLabel={msg('vs last month')}
-            hint={msg('Accounts that liked, commented, saved or shared.')}
-          />
-          <KpiCard
-            label={msg('Non-followers reached')}
-            icon="explore"
-            tone="ai"
-            value={`${summary.nonFollowerReachPct}%`}
-            delta={d(intel.kpis.nonFollowerDeltaPct)}
-            deltaLabel={msg('vs last month')}
-            hint={msg('Share of people reached who do not follow you yet.')}
-          />
-        </section>
-      )}
-      <button
-        type="button"
-        onClick={() => setMore((m) => !m)}
-        aria-expanded={more}
-        className="text-label-md font-semibold text-text-secondary hover:text-text-primary flex items-center gap-1"
-      >
-        <Icon name={more ? 'expand_less' : 'expand_more'} className="text-[1.125rem]" />
-        {more ? t('Fewer numbers') : t('More numbers')}
-      </button>
+      </TrendRow>
+      <ProgressPanel title={msg('People reached')} icon="visibility" total={formatCompact(overview.reach.value)} count={2}>
+        <ProgressTile
+          label={msg('People who interacted')}
+          icon="touch_app"
+          color="mint"
+          value={formatCompact(summary.engagedAudience)}
+          share={shareOf(summary.engagedAudience, overview.reach.value)}
+          caption={reachedCaption}
+          hint={msg('Accounts that liked, commented, saved or shared.')}
+        />
+        <ProgressTile
+          label={msg('Non-followers reached')}
+          icon="explore"
+          color="sky"
+          value={`${summary.nonFollowerReachPct}%`}
+          share={summary.nonFollowerReachPct}
+          caption={reachedCaption}
+          hint={msg('Share of people reached who do not follow you yet.')}
+        />
+      </ProgressPanel>
     </div>
   );
 }

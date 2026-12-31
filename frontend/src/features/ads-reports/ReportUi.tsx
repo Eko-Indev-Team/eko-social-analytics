@@ -3,6 +3,7 @@ import { Badge, DemoBadge } from '@/components/ui/Badge';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { Icon } from '@/components/ui/Icon';
 import { Notice } from '@/components/ui/Misc';
+import { ProgressPanel, ProgressTile, shareOf } from '@/components/ui/ProgressPanel';
 import { TableShell, Td, Th, Tr } from '@/components/tables/DataTable';
 import { msg, useT } from '@/i18n/I18nContext';
 import { isDemoMode } from '@/lib/config';
@@ -120,40 +121,19 @@ const STATUS_BAR: Record<keyof StatusCounts, string> = {
 };
 
 /**
- * The five lead statuses as a row of small count tiles. "Strongly qualified" = SBI + ESAF.
- * Progress-tiles look: glass tiles on a deep-teal panel, each with its share of all leads and a thin bar.
+ * The five lead statuses as a progress panel (sample 1 look): glass tiles on a deep-teal panel, each with its share of
+ * all leads and a thin bar. "Strongly qualified" = SBI + ESAF.
  */
-export function StatusCountsStrip({ counts, className, compact }: { counts: StatusCounts; className?: string; compact?: boolean }) {
+export function StatusCountsStrip({ counts, className }: { counts: StatusCounts; className?: string }) {
   const t = useT();
   const total = STATUS_ORDER.reduce((a, k) => a + (counts[k] ?? 0), 0);
   return (
-    <div className={cn('grad-panel card3d on-grad p-3 grid gap-2', compact ? 'grid-cols-2 sm:grid-cols-5' : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5', className)}>
+    <ProgressPanel count={5} className={className}>
       {STATUS_ORDER.map((k) => {
         const n = counts[k] ?? 0;
-        const pct = total > 0 ? Math.round((n * 100) / total) : null;
-        return (
-          <div key={k} className="glass min-w-0 px-3 py-2.5 flex flex-col gap-1">
-            <div className="flex items-center justify-between gap-2">
-              <span className="flex items-center gap-1.5 min-w-0 text-[0.8125rem] font-semibold text-text-secondary">
-                <span aria-hidden className="inline-block h-2 w-2 shrink-0 rounded-[9999px]" style={{ background: STATUS_BAR[k] }} />
-                <span className="min-w-0 break-words">{t(STATUS_LABEL[k])}</span>
-              </span>
-              {pct !== null && (
-                <span className="text-[0.75rem] font-bold tnum shrink-0" style={{ color: STATUS_BAR[k] }}>
-                  {pct}%
-                </span>
-              )}
-            </div>
-            <p className="font-heading text-[1.375rem] font-extrabold text-white tnum leading-none">{n}</p>
-            {pct !== null && (
-              <span aria-hidden className="block h-1 overflow-hidden rounded-[9999px]" style={{ background: 'rgba(255,255,255,0.15)' }}>
-                <span className="block h-full rounded-[9999px]" style={{ width: `${pct}%`, background: STATUS_BAR[k] }} />
-              </span>
-            )}
-          </div>
-        );
+        return <ProgressTile key={k} label={STATUS_LABEL[k]} value={n} color={STATUS_BAR[k]} share={shareOf(n, total)} caption={t('Share of all leads')} />;
       })}
-    </div>
+    </ProgressPanel>
   );
 }
 

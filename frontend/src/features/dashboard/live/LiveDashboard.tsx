@@ -7,6 +7,7 @@ import { Card, CardHeader } from '@/components/ui/Card';
 import { SegmentedControl } from '@/components/ui/Controls';
 import { GradientPanel, GradientPanelHeader } from '@/components/ui/GradientPanel';
 import { KpiCard, type KpiTone, type KpiVariant } from '@/components/ui/KpiCard';
+import { ProgressPanel, shareOf } from '@/components/ui/ProgressPanel';
 import { ImageWithFallback, Notice } from '@/components/ui/Misc';
 import { FacebookIcon, InstagramIcon } from '@/components/ui/Platform';
 import { EmptyState, ErrorState, QueryState, Skeleton } from '@/components/ui/States';
@@ -115,14 +116,29 @@ function useShow() {
   };
 }
 
-export function Kpi({ label, metric, format, icon, tone, hint, testId, variant }: {
+export function Kpi({ label, metric, format, icon, tone, hint, testId, variant, share, shareCaption }: {
   label: string; metric: DashMetric; format?: (v: number) => string; icon: string; tone?: KpiTone; hint?: string; testId: string; variant?: KpiVariant;
+  /** Real share in percent (progress tile): drawn as a percent and a bar. */
+  share?: number | null;
+  /** What the share is of; shown when there is no status note. */
+  shareCaption?: string;
 }) {
   const show = useShow();
   const { value, footnote, status } = show(metric, format);
+  const hasValue = metric.value !== null && status !== 'unavailable' && status !== 'not_applicable';
   return (
-    <div data-testid={testId} data-metric-status={status}>
-      <KpiCard label={label} icon={icon} tone={tone} hint={hint} value={value} footnote={footnote} variant={variant} />
+    <div data-testid={testId} data-metric-status={status} className="min-w-0">
+      <KpiCard
+        label={label}
+        icon={icon}
+        tone={tone}
+        hint={hint}
+        value={value}
+        footnote={footnote ?? (hasValue && share !== undefined && share !== null ? shareCaption : undefined)}
+        variant={variant}
+        share={hasValue ? share : undefined}
+        className="h-full"
+      />
     </div>
   );
 }
@@ -189,14 +205,19 @@ function AdsCard({ a }: { a: AdsCurrencyKpis }) {
 export function LeadsRow({ leads: l }: { leads: DashLeads }) {
   const t = useT();
   const dup = l.duplicateSubmissions.value ?? 0;
+  const part = (m: DashMetric) => shareOf(m.value, l.total.value);
+  const allLeads = t('Share of all leads');
   return (
     <div className="space-y-2">
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3" data-testid="dash-leads">
+      {/* The two chosen looks: a trend tile for all leads, a progress panel for each kind's share of them. */}
+      <div className="grid grid-cols-1 xl:grid-cols-4 gap-4" data-testid="dash-leads">
         <Kpi variant="gradient" testId="dash-leads-total" label={msg('Leads')} icon="person_add" tone="success" metric={l.total}
           hint={msg('Each person counted once per source. Instagram leads cannot be matched to form leads, so one person may appear in both.')} />
-        <Kpi variant="gradient" testId="dash-leads-instagram" label={msg('Instagram leads')} icon="chat" tone="igPink" metric={l.instagramConversations} />
-        <Kpi variant="gradient" testId="dash-leads-forms" label={msg('Lead-form people')} icon="assignment_ind" tone="facebook" metric={l.adLeadPeople} />
-        <Kpi variant="gradient" testId="dash-leads-strong" label={msg('Strongly qualified')} icon="verified" tone="gold" metric={l.stronglyQualified} />
+        <ProgressPanel count={3} className="xl:col-span-3">
+          <Kpi variant="glass" testId="dash-leads-instagram" label={msg('Instagram leads')} icon="chat" tone="igPink" metric={l.instagramConversations} share={part(l.instagramConversations)} shareCaption={allLeads} />
+          <Kpi variant="glass" testId="dash-leads-forms" label={msg('Lead-form people')} icon="assignment_ind" tone="facebook" metric={l.adLeadPeople} share={part(l.adLeadPeople)} shareCaption={allLeads} />
+          <Kpi variant="glass" testId="dash-leads-strong" label={msg('Strongly qualified')} icon="verified" tone="gold" metric={l.stronglyQualified} share={part(l.stronglyQualified)} shareCaption={allLeads} />
+        </ProgressPanel>
       </div>
       <p className="text-body-sm text-text-tertiary">
         {dup > 0 && t('{count} repeat form submissions by the same people are counted once.', { count: dup })}{' '}

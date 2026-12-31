@@ -1,8 +1,10 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { Sparkline } from '@/components/charts/Sparkline';
+import { seriesChange, seriesTotal } from '@/components/charts/Sparkline';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Icon } from '@/components/ui/Icon';
 import { Notice } from '@/components/ui/Misc';
+import { ProgressPanel, ProgressTile } from '@/components/ui/ProgressPanel';
+import { TrendRow, TrendTile, type TrendGrad } from '@/components/ui/TrendTile';
 import { ErrorState, QueryState, Skeleton } from '@/components/ui/States';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useQuery } from '@/hooks/useQuery';
@@ -23,10 +25,6 @@ const inr = (v: number) => `₹${new Intl.NumberFormat('en-IN', { maximumFractio
 const share = (part: number | null | undefined, whole: number | null | undefined) => (part != null && whole ? (part / whole) * 100 : null);
 const pctText = (v: number | null) => (v == null ? '—' : formatPercent(v, v < 10 ? 1 : 0));
 
-const MINT = '#6ee7b7';
-const SKY = '#7dd3fc';
-const AMBER = '#fbbf24';
-const PINK = '#f472b6';
 const GOLD = '#f6a81a';
 const FB = '#1877f2';
 const IG = '#c13584';
@@ -117,69 +115,26 @@ function ProgressTiles({ s }: { s: DashboardSummary }) {
   const k = s.kpis;
   const fb = s.byPlatform.facebook;
   const ig = s.byPlatform.instagram;
-  const tiles = [
-    { icon: 'photo_camera', label: 'Instagram leads', value: formatNumber(ig.leads), pct: share(ig.leads, k.leads), color: MINT, note: t('Share of all leads') },
-    { icon: 'payments', label: 'Facebook spend', value: fb.adSpendInr == null ? '—' : inr(fb.adSpendInr), pct: share(fb.adSpendInr, k.adSpendInr), color: SKY, note: t('Share of total spent') },
-    { icon: 'verified', label: 'Strongly qualified', value: formatNumber(k.qualifiedLeads), pct: share(k.qualifiedLeads, k.leads), color: AMBER, note: t('Share of all leads') },
-    {
-      icon: 'assignment',
-      label: 'Ad leads',
-      value: formatNumber(k.adLeads),
-      pct: share(k.adLeads, EXAMPLE_AD_LEADS),
-      color: PINK,
-      note: t('Example target: {value}', { value: formatNumber(EXAMPLE_AD_LEADS) }),
-    },
-  ];
   return (
-    <div className="grad-panel card3d on-grad p-5 sm:p-6 space-y-4">
-      <div className="flex items-center gap-3">
-        <GoldIcon name="donut_large" />
-        <div className="min-w-0">
-          <p className="panel-eyebrow">{t('All leads')}</p>
-          <p className="font-heading font-extrabold text-[1.5rem] leading-tight tnum" style={{ color: WHITE }}>
-            {formatNumber(k.leads)}
-          </p>
-        </div>
-      </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-        {tiles.map((tile) => (
-          <div key={tile.label} className="glass p-4 flex flex-col gap-2 min-w-0">
-            <div className="flex items-center justify-between gap-2">
-              <span className="flex items-center gap-2 min-w-0 text-[0.875rem] font-semibold" style={{ color: 'rgba(255,255,255,0.92)' }}>
-                <span className="flex shrink-0" style={{ color: tile.color }}>
-                  <Icon name={tile.icon} className="text-[1.25rem]" />
-                </span>
-                <span className="min-w-0 break-words">{t(tile.label)}</span>
-              </span>
-              <span className="font-bold tnum text-[0.9375rem] shrink-0" style={{ color: tile.color }}>
-                {pctText(tile.pct)}
-              </span>
-            </div>
-            <span className="font-heading font-extrabold text-[1.75rem] leading-none tracking-tight tnum" style={{ color: WHITE }}>
-              {tile.value}
-            </span>
-            <Bar pct={tile.pct} color={tile.color} />
-            <span className="text-[0.75rem]" style={{ color: 'rgba(255,255,255,0.75)' }}>
-              {tile.note}
-            </span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function Bar({ pct, color }: { pct: number | null; color: string }) {
-  return (
-    <div className="h-1.5 overflow-hidden rounded-[9999px]" style={{ background: 'rgba(255,255,255,0.15)' }}>
-      <div className="h-full rounded-[9999px]" style={{ width: `${Math.min(100, Math.max(pct ?? 0, pct ? 2 : 0))}%`, background: color }} />
-    </div>
+    <ProgressPanel title="All leads" total={formatNumber(k.leads)}>
+      <ProgressTile icon="photo_camera" label="Instagram leads" value={formatNumber(ig.leads)} share={share(ig.leads, k.leads)} color="mint" caption={t('Share of all leads')} />
+      <ProgressTile icon="payments" label="Facebook spend" value={fb.adSpendInr == null ? '—' : inr(fb.adSpendInr)} share={share(fb.adSpendInr, k.adSpendInr)} color="sky" caption={t('Share of total spent')} />
+      <ProgressTile icon="verified" label="Strongly qualified" value={formatNumber(k.qualifiedLeads)} share={share(k.qualifiedLeads, k.leads)} color="amber" caption={t('Share of all leads')} />
+      <ProgressTile
+        icon="assignment"
+        label="Ad leads"
+        value={formatNumber(k.adLeads)}
+        share={share(k.adLeads, EXAMPLE_AD_LEADS)}
+        color="pink"
+        caption={t('Example target: {value}', { value: formatNumber(EXAMPLE_AD_LEADS) })}
+      />
+    </ProgressPanel>
   );
 }
 
 /* ------------------------------------------------------------------------------------------ 2 · Trend tiles */
 
-const TREND_TILES: Array<{ metric: Extract<TrendMetric, 'views' | 'reach' | 'engagement' | 'leads'>; label: string; icon: string; grad: string }> = [
+const TREND_TILES: Array<{ metric: Extract<TrendMetric, 'views' | 'reach' | 'engagement' | 'leads'>; label: string; icon: string; grad: TrendGrad }> = [
   { metric: 'views', label: 'Views', icon: 'visibility', grad: 'grad-teal' },
   { metric: 'reach', label: 'Reach', icon: 'groups', grad: 'grad-crimson' },
   { metric: 'engagement', label: 'Engagement', icon: 'favorite', grad: 'grad-orange' },
@@ -187,42 +142,26 @@ const TREND_TILES: Array<{ metric: Extract<TrendMetric, 'views' | 'reach' | 'eng
 ];
 
 function TrendTiles({ data }: { data: Record<TrendMetric, TrendPoint[]> }) {
-  const t = useT();
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+    <TrendRow>
       {TREND_TILES.map(({ metric, label, icon, grad }) => {
         const points = data[metric] ?? [];
         const isRate = metric === 'engagement';
-        const sum = (key: 'current' | 'previous') => points.reduce((a, p) => a + p[key], 0);
-        const cur = isRate ? sum('current') / (points.length || 1) : sum('current');
-        const prev = isRate ? sum('previous') / (points.length || 1) : sum('previous');
-        const change = prev ? ((cur - prev) / prev) * 100 : null;
-        const up = (change ?? 0) >= 0;
+        const total = seriesTotal(points, isRate);
         return (
-          <div key={metric} className={cn('card3d on-grad p-5 flex flex-col gap-3 min-w-0', grad)}>
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-bold text-[1rem] min-w-0">{t(label)}</span>
-              <GoldIcon name={icon} />
-            </div>
-            <div className="flex items-end justify-between gap-3">
-              <span className="font-heading font-extrabold text-[2rem] leading-none tracking-tight tnum" style={{ color: WHITE }}>
-                {isRate ? formatPercent(cur) : formatCompact(cur)}
-              </span>
-              <Sparkline values={points.map((p) => p.current)} />
-            </div>
-            {change != null && (
-              <span
-                className="self-start inline-flex items-center gap-1 rounded-[14px] px-2.5 py-1 text-[0.8125rem] font-semibold tnum"
-                style={{ background: up ? 'rgba(16,185,129,0.28)' : 'rgba(244,63,94,0.28)', color: up ? '#bbf7d0' : '#fecdd3' }}
-              >
-                <Icon name={up ? 'arrow_upward' : 'arrow_downward'} className="text-[0.9rem]" />
-                {Math.abs(change).toFixed(1)}% {t('vs last month')}
-              </span>
-            )}
-          </div>
+          <TrendTile
+            key={metric}
+            label={label}
+            icon={icon}
+            grad={grad}
+            value={isRate ? formatPercent(total) : formatCompact(total)}
+            trend={points.map((p) => p.current)}
+            delta={seriesChange(points, isRate)}
+            deltaLabel="vs last month"
+          />
         );
       })}
-    </div>
+    </TrendRow>
   );
 }
 

@@ -1,18 +1,22 @@
 import { useT } from "@/i18n/I18nContext";
 import { KpiCard } from "@/components/ui/KpiCard";
+import { ProgressPanel, ProgressTile, shareOf } from "@/components/ui/ProgressPanel";
+import { TrendRow } from "@/components/ui/TrendTile";
 import { Notice } from "@/components/ui/Misc";
 import { Skeleton } from "@/components/ui/States";
 import type { AdsSummary } from "@/types/ads";
 import { formatCount, formatInr, formatInrPrecise } from "./adsFormat";
 import { SpentSplitLine } from "./PlatformCostComparison";
 
-/** Ads dashboard number tiles. */
+/** Ads dashboard numbers: trend tiles for spend, leads and cost per lead; a progress panel for running ads, strongly
+ * qualified leads and each platform's share of spend. */
 export function AdsKpis({ summary }: { summary: AdsSummary }) {
   const t = useT();
   const strong =
     summary.qualificationCounts.sbi_strong +
     summary.qualificationCounts.esaf_strong;
   const missing = summary.insightsMissing ?? [];
+  const spendTiles = summary.byPlatform;
   return (
     <div className="space-y-3">
       {missing.length > 0 && (
@@ -31,27 +35,19 @@ export function AdsKpis({ summary }: { summary: AdsSummary }) {
           )}
         </Notice>
       )}
-      <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
+      <TrendRow cols={3}>
         <KpiCard
           label="Total spent"
           icon="payments"
           tone="gold"
           value={formatInr(summary.spend)}
           footnote={
-            <span className="flex flex-col gap-0.5">
-              {summary.byPlatform && (
-                <SpentSplitLine
-                  facebook={summary.byPlatform.facebook.spend}
-                  instagram={summary.byPlatform.instagram.spend}
-                />
-              )}
-              <span>
-                {t("{active} of {total} ads running", {
-                  active: summary.activeAdCount,
-                  total: summary.adCount,
-                })}
-              </span>
-            </span>
+            summary.byPlatform && (
+              <SpentSplitLine
+                facebook={summary.byPlatform.facebook.spend}
+                instagram={summary.byPlatform.instagram.spend}
+              />
+            )
           }
         />
         <KpiCard
@@ -65,17 +61,6 @@ export function AdsKpis({ summary }: { summary: AdsSummary }) {
           })}
         />
         <KpiCard
-          label="Strongly qualified"
-          icon="verified"
-          tone="success"
-          value={formatCount(strong)}
-          hint="Strongly qualified for SBI or ESAF."
-          footnote={t("SBI {sbi} · ESAF {esaf}", {
-            sbi: summary.qualificationCounts.sbi_strong,
-            esaf: summary.qualificationCounts.esaf_strong,
-          })}
-        />
-        <KpiCard
           label="Cost per ad lead"
           icon="price_check"
           tone="ai"
@@ -85,7 +70,52 @@ export function AdsKpis({ summary }: { summary: AdsSummary }) {
             cost: formatInrPrecise(summary.costPerQualifiedLead),
           })}
         />
-      </div>
+      </TrendRow>
+      <ProgressPanel count={spendTiles ? 4 : 2}>
+        <ProgressTile
+          label="Ads running"
+          icon="play_circle"
+          color="mint"
+          value={formatCount(summary.activeAdCount)}
+          share={shareOf(summary.activeAdCount, summary.adCount)}
+          caption={t("{active} of {total} ads running", {
+            active: summary.activeAdCount,
+            total: summary.adCount,
+          })}
+        />
+        <ProgressTile
+          label="Strongly qualified"
+          icon="verified"
+          color="amber"
+          value={formatCount(strong)}
+          share={shareOf(strong, summary.leads)}
+          hint="Strongly qualified for SBI or ESAF."
+          caption={`${t("Share of all leads")} · ${t("SBI {sbi} · ESAF {esaf}", {
+            sbi: summary.qualificationCounts.sbi_strong,
+            esaf: summary.qualificationCounts.esaf_strong,
+          })}`}
+        />
+        {spendTiles && (
+          <>
+            <ProgressTile
+              label="Facebook spend"
+              icon="thumb_up"
+              color="sky"
+              value={formatInr(spendTiles.facebook.spend)}
+              share={shareOf(spendTiles.facebook.spend, summary.spend)}
+              caption={t("Share of total spent")}
+            />
+            <ProgressTile
+              label="Instagram spend"
+              icon="photo_camera"
+              color="pink"
+              value={formatInr(spendTiles.instagram.spend)}
+              share={shareOf(spendTiles.instagram.spend, summary.spend)}
+              caption={t("Share of total spent")}
+            />
+          </>
+        )}
+      </ProgressPanel>
     </div>
   );
 }

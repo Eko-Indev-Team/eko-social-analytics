@@ -50,8 +50,8 @@ export default function DashboardPage() {
   const overview = useQuery('accounts:overview', accountService.overview, { enabled: showInstagram && sampleViews });
   // The sample summary is for the demo only: a live workspace reads /dashboard/metrics (the server refuses the summary there).
   const summary = useQuery(`dashboard:summary:${platform}`, () => dashboardService.summary(platform), { isEmpty: () => false, enabled: sampleViews });
-  // The growth chart's series (already loaded for it when Instagram is shown): sparklines on Instagram's own cards.
-  const trends = useQuery('accounts:trends', accountService.trends, { enabled: platform === 'instagram' && sampleViews });
+  // The growth chart's series (already loaded for it when Instagram is shown): sparklines on the trend tiles (All and Instagram).
+  const trends = useQuery('accounts:trends', accountService.trends, { enabled: showInstagram && sampleViews });
   const campaigns = useQuery(platform === 'all' ? 'campaigns:list' : `campaigns:list:${platform}`, () => campaignService.list(platform));
 
   const setPlatform = (p: PlatformFilter) =>
