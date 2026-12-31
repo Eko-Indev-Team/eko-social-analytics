@@ -3,13 +3,14 @@ import { Badge, DemoBadge } from '@/components/ui/Badge';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { Icon } from '@/components/ui/Icon';
 import { Notice } from '@/components/ui/Misc';
+import { ProgressPanel, ProgressTile, shareOf } from '@/components/ui/ProgressPanel';
 import { TableShell, Td, Th, Tr } from '@/components/tables/DataTable';
 import { msg, useT } from '@/i18n/I18nContext';
 import { isDemoMode } from '@/lib/config';
 import { cn } from '@/lib/format';
 import type { MissingInsights } from '@/types/ads';
 import type { Confidence, ExperimentVerdict, ReportCell, ReportColumn, StatusCounts } from '@/types/adsReports';
-import { CONFIDENCE_LABEL, formatCell, STATUS_LABEL, STATUS_ORDER, STATUS_TONE, VERDICT_ICON, VERDICT_TONE } from './reportFormat';
+import { CONFIDENCE_LABEL, formatCell, STATUS_LABEL, STATUS_ORDER, VERDICT_ICON, VERDICT_TONE } from './reportFormat';
 
 const VERDICT_LABEL: Record<ExperimentVerdict, string> = {
   worked: msg('Clear result'),
@@ -110,24 +111,29 @@ export function ConfidenceBadge({ confidence, why }: { confidence: Confidence; w
   );
 }
 
-/** The five lead statuses as a row of small count tiles. "Strongly qualified" = SBI + ESAF. */
-export function StatusCountsStrip({ counts, className, compact }: { counts: StatusCounts; className?: string; compact?: boolean }) {
+/** Bar colour per status in the progress-tiles look (mint, sky, amber, pink, slate). */
+const STATUS_BAR: Record<keyof StatusCounts, string> = {
+  sbiStrong: '#6ee7b7',
+  esafStrong: '#7dd3fc',
+  esafPitch: '#fbbf24',
+  needsInfo: '#f472b6',
+  notQualified: '#cbd5e1',
+};
+
+/**
+ * The five lead statuses as a progress panel (sample 1 look): glass tiles on a deep-teal panel, each with its share of
+ * all leads and a thin bar. "Strongly qualified" = SBI + ESAF.
+ */
+export function StatusCountsStrip({ counts, className }: { counts: StatusCounts; className?: string }) {
   const t = useT();
   const total = STATUS_ORDER.reduce((a, k) => a + (counts[k] ?? 0), 0);
   return (
-    <div className={cn('grid gap-2', compact ? 'grid-cols-2 sm:grid-cols-5' : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5', className)}>
-      {STATUS_ORDER.map((k) => (
-        <div key={k} className="rounded-lg border border-border-strong bg-surface-card-subtle px-3 py-2">
-          <Badge tone={STATUS_TONE[k]} dot>
-            {t(STATUS_LABEL[k])}
-          </Badge>
-          <p className="font-heading text-[1.25rem] font-bold text-text-primary tnum mt-1">
-            {counts[k] ?? 0}
-            {total > 0 && <span className="text-[0.75rem] font-medium text-text-tertiary ml-1.5">{Math.round(((counts[k] ?? 0) * 100) / total)}%</span>}
-          </p>
-        </div>
-      ))}
-    </div>
+    <ProgressPanel count={5} className={className}>
+      {STATUS_ORDER.map((k) => {
+        const n = counts[k] ?? 0;
+        return <ProgressTile key={k} label={STATUS_LABEL[k]} value={n} color={STATUS_BAR[k]} share={shareOf(n, total)} caption={t('Share of all leads')} />;
+      })}
+    </ProgressPanel>
   );
 }
 

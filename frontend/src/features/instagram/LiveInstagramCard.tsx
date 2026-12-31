@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { GradientPanel, GradientPanelHeader } from '@/components/ui/GradientPanel';
 import { Avatar } from '@/components/ui/Misc';
 import { Skeleton } from '@/components/ui/States';
 import { isSampleMode, useWorkspaceMode } from '@/features/live/workspaceMode';
@@ -50,17 +51,21 @@ export function LiveInstagramCard() {
   const rows = accounts.data ?? [];
 
   return (
-    <section className="bg-surface-card border border-border-strong rounded-xl shadow-card p-5" aria-label={t('Live Instagram accounts')}>
-      <div className="flex items-center justify-between gap-2 flex-wrap mb-1">
-        <div className="flex items-center gap-2 flex-wrap">
-          <h2 className="font-heading text-[1.0625rem] font-semibold text-text-primary">{t('Live Instagram')}</h2>
-          <LiveSourceBadge />
-        </div>
-        <Link to="/accounts" className="text-label-sm text-primary font-semibold hover:underline">
-          {t('Manage')}
-        </Link>
-      </div>
-      <p className="text-body-sm text-text-secondary mb-3">
+    <GradientPanel aria-label={t('Live Instagram accounts')}>
+      <GradientPanelHeader
+        brand="instagram"
+        eyebrow={t('Instagram')}
+        title={t('Live Instagram')}
+        addon={
+          <>
+            <LiveSourceBadge />
+            <Link to="/accounts" className="inline-flex items-center min-h-[44px] text-label-sm text-white font-semibold hover:underline">
+              {t('Manage')}
+            </Link>
+          </>
+        }
+      />
+      <p className="text-body-sm text-text-secondary -mt-1">
         {sample ? t('Live numbers from Instagram. The rest of this page uses sample data.') : t('Live numbers from Instagram, updated at each sync.')}
       </p>
       {!status.data.enabled ? (
@@ -72,9 +77,9 @@ export function LiveInstagramCard() {
       ) : rows.length === 0 ? (
         <p className="text-body-sm text-text-tertiary">{t('No Instagram account connected yet.')}</p>
       ) : (
-        <ul className="divide-y divide-border-subtle">
+        <ul className="flex flex-col gap-2">
           {rows.map((c) => (
-            <li key={c.id} className="py-2.5 flex flex-col md:flex-row md:items-center justify-between gap-2">
+            <li key={c.id} className="glass px-3.5 py-3 flex flex-col md:flex-row md:items-center justify-between gap-2">
               <span className="flex items-center gap-2 min-w-0">
                 <Avatar name={c.username} src={c.profilePictureUrl ?? undefined} size="sm" />
                 <Link to={`/accounts/live/${c.id}`} className="font-semibold text-text-primary hover:underline">
@@ -95,6 +100,6 @@ export function LiveInstagramCard() {
           ))}
         </ul>
       )}
-    </section>
+    </GradientPanel>
   );
 }

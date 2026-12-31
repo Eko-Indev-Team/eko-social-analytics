@@ -5,6 +5,8 @@ import { DemoBadge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { SegmentedControl, Select, TextInput } from '@/components/ui/Controls';
 import { Icon } from '@/components/ui/Icon';
+import { ProgressPanel, ProgressTile, shareOf } from '@/components/ui/ProgressPanel';
+import { TrendTile } from '@/components/ui/TrendTile';
 import { EmptyState, QueryState, Skeleton } from '@/components/ui/States';
 import { useToast } from '@/components/ui/Toast';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
@@ -44,27 +46,7 @@ const SHORTCUTS: [string, string][] = [
   ['?', msg('Show these shortcuts')],
 ];
 const DAY = 24 * 3600_000;
-
-function Kpi({ icon, label, value, hint, accent, onClick, active }: { icon: string; label: string; value: number; hint?: string; accent: string; onClick?: () => void; active?: boolean }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        'relative overflow-hidden text-left rounded-2xl border bg-slate-900 shadow-card p-4 transition-all hover:-translate-y-px hover:shadow-lg',
-        active ? 'border-gold ring-2 ring-amber-400/25' : 'border-slate-800 hover:border-slate-700',
-      )}
-    >
-      <span className={cn('absolute inset-x-0 top-0 h-1', accent)} aria-hidden="true" />
-      <span className="flex items-center gap-2 text-[0.75rem] font-semibold text-text-secondary">
-        <Icon name={icon} className="text-[1.1rem] text-text-tertiary" />
-        {label}
-      </span>
-      <span className="block mt-1.5 font-heading text-[2rem] leading-9 font-bold text-text-primary tnum">{value}</span>
-      {hint && <span className="block text-[0.6875rem] text-text-tertiary">{hint}</span>}
-    </button>
-  );
-}
+const ACTIVE_RING = 'ring-2 ring-[#f6a81a] ring-offset-2 ring-offset-[var(--app-bg)]';
 
 /**
  * Approval inbox: everything the agents want to do, with what will happen and why. Counts across all items, filters
@@ -295,22 +277,41 @@ export default function AgentsInboxPage() {
         )}
       </section>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3" data-testid="inbox-kpis">
-        <Kpi icon="pending_actions" label={t('Waiting')} value={stats.waiting} accent="bg-gold" onClick={() => setFilter('proposed')} active={filter === 'proposed' && !risk} />
-        <Kpi
-          icon="warning"
-          label={t('Medium or high risk')}
-          value={stats.highRisk}
-          hint={t('Look at these first')}
-          accent="bg-rose-400"
-          onClick={() => {
-            setFilter('proposed');
-            setRisk(risk === 'medium' ? '' : 'medium');
-          }}
-          active={risk === 'medium'}
+      {/* The two chosen looks: trend tiles for waiting and done counts, a progress panel for risky and expiring shares. */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4" data-testid="inbox-kpis">
+        <TrendTile
+          icon="pending_actions"
+          label={msg('Waiting')}
+          value={stats.waiting}
+          grad="grad-amber"
+          glow="#f5b82e"
+          onClick={() => setFilter('proposed')}
+          className={cn(filter === 'proposed' && !risk && ACTIVE_RING)}
         />
-        <Kpi icon="hourglass_bottom" label={t('Expire within 24 h')} value={stats.expiring} hint={t('Closed automatically if nobody decides')} accent="bg-amber-400" />
-        <Kpi icon="task_alt" label={t('Done in 7 days')} value={stats.done7d} accent="bg-emerald-400" onClick={() => setFilter('done')} active={filter === 'done'} />
+        <TrendTile icon="task_alt" label={msg('Done in 7 days')} value={stats.done7d} grad="grad-emerald" glow="#10b981" onClick={() => setFilter('done')} className={cn(filter === 'done' && ACTIVE_RING)} />
+        <ProgressPanel count={2} className="sm:col-span-2">
+          <ProgressTile
+            icon="warning"
+            label={msg('Medium or high risk')}
+            value={stats.highRisk}
+            color="pink"
+            share={shareOf(stats.highRisk, stats.waiting)}
+            caption={`${t('Share of waiting actions')} · ${t('Look at these first')}`}
+            onClick={() => {
+              setFilter('proposed');
+              setRisk(risk === 'medium' ? '' : 'medium');
+            }}
+            className={cn(risk === 'medium' && 'ring-2 ring-[#f6a81a]')}
+          />
+          <ProgressTile
+            icon="hourglass_bottom"
+            label={msg('Expire within 24 h')}
+            value={stats.expiring}
+            color="amber"
+            share={shareOf(stats.expiring, stats.waiting)}
+            caption={`${t('Share of waiting actions')} · ${t('Closed automatically if nobody decides')}`}
+          />
+        </ProgressPanel>
       </div>
 
       {/* Filters */}

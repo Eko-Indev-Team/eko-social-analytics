@@ -1,6 +1,9 @@
 import { useNavigate } from 'react-router-dom';
 import { LinkButton } from '@/components/ui/Button';
 import { KpiCard } from '@/components/ui/KpiCard';
+import { ProgressPanel, ProgressTile, shareOf } from '@/components/ui/ProgressPanel';
+import { TrendRow } from '@/components/ui/TrendTile';
+import { seriesChange } from '@/components/charts/Sparkline';
 import { Notice } from '@/components/ui/Misc';
 import { Skeleton } from '@/components/ui/States';
 import { PlatformCostComparison, SpentSplitLine, totalSpent } from '@/features/ads/PlatformCostComparison';
@@ -8,6 +11,7 @@ import { msg, useT } from '@/i18n/I18nContext';
 import { formatCompact, formatNumber, formatPercent } from '@/lib/format';
 import type { DashboardKpiSet, DashboardSummary } from '@/types/dashboard';
 import type { PlatformFilter } from '@/types/platform';
+import type { AccountOverview, TrendMetric, TrendPoint } from '@/types/domain';
 
 const inr = (v: number) => `₹${new Intl.NumberFormat('en-IN', { maximumFractionDigits: v < 1000 ? 2 : 0 }).format(v)}`;
 
@@ -29,13 +33,32 @@ const SOURCE_LABEL: Record<Source, string> = {
 };
 
 /**
- * Dashboard headline numbers from GET /dashboard/summary for All / Facebook / Instagram.
- * A second row shows ad spend, ad leads and cost per lead for every choice (Meta ads run on both platforms); with All
- * selected a Facebook vs Instagram cost comparison follows.
+ * Dashboard headline numbers from GET /dashboard/summary for All / Facebook / Instagram, in the two chosen looks:
+ * trend tiles (sample 2) for numbers over time (reach, engagement, leads, followers, spend, cost per lead) and progress
+ * panels (sample 1) for parts of a whole (each platform's and ad / strongly qualified leads' share of all leads, each
+ * platform's share of spend). With All selected a Facebook vs Instagram cost comparison follows.
  * Numbers the server could not get (source not connected) say so instead of showing 0.
  */
-export function PlatformKpis({ summary, platform }: { summary: DashboardSummary; platform: PlatformFilter }) {
+export function PlatformKpis({ summary, platform, trends }: {
+  summary: DashboardSummary;
+  platform: PlatformFilter;
+  /** Instagram account totals (kept for callers; the tiles read `trends`). */
+  overview?: AccountOverview;
+  /** The growth chart's day-by-day series: sparklines and the change vs last month on the trend tiles. */
+  trends?: Record<TrendMetric, TrendPoint[]>;
+}) {
   const t = useT();
+  // The growth chart's day-by-day series (Instagram; the samples page uses the same data): a sparkline and the change
+  // vs last month on the trend tiles. Facebook has no daily series, so its tiles show the number alone.
+  const series = (m: TrendMetric) => {
+    const points = platform !== 'facebook' ? trends?.[m] : undefined;
+    if (!points?.length) return {};
+    return {
+      trend: points.map((p) => p.current),
+      delta: seriesChange(points, m === 'engagement') ?? undefined,
+      deltaLabel: platform === 'instagram' ? msg('vs last month') : msg('Instagram vs last month'),
+    };
+  };
   const navigate = useNavigate();
   const k = summary.kpis;
   // Ad cost always comes from the platform's own split (byPlatform), or the totals for All.
@@ -62,11 +85,19 @@ export function PlatformKpis({ summary, platform }: { summary: DashboardSummary;
     };
   };
 
+  /** Value + caption of a progress tile: the caption says what the share is of, or why the number is missing. */
+  const tile = (kpi: keyof DashboardKpiSet, value: number | null | undefined, format: (v: number) => string, caption: string) => {
+    const shown = show(kpi, value, format);
+    return { value: shown.value, caption: shown.footnote ?? caption };
+  };
+  const allLeadsCaption = t('Share of all leads');
+  const leadsCaption = platform === 'all' ? allLeadsCaption : platform === 'facebook' ? t('Share of Facebook leads') : t('Share of Instagram leads');
+  const spentCaption = t('Share of total spent');
+
   const leadsTo = platform === 'all' ? '/leads' : `/leads?platform=${platform}`;
   const reachHint = platform === 'all' ? msg('Facebook and Instagram added together. Someone who saw both counts twice.') : undefined;
   const followersLabel = platform === 'facebook' ? msg('Page followers') : platform === 'instagram' ? msg('Followers') : msg('Followers (both)');
   const tone = platform === 'facebook' ? 'facebook' : undefined;
-  const adTone = platform === 'instagram' ? 'igPink' : 'facebook';
 
   return (
     <div className="space-y-4">
@@ -85,14 +116,15 @@ export function PlatformKpis({ summary, platform }: { summary: DashboardSummary;
           </span>
         </Notice>
       )}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4" data-testid="platform-kpis">
-        <KpiCard label={msg('People reached')} icon="groups" tone={tone ?? 'igPink'} hint={reachHint} {...show('reach', k.reach, formatCompact)} />
+      <TrendRow testId="platform-kpis">
+        <KpiCard label={msg('People reached')} icon="groups" tone={tone ?? 'teal'} hint={reachHint} {...show('reach', k.reach, formatCompact)} {...series('reach')} />
         <KpiCard
           label={msg('Engagement')}
           icon="favorite"
           tone={tone ?? 'igPurple'}
           hint={msg('Likes, comments, shares and saves as a share of people reached.')}
           {...show('engagementRate', k.engagementRate, (v) => formatPercent(v))}
+          {...series('engagement')}
         />
         <KpiCard
           label={platform === 'facebook' ? msg('Facebook leads') : platform === 'instagram' ? msg('Instagram leads') : msg('All leads')}
@@ -100,30 +132,49 @@ export function PlatformKpis({ summary, platform }: { summary: DashboardSummary;
           highlight
           onClick={() => navigate(leadsTo)}
           {...show('leads', k.leads, formatNumber)}
+          {...series('leads')}
         />
         <KpiCard label={followersLabel} icon="group_add" tone={tone ?? 'igOrange'} {...show('followers', k.followers, formatCompact)} />
-      </div>
-      {platform === 'all' && (
-        <div className="grid grid-cols-2 gap-4" data-testid="platform-leads">
-          <KpiCard
-            label={msg('Facebook leads')}
-            icon="person_add"
-            tone="facebook"
-            hint={msg('Leads from Facebook ad placements and the Facebook Page.')}
-            onClick={() => navigate('/leads?platform=facebook')}
-            {...show('leads', summary.byPlatform.facebook.leads, formatNumber)}
-          />
-          <KpiCard
-            label={msg('Instagram leads')}
-            icon="person_add"
-            tone="igPink"
-            hint={msg('Instagram comment and DM leads plus leads from Instagram ad placements.')}
-            onClick={() => navigate('/leads?platform=instagram')}
-            {...show('leads', summary.byPlatform.instagram.leads, formatNumber)}
-          />
-        </div>
-      )}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4" data-testid="ads-kpis">
+      </TrendRow>
+      <ProgressPanel
+        title={platform === 'all' ? msg('All leads') : platform === 'facebook' ? msg('Facebook leads') : msg('Instagram leads')}
+        total={k.leads === null || k.leads === undefined ? '—' : formatNumber(k.leads)}
+        count={platform === 'all' ? 4 : 2}
+        testId={platform === 'all' ? 'platform-leads' : 'lead-shares'}
+      >
+        {platform === 'all' && (
+          <>
+            <ProgressTile
+              label={msg('Facebook leads')}
+              icon="thumb_up"
+              color="sky"
+              hint={msg('Leads from Facebook ad placements and the Facebook Page.')}
+              onClick={() => navigate('/leads?platform=facebook')}
+              share={shareOf(summary.byPlatform.facebook.leads, k.leads)}
+              {...tile('leads', summary.byPlatform.facebook.leads, formatNumber, allLeadsCaption)}
+            />
+            <ProgressTile
+              label={msg('Instagram leads')}
+              icon="photo_camera"
+              color="pink"
+              hint={msg('Instagram comment and DM leads plus leads from Instagram ad placements.')}
+              onClick={() => navigate('/leads?platform=instagram')}
+              share={shareOf(summary.byPlatform.instagram.leads, k.leads)}
+              {...tile('leads', summary.byPlatform.instagram.leads, formatNumber, allLeadsCaption)}
+            />
+          </>
+        )}
+        <ProgressTile label={msg('Ad leads')} icon="assignment" color="amber" onClick={() => navigate(leadsTo)} share={shareOf(adLeads, k.leads)} {...tile('adLeads', adLeads, formatNumber, leadsCaption)} />
+        <ProgressTile
+          label={msg('Strongly qualified')}
+          icon="verified"
+          color="mint"
+          hint={msg('Leads that fit SBI, or said yes to ESAF.')}
+          share={shareOf(k.qualifiedLeads, k.leads)}
+          {...tile('qualifiedLeads', k.qualifiedLeads, formatNumber, leadsCaption)}
+        />
+      </ProgressPanel>
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4" data-testid="ads-kpis">
         <KpiCard
           label={msg('Total spent')}
           icon="payments"
@@ -142,21 +193,17 @@ export function PlatformKpis({ summary, platform }: { summary: DashboardSummary;
             )
           }
         />
-        <KpiCard label={msg('Ad leads')} icon="assignment" tone={adTone} onClick={() => navigate(leadsTo)} {...show('adLeads', adLeads, formatNumber)} />
         <KpiCard
           label={msg('Cost per ad lead')}
           icon="request_quote"
-          tone="teal"
+          tone="warning"
           hint={msg('Only ad leads count, because that is where the money is spent: total spent on ads divided by ad leads. Comment and DM leads are free.')}
           {...show('costPerLeadInr', ad.costPerLeadInr, inr)}
         />
-        <KpiCard
-          label={msg('Strongly qualified')}
-          icon="verified"
-          tone="success"
-          hint={msg('Leads that fit SBI, or said yes to ESAF.')}
-          {...show('qualifiedLeads', k.qualifiedLeads, formatNumber)}
-        />
+        <ProgressPanel title={msg('Share of total spent')} icon="pie_chart" count={2} className="sm:col-span-2">
+          <ProgressTile label={msg('Facebook spend')} icon="thumb_up" color="sky" share={shareOf(summary.byPlatform.facebook.adSpendInr, spent)} {...tile('adSpendInr', summary.byPlatform.facebook.adSpendInr, inr, spentCaption)} />
+          <ProgressTile label={msg('Instagram spend')} icon="photo_camera" color="pink" share={shareOf(summary.byPlatform.instagram.adSpendInr, spent)} {...tile('adSpendInr', summary.byPlatform.instagram.adSpendInr, inr, spentCaption)} />
+        </ProgressPanel>
       </div>
       {summary.notes && summary.notes.length > 0 && (
         <ul className="text-[0.75rem] text-text-tertiary space-y-0.5">
@@ -167,6 +214,7 @@ export function PlatformKpis({ summary, platform }: { summary: DashboardSummary;
       )}
       {platform === 'all' && summary.sources.facebookAds && (
         <PlatformCostComparison
+          gradient
           split={{
             facebook: {
               spend: summary.byPlatform.facebook.adSpendInr,

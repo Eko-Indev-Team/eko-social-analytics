@@ -5,24 +5,39 @@ import { Dropdown, MenuItem } from '@/components/ui/Controls';
 import { Icon } from '@/components/ui/Icon';
 import { InfoTip } from '@/components/ui/InfoTip';
 import { KpiCard } from '@/components/ui/KpiCard';
+import { ProgressPanel, ProgressTile, shareOf } from '@/components/ui/ProgressPanel';
 import { useToast } from '@/components/ui/Toast';
 import { msg, useT } from '@/i18n/I18nContext';
 import { cn, formatNumber } from '@/lib/format';
 import type { InsightsOverview, RecommendedAction } from '@/types/insights';
 import { RichText, stripMarkup } from './insightMeta';
 
-/** Four headline numbers. Action counts come from the recommended-actions store. */
+/**
+ * Four headline numbers in the two chosen looks: trend tiles for campaigns checked and lead signals, and a progress
+ * panel for actions to do (high-priority share) and the AI's confidence. Action counts come from the recommended-actions
+ * store.
+ */
 export function InsightKpiTiles({ overview, actions }: { overview: InsightsOverview; actions: RecommendedAction[] }) {
   const t = useT();
   const open = actions.filter((a) => a.status === 'pending_review' || a.status === 'reviewed');
   const high = open.filter((a) => a.priority === 'high').length;
   const k = overview.kpis;
   return (
-    <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-      <KpiCard label={msg('Actions to do')} icon="checklist" value={open.length} footnote={t('{count} high priority', { count: high })} highlight />
+    <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
       <KpiCard label={msg('Campaigns checked')} icon="campaign" tone="teal" value={k.synthesizedCampaigns} />
       <KpiCard label={msg('Lead signals')} icon="person_search" tone="success" value={formatNumber(k.leadSignals)} hint={msg('Comments that AI thinks show interest. An estimate.')} />
-      <KpiCard label={msg('AI confidence')} icon="auto_awesome" tone="ai" value={`${k.modelConfidence}%`} hint={msg('How sure the AI is about these insights.')} />
+      <ProgressPanel count={2} className="sm:col-span-2">
+        <ProgressTile label={msg('Actions to do')} icon="checklist" color="pink" value={open.length} share={shareOf(high, open.length)} caption={t('{count} high priority', { count: high })} />
+        <ProgressTile
+          label={msg('AI confidence')}
+          icon="auto_awesome"
+          color="sky"
+          value={`${k.modelConfidence}%`}
+          share={k.modelConfidence}
+          shareInValue
+          hint={msg('How sure the AI is about these insights.')}
+        />
+      </ProgressPanel>
     </section>
   );
 }

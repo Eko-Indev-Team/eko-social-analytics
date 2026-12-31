@@ -65,6 +65,8 @@ export default function CampaignsPage() {
   // The account overview is sample-only: never requested in a live workspace (its KPIs then use the campaigns only, or show "—").
   const sampleViews = useWorkspaceMode() !== 'live';
   const overviewQ = useQuery('accounts:overview', accountService.overview, { enabled: sampleViews });
+  // Its day-by-day series (same sample source, same rule): sparklines on the account numbers.
+  const trendsQ = useQuery('accounts:trends', accountService.trends, { enabled: sampleViews });
   const actions = useCampaignActions();
 
   const [status, setStatus] = useState<StatusFilter>('all');
@@ -141,7 +143,7 @@ export default function CampaignsPage() {
         }
       />
 
-      {campaignsQ.status === 'loading' || (sampleViews && overviewQ.status === 'loading') ? <CampaignsKpiSkeleton /> : <CampaignsKpiStrip campaigns={all} overview={overviewQ.data} />}
+      {campaignsQ.status === 'loading' || (sampleViews && overviewQ.status === 'loading') ? <CampaignsKpiSkeleton /> : <CampaignsKpiStrip campaigns={all} overview={overviewQ.data} trends={sampleViews ? trendsQ.data : undefined} />}
 
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-3">
         <Tabs<View>

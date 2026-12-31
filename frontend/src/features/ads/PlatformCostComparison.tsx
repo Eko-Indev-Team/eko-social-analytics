@@ -64,12 +64,19 @@ export function SpentSplitLine({ facebook, instagram, highlight }: { facebook: n
   );
 }
 
+/** Bar colours of the glass tiles in the dashboard look (progress tiles): sky for Facebook, pink for Instagram. */
+const TILE_BAR: Record<LeadPlatform, string> = { facebook: '#7dd3fc', instagram: '#f472b6' };
+
 /**
  * Facebook vs Instagram ad cost side by side: spend (with its share of the total), ad leads and cost per lead, and, when the
  * server sends them, Kiosk website sign-ups and cost per sign-up (plus a "not known" note for sign-ups without a platform).
  * The cheaper cost per lead is marked. Unknown values show "—", never 0.
  */
-export function PlatformCostComparison({ split, title, subtitle, className }: { split: PlatformCostSplit; title?: string; subtitle?: string; className?: string }) {
+export function PlatformCostComparison({ split, title, subtitle, className, gradient }: {
+  split: PlatformCostSplit; title?: string; subtitle?: string; className?: string;
+  /** Dashboard look: a deep-teal 3D card with glass tiles (same content). */
+  gradient?: boolean;
+}) {
   const t = useT();
   const totalSpend = (split.facebook.spend ?? 0) + (split.instagram.spend ?? 0);
   const fb = split.facebook.cpl;
@@ -88,8 +95,12 @@ export function PlatformCostComparison({ split, title, subtitle, className }: { 
       <div
         key={p}
         // Raised like a KPI tile: card shadow, a soft platform tint, and KpiCard's hover lift + glow (kpi-card / --kpi-tone).
-        className="kpi-card relative overflow-hidden rounded-xl border p-4 space-y-3 min-w-0 shadow-card transition-all duration-200 hover:-translate-y-1"
-        style={TILE_STYLE[p]}
+        className={
+          gradient
+            ? 'glass relative overflow-hidden p-4 space-y-3 min-w-0'
+            : 'kpi-card relative overflow-hidden rounded-xl border p-4 space-y-3 min-w-0 shadow-card transition-all duration-200 hover:-translate-y-1'
+        }
+        style={gradient ? undefined : TILE_STYLE[p]}
         data-testid={`cost-${p}`}
       >
         <div className="flex items-center justify-between gap-2">
@@ -97,7 +108,15 @@ export function PlatformCostComparison({ split, title, subtitle, className }: { 
             {p === 'facebook' ? <FacebookIcon className="h-5 w-5" /> : <InstagramIcon className="h-5 w-5" />}
             {p === 'facebook' ? t('Facebook') : t('Instagram')}
           </span>
-          {cheaper === p && <span className="text-[0.6875rem] font-semibold rounded-full px-2 py-0.5 bg-status-active-subtle text-status-active">{t('Cheaper per lead')}</span>}
+          <span className="flex items-center gap-2 shrink-0">
+            {cheaper === p && <span className="text-[0.6875rem] font-semibold rounded-full px-2 py-0.5 bg-status-active-subtle text-status-active">{t('Cheaper per lead')}</span>}
+            {/* Progress-tile look: the platform's share of spend on the right, matching the bar below. */}
+            {gradient && share !== null && (
+              <span className="font-bold tnum text-[0.9375rem]" style={{ color: TILE_BAR[p] }} aria-hidden>
+                {share}%
+              </span>
+            )}
+          </span>
         </div>
         <dl className="grid grid-cols-3 gap-2">
           <div>
@@ -128,12 +147,12 @@ export function PlatformCostComparison({ split, title, subtitle, className }: { 
           )}
         </dl>
         <div className="space-y-1">
-          <div className="h-1.5 rounded-full bg-surface-card-subtle overflow-hidden">
+          <div className={cn('h-1.5 overflow-hidden', gradient ? 'rounded-[9999px]' : 'rounded-full bg-surface-card-subtle')} style={gradient ? { background: 'rgba(255,255,255,0.15)' } : undefined}>
             <div
-              className={cn('h-full rounded-full', p === 'instagram' && 'ig-gradient')}
+              className={cn('h-full', gradient ? 'rounded-[9999px]' : 'rounded-full', !gradient && p === 'instagram' && 'ig-gradient')}
               style={{
                 width: `${share ?? 0}%`,
-                background: p === 'facebook' ? FACEBOOK_BLUE : undefined,
+                background: gradient ? TILE_BAR[p] : p === 'facebook' ? FACEBOOK_BLUE : undefined,
               }}
             />
           </div>
@@ -143,8 +162,9 @@ export function PlatformCostComparison({ split, title, subtitle, className }: { 
     );
   };
 
+  const Wrapper = gradient ? 'section' : Card;
   return (
-    <Card className={cn('p-5 space-y-4', className)}>
+    <Wrapper className={cn(gradient ? 'card3d grad-panel on-grad p-5 sm:p-6 space-y-4 min-w-0' : 'p-5 space-y-4', className)}>
       <CardHeader
         title={title ?? t('Facebook vs Instagram cost')}
         subtitle={subtitle ?? t('Meta reports spend per placement; leads count where the form was filled.')}
@@ -161,6 +181,6 @@ export function PlatformCostComparison({ split, title, subtitle, className }: { 
           {t('Website sign-ups not known: {count}', { count: formatNumber(unknownSignups) })}
         </p>
       )}
-    </Card>
+    </Wrapper>
   );
 }

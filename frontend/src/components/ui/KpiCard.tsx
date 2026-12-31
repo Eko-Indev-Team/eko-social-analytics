@@ -3,6 +3,8 @@ import { useT } from '@/i18n/I18nContext';
 import { cn } from '@/lib/format';
 import { Icon } from './Icon';
 import { InfoTip } from './InfoTip';
+import { ProgressTile, type TileColor } from './ProgressPanel';
+import { TrendTile, type TrendGrad } from './TrendTile';
 
 export type KpiTone = 'teal' | 'gold' | 'success' | 'ai' | 'warning' | 'igOrange' | 'igPink' | 'igPurple' | 'facebook';
 
@@ -19,10 +21,42 @@ const TONE_HEX: Record<KpiTone, string> = {
   facebook: '#1877F2',
 };
 
+/** Gradient background of each tone in the `gradient` look (classes in styles/index.css). */
+const TONE_GRAD: Record<KpiTone, TrendGrad> = {
+  teal: 'grad-teal',
+  gold: 'grad-amber',
+  success: 'grad-emerald',
+  ai: 'grad-violet',
+  warning: 'grad-orange',
+  igOrange: 'grad-orange',
+  igPink: 'grad-fuchsia',
+  igPurple: 'grad-violet',
+  facebook: 'grad-blue',
+};
+
+/** `tint`: the app's light-tinted tile. `gradient`: a 3D gradient card with white text. `glass`: a translucent tile
+ * for inside a gradient card. */
+export type KpiVariant = 'tint' | 'gradient' | 'glass';
+
 const mix = (pct: number, base = 'var(--app-surface)') => `color-mix(in srgb, var(--kpi-tone) ${pct}%, ${base})`;
 
+/** Progress-bar / icon colour of a glass tile (the "progress tiles" look): mint, sky, amber or pink by tone. */
+const TONE_TILE: Record<KpiTone, TileColor> = {
+  teal: 'sky',
+  gold: 'amber',
+  success: 'mint',
+  ai: 'pink',
+  warning: 'amber',
+  igOrange: 'amber',
+  igPink: 'pink',
+  igPurple: 'pink',
+  facebook: 'sky',
+};
+
 /**
- * Number tile: coloured icon circle, short label, big number and a small change pill.
+ * Number card. Default look (`gradient`): the trend tile (components/ui/TrendTile, sample 2) with a sparkline when the
+ * caller passes a real daily series. `glass`: the progress tile (components/ui/ProgressPanel, sample 1) for inside a
+ * ProgressPanel, with share % and bar when the caller passes a real share. `tint`: the older light tile.
  * `label` is English source text and is translated here; `hint` becomes an (i) tooltip instead of extra lines.
  */
 export function KpiCard({
@@ -37,6 +71,9 @@ export function KpiCard({
   highlight,
   className,
   onClick,
+  variant = 'gradient',
+  trend,
+  share,
 }: {
   label: string;
   value: ReactNode;
@@ -50,10 +87,54 @@ export function KpiCard({
   highlight?: boolean;
   className?: string;
   onClick?: () => void;
+  variant?: KpiVariant;
+  /** Real daily values for this number (gradient look): drawn as a sparkline. Never pass a made-up series. */
+  trend?: number[];
+  /** Real share in percent (glass look): shown on the right with a thin bar. */
+  share?: number | null;
 }) {
   const t = useT();
   const positive = (delta ?? 0) >= 0;
   const Wrapper = onClick ? 'button' : 'div';
+  if (variant === 'glass') {
+    return (
+      <ProgressTile
+        label={label}
+        value={value}
+        icon={icon}
+        share={share}
+        color={TONE_TILE[tone]}
+        hint={hint}
+        onClick={onClick}
+        className={className}
+        caption={
+          delta !== undefined || footnote ? (
+            <>
+              {delta !== undefined && `${positive ? '▲' : '▼'} ${Math.abs(delta).toFixed(1)}% `}
+              {footnote}
+            </>
+          ) : undefined
+        }
+      />
+    );
+  }
+  if (variant === 'gradient')
+    return (
+      <TrendTile
+        label={label}
+        value={value}
+        icon={icon}
+        grad={highlight ? 'grad-crimson' : TONE_GRAD[tone]}
+        glow={highlight ? '#e11d48' : TONE_HEX[tone]}
+        trend={trend}
+        delta={delta}
+        deltaLabel={deltaLabel}
+        footnote={footnote}
+        hint={hint}
+        onClick={onClick}
+        className={className}
+      />
+    );
   return (
     <Wrapper
       type={onClick ? 'button' : undefined}

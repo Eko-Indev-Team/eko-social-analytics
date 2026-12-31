@@ -4,6 +4,8 @@ import { Badge, DemoBadge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { KpiCard } from '@/components/ui/KpiCard';
+import { ProgressPanel, ProgressTile } from '@/components/ui/ProgressPanel';
+import { TrendRow } from '@/components/ui/TrendTile';
 import { EmptyState, QueryState } from '@/components/ui/States';
 import { useToast } from '@/components/ui/Toast';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
@@ -14,6 +16,8 @@ import { isDemoMode } from '@/lib/config';
 import { AgentsTabs, formatDateTime, percent } from '@/features/agents/agentMeta';
 import { agentsService } from '@/services/agents';
 
+/** A 0–1 rate as a percent for a progress bar (null stays null). */
+const rate = (v: number | null | undefined) => (v === null || v === undefined ? null : v * 100);
 const dash = (v: number | null | undefined, suffix = '') => (v === null || v === undefined ? '—' : `${v}${suffix}`);
 
 /** Metrics: acceptance, edit distance, time to decide, completion, time saved (estimate) and the evaluation results. */
@@ -46,11 +50,10 @@ export default function AgentsMetricsPage() {
       <QueryState query={query}>
         {(m) => (
           <div className="space-y-6">
-            <div className="grid gap-4 grid-cols-2 lg:grid-cols-5">
-              <KpiCard label={msg('Acceptance rate')} value={percent(m.totals.acceptanceRate)} icon="thumb_up" tone="success" hint={msg('Approved or edited, out of all decided actions.')} />
+            {/* The two chosen looks: trend tiles for times and edits, a progress panel for the two rates. */}
+            <TrendRow cols={3}>
               <KpiCard label={msg('Avg. edit distance')} value={dash(m.totals.avgEditDistance)} icon="edit_note" tone="ai" hint={msg('Characters changed before approving (0 = approved as drafted).')} />
               <KpiCard label={msg('Time to decide')} value={dash(m.totals.medianMinutesToDecide, ' min')} icon="timer" tone="teal" hint={msg('Median minutes from proposal to decision.')} />
-              <KpiCard label={msg('Completion rate')} value={percent(m.totals.completionRate)} icon="task_alt" tone="gold" hint={msg('Executed actions that finished without an error.')} />
               <KpiCard
                 label={msg('Time saved')}
                 value={dash(Math.round(m.totals.timeSavedMinutesEstimate), ' min')}
@@ -58,7 +61,11 @@ export default function AgentsMetricsPage() {
                 tone="warning"
                 hint={msg('Estimate: done actions × the minutes a person usually spends on each.')}
               />
-            </div>
+            </TrendRow>
+            <ProgressPanel count={2}>
+              <ProgressTile label={msg('Acceptance rate')} value={percent(m.totals.acceptanceRate)} icon="thumb_up" color="mint" share={rate(m.totals.acceptanceRate)} shareInValue hint={msg('Approved or edited, out of all decided actions.')} />
+              <ProgressTile label={msg('Completion rate')} value={percent(m.totals.completionRate)} icon="task_alt" color="amber" share={rate(m.totals.completionRate)} shareInValue hint={msg('Executed actions that finished without an error.')} />
+            </ProgressPanel>
 
             <Card className="p-4">
               <CardHeader title={t('Actions per agent')} subtitle={t('{n} proposed, {p} waiting', { n: m.totals.proposed, p: m.totals.pending })} />

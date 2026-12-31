@@ -1,0 +1,358 @@
+import type { CSSProperties, ReactNode } from 'react';
+import { seriesChange, seriesTotal } from '@/components/charts/Sparkline';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { Icon } from '@/components/ui/Icon';
+import { Notice } from '@/components/ui/Misc';
+import { ProgressPanel, ProgressTile } from '@/components/ui/ProgressPanel';
+import { TrendRow, TrendTile, type TrendGrad } from '@/components/ui/TrendTile';
+import { ErrorState, QueryState, Skeleton } from '@/components/ui/States';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { useQuery } from '@/hooks/useQuery';
+import { useT } from '@/i18n/I18nContext';
+import { cn, formatCompact, formatNumber, formatPercent } from '@/lib/format';
+import { accountService } from '@/services/accounts';
+import { dashboardService } from '@/services/dashboard';
+import type { DashboardSummary } from '@/types/dashboard';
+import type { TrendMetric, TrendPoint } from '@/types/domain';
+
+/**
+ * /dashboard/samples: five ways to show the dashboard's numbers, side by side, so the owner can choose a look.
+ * Every figure comes from the same sample summary and growth chart data as the dashboard; anything that needs a goal
+ * the app does not have is marked "Example target". Not linked from the menu.
+ */
+
+const inr = (v: number) => `₹${new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 }).format(v)}`;
+const share = (part: number | null | undefined, whole: number | null | undefined) => (part != null && whole ? (part / whole) * 100 : null);
+const pctText = (v: number | null) => (v == null ? '—' : formatPercent(v, v < 10 ? 1 : 0));
+
+const GOLD = '#f6a81a';
+const FB = '#1877f2';
+const IG = '#c13584';
+const WHITE = '#ffffff';
+
+/** Example goals (the app has none): shown only with an "Example target" label. */
+const EXAMPLE_AD_LEADS = 100;
+const EXAMPLE_ENGAGEMENT = 5;
+const EXAMPLE_CPL = 2000;
+
+export default function DashboardSamplesPage() {
+  const t = useT();
+  useDocumentTitle(t('Display samples'));
+  const summary = useQuery('dashboard:summary:all', () => dashboardService.summary('all'), { isEmpty: () => false });
+  const trends = useQuery('accounts:trends', accountService.trends);
+
+  return (
+    <div className="space-y-8">
+      <PageHeader title={t('Display samples')} breadcrumbs={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'Display samples' }]} />
+      <Notice tone="demo" icon="palette">
+        {t('Samples for choosing a look. Sample data in demo mode.')}
+      </Notice>
+
+      <QueryState
+        query={summary}
+        loading={<Skeleton className="h-96" />}
+        error={(err, retry) => <ErrorState title={t('Could not load your numbers')} error={err} onRetry={retry} />}
+      >
+        {(s) => (
+          <div className="space-y-10">
+            <Sample n={1} title="Progress tiles" blurb="Shares and progress side by side in one panel.">
+              <ProgressTiles s={s} />
+            </Sample>
+            <Sample n={2} title="Trend tiles" blurb="The big number, how it moved since last month, and its day-by-day shape. From the Instagram growth chart.">
+              <QueryState query={trends} loading={<Skeleton className="h-44" />}>
+                {(d) => <TrendTiles data={d} />}
+              </QueryState>
+            </Sample>
+            <Sample n={3} title="Facebook vs Instagram" blurb="Each measure as one bar, split between the two platforms.">
+              <SplitBars s={s} />
+            </Sample>
+            <Sample n={4} title="Lead funnel" blurb="How many leads are left at each step.">
+              <Funnel s={s} />
+            </Sample>
+            <Sample n={5} title="Ring gauges" blurb="One number against a goal, shown as a ring.">
+              <RingGauges s={s} />
+            </Sample>
+          </div>
+        )}
+      </QueryState>
+    </div>
+  );
+}
+
+function Sample({ n, title, blurb, children }: { n: number; title: string; blurb: string; children: ReactNode }) {
+  const t = useT();
+  const id = `sample-${n}`;
+  return (
+    <section aria-labelledby={id} className="space-y-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <h2 id={id} className="font-heading text-[1.125rem] font-bold text-text-primary flex items-center gap-2">
+          <span aria-hidden className="grad-icon grad-icon-gold !w-7 !h-7 !rounded-[8px] text-[0.875rem] font-extrabold">
+            {n}
+          </span>
+          <span>
+            {n} · {t(title)}
+          </span>
+        </h2>
+        <p className="text-body-sm text-text-secondary">{t(blurb)}</p>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function GoldIcon({ name, size = 40 }: { name: string; size?: number }) {
+  return (
+    <span aria-hidden className="grad-icon grad-icon-gold" style={{ width: size, height: size }}>
+      <Icon name={name} className="text-[1.3rem]" />
+    </span>
+  );
+}
+
+/* ------------------------------------------------------------------------------------------ 1 · Progress tiles */
+
+function ProgressTiles({ s }: { s: DashboardSummary }) {
+  const t = useT();
+  const k = s.kpis;
+  const fb = s.byPlatform.facebook;
+  const ig = s.byPlatform.instagram;
+  return (
+    <ProgressPanel title="All leads" total={formatNumber(k.leads)}>
+      <ProgressTile icon="photo_camera" label="Instagram leads" value={formatNumber(ig.leads)} share={share(ig.leads, k.leads)} color="mint" caption={t('Share of all leads')} />
+      <ProgressTile icon="payments" label="Facebook spend" value={fb.adSpendInr == null ? '—' : inr(fb.adSpendInr)} share={share(fb.adSpendInr, k.adSpendInr)} color="sky" caption={t('Share of total spent')} />
+      <ProgressTile icon="verified" label="Strongly qualified" value={formatNumber(k.qualifiedLeads)} share={share(k.qualifiedLeads, k.leads)} color="amber" caption={t('Share of all leads')} />
+      <ProgressTile
+        icon="assignment"
+        label="Ad leads"
+        value={formatNumber(k.adLeads)}
+        share={share(k.adLeads, EXAMPLE_AD_LEADS)}
+        color="pink"
+        caption={t('Example target: {value}', { value: formatNumber(EXAMPLE_AD_LEADS) })}
+      />
+    </ProgressPanel>
+  );
+}
+
+/* ------------------------------------------------------------------------------------------ 2 · Trend tiles */
+
+const TREND_TILES: Array<{ metric: Extract<TrendMetric, 'views' | 'reach' | 'engagement' | 'leads'>; label: string; icon: string; grad: TrendGrad }> = [
+  { metric: 'views', label: 'Views', icon: 'visibility', grad: 'grad-teal' },
+  { metric: 'reach', label: 'Reach', icon: 'groups', grad: 'grad-crimson' },
+  { metric: 'engagement', label: 'Engagement', icon: 'favorite', grad: 'grad-orange' },
+  { metric: 'leads', label: 'Leads', icon: 'person_add', grad: 'grad-violet' },
+];
+
+function TrendTiles({ data }: { data: Record<TrendMetric, TrendPoint[]> }) {
+  return (
+    <TrendRow>
+      {TREND_TILES.map(({ metric, label, icon, grad }) => {
+        const points = data[metric] ?? [];
+        const isRate = metric === 'engagement';
+        const total = seriesTotal(points, isRate);
+        return (
+          <TrendTile
+            key={metric}
+            label={label}
+            icon={icon}
+            grad={grad}
+            value={isRate ? formatPercent(total) : formatCompact(total)}
+            trend={points.map((p) => p.current)}
+            delta={seriesChange(points, isRate)}
+            deltaLabel="vs last month"
+          />
+        );
+      })}
+    </TrendRow>
+  );
+}
+
+/* ------------------------------------------------------------------------------------------ 3 · Facebook vs Instagram */
+
+function SplitBars({ s }: { s: DashboardSummary }) {
+  const t = useT();
+  const fb = s.byPlatform.facebook;
+  const ig = s.byPlatform.instagram;
+  const rows = [
+    { label: 'Leads', fb: fb.leads, ig: ig.leads, fmt: formatNumber },
+    { label: 'Spend', fb: fb.adSpendInr, ig: ig.adSpendInr, fmt: inr },
+    { label: 'Followers', fb: fb.followers, ig: ig.followers, fmt: (v: number) => formatCompact(v) },
+    { label: 'People reached', fb: fb.reach, ig: ig.reach, fmt: (v: number) => formatCompact(v) },
+  ];
+  return (
+    <div className="grad-panel card3d on-grad p-5 sm:p-6 space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <GoldIcon name="compare_arrows" />
+          <p className="panel-eyebrow">{t('Facebook vs Instagram')}</p>
+        </div>
+        <div className="flex items-center gap-4 text-[0.8125rem] font-semibold">
+          <Swatch color={FB} label={t('Facebook')} />
+          <Swatch color={IG} label={t('Instagram')} />
+        </div>
+      </div>
+      {rows.map((r) => {
+        const total = (r.fb ?? 0) + (r.ig ?? 0);
+        const fbPct = total ? ((r.fb ?? 0) / total) * 100 : 50;
+        const igPct = 100 - fbPct;
+        return (
+          <div key={r.label} className="space-y-1.5">
+            <div className="flex items-baseline justify-between gap-2 text-[0.875rem]">
+              <span className="font-semibold">{t(r.label)}</span>
+              <span className="tnum" style={{ color: 'rgba(255,255,255,0.8)' }}>
+                {r.fmt(total)}
+              </span>
+            </div>
+            <div className="flex h-8 gap-[2px] overflow-hidden rounded-[10px]">
+              <Segment pct={fbPct} color={FB} />
+              <Segment pct={igPct} color={IG} />
+            </div>
+            <div className="flex justify-between gap-2 text-[0.75rem] tnum" style={{ color: 'rgba(255,255,255,0.85)' }}>
+              <span>
+                {t('Facebook')} {r.fb == null ? '—' : r.fmt(r.fb)}
+              </span>
+              <span className="text-right">
+                {t('Instagram')} {r.ig == null ? '—' : r.fmt(r.ig)}
+              </span>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function Segment({ pct, color }: { pct: number; color: string }) {
+  return (
+    <div className="flex items-center justify-center min-w-[4px] text-[0.75rem] font-bold tnum" style={{ width: `${Math.max(pct, 1.5)}%`, background: color, color: WHITE }}>
+      {pct >= 12 ? pctText(pct) : null}
+    </div>
+  );
+}
+
+function Swatch({ color, label }: { color: string; label: string }) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <span aria-hidden className="inline-block h-3 w-3 rounded-[4px]" style={{ background: color }} />
+      {label}
+    </span>
+  );
+}
+
+/* ------------------------------------------------------------------------------------------ 4 · Lead funnel */
+
+function Funnel({ s }: { s: DashboardSummary }) {
+  const t = useT();
+  const k = s.kpis;
+  const steps = [
+    { label: 'All leads', value: k.leads, icon: 'groups', grad: 'grad-teal', width: 100 },
+    { label: 'Ad leads', value: k.adLeads, icon: 'assignment', grad: 'grad-crimson', width: 78 },
+    { label: 'Strongly qualified', value: k.qualifiedLeads, icon: 'verified', grad: 'grad-orange', width: 56 },
+  ];
+  return (
+    <div className="bg-surface-card border border-border-strong rounded-[22px] shadow-card p-5 sm:p-6">
+      <ol className="flex flex-col items-center gap-1">
+        {steps.map((step, i) => {
+          const prev = i ? steps[i - 1].value : null;
+          const drop = prev && step.value != null ? (1 - step.value / prev) * 100 : null;
+          return (
+            <li key={step.label} className="w-full flex flex-col items-center gap-1">
+              {drop != null && (
+                <span className="inline-flex items-center gap-1 text-[0.8125rem] font-semibold text-text-secondary tnum">
+                  <Icon name="south" className="text-[1rem]" />
+                  {t('{pct} fewer', { pct: pctText(drop) })}
+                </span>
+              )}
+              <div
+                className={cn('card3d on-grad flex items-center justify-between gap-3 px-4 py-3 min-w-0 max-w-full', step.grad)}
+                style={{ width: `${step.width}%`, minWidth: 'min(100%, 260px)' }}
+              >
+                <span className="flex items-center gap-3 min-w-0">
+                  <GoldIcon name={step.icon} size={36} />
+                  <span className="font-bold min-w-0 break-words">{t(step.label)}</span>
+                </span>
+                <span className="text-right shrink-0">
+                  <span className="block font-heading font-extrabold text-[1.5rem] leading-none tnum" style={{ color: WHITE }}>
+                    {formatNumber(step.value)}
+                  </span>
+                  {i > 0 && (
+                    <span className="block text-[0.75rem] tnum" style={{ color: 'rgba(255,255,255,0.8)' }}>
+                      {t('{pct} of all leads', { pct: pctText(share(step.value, k.leads)) })}
+                    </span>
+                  )}
+                </span>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+      <p className="mt-4 text-[0.75rem] text-text-tertiary text-center">{t('Strongly qualified counts every lead, not only ad leads.')}</p>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------------------------------ 5 · Ring gauges */
+
+function RingGauges({ s }: { s: DashboardSummary }) {
+  const t = useT();
+  const k = s.kpis;
+  const fb = s.byPlatform.facebook;
+  const ig = s.byPlatform.instagram;
+  const igShare = share(ig.leads, k.leads);
+  const fbSpendShare = share(fb.adSpendInr, k.adSpendInr);
+  const gauges = [
+    {
+      label: 'Engagement',
+      grad: 'grad-teal',
+      value: formatPercent(k.engagementRate),
+      fraction: k.engagementRate == null ? 0 : k.engagementRate / EXAMPLE_ENGAGEMENT,
+      note: t('Example target: {value}', { value: formatPercent(EXAMPLE_ENGAGEMENT, 0) }),
+    },
+    {
+      label: 'Cost per ad lead',
+      grad: 'grad-crimson',
+      value: k.costPerLeadInr == null ? '—' : inr(k.costPerLeadInr),
+      // Lower is better: the ring is full when the cost is at or under the example target.
+      fraction: k.costPerLeadInr ? EXAMPLE_CPL / k.costPerLeadInr : 0,
+      note: `${t('Example target: {value}', { value: inr(EXAMPLE_CPL) })} · ${t('Lower is better')}`,
+    },
+    { label: 'Instagram leads', grad: 'grad-orange', value: pctText(igShare), fraction: (igShare ?? 0) / 100, note: `${formatNumber(ig.leads)} · ${t('Share of all leads')}` },
+    {
+      label: 'Facebook spend',
+      grad: 'grad-violet',
+      value: pctText(fbSpendShare),
+      fraction: (fbSpendShare ?? 0) / 100,
+      note: `${fb.adSpendInr == null ? '—' : inr(fb.adSpendInr)} · ${t('Share of total spent')}`,
+    },
+  ];
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      {gauges.map((g) => (
+        <div key={g.label} className={cn('card3d on-grad p-5 flex flex-col items-center text-center gap-3 min-w-0', g.grad)}>
+          <span className="font-bold text-[1rem]">{t(g.label)}</span>
+          <Ring fraction={g.fraction}>
+            <span className="font-heading font-extrabold text-[1.25rem] leading-none tnum" style={{ color: WHITE }}>
+              {g.value}
+            </span>
+          </Ring>
+          <span className="text-[0.75rem]" style={{ color: 'rgba(255,255,255,0.85)' }}>
+            {g.note}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Ring({ fraction, children }: { fraction: number; children: ReactNode }) {
+  const r = 42;
+  const c = 2 * Math.PI * r;
+  const f = Math.min(1, Math.max(0, fraction));
+  return (
+    <div className="relative h-32 w-32">
+      <svg viewBox="0 0 100 100" className="h-full w-full" style={{ transform: 'rotate(-90deg)' } as CSSProperties} aria-hidden>
+        <circle cx="50" cy="50" r={r} fill="none" stroke="rgba(255,255,255,0.16)" strokeWidth="9" />
+        <circle cx="50" cy="50" r={r} fill="none" stroke={GOLD} strokeWidth="9" strokeLinecap="round" strokeDasharray={`${(f * c).toFixed(2)} ${c.toFixed(2)}`} />
+      </svg>
+      <div className="absolute inset-0 grid place-items-center px-3">{children}</div>
+    </div>
+  );
+}

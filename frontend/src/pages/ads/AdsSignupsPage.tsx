@@ -3,6 +3,8 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/Button';
 import { SegmentedControl, Select } from '@/components/ui/Controls';
 import { KpiCard } from '@/components/ui/KpiCard';
+import { ProgressPanel, ProgressTile, shareOf } from '@/components/ui/ProgressPanel';
+import { TrendRow } from '@/components/ui/TrendTile';
 import { Notice } from '@/components/ui/Misc';
 import { EmptyState, QueryState } from '@/components/ui/States';
 import { AdsTabs } from '@/features/ads/AdsTabs';
@@ -41,6 +43,7 @@ export default function AdsSignupsPage() {
         {(data) => {
           const tt = data.totals;
           const noneYet = tt.totalSignups === 0;
+          const allSignups = t('Share of all signups');
           return (
             <div className="space-y-6">
               <SourceNotice configured={data.configured} hasData={data.hasAdData} />
@@ -58,15 +61,10 @@ export default function AdsSignupsPage() {
                 <EmptyState icon="how_to_reg" title={t('No signups recorded yet')} description={t('Signups appear here after the signup admin is connected and synced.')} />
               ) : (
                 <>
-                  <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
+                  {/* The two chosen looks: trend tiles for the counts, a progress panel for where the signups came from. */}
+                  <TrendRow cols={3}>
                     <KpiCard label="All signups" value={count(tt.totalSignups)} icon="how_to_reg" tone="teal" />
-                    <KpiCard label="Matched to an ad" value={count(tt.campaignMatched)} icon="link" tone="success" hint="The signup link carried a Meta campaign ID and came from Facebook." />
-                    <KpiCard label="From Facebook, ad unknown" value={count(tt.fbclidOnly)} icon="help" tone="warning" hint="Came from Facebook, but the link had no campaign tag." />
-                    <KpiCard label="Not from Facebook" value={count(tt.notFacebook)} icon="public" tone="ai" />
-                  </div>
-                  <div className="grid gap-4 grid-cols-2 lg:grid-cols-3">
                     <KpiCard label="From Facebook (all)" value={count(tt.facebookAttributed)} icon="thumb_up" tone="igPurple" />
-                    <KpiCard label="Strong qualify (site's verdict)" value={count(tt.strongQualify)} icon="verified" tone="success" />
                     <KpiCard
                       label="Lead Form leads, for comparison"
                       value={count(tt.facebookLeadFormLeads)}
@@ -74,7 +72,13 @@ export default function AdsSignupsPage() {
                       tone="teal"
                       hint={tt.facebookLeadFormInsightsMissing ? msg("Some Lead Form ads' numbers could not be read from Meta; their leads are left out of this count.") : undefined}
                     />
-                  </div>
+                  </TrendRow>
+                  <ProgressPanel title="All signups" icon="how_to_reg" total={count(tt.totalSignups)}>
+                    <ProgressTile label="Matched to an ad" value={count(tt.campaignMatched)} icon="link" color="mint" share={shareOf(tt.campaignMatched, tt.totalSignups)} caption={allSignups} hint="The signup link carried a Meta campaign ID and came from Facebook." />
+                    <ProgressTile label="From Facebook, ad unknown" value={count(tt.fbclidOnly)} icon="help" color="amber" share={shareOf(tt.fbclidOnly, tt.totalSignups)} caption={allSignups} hint="Came from Facebook, but the link had no campaign tag." />
+                    <ProgressTile label="Not from Facebook" value={count(tt.notFacebook)} icon="public" color="sky" share={shareOf(tt.notFacebook, tt.totalSignups)} caption={allSignups} />
+                    <ProgressTile label="Strong qualify (site's verdict)" value={count(tt.strongQualify)} icon="verified" color="pink" share={shareOf(tt.strongQualify, tt.totalSignups)} caption={allSignups} />
+                  </ProgressPanel>
                   <ReportSection
                     icon="list"
                     title={t('Signups ({count})', { count: data.signups.length })}

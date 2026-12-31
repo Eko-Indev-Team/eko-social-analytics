@@ -1,26 +1,29 @@
-import { useState } from 'react';
 import { AiBadge } from '@/components/ui/Badge';
 import { Icon } from '@/components/ui/Icon';
 import { InfoTip } from '@/components/ui/InfoTip';
 import { KpiCard } from '@/components/ui/KpiCard';
+import { ProgressPanel, ProgressTile, shareOf } from '@/components/ui/ProgressPanel';
 import { msg, useT } from '@/i18n/I18nContext';
 import { formatCompact, formatNumber, formatPercent } from '@/lib/format';
 import { ratio } from '../contentMeta';
 import type { AnalyticsPageData } from './model';
 
-/** Four headline numbers for this post; likes, comments, shares and saves open with "More numbers". */
+/** This post's numbers in the two chosen looks: trend tiles for views, reach, engagement and leads; a progress panel for
+ * likes, comments, shares and saves, each as a share of all interactions. */
 export function ReelKpiGrid({ data }: { data: AnalyticsPageData }) {
   const t = useT();
-  const [more, setMore] = useState(false);
   const { item, analytics, overview } = data;
   const m = item.metrics;
   const story = item.type === 'story';
   const accountEr = overview.engagementRate.value;
   const storyHint = msg('Not tracked for Stories');
+  // Stories do not track likes, comments or saves, so no shares of a whole are shown for them.
+  const interactions = m.likes + m.comments + m.shares + m.saves;
+  const part = (n: number) => (story ? {} : { share: shareOf(n, interactions), caption: t('Share of all interactions') });
 
   return (
-    <div className="space-y-3">
-      <div className="grid grid-cols-2 gap-4">
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <KpiCard
           label={msg('Views')}
           icon="visibility"
@@ -47,23 +50,12 @@ export function ReelKpiGrid({ data }: { data: AnalyticsPageData }) {
           footnote={m.comments > 0 ? t('{pct} of comments became leads', { pct: formatPercent(ratio(m.leads, m.comments), 1) }) : undefined}
         />
       </div>
-      {more && (
-        <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
-          <KpiCard label={msg('Likes')} icon="thumb_up" tone="ai" value={story ? '—' : formatCompact(m.likes)} hint={story ? storyHint : undefined} />
-          <KpiCard label={msg('Comments')} icon="chat_bubble" tone="teal" value={story ? '—' : formatNumber(m.comments)} hint={story ? msg('Story replies arrive as DMs') : undefined} />
-          <KpiCard label={msg('Shares')} icon="share" tone="success" value={formatNumber(m.shares)} />
-          <KpiCard label={msg('Saves')} icon="bookmark" tone="warning" value={story ? '—' : formatCompact(m.saves)} hint={story ? storyHint : undefined} />
-        </div>
-      )}
-      <button
-        type="button"
-        onClick={() => setMore((v) => !v)}
-        aria-expanded={more}
-        className="text-label-md font-semibold text-text-secondary hover:text-text-primary flex items-center gap-1"
-      >
-        <Icon name={more ? 'expand_less' : 'expand_more'} className="text-[1.125rem]" />
-        {more ? t('Fewer numbers') : t('More numbers')}
-      </button>
+      <ProgressPanel title={msg('Interactions')} icon="touch_app" total={story ? undefined : formatCompact(interactions)} count={2}>
+        <ProgressTile label={msg('Likes')} icon="thumb_up" color="pink" value={story ? '—' : formatCompact(m.likes)} hint={story ? storyHint : undefined} {...part(m.likes)} />
+        <ProgressTile label={msg('Comments')} icon="chat_bubble" color="mint" value={story ? '—' : formatNumber(m.comments)} hint={story ? msg('Story replies arrive as DMs') : undefined} {...part(m.comments)} />
+        <ProgressTile label={msg('Shares')} icon="share" color="sky" value={formatNumber(m.shares)} {...part(m.shares)} />
+        <ProgressTile label={msg('Saves')} icon="bookmark" color="amber" value={story ? '—' : formatCompact(m.saves)} hint={story ? storyHint : undefined} {...part(m.saves)} />
+      </ProgressPanel>
     </div>
   );
 }
