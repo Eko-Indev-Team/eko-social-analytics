@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from sqlalchemy import delete, func, select, update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, object_session
 
 from app.core.config import FACEBOOK_OPTIONAL_SCOPES, FACEBOOK_REQUIRED_SCOPES, Settings
@@ -42,8 +43,10 @@ ACTIVE_STATUSES = ("connected", "action_required")
 CALLBACK_REASONS = {
     "connected", "access_denied", "authorization_failed", "invalid_state", "state_expired", "state_used", "session_mismatch",
     "forbidden", "invalid_callback", "exchange_failed", "permission_missing", "no_pages", "rate_limited", "provider_unavailable",
-    "integration_disabled", "superseded", "grant_revocation_unresolved", "grant_revoked",
+    "integration_disabled", "superseded", "grant_revocation_unresolved", "grant_revoked", "connection_busy",
 }
+# How long the OAuth callback waits for a running Ads sync to step aside (kept under the usual 60 s proxy read timeout).
+CALLBACK_LOCK_WAIT = "30000ms"
 
 
 class FacebookDisabledError(ApiError):
@@ -152,7 +155,17 @@ def complete_callback(db: Session, settings: Settings, client_factory, cipher_fa
             if not settings.facebook_config_id:
                 return CallbackResult("integration_disabled")
             bind_workspace(db, workspace_id)
-            if not business.onboard(db, settings, client, cipher_factory(), ctx, token, attempt_at=attempt_at):
+            # A running Ads sync holds the business connection row for its whole run. Wait for it instead of failing:
+            # the sync sees this waiting reconnect and stops early (ads.sync.YieldWatch). Transaction-local.
+            db.execute(select(func.set_config("lock_timeout", CALLBACK_LOCK_WAIT, True)))
+            try:
+                onboarded = business.onboard(db, settings, client, cipher_factory(), ctx, token, attempt_at=attempt_at)
+            except OperationalError as exc:
+                if getattr(getattr(exc, "orig", None), "sqlstate", None) != "55P03":  # lock_not_available
+                    raise
+                db.rollback()
+                return CallbackResult("connection_busy")  # nothing was stored; connecting again works
+            if not onboarded:
                 db.rollback()
                 return CallbackResult("superseded")  # a newer authorization of this workspace finished first
             db.commit()

@@ -4664,5 +4664,7 @@
   "Image, video or carousel": "ছবি, ভিডিও বা ক্যারোসেল",
   "The media was not uploaded": "মিডিয়া আপলোড হয়নি",
   "Learn more": "আরও জানুন",
-  "{n} cards": "{n}টি কার্ড"
+  "{n} cards": "{n}টি কার্ড",
+  "An ads sync was running": "বিজ্ঞাপন সিঙ্ক চলছিল",
+  "Nothing was changed. Connect Facebook again in a minute.": "কিছুই বদলায়নি। এক মিনিট পরে আবার Facebook কানেক্ট করুন।"
 }

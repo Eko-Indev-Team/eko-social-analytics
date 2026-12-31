@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import logging
 import secrets
+import threading
+import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -62,6 +64,7 @@ MESSAGES = {
     "internal_error": "An internal error interrupted the sync. The data already stored was kept.",
     "demo_workspace": "The demonstration workspace is never synced with Meta; nothing was fetched.",
     "credential_changed": "The Facebook connection changed after this sync was queued; nothing was fetched with the old credential.",
+    "yielded": "Paused so a Facebook reconnect could finish. The data already stored was kept; the next sync fetches everything again.",
 }
 
 
@@ -113,6 +116,50 @@ def credentials(db: Session, settings: Settings, workspace_id: str, *, lock: boo
         return settings
     return settings.model_copy(update={"meta_ads_access_token": None, "meta_ads_account_ids": [],
                                        "meta_ads_publish_account_id": None, "meta_ads_page_id": None})
+
+
+class SyncYielded(BaseException):  # noqa: N818 — BaseException: no ``except Exception`` part of the sync may swallow it
+    """Someone (a Facebook reconnect, disconnect or revocation) waits for a row this run holds: stop and roll back."""
+
+
+class YieldWatch:
+    """X-5 keeps the business connection row locked for the whole run, so a reconnect would otherwise wait up to two
+    minutes and time out. Before each Meta request (any thread) this asks Postgres, at most once a second and on its own
+    connection, whether a session waiting for that row is blocked by this run's transaction; if so the run stops
+    (``SyncYielded``) and rolls back, and the waiting change goes ahead."""
+
+    INTERVAL = 1.0
+
+    def __init__(self, db: Session) -> None:
+        self._engine = db.get_bind()
+        self._enabled = self._engine.dialect.name == "postgresql"
+        self._pid = db.scalar(select(func.pg_backend_pid())) if self._enabled else None
+        self._lock = threading.Lock()
+        self._last = 0.0
+        self.yielded = False
+
+    def check(self) -> None:
+        if self.yielded:
+            raise SyncYielded()
+        if not self._enabled:
+            return
+        with self._lock:
+            now = time.monotonic()
+            if now - self._last < self.INTERVAL:
+                return
+            self._last = now
+            try:
+                with self._engine.connect() as conn:
+                    # Only waits for the connection row count: other writers (lead webhooks, ad edits) never stop a sync.
+                    blocked = conn.scalar(text(
+                        "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE CAST(:pid AS integer) = ANY(pg_blocking_pids(pid)) "
+                        "AND query LIKE '%facebook_business_connections%')"), {"pid": self._pid})
+            except Exception:  # noqa: BLE001 — the check is best effort; the sync itself carries on
+                return
+            if blocked:
+                self.yielded = True
+        if self.yielded:
+            raise SyncYielded()
 
 
 class DemoRun(Exception):
@@ -261,7 +308,10 @@ def execute_run(session_factory, settings: Settings, run_id: str, *, client_fact
                 if scoped is not settings and scoped.facebook_app_secret:
                     app_secret = scoped.facebook_app_secret.get_secret_value()
                 factory = client_factory or (lambda: MetaAdsClient(scoped, app_secret=app_secret))
+                watch = YieldWatch(db)
                 with factory() as client:
+                    if hasattr(client, "before_request"):
+                        client.before_request = watch.check
                     counts = run_meta_sync(db, scoped, client)
                     counts["hierarchy"] = _hierarchy(db, scoped, client, run.workspace_id)
                 if settings.ads_signups_configured and owns_ads(db, settings, run.workspace_id):
@@ -274,6 +324,10 @@ def execute_run(session_factory, settings: Settings, run_id: str, *, client_fact
                 check_configured(settings, "signups")
                 counts = {"signups": run_signup_sync(db, settings, signup_fetcher=signup_fetcher)}
             _finish(run, "succeeded", counts=counts)
+        except SyncYielded:
+            db.rollback()  # releases the connection row at once; nothing of this run is kept
+            logger.info("ads sync yielded to a waiting connection change %s", log)
+            _finish(run, "failed", code="yielded", message=MESSAGES["yielded"])
         except DemoRun:
             db.rollback()
             _finish(run, "failed", code="demo_workspace", message=MESSAGES["demo_workspace"])
@@ -294,7 +348,7 @@ def execute_run(session_factory, settings: Settings, run_id: str, *, client_fact
             db.rollback()
             logger.error("ads sync crashed %s error=%s", log, exc.__class__.__name__)
             _finish(run, "failed", code="internal_error", message=MESSAGES["internal_error"])
-        if run.status == "failed" and run.error_code not in ("not_configured", "credential_changed", "demo_workspace"):  # "not configured" is a setup state, not an incident
+        if run.status == "failed" and run.error_code not in ("not_configured", "credential_changed", "demo_workspace", "yielded"):  # "not configured" is a setup state, not an incident
             from app.services import notification_events
 
             notification_events.ads_sync_failed(db, run_id=run.id, code=run.error_code)

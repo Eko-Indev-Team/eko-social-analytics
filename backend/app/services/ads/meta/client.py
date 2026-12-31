@@ -87,6 +87,7 @@ class MetaAdsClient:
         self._sem = threading.Semaphore(settings.meta_ads_max_concurrency)
         timeout = httpx.Timeout(settings.meta_ads_http_timeout_seconds)
         self._http = httpx.Client(transport=transport, timeout=timeout)
+        self.before_request: Callable[[], None] | None = None
         # Picture downloads go to Meta's CDN (no token); a separate client so tests can mock them independently.
         self._images = httpx.Client(transport=image_transport or transport, timeout=httpx.Timeout(15.0), follow_redirects=True)
 
@@ -103,6 +104,8 @@ class MetaAdsClient:
     # ------------------------------------------------------------------------------------- graph
     def get(self, path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         """GET ``/<version>/<path>``; retries code 17 after 4 s and 8 s (AdMarketer ``_get``)."""
+        if self.before_request is not None:
+            self.before_request()  # e.g. ads.sync.YieldWatch: a running sync steps aside for a waiting reconnect
         query = {**(params or {}), "access_token": self._token}
         if self._proof:
             query["appsecret_proof"] = self._proof

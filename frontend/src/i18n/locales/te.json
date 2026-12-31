@@ -4664,5 +4664,7 @@
   "Image, video or carousel": "చిత్రం, వీడియో లేదా కరోసెల్",
   "The media was not uploaded": "మీడియా అప్‌లోడ్ కాలేదు",
   "Learn more": "మరింత తెలుసుకోండి",
-  "{n} cards": "{n} కార్డులు"
+  "{n} cards": "{n} కార్డులు",
+  "An ads sync was running": "యాడ్స్ సింక్ జరుగుతోంది",
+  "Nothing was changed. Connect Facebook again in a minute.": "ఏమీ మారలేదు. ఒక నిమిషం తర్వాత Facebook ను మళ్లీ కనెక్ట్ చేయండి."
 }

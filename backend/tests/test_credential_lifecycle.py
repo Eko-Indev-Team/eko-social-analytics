@@ -811,6 +811,120 @@ def test_an_ads_run_queued_before_the_business_credential_changed_fetches_nothin
     assert notices(connection, "ads.sync_failed", run_id) == []  # a superseded run is not an incident
 
 
+def test_an_ads_run_that_steps_aside_is_rolled_back_and_is_not_an_incident(owner, business_row, connection, monkeypatch):
+    """A reconnect waiting for the connection row makes the running sync stop (YieldWatch); nothing of the run is kept."""
+    from app.services.ads import sync as ads_sync
+
+    settings = owner.app.state.settings
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        bind_workspace(s, DEV_WORKSPACE)
+        run_id = ads_sync.enqueue(s, settings, DEV_WORKSPACE, kind="meta", trigger="manual", member_id=None).run.id
+        s.commit()
+
+    def give_way(self):
+        raise ads_sync.SyncYielded()
+
+    monkeypatch.setattr(ads_sync.YieldWatch, "check", give_way)
+
+    class Client:  # every Meta call first asks the watch, like MetaAdsClient.get
+        before_request = None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return None
+
+        def __getattr__(self, name):
+            def call(*args, **kwargs):
+                self.before_request()
+                raise AssertionError("Meta was called after the run gave way")
+            return call
+
+    assert ads_sync.execute_run(owner.app.state.session_factory, settings, run_id, client_factory=Client) == "failed"
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        done = s.get(AdsSyncRun, run_id)
+        assert (done.status, done.error_code) == ("failed", "yielded")
+    assert notices(connection, "ads.sync_failed", run_id) == []  # stepping aside is not an incident
+
+
+def test_the_ads_sync_steps_aside_only_for_a_session_waiting_for_the_connection_row(engine):
+    from app.services.ads import sync as ads_sync
+
+    factory = sessionmaker(bind=engine)
+    holder = factory()
+    threads: list[threading.Thread] = []
+
+    def wait_for_holder(label: str) -> None:
+        with engine.connect() as c:
+            c.execute(text("SET lock_timeout = '4s'"))
+            try:
+                c.execute(text(f"SELECT pg_advisory_xact_lock(424242) /* {label} */"))
+            except Exception:  # noqa: BLE001 — times out once the test is done with it
+                pass
+            c.rollback()
+
+    def start_waiter(label: str) -> None:
+        t = threading.Thread(target=wait_for_holder, args=(label,))
+        t.start()
+        threads.append(t)
+        with engine.connect() as c:
+            for _ in range(100):
+                if c.scalar(text("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND pid <> pg_backend_pid() "
+                                 "AND query LIKE :q"), {"q": f"%{label}%"}):
+                    return
+                c.rollback()
+                threading.Event().wait(0.05)
+        raise AssertionError("the waiter never started waiting")
+
+    try:
+        holder.execute(text("SELECT pg_advisory_xact_lock(424242)"))  # stands in for the run's row lock
+        watch = ads_sync.YieldWatch(holder)
+        watch.INTERVAL = 0
+        watch.check()  # nobody waits
+        start_waiter("ads_entities")
+        watch.check()  # another writer (a lead webhook, an ad edit) never stops a sync
+        start_waiter("facebook_business_connections")
+        with pytest.raises(ads_sync.SyncYielded):
+            watch.check()
+        with pytest.raises(ads_sync.SyncYielded):
+            watch.check()  # stays stopped: every later Meta call of the run stops too
+    finally:
+        holder.rollback()
+        holder.close()
+        for t in threads:
+            t.join(timeout=10)
+
+
+def test_a_facebook_reconnect_that_still_finds_the_connection_busy_says_so(owner, connection, monkeypatch):
+    """After CALLBACK_LOCK_WAIT the callback gives up cleanly: nothing stored, a reason the page explains (not a 503)."""
+    from urllib.parse import parse_qs, urlparse
+
+    from sqlalchemy.exc import OperationalError
+
+    from .test_facebook import callback
+
+    class LockNotAvailable(Exception):
+        sqlstate = "55P03"
+
+    def busy(*args, **kwargs):
+        raise OperationalError("SELECT ... FOR UPDATE", {}, LockNotAvailable())
+
+    def meta(request):
+        if request.url.path.endswith("oauth/access_token"):
+            return httpx.Response(200, json={"access_token": "MOCK-BUSINESS-BUSY"})
+        raise AssertionError(request.url.path)
+
+    monkeypatch.setattr(business, "onboard", busy)
+    owner.app.state.settings = owner.app.state.settings.model_copy(update={
+        "facebook_auth_token_type": "system_user", "facebook_config_id": "9999"})
+    owner.app.state.facebook_transport = httpx.MockTransport(meta)
+    state = parse_qs(urlparse(owner.get(api("/facebook/connect-url")).json()["url"]).query)["state"][0]
+    assert callback(owner, code="good-code", state=state) == {"facebook": "error", "reason": "connection_busy"}
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        assert s.get(FacebookBusinessConnection, DEV_WORKSPACE) is None
+
+
 def test_a_rejected_ads_token_expires_the_business_credential_only_while_it_is_current(owner, business_row, connection):
     settings = owner.app.state.settings
     with Session(bind=connection, join_transaction_mode="create_savepoint") as s:

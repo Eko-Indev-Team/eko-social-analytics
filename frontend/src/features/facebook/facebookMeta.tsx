@@ -107,6 +107,7 @@ export const facebookCallbackReasons: Record<string, { title: string; detail: st
   grant_revocation_unresolved: { title: msg('Removal unconfirmed. Reconnect blocked.'), detail: msg('Check the original login') },
   grant_revoked: { title: msg('Check the original login'), detail: msg('Connect again and allow every Page permission NADIA asks for.') },
   superseded: { title: msg('A newer connection was kept'), detail: msg('Another sign-in finished after this one started. Refresh the page to see the current connection.') },
+  connection_busy: { title: msg('An ads sync was running'), detail: msg('Nothing was changed. Connect Facebook again in a minute.') },
   session_mismatch: { title: msg('Different session'), detail: msg('Finish the login in the same browser where you started it.') },
   invalid_callback: { title: msg('Incomplete response'), detail: msg('Facebook did not return an authorization code. Try again.') },
   exchange_failed: { title: msg('Could not complete sign-in'), detail: msg('Facebook did not finish the login. Try again.') },

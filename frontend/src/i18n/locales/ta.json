@@ -4664,5 +4664,7 @@
   "Image, video or carousel": "படம், வீடியோ அல்லது கரோசல்",
   "The media was not uploaded": "மீடியா பதிவேற்றப்படவில்லை",
   "Learn more": "மேலும் அறிக",
-  "{n} cards": "{n} கார்டுகள்"
+  "{n} cards": "{n} கார்டுகள்",
+  "An ads sync was running": "விளம்பர ஒத்திசைவு நடந்துகொண்டிருந்தது",
+  "Nothing was changed. Connect Facebook again in a minute.": "எதுவும் மாறவில்லை. ஒரு நிமிடம் கழித்து Facebook-ஐ மீண்டும் இணைக்கவும்."
 }
